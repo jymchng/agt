@@ -1,0 +1,433 @@
+"""The agt Textual application: one frame, one status line, many pages (PRD 14).
+
+The app draws the chrome every page shares:
+
+    ◆ agt 0.1.0
+      online · safe mode
+      ~/python_projects/agt  (main)
+
+    ── home ─────────────────────────────────────────────────── 3 sessions ──
+    ... the page's own body ...
+
+     ● Idle · ctx 12% ▰▱▱▱▱ · opus-4.8 · 3 sessions · main*        ? shortcuts
+
+- The **welcome block** prints once, above the first page (see
+  :mod:`agt.tui.welcome`).
+- The **status line** is one row at the bottom of every screen, owned by this
+  app, drawn by :mod:`agt.tui.statusline` from the runtime's state and the
+  event-fed :class:`~agt.tui.state.store.UIState`. Pages never draw their own.
+- A **notice row** may appear just above it for a few seconds.
+- Every colour is a theme token: :func:`agt.tui.theme.textual_theme_colors`
+  derives the Textual theme from the same palette, so a DataTable header and a
+  status segment cannot disagree.
+
+Navigation is client-side: pages are screens and the runtime keeps working
+whatever the TUI shows (PRD 8.2, 14.3).
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+
+from rich.text import Text
+from textual.app import App, ComposeResult
+
+from agt.tui.components.command_palette import CommandPalette
+from agt.tui.components.status_bar import StatusBar
+from agt.tui.navigation.navigator import PageNavigator
+from agt.tui.pages.activity import ActivityPage
+from agt.tui.pages.agent import AgentPage
+from agt.tui.pages.agents import AgentsPage
+from agt.tui.pages.approvals import ApprovalsPage
+from agt.tui.pages.base import PageBase
+from agt.tui.pages.home import HomePage
+from agt.tui.pages.registry import PageRegistry
+from agt.tui.pages.session import SessionPage
+from agt.tui.pages.sessions import SessionsPage
+from agt.tui.pages.settings import SettingsPage
+from agt.tui.pages.task import TaskPage
+from agt.tui.pages.tasks import TasksPage
+from agt.tui.pages.workspace import WorkspacePage
+from agt.tui.runtime_client import TuiRuntimeClient
+from agt.tui.state.store import Notice, UIState
+from agt.tui.statusline import StatusState
+from agt.tui.theme import (
+    Theme,
+    current_theme,
+    load_theme,
+    on_theme_change,
+    textual_theme_colors,
+    use_theme,
+)
+
+logger = logging.getLogger(__name__)
+
+GLOBAL_BINDINGS = [
+    ("ctrl+p", "palette", "Commands"),
+    ("f2", "goto('home')", "Home"),
+    ("f3", "goto('sessions')", "Sessions"),
+    ("f4", "goto('agents')", "Agents"),
+    ("f5", "goto('tasks')", "Tasks"),
+    ("f6", "goto('workspace')", "Workspace"),
+    ("f7", "goto('approvals')", "Approvals"),
+    ("f8", "goto('activity')", "Activity"),
+    ("f9", "goto('settings')", "Settings"),
+    ("f10", "toggle_theme", "Theme"),
+]
+
+#: How long a notice stays under the status row.
+NOTICE_SECONDS = 6.0
+#: How often the status line's spinner advances while work runs.
+SPINNER_SECONDS = 0.12
+
+AGT_CSS = """
+App, Screen { background: ansi_default; }
+#welcome { height: auto; padding: 1 0 0 0; background: ansi_default; }
+#status-dock { height: auto; dock: bottom; background: ansi_default; }
+.page-title { height: 1; background: ansi_default; }
+#notice-row { height: auto; max-height: 4; padding: 0 1; background: ansi_default; }
+#palette-box { width: 60%; margin: 4 10; height: auto; max-height: 16; border: round $accent; background: ansi_default; }
+DataTable > .datatable--even-row, DataTable > .datatable--odd-row { background: ansi_default; }
+DataTable > .datatable--hover { text-style: reverse; }
+"""
+
+
+class AgtApp(App):
+    """The agt TUI application."""
+
+    TITLE = "agt"
+    CSS = AGT_CSS
+    BINDINGS = GLOBAL_BINDINGS
+
+    def __init__(
+        self,
+        socket_path: str,
+        default_page: str = "home",
+        *,
+        theme_name: str = "dark",
+        version: str = "0.1.0",
+        **kwargs,
+    ) -> None:
+        super().__init__(**kwargs)
+        self.socket_path = socket_path
+        self.default_page = default_page
+        self.state = UIState()
+        self.version = version
+        self.runtime: TuiRuntimeClient | None = None
+        self.navigator: PageNavigator | None = None
+        self.page_registry = PageRegistry()
+        for page_cls in (
+            HomePage,
+            SessionsPage,
+            SessionPage,
+            AgentsPage,
+            AgentPage,
+            TasksPage,
+            TaskPage,
+            WorkspacePage,
+            ApprovalsPage,
+            ActivityPage,
+            SettingsPage,
+        ):
+            self.page_registry.register(page_cls.page_name, page_cls)
+        #: The palette is process-wide; the app follows it so its CSS agrees.
+        try:
+            use_theme(load_theme(theme_name))
+        except Exception:
+            logger.debug("theme %r unavailable; keeping the current one", theme_name)
+        self._unsubscribe_theme = on_theme_change(self._apply_theme)
+        self._notice_deadline = 0.0
+        self._spin_timer = None
+        #: True while the runtime reports an agent at work (the spinner then turns).
+        self._driving = False
+
+    # ── chrome ───────────────────────────────────────────────────────────────
+
+    def build_page(self, page: str, params: dict) -> PageBase:
+        page_cls = self.page_registry._factories.get(page)
+        if page_cls is None:
+            raise KeyError(f"unknown page {page!r}")
+        return page_cls(self, params)
+
+    def compose(self) -> ComposeResult:
+        """The app owns no chrome: every page composes its own (see ``PageBase``).
+
+        The identity block used to live here and only ever rendered behind the
+        first pushed page, so it never reached the terminal. Pages that carry it
+        now draw it themselves via ``PageBase.show_header``.
+        """
+        return iter(())
+
+    def on_mount(self) -> None:
+        self._apply_theme(current_theme())
+        self.navigator = PageNavigator(self, self.build_page)
+        self.runtime = TuiRuntimeClient(
+            self.socket_path,
+            on_event=self._on_runtime_event,
+            on_connection_change=self._on_connection_change,
+        )
+        self.run_worker(self._start_runtime(), exclusive=False)
+        self._spin_timer = self.set_interval(SPINNER_SECONDS, self._tick)
+
+    async def _start_runtime(self) -> None:
+        connected = await self.runtime.start() if self.runtime is not None else False
+        if not connected:
+            self._notify(
+                "warning",
+                "runtime not reachable yet; retrying in the background",
+            )
+        await self.navigator.navigate(self.default_page)
+
+    def _apply_theme(self, theme: Theme) -> None:
+        """Derive the Textual theme from the palette so CSS and Rich agree."""
+        try:
+            from textual.theme import Theme as TextualTheme
+
+            colours = textual_theme_colors(theme)
+            textual = TextualTheme(
+                name=f"agt-{theme.name}",
+                primary=colours["primary"],
+                secondary=colours["secondary"],
+                accent=colours["accent"],
+                foreground=colours["foreground"],
+                background=colours["background"],
+                surface=colours["surface"],
+                panel=colours["panel"],
+                success=colours["success"],
+                warning=colours["warning"],
+                error=colours["error"],
+                dark=not theme.light,
+                # ``ansi=True`` keeps ANSI colours as ANSI: Textual stops
+                # remapping them onto its bundled MONOKAI terminal theme, which
+                # is what would otherwise rewrite the frame's default
+                # background to rgb(12,12,12) and make the window opaque.
+                ansi=True,
+                # ``_generate_ansi`` leaves these two out; Textual's own widgets
+                # (buttons, toasts, tooltips) reference them, so a theme that
+                # does not define them fails to load.
+                variables={
+                    "ansi-background": "ansi_default",
+                    "ansi-foreground": "ansi_default",
+                },
+            )
+            self.register_theme(textual)
+            self.theme = textual.name
+        except Exception:
+            logger.debug("could not derive a Textual theme", exc_info=True)
+        self.refresh_css()
+        for screen in self.screen_stack:
+            screen.refresh()
+
+    def status_state(self) -> StatusState:
+        """The status line's state (public: every page's dock draws it)."""
+        return self._status()
+
+    def _status(self) -> StatusState:
+        """The status line's state, folded from the store and the connection."""
+        status = self.state.runtime_status or {}
+        connected = self.state.connected
+        sessions = status.get("sessions") or {}
+        agents = status.get("agents") or {}
+        state = StatusState(
+            state="idle" if connected else ("connecting" if not self.state.connected else "idle"),
+            model=str(status.get("model") or ""),
+            sessions=int(sessions.get("active") or self.state.active_sessions() or 0),
+            agents=int(agents.get("active") or self.state.running_agents() or 0),
+            approvals=int(status.get("pending_permissions") or len(self.state.approvals)),
+            context_tokens=int(status.get("context_tokens") or 0),
+            context_window=int(status.get("context_window") or 0),
+            tokens_in=int(status.get("tokens_in") or 0),
+            tokens_out=int(status.get("tokens_out") or 0),
+            cost_usd=float(status.get("cost_usd") or 0.0),
+            cost_status=status.get("cost_status") or "unavailable",
+            usage_status=status.get("usage_status") or "unavailable",
+            frame=self.state.frame,
+        )
+        self._driving = bool(agents.get("active"))
+        if not connected:
+            state.state = "offline"
+        elif status.get("working"):
+            state.state = "working"
+            state.detail = str(status.get("working_detail") or "")
+        if self._driving and state.state in ("idle", "working"):
+            state.state = "working"
+        return state
+
+    def _tick(self) -> None:
+        """Advance the spinner and retire a notice that has had its time."""
+        changed = False
+        if self.state.notice is not None and (
+            self._notice_deadline and time.monotonic() >= self._notice_deadline
+        ):
+            self.state.notice = None
+            changed = True
+        if self._driving:
+            self.state.frame += 1
+            changed = True
+        if changed:
+            self._redraw_status()
+
+    def show_notice(self, severity: str, message: str) -> None:
+        """Show *message* under the status row (pages call this for their own actions)."""
+        self._notify(severity, message)
+
+    def redraw_status(self) -> None:
+        """Public: repaint every visible status dock."""
+        self._redraw_status()
+
+    def _redraw_status(self) -> None:
+        """Repaint the status dock of the visible screen (every page carries one)."""
+        screens = [*self.screen_stack]
+        for screen in screens:
+            bars = screen.query(StatusBar)
+            for bar in bars:
+                try:
+                    bar.model = self._status()
+                    bar.model.notice = self.state.notice.message if self.state.notice else ""
+                    bar.redraw()
+                except Exception:
+                    continue
+            rows = screen.query("#notice-row")
+            for row in rows:
+                try:
+                    notice = self.state.notice
+                    if notice is None:
+                        row.update(Text(""))
+                    else:
+                        from agt.tui.notice import Notice as NoticeLine
+
+                        row.update(
+                            NoticeLine(notice.severity, notice.message).render(self.size.width)
+                        )
+                except Exception:
+                    continue
+
+    # ── notices ──────────────────────────────────────────────────────────────
+
+    def _notify(self, severity: str, message: str) -> None:
+        """Show *message* under the status row for a few seconds."""
+        self.state.notice = Notice(severity, message, created=time.monotonic())
+        self._notice_deadline = time.monotonic() + NOTICE_SECONDS
+        self._redraw_status()
+
+    def notify(  # type: ignore[override]
+        self,
+        message,
+        *,
+        title: str = "",
+        severity: str = "information",
+        timeout: float | None = None,
+        markup: bool = True,
+    ) -> None:
+        """Report *message* without a toast: the notice row is the TUI's one channel.
+
+        Textual's floating toasts would sit over the transcript; the reference
+        TUI keeps every message in the frame, so they are folded into the
+        notice row instead.
+        """
+        mapped = {
+            "information": "info",
+            "warning": "warning",
+            "error": "error",
+        }.get(str(severity), "info")
+        text = str(message)
+        try:
+            self._notify(mapped, text)
+        except Exception:
+            logger.debug("notice skipped during teardown", exc_info=True)
+
+    def _on_connection_change(self, connected: bool) -> None:
+        self.state.connected = connected
+        self._notify(
+            "info" if connected else "warning",
+            f"runtime {'connected' if connected else 'disconnected'}",
+        )
+        self._redraw_status()
+
+    async def _on_runtime_event(self, envelope: dict) -> None:
+        self.call_next(self._dispatch_event, envelope)
+
+    async def _dispatch_event(self, envelope: dict) -> None:
+        from agt.tui.components.notifications import notify_runtime_event
+
+        try:
+            notify_runtime_event(self, envelope, self.state.notifications_enabled)
+            screen = self.screen
+            if hasattr(screen, "on_runtime_event"):
+                await screen.on_runtime_event(envelope)
+            self._redraw_status()
+        except Exception:
+            logger.debug("event dispatch skipped during teardown", exc_info=True)
+
+    # ── commands ─────────────────────────────────────────────────────────────
+
+    async def run_slash_command(self, command: str) -> None:
+        """Execute a composer slash command (PRD 15.3)."""
+        name = command.lstrip("/").split(" ")[0]
+        if name == "help":
+            self._notify(
+                "info",
+                "f2 home · f3 sessions · f4 agents · f5 tasks · f6 workspace ·"
+                " f7 approvals · f8 activity · f9 settings · ctrl+p commands",
+            )
+            return
+        if name == "theme":
+            self.action_toggle_theme()
+            return
+        mapping = {
+            "session": "sessions",
+            "sessions": "sessions",
+            "agent": "agents",
+            "agents": "agents",
+            "task": "tasks",
+            "tasks": "tasks",
+            "workspace": "workspace",
+            "approvals": "approvals",
+            "activity": "activity",
+            "settings": "settings",
+            "home": "home",
+        }
+        page = mapping.get(name)
+        if page:
+            await self.navigator.navigate(page)
+        else:
+            self._notify("warning", f"unknown command {command}")
+
+    def action_palette(self) -> None:
+        self.push_screen(CommandPalette(self))
+
+    def action_goto(self, page: str) -> None:
+        self.run_worker(self.navigator.navigate(page), exclusive=False)
+
+    def action_toggle_theme(self) -> None:
+        """Switch between the dark and the light built-in themes (f10)."""
+        name = "light" if not current_theme().light else "dark"
+        try:
+            theme = load_theme(name)
+        except Exception:
+            return
+        use_theme(theme)
+        self._notify("info", f"theme: {name}")
+
+    # ── lifecycle ────────────────────────────────────────────────────────────
+
+    async def on_unmount(self) -> None:
+        """Closing the TUI never stops the runtime (PRD section 3.4)."""
+        if self._spin_timer is not None:
+            self._spin_timer.stop()
+            self._spin_timer = None
+        try:
+            self._unsubscribe_theme()
+        except Exception:
+            pass
+        if self.runtime is not None:
+            await self.runtime.close()
+        self.runtime = None
+
+
+def run_tui(socket_path: str, default_page: str = "home") -> int:
+    """Blocking entry point for the TUI (used by ``agt attach`` and default ``agt``)."""
+    app = AgtApp(socket_path, default_page=default_page)
+    app.run()
+    return 0

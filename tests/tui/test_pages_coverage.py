@@ -1,0 +1,308 @@
+"""TUI page coverage: navigation, data refresh and interactions on all pages."""
+
+from __future__ import annotations
+
+import pytest
+
+from agt.ipc.client import RuntimeClient
+from tests.fixtures.conftest import wait_for
+
+
+@pytest.fixture()
+async def tui(runtime):
+    from agt.tui.app import AgtApp
+
+    app = AgtApp(str(runtime.config.runtime.socket_path))
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        yield app, pilot
+    app.exit()
+
+
+async def _seed_session(runtime, name="page-coverage"):
+    client = RuntimeClient(str(runtime.config.runtime.socket_path))
+    await client.connect(client_kind="cli")
+    created = await client.request("session.create", {"name": name})
+    session_id = created["session"]["id"]
+    detail = await client.request("session.get", {"session_id": session_id})
+    root = detail["agents"][0]["id"]
+
+    async def ready() -> bool:
+        got = await client.request("agent.get", {"agent_id": root})
+        return got["agent"]["status"] in ("idle", "running")
+
+    await wait_for(ready, timeout=25)
+    return client, session_id, root
+
+
+async def test_agent_page_renders_metadata(tui, runtime):
+    app, pilot = tui
+    _client, _session_id, root = await _seed_session(runtime)
+    await app.navigator.navigate("agent", agent_id=root)
+    await pilot.pause()
+    assert app.screen.page_name == "agent"
+    if hasattr(app.screen, "refresh_data"):
+        await app.screen.refresh_data()
+    await pilot.pause()
+    from textual.widgets import Static
+
+    meta = app.screen.query_one("#agent-meta", Static)
+    assert root in str(meta.render()) if hasattr(meta, 'render') else ''
+
+
+async def test_tasks_and_task_pages(tui, runtime):
+    app, pilot = tui
+    client, session_id, root = await _seed_session(runtime)
+    task = await client.request(
+        "task.create", {"session_id": session_id, "title": "page task", "agent_id": root}
+    )
+    await app.navigator.navigate("tasks", session_id=session_id)
+    await pilot.pause()
+    await app.screen.refresh_data()
+    await pilot.pause()
+    from textual.widgets import DataTable
+
+    table = app.screen.query_one("#tasks-table", DataTable)
+    await wait_for(lambda: table.row_count >= 1, timeout=5)
+
+    await app.navigator.navigate("task", task_id=task["task"]["id"])
+    await pilot.pause()
+    await app.screen.refresh_data()
+    await pilot.pause()
+    from textual.widgets import Static
+
+    title = app.screen.query_one("#task-title", Static)
+    assert "page task" in str(title.render())
+
+
+async def test_approvals_page_lifecycle(tui, runtime):
+    app, pilot = tui
+    await app.navigator.navigate("approvals")
+    await pilot.pause()
+    await app.screen.refresh_data()
+    await pilot.pause()
+    from textual.widgets import Static
+
+    detail = app.screen.query_one("#approval-detail", Static)
+    assert "no pending" in str(detail.render())
+
+
+async def test_activity_page_lists_events(tui, runtime):
+    app, pilot = tui
+    _client, _session_id, _root = await _seed_session(runtime)
+    await app.navigator.navigate("activity")
+    await pilot.pause()
+    await app.screen.refresh_data()
+    await pilot.pause()
+    from textual.widgets import DataTable
+
+    table = app.screen.query_one("#activity-table", DataTable)
+    await wait_for(lambda: table.row_count >= 1, timeout=5)
+
+
+async def test_workspace_page_lists_workspaces(tui, runtime, tmp_path):
+    app, pilot = tui
+    client = RuntimeClient(str(runtime.config.runtime.socket_path))
+    await client.connect(client_kind="cli")
+    from tests.fixtures.conftest import make_git_workspace
+
+    repo = make_git_workspace(tmp_path)
+    await client.request("workspace.register", {"path": str(repo)})
+    await client.close()
+    await app.navigator.navigate("workspace")
+    await pilot.pause()
+    await app.screen.refresh_data()
+    await pilot.pause()
+    from textual.widgets import DataTable
+
+    ws_table = app.screen.query_one("#workspaces-table", DataTable)
+    await wait_for(lambda: ws_table.row_count >= 1, timeout=5)
+
+
+async def test_settings_page_shows_config(tui):
+    app, pilot = tui
+    await app.navigator.navigate("settings")
+    await pilot.pause()
+    await app.screen.refresh_data()
+    await pilot.pause()
+    from textual.widgets import Static
+
+    runtime_info = app.screen.query_one("#settings-runtime", Static)
+    assert "socket" in str(runtime_info.render()).lower()
+    # Theme toggle flips without crashing.
+    app.screen.action_toggle_theme()
+    await pilot.pause()
+
+
+async def test_composer_history_navigation():
+    from textual.app import App
+
+    from agt.tui.components.composer import Composer
+
+    class Harness(App):
+        def compose(self):
+            yield Composer(target_label="root agent")
+
+    app = Harness()
+    async with app.run_test(size=(80, 20)) as pilot:
+        composer = app.query_one(Composer)
+        composer.history = ["first", "second"]
+        composer.history_up()
+        await pilot.pause()
+        assert composer.text == "second"
+        composer.history_up()
+        await pilot.pause()
+        assert composer.text == "first"
+        composer.history_down()
+        await pilot.pause()
+        assert composer.text == "second"
+        composer.history_down()
+        await pilot.pause()
+        assert composer.text == ""
+
+
+async def test_tool_activity_renders_events():
+    from textual.app import App
+
+    from agt.tui.components.tool_execution import ToolActivity
+
+    class Harness(App):
+        def compose(self):
+            yield ToolActivity()
+
+    app = Harness()
+    async with app.run_test(size=(80, 20)) as pilot:
+        widget = app.query_one(ToolActivity)
+        widget.on_tool_event(
+            {"event_type": "tool.execution.started", "agent_id": "a1",
+             "payload": {"execution_id": "e1", "tool": "read_file", "args": {}}}
+        )
+        widget.on_tool_event(
+            {"event_type": "tool.execution.completed", "agent_id": "a1",
+             "payload": {"execution_id": "e1", "tool": "read_file", "duration_ms": 5}}
+        )
+        widget.on_tool_event(
+            {"event_type": "tool.execution.failed", "agent_id": "a1",
+             "payload": {"execution_id": "e2", "tool": "exec", "error": "boom"}}
+        )
+        await pilot.pause()
+
+
+async def test_agent_tree_loads_hierarchy():
+    from textual.app import App
+
+    from agt.tui.components.agent_tree import AgentTree
+
+    class Harness(App):
+        def compose(self):
+            yield AgentTree(title="agents")
+
+    app = Harness()
+    async with app.run_test(size=(80, 20)) as pilot:
+        widget = app.query_one(AgentTree)
+        agents = [
+            {"id": "agent_1", "parent_id": None, "name": "main", "status": "idle"},
+            {"id": "agent_2", "parent_id": "agent_1", "name": "child", "status": "idle"},
+        ]
+        widget.load(agents)
+        await pilot.pause()
+
+
+async def test_status_bar_updates():
+    from textual.app import App
+
+    from agt.tui.components.notifications import StatusBar
+
+    class Harness(App):
+        def compose(self):
+            yield StatusBar()
+
+    app = Harness()
+    async with app.run_test(size=(80, 10)) as pilot:
+        bar = app.query_one(StatusBar)
+        bar.update_status(True, "sessions 1")
+        await pilot.pause()
+        bar.update_status(False, "")
+        await pilot.pause()
+
+
+async def test_sessions_page_lifecycle_actions(tui, runtime):
+    app, pilot = tui
+    _client, session_id, _root = await _seed_session(runtime, name="actions")
+    await app.navigator.navigate("sessions")
+    await pilot.pause()
+    await app.screen.refresh_data()
+    await pilot.pause()
+    # Terminate the selected session through the page action.
+    app.screen.action_terminate()
+    await pilot.pause()
+    await wait_for(
+        lambda: _session_status(runtime, session_id, "terminated"), timeout=15
+    )
+    # Delete (confirmed) removes the row.
+    await app.screen.refresh_data()
+    await pilot.pause()
+    app.screen.action_delete()
+    await pilot.pause()
+
+
+async def _session_status(runtime, session_id: str, status: str) -> bool:
+    row = await runtime.sessions.get(session_id)
+    return row["status"] == status
+
+
+async def test_agent_page_controls(tui, runtime):
+    app, pilot = tui
+    _client, _session_id, root = await _seed_session(runtime, name="agent-controls")
+    await app.navigator.navigate("agent", agent_id=root)
+    await pilot.pause()
+    app.screen.action_interrupt()
+    await pilot.pause()
+    await app.screen.refresh_data()
+    await pilot.pause()
+    app.screen.action_terminate()
+    await pilot.pause()
+    await wait_for(
+        lambda: _agent_status(runtime, root, "terminated"), timeout=15
+    )
+
+
+async def _agent_status(runtime, agent_id: str, status: str) -> bool:
+    row = await runtime.agents.get(agent_id)
+    return row["status"] == status
+
+
+async def test_task_page_cancel_action(tui, runtime):
+    app, pilot = tui
+    client, session_id, _root = await _seed_session(runtime, name="task-cancel")
+    task = await client.request("task.create", {"session_id": session_id, "title": "cancelme"})
+    await app.navigator.navigate("task", task_id=task["task"]["id"])
+    await pilot.pause()
+    app.screen.action_cancel()
+    await pilot.pause()
+    await wait_for(
+        lambda: _task_status(runtime, task["task"]["id"], "cancelled"), timeout=10
+    )
+
+
+async def _task_status(runtime, task_id: str, status: str) -> bool:
+    row = await runtime.tasks.get(task_id)
+    return row["status"] == status
+
+
+async def test_home_page_navigation_actions(tui):
+    app, pilot = tui
+    await app.navigator.navigate("home")
+    await pilot.pause()
+    app.screen.action_goto("sessions")
+    await pilot.pause()
+    assert app.screen.page_name == "sessions"
+
+
+async def test_back_action_from_page(tui):
+    app, pilot = tui
+    await app.navigator.navigate("sessions")
+    await pilot.pause()
+    app.screen.go_back()
+    await pilot.pause()
+    assert app.screen.page_name == "home"

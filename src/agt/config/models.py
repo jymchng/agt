@@ -1,0 +1,171 @@
+"""Pydantic configuration models mirroring the documented config.toml schema."""
+
+from __future__ import annotations
+
+import sys
+from enum import StrEnum
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class RestartPolicy(StrEnum):
+    NEVER = "never"
+    ON_FAILURE = "on_failure"
+    ALWAYS = "always"
+    ON_DISCONNECT = "on_disconnect"
+
+
+class ToolVerbosity(StrEnum):
+    COMPACT = "compact"
+    VERBOSE = "verbose"
+
+
+class RuntimeSection(BaseModel):
+    model_config = ConfigDict(validate_assignment=True)
+
+    socket_path: Path = Path("~/.local/share/agt/agt.sock")
+    database_path: Path = Path("~/.local/share/agt/agt.db")
+    log_file: Path | None = Path("~/.local/share/agt/agt.log")
+    log_level: str = "INFO"
+    heartbeat_interval: float = Field(default=10.0, gt=0, le=3600)
+    heartbeat_timeout: float = Field(default=45.0, gt=0)
+    reconnect: bool = True
+    shutdown_grace_seconds: float = Field(default=10.0, gt=0, le=300)
+    attach_timeout: float = Field(default=15.0, gt=0)
+
+    @field_validator("log_level")
+    @classmethod
+    def _valid_level(cls, value: str) -> str:
+        upper = value.upper()
+        if upper not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
+            raise ValueError(f"log_level must be one of DEBUG/INFO/WARNING/ERROR/CRITICAL, got {value!r}")
+        return upper
+
+
+class BrokerSection(BaseModel):
+    model_config = ConfigDict(validate_assignment=True)
+
+    max_message_size: int = Field(default=1_048_576, ge=1024, le=64 * 1024 * 1024)
+    default_visibility_timeout: float = Field(default=30.0, gt=0, le=3600)
+    max_retries: int = Field(default=5, ge=0, le=100)
+    default_queue_capacity: int = Field(default=1000, ge=1, le=1_000_000)
+    outbound_buffer: int = Field(default=512, ge=16, le=100_000)
+    event_buffer: int = Field(default=2048, ge=16, le=1_000_000)
+    sweep_interval: float = Field(default=1.0, gt=0, le=60)
+
+
+class AgentsSection(BaseModel):
+    model_config = ConfigDict(validate_assignment=True, arbitrary_types_allowed=True)
+
+    max_concurrent_agents: int = Field(default=20, ge=1, le=10_000)
+    max_hierarchy_depth: int = Field(default=10, ge=1, le=1000)
+    default_restart_policy: RestartPolicy = RestartPolicy.ON_FAILURE
+    #: Fallback only; the effective model comes from ``[model] name``.
+    default_model: str = "agt-reference"
+    restart_max_attempts: int = Field(default=5, ge=0, le=100)
+    restart_backoff_base: float = Field(default=0.5, gt=0, le=60)
+    restart_backoff_max: float = Field(default=30.0, gt=0, le=3600)
+    heartbeat_interval: float = Field(default=5.0, gt=0, le=600)
+    heartbeat_timeout: float = Field(default=45.0, gt=0, le=3600)
+    spawn_timeout: float = Field(default=20.0, gt=0, le=600)
+    default_agent_command: list[str] = Field(
+        default_factory=lambda: [sys.executable, "-m", "agt.examples.echo_agent"]
+    )
+
+
+class WorkspacesSection(BaseModel):
+    model_config = ConfigDict(validate_assignment=True)
+
+    default_isolated_worktrees: bool = True
+    cleanup_completed_worktrees: bool = False
+    git_timeout: float = Field(default=30.0, gt=0, le=600)
+
+
+class ModelSection(BaseModel):
+    """The language model every agent talks to.
+
+    ``base_url`` points at an OpenAI-compatible endpoint; agents receive it as
+    ``AGT_MODEL_BASE_URL`` alongside ``AGT_MODEL`` so switching providers is a
+    configuration change, never a code change. ``api_key`` is optional because
+    a local gateway (the default) usually needs none.
+    """
+
+    model_config = ConfigDict(validate_assignment=True)
+
+    base_url: str = "http://localhost:4000"
+    name: str = "gpt-6-luna"
+    api_key: str | None = None
+    #: Request timeout in seconds for a single model call.
+    timeout: float = Field(default=120.0, gt=0, le=3600)
+    #: Sampling temperature forwarded to the endpoint.
+    temperature: float = Field(default=0.0, ge=0.0, le=2.0)
+
+    @field_validator("base_url")
+    @classmethod
+    def _valid_base_url(cls, value: str) -> str:
+        url = value.strip().rstrip("/")
+        if not url.startswith(("http://", "https://")):
+            raise ValueError(f"base_url must start with http:// or https://, got {value!r}")
+        return url
+
+    @field_validator("name")
+    @classmethod
+    def _valid_name(cls, value: str) -> str:
+        name = value.strip()
+        if not name:
+            raise ValueError("model name must not be empty")
+        return name
+
+
+class UiSection(BaseModel):
+    model_config = ConfigDict(validate_assignment=True)
+
+    theme: str = "dark"
+    default_page: str = "home"
+    show_timestamps: bool = True
+    timestamp_format: str = "%H:%M:%S"
+    tool_output_verbosity: ToolVerbosity = ToolVerbosity.COMPACT
+    activity_verbosity: ToolVerbosity = ToolVerbosity.COMPACT
+
+
+class NotificationsSection(BaseModel):
+    model_config = ConfigDict(validate_assignment=True)
+
+    agent_completed: bool = True
+    agent_failed: bool = True
+    permission_requested: bool = True
+
+
+class AgtConfig(BaseModel):
+    """Fully-validated agt configuration.
+
+    Path fields are resolved (``~``/env expansion plus XDG defaults) in a
+    model validator so *every* construction path — TOML loading, programmatic
+    use, tests — yields concrete absolute paths.
+    """
+
+    model_config = ConfigDict(validate_assignment=True)
+
+    runtime: RuntimeSection = Field(default_factory=RuntimeSection)
+    broker: BrokerSection = Field(default_factory=BrokerSection)
+    agents: AgentsSection = Field(default_factory=AgentsSection)
+    model: ModelSection = Field(default_factory=ModelSection)
+    workspaces: WorkspacesSection = Field(default_factory=WorkspacesSection)
+    ui: UiSection = Field(default_factory=UiSection)
+    notifications: NotificationsSection = Field(default_factory=NotificationsSection)
+
+    def model_post_init(self, __context) -> None:
+        from agt.config.paths import data_dir, expand_path, runtime_dir
+
+        runtime = self.runtime
+        if str(runtime.socket_path) in {"~/.local/share/agt/agt.sock", str(Path("~/.local/share/agt/agt.sock"))}:
+            runtime.socket_path = runtime_dir() / "agt.sock"
+        else:
+            runtime.socket_path = expand_path(runtime.socket_path)
+        if str(runtime.database_path) in {"~/.local/share/agt/agt.db", str(Path("~/.local/share/agt/agt.db"))}:
+            runtime.database_path = data_dir() / "agt.db"
+        else:
+            runtime.database_path = expand_path(runtime.database_path)
+        if runtime.log_file is not None and str(runtime.log_file).startswith("~"):
+            runtime.log_file = expand_path(runtime.log_file)

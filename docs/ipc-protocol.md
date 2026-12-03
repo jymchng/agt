@@ -1,0 +1,109 @@
+# agt IPC Protocol (v1)
+
+Transport: Unix domain socket (`~/.local/share/agt/agt.sock` or
+`$XDG_RUNTIME_DIR/agt/agt.sock`), mode `0600`. Framing: newline-delimited
+JSON (NDJSON). Maximum frame size is `broker.max_message_size` (default
+1 MiB) — larger frames produce an error frame and close the connection.
+
+## Envelope
+
+Every frame uses the same envelope (PRD 6.2):
+
+```json
+{
+  "protocol_version": 1,
+  "message_id": "msg_01H...",
+  "correlation_id": "corr_01H...",
+  "type": "agent.message",
+  "source": {"agent_id": "agent_01H...", "process_instance_id": "proc_01H...", "client_kind": "agent"},
+  "target": {"agent_id": "agent_02H...", "queue": "jobs", "topic": "agent.progress"},
+  "session_id": "session_01H...",
+  "timestamp": "2026-12-03T10:00:00.000Z",
+  "payload": {"content": "Implement the authentication middleware."}
+}
+```
+
+Rules:
+
+- `protocol_version` must be `1`; anything else is rejected.
+- Requests carry a `correlation_id`; the response echoes it.
+- Responses use `type: "response"`; failures use `type: "error"` with
+  `payload.code` / `payload.message` / optional `payload.details`.
+- Server-initiated pushes: `event`, `broker.deliver`, `broker.message`,
+  `pong`.
+
+## Handshake
+
+```json
+→ {"type": "runtime.hello", "payload": {"client_kind": "tui|cli|agent",
+   "agent_id": "...", "process_instance_id": "...", "capabilities": {}}}
+← {"type": "response", "payload": {"runtime_id": "rt_...", "version": "0.1.0",
+   "protocol_version": 1, "client_kind": "...", "context": {...}}}
+```
+
+Agents must supply `agent_id` and `process_instance_id`. The runtime
+validates the registration against supervisor records **and** the kernel
+peer credentials (`SO_PEERCRED`), preventing identity impersonation. The
+agent's connection is then bound to that identity: frames claiming another
+`source.agent_id` are rejected (`AGENT_ID_MISMATCH`), and only the bound
+connection may call `agent.complete` / `agent.fail` / `agent.progress` /
+`agent.heartbeat` for its own agent id.
+
+The agent `context` payload contains: `agent_id`, `session_id`, `parent_id`,
+`name`, `role`, `model`, `workspace_path`, `worktree_path`, `prompt`,
+`inbox_queue`. Agents are automatically subscribed to their durable inbox
+queue at hello.
+
+## Request catalogue
+
+| Type | Payload | Result |
+| --- | --- | --- |
+| `runtime.status` | — | runtime counters and paths |
+| `runtime.shutdown` | — | graceful shutdown (agents may checkpoint) |
+| `events.subscribe` | `{patterns: ["agent.*"]}` | event stream push begins |
+| `events.history` | filters + `after_seq`, `limit`, `page` | persisted events |
+| `session.create` | `{name, prompt?, workspace_path?, model?}` | session |
+| `session.list` / `get` / `rename` / `archive` / `resume` / `suspend` / `terminate` / `delete` | ids + flags | sessions |
+| `session.messages` | `{session_id, agent_id?, limit?}` | conversation |
+| `agent.spawn` | `{session_id? , parent_id?, name, role?, model?}` | agent |
+| `agent.list` / `get` | filters | agents (+process, children, context) |
+| `agent.message` | `{target_agent_id, content}` | delivered to durable inbox |
+| `agent.interrupt` / `resume` / `terminate` | `{agent_id}` | control |
+| `agent.complete` / `fail` / `progress` / `heartbeat` | agent-bound | lifecycle |
+| `agent.output` | `{agent_id, limit?}` | captured process output tail |
+| `task.create` / `list` / `get` / `assign` / `progress` / `complete` / `fail` / `cancel` | task fields | tasks |
+| `tool.execute` | `{tool, args}` (agents only) | structured tool result |
+| `permission.pending` / `respond` | `{request_id, approve}` | approvals |
+| `workspace.register` / `list` / `worktrees` / `status` / `diff` / `log` / `commit` / `merge` / `cleanup` | paths | workspace ops |
+| `broker.publish` | `{queue? , topic?, payload, durable?, ...}` | publish result |
+| `broker.create_queue` | `{queue, durable?, capacity?...}` | queue |
+| `broker.subscribe_queue` / `unsubscribe_queue` | `{queue, consumer_tag?}` | consumer |
+| `broker.subscribe_topic` / `unsubscribe_topic` | `{pattern}` / `{subscription_id}` | subscription |
+| `broker.ack` / `nack` / `reject` | `{delivery_id, ...}` | delivery state |
+| `broker.status` / `queues` / `inspect` / `drain` | — | broker introspection |
+| `config.get` | — | effective configuration |
+| `ping` | — | `{server_time}` |
+
+## Error codes
+
+`UNAUTHORIZED`, `INVALID_MESSAGE`, `AGENT_ID_MISMATCH`, `FORBIDDEN`,
+`NOT_FOUND`, `INVALID_STATE`, `LIMIT_EXCEEDED`, `BROKER`,
+`BROKER_QUEUE_FULL`, `PERMISSION_DENIED`, `WORKSPACE`, `TIMEOUT`,
+`INTERNAL`. Clients map them onto typed exceptions (see
+`agt.exceptions` for the canonical set).
+
+## Event stream
+
+`events.subscribe` registers per-connection patterns (fnmatch-style,
+`*` and `prefix.*`). Matching runtime events are pushed as `event` frames
+carrying the persisted envelope (`event_id`, `event_type`, `seq`,
+`session_id`, `agent_id`, `timestamp`, `payload`). Event delivery uses the
+drop-oldest event buffer: a slow TUI never blocks the runtime nor other
+clients.
+
+## Heartbeats
+
+Agents send `agent.heartbeat` every `agents.heartbeat_interval` seconds;
+the supervisor treats `agents.heartbeat_timeout` silence as a disconnect
+and applies the restart policy. TUI/CLI connections may `ping` anytime.
+Unauthenticated connections are closed after 30 s.

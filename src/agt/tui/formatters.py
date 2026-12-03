@@ -1,0 +1,135 @@
+"""Presentation-only formatters shared by the TUI status surfaces."""
+
+from __future__ import annotations
+
+import re
+
+__all__ = [
+    "METER_CELLS",
+    "compact_duration",
+    "compact_token_count",
+    "context_band",
+    "context_percent",
+    "cost_text",
+    "meter_cells",
+    "middle_truncate",
+    "short_model",
+    "wrap_display_text",
+]
+
+_TOKEN_UNITS = ("k", "M", "B", "T", "P", "E", "Z", "Y", "R", "Q")
+
+
+def compact_token_count(count: int) -> str:
+    """Return a rounded display value without changing the canonical count."""
+    count = max(0, count)
+    if count < 1_000:
+        return str(count)
+    divisor = 1_000
+    unit_index = 0
+    while True:
+        tenths = (count * 10 + divisor // 2) // divisor
+        if tenths < 10_000 or unit_index == len(_TOKEN_UNITS) - 1:
+            whole, decimal = divmod(tenths, 10)
+            number = f"{whole}.{decimal}"
+            if unit_index > 0 and decimal == 0:
+                number = str(whole)
+            return f"{number}{_TOKEN_UNITS[unit_index]}"
+        divisor *= 1_000
+        unit_index += 1
+
+
+def compact_duration(seconds: float) -> str:
+    """Format elapsed seconds with concise, non-redundant time units."""
+    remaining = max(0, int(seconds))
+    hours, remaining = divmod(remaining, 3_600)
+    minutes, seconds_part = divmod(remaining, 60)
+    units: list[str] = []
+    if hours:
+        units.append(f"{hours}h")
+    if minutes:
+        units.append(f"{minutes}m")
+    if seconds_part or not units:
+        units.append(f"{seconds_part}s")
+    return " ".join(units)
+
+
+def wrap_display_text(value: str, width: int) -> list[str]:
+    """Wrap plain display text by terminal cells without discarding content."""
+    from rich.console import Console
+    from rich.text import Text
+
+    columns = max(1, width)
+    console = Console(width=columns, color_system=None, force_terminal=False)
+    return [line.plain for line in Text(value).wrap(console, width=columns, overflow="fold")]
+
+
+_DATE_SUFFIX = re.compile(r"-\d{8}$")
+_VERSION_SUFFIX = re.compile(r"-(\d+)-(\d+)$")
+
+
+def short_model(label: str, default_provider: str = "anthropic") -> str:
+    """The status line's model name: ``anthropic/claude-opus-4-8`` → ``opus-4.8``.
+
+    The vendor prefix ``claude-`` and a date suffix go, and a trailing
+    ``-4-8`` version reads ``-4.8``. The provider is kept unless it is the
+    default one: ``openai/gpt-4o`` stays ``openai/gpt-4o``.
+    """
+    provider, separator, name = label.partition("/")
+    if not separator:
+        provider, name = "", label
+    name = _DATE_SUFFIX.sub("", name.rsplit("/", 1)[-1])
+    name = name.removeprefix("claude-")
+    name = _VERSION_SUFFIX.sub(r"-\1.\2", name)
+    return name if provider in ("", default_provider) else f"{provider}/{name}"
+
+
+def middle_truncate(text: str, room: int) -> str:
+    """*text* cut to *room* cells, keeping its start and its last path segment."""
+    from rich.cells import cell_len
+
+    from agt.tui.theme import glyphs
+
+    ellipsis = glyphs().ellipsis
+    if cell_len(text) <= room:
+        return text
+    room = max(room, cell_len(ellipsis) + 1)
+    head, separator, tail = text.rpartition("/")
+    last = f"{separator}{tail}" if separator else text
+    if cell_len(last) + cell_len(ellipsis) >= room:
+        return ellipsis + last[-(room - cell_len(ellipsis)) :]
+    keep = room - cell_len(last) - cell_len(ellipsis)
+    return head[:keep] + ellipsis + last if head else last[:room]
+
+
+def context_percent(tokens: int, window: int) -> int | None:
+    """How full the context window is, in whole percent; ``None`` if unknown."""
+    if tokens <= 0 or window <= 0:
+        return None
+    return max(0, round(tokens * 100 / window))
+
+
+def context_band(percent: int) -> str:
+    """The theme token for a context fill: ``success`` < 60 ≤ ``warning`` < 85 ≤ ``danger``."""
+    if percent < 60:
+        return "success"
+    if percent < 85:
+        return "warning"
+    return "danger"
+
+
+#: Cells in the context meter's bar.
+METER_CELLS = 5
+
+
+def meter_cells(percent: int) -> int:
+    """Filled cells of the context bar (any use fills at least one)."""
+    filled = min(METER_CELLS, round(percent * METER_CELLS / 100))
+    return max(1, filled) if percent > 0 else 0
+
+
+def cost_text(cost: float, status: str) -> str:
+    """``$0.42`` (``~$0.42`` when estimated), or ``""`` when no cost was reported."""
+    if status not in {"authoritative", "estimated"}:
+        return ""
+    return f"{'~' if status == 'estimated' else ''}${cost:.2f}"

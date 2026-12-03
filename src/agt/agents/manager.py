@@ -1,0 +1,147 @@
+"""Agent lifecycle management with validated state transitions."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Awaitable, Callable
+
+from agt.agents.models import (
+    ACTIVE_STATUSES,
+    Agent,
+    AgentStatus,
+    new_agent_id,
+    validate_transition,
+)
+from agt.events.models import (
+    AGENT_COMPLETED,
+    AGENT_FAILED,
+    AGENT_INTERRUPTED,
+    AGENT_PROGRESS,
+    AGENT_STARTED,
+    AGENT_TERMINATED,
+)
+from agt.exceptions import NotFoundError
+from agt.persistence.repositories.agents import AgentRepository
+
+logger = logging.getLogger(__name__)
+
+Emitter = Callable[..., Awaitable[None]]
+
+STATUS_EVENT_MAP = {
+    AgentStatus.STARTING: AGENT_STARTED,
+    AgentStatus.COMPLETED: AGENT_COMPLETED,
+    AgentStatus.FAILED: AGENT_FAILED,
+    AgentStatus.INTERRUPTED: AGENT_INTERRUPTED,
+    AgentStatus.TERMINATED: AGENT_TERMINATED,
+}
+
+
+class AgentManager:
+    """Owns agent records and their lifecycle transitions."""
+
+    def __init__(self, repo: AgentRepository, emitter: Emitter) -> None:
+        self.repo = repo
+        self.emitter = emitter
+
+    async def create(
+        self,
+        *,
+        session_id: str,
+        name: str,
+        role: str | None = None,
+        parent_id: str | None = None,
+        model: str | None = None,
+        workspace_path: str | None = None,
+        worktree_id: str | None = None,
+    ) -> dict:
+        agent = Agent(
+            agent_id=new_agent_id(),
+            session_id=session_id,
+            name=name,
+            role=role,
+            parent_id=parent_id,
+            model=model,
+            workspace_path=workspace_path,
+            worktree_id=worktree_id,
+        )
+        await self.repo.insert(
+            agent_id=agent.id,
+            session_id=session_id,
+            parent_id=parent_id,
+            name=name,
+            role=role,
+            status=agent.status.value,
+            model=model,
+            workspace_path=workspace_path,
+            worktree_id=worktree_id,
+        )
+        logger.info("agent %s (%s) created in session %s", agent.id, name, session_id)
+        return (await self.repo.get(agent.id))  # type: ignore[return-value]
+
+    async def get(self, agent_id: str) -> dict:
+        row = await self.repo.get(agent_id)
+        if row is None:
+            raise NotFoundError(f"agent {agent_id!r} not found")
+        return row
+
+    async def get_model(self, agent_id: str) -> Agent:
+        return Agent.from_row(await self.get(agent_id))
+
+    async def list(self, session_id: str | None = None, statuses: list[str] | None = None) -> list[dict]:
+        if session_id:
+            rows = await self.repo.list_by_session(session_id)
+            if statuses:
+                rows = [row for row in rows if row["status"] in statuses]
+            return rows
+        return await self.repo.list_all(statuses)
+
+    async def transition(
+        self,
+        agent_id: str,
+        new_status: AgentStatus | str,
+        *,
+        reason: str | None = None,
+        validate_current: str | None = None,
+    ) -> dict:
+        row = await self.get(agent_id)
+        current = row["status"]
+        if validate_current and current != validate_current:
+            raise NotFoundError(
+                f"agent {agent_id!r} is in state {current!r}, expected {validate_current!r}"
+            )
+        validate_transition(current, new_status)
+        status_value = AgentStatus(new_status).value
+        await self.repo.update_fields(agent_id, status=status_value)
+        event_type = STATUS_EVENT_MAP.get(AgentStatus(status_value), "agent.updated")
+        await self.emitter(
+            event_type,
+            session_id=row["session_id"],
+            agent_id=agent_id,
+            from_status=current,
+            to_status=status_value,
+            reason=reason,
+        )
+        logger.info("agent %s transitioned %s -> %s", agent_id, current, status_value)
+        return await self.get(agent_id)
+
+    async def report_progress(
+        self, agent_id: str, message: str, *, progress: float | None = None
+    ) -> None:
+        row = await self.get(agent_id)
+        await self.emitter(
+            AGENT_PROGRESS,
+            session_id=row["session_id"],
+            agent_id=agent_id,
+            message=message,
+            progress=progress,
+        )
+
+    async def count_active_global(self) -> int:
+        return await self.repo.count_active_global()
+
+    async def count_active_in_session(self, session_id: str) -> int:
+        return await self.repo.count_active_in_session(session_id)
+
+    @staticmethod
+    def is_active_status(status: str) -> bool:
+        return AgentStatus(status) in ACTIVE_STATUSES

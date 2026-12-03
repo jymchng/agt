@@ -1,0 +1,52 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+The format follows [Keep a Changelog](https://keepachangelog.com/) and the
+project adheres to [Semantic Versioning](https://semver.org/).
+
+## [0.1.0] - 2026-12-03
+
+### Added
+
+- Runtime daemon (`agt daemon`) with durable SQLite persistence, migrations,
+  and recovery of sessions, agents, tasks and durable broker messages after
+  restart (Phases 1, 4, 10).
+- Unix Domain Socket IPC with versioned NDJSON protocol, peer-credential
+  authentication, agent registration validation, heartbeats, bounded
+  outbound buffering and slow-client protection (Phase 2).
+- MPMC message broker: named/durable/ephemeral queues, competing consumers,
+  publish/subscribe topics, broadcast, point-to-point, request/response,
+  ACK/NACK/REJECT, visibility timeouts, retries, dead-letter queues,
+  backpressure, duplicate detection (Phase 2).
+- Process supervision: async spawning, incremental output capture with
+  bounded buffers, registration-based readiness, heartbeats, restart
+  policies (never / on_failure / always / on_disconnect) with exponential
+  backoff and restart history (Phase 3).
+- Session, agent, hierarchy and task domain managers with validated state
+  machines; recursive subagent spawning with configurable depth and
+  concurrency limits (Phases 4, 5).
+- Permission manager with allow/deny/ask policies per operation category,
+  persisted requests and approvals through the runtime API (Phase 4).
+- Workspace management: workspace registration, per-agent Git worktree
+  isolation, central ownership tracking, status/diff/log inspection,
+  commit and merge with conflict reporting (Phase 7).
+- Structured tool execution (`exec`, `read_file`, `list_files`,
+  `write_file`, `delete_file`) with permission gating and streamed tool
+  events; path-traversal protection (Phase 4/5).
+- Python Agent SDK (`agt.agents.sdk.AgentClient`) over the language-neutral
+  wire protocol, plus a deterministic reference agent
+  (`python -m agt.examples.echo_agent`) (Phase 6).
+- Multi-page Textual TUI: Home, Sessions, Session, Agents, Agent, Tasks,
+  Task, Workspace, Approvals, Activity and Settings pages, composer with
+  `@agent` addressing and slash commands, command palette, notifications
+  (Phases 8, 9).
+- CLI: `agt`, `agt attach`, `agt daemon`, `agt stop`, `agt status`,
+  `agt sessions ...`, `agt agents ...`, `agt broker ...`, `agt config`,
+  `agt version` (Phase 1).
+- Documentation set: architecture, IPC protocol, broker semantics, agent
+  SDK guide, persistence schema and keyboard shortcuts.
+- Test suite covering units, broker integration, process supervision,
+  runtime end-to-end flows and TUI navigation; CI workflow enforcing the
+  >90% coverage gate.
+
+[0.1.0]: https://github.com/agt/agt/releases/tag/v0.1.0

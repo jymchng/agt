@@ -1,0 +1,429 @@
+"""Agent orchestration: spawning, delegation, hierarchy limits and recovery."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import shlex
+from collections.abc import Awaitable, Callable
+
+from agt.agents.hierarchy import Hierarchy
+from agt.agents.manager import AgentManager
+from agt.agents.models import AgentStatus
+from agt.config.models import AgtConfig
+from agt.events.models import AGENT_MESSAGE, AGENT_SPAWNED
+from agt.exceptions import (
+    AuthorizationError,
+    LimitExceededError,
+    NotFoundError,
+    ProcessError,
+)
+from agt.persistence.repositories.agents import AgentRepository
+from agt.processes.models import ProcessSpec
+from agt.processes.supervisor import ProcessSupervisor
+
+logger = logging.getLogger(__name__)
+
+Emitter = Callable[..., Awaitable[None]]
+
+ROOT = 0
+
+
+def inbox_queue(agent_id: str) -> str:
+    """Durable inbox queue name for an agent."""
+    return f"agent:{agent_id}"
+
+
+class AgentOrchestrator:
+    """Coordinates autonomous execution: root agents, subagents, messaging, recovery."""
+
+    def __init__(
+        self,
+        config: AgtConfig,
+        supervisor: ProcessSupervisor,
+        agent_manager: AgentManager,
+        hierarchy: Hierarchy,
+        agents_repo: AgentRepository,
+        emitter: Emitter,
+        *,
+        broker=None,          # agt.broker.Broker (injected)
+        workspaces=None,      # agt.workspaces.manager.WorkspaceManager (injected)
+        conversations=None,   # ConversationRepository (injected)
+        tasks=None,           # TaskManager (injected)
+        sessions=None,        # SessionManager (injected)
+        socket_path: str | None = None,
+    ) -> None:
+        self.config = config
+        self.settings = config.agents
+        self.model_settings = config.model
+        self.supervisor = supervisor
+        self.agents = agent_manager
+        self.hierarchy = hierarchy
+        self.agents_repo = agents_repo
+        self.emitter = emitter
+        self.broker = broker
+        self.workspaces = workspaces
+        self.conversations = conversations
+        self.tasks = tasks
+        self.sessions = sessions
+        self.socket_path = socket_path
+
+    # ------------------------------------------------------------ spawning
+    @property
+    def default_model(self) -> str:
+        """The model a new root agent uses: the ``[model]`` name, else the agents default."""
+        return self.model_settings.name or self.settings.default_model
+
+    async def spawn_root(self, session_row: dict, *, model: str | None = None) -> dict:
+        agent = await self.agents.create(
+            session_id=session_row["id"],
+            name="main",
+            role="root",
+            model=model or self.default_model,
+            workspace_path=None,
+        )
+        await self._start_agent_process(agent)
+        await self.emitter(
+            AGENT_SPAWNED,
+            session_id=agent["session_id"],
+            agent_id=agent["id"],
+            name=agent["name"],
+            role="root",
+            parent_id=None,
+        )
+        return agent
+
+    async def spawn_subagent(
+        self,
+        parent_id: str,
+        name: str,
+        *,
+        role: str | None = None,
+        model: str | None = None,
+    ) -> dict:
+        parent = await self.agents.get(parent_id)
+        await self.hierarchy.validate_spawn_depth(parent_id)
+        active = await self.agents.count_active_global()
+        if active >= self.settings.max_concurrent_agents:
+            raise LimitExceededError(
+                f"concurrent agent limit {self.settings.max_concurrent_agents} reached"
+            )
+        workspace_path = await self._workspace_path_for(parent)
+        agent = await self.agents.create(
+            session_id=parent["session_id"],
+            name=name,
+            role=role,
+            parent_id=parent_id,
+            model=model or parent.get("model") or self.default_model,
+            workspace_path=workspace_path,
+        )
+        await self._start_agent_process(agent)
+        await self.emitter(
+            AGENT_SPAWNED,
+            session_id=agent["session_id"],
+            agent_id=agent["id"],
+            name=name,
+            role=role,
+            parent_id=parent_id,
+        )
+        logger.info(
+            "subagent %s (%s) spawned by %s in session %s",
+            agent["id"],
+            name,
+            parent_id,
+            parent["session_id"],
+        )
+        return agent
+
+    async def _workspace_path_for(self, agent_row: dict) -> str | None:
+        if self.workspaces is None:
+            return None
+        session = self.sessions and await self.sessions.get(agent_row["session_id"])
+        workspace_id = session.get("workspace_id") if session else None
+        if not workspace_id:
+            return None
+        return await self.workspaces.workspace_path(workspace_id)
+
+    async def _start_agent_process(self, agent_row: dict) -> dict:
+        """Ensure the inbox queue exists and launch the supervised process."""
+        agent_id = agent_row["id"]
+        if self.broker is not None:
+            await self.broker.queues.ensure(inbox_queue(agent_id), durable=True)
+        worktree_path = None
+        if self.workspaces is not None:
+            worktree = await self.workspaces.ensure_agent_worktree(agent_row)
+            if worktree is not None:
+                worktree_path = worktree["path"]
+                await self.agents_repo.update_fields(agent_id, worktree_id=worktree["id"])
+        workspace_path = await self._workspace_path_for(agent_row)
+        await self.agents_repo.update_fields(agent_id, workspace_path=workspace_path)
+        agent_row["workspace_path"] = workspace_path
+        await self.agents.transition(agent_id, AgentStatus.STARTING)
+        spec = self._build_spec(agent_row, worktree_path)
+        instance = await self.supervisor.spawn(spec)
+        try:
+            await self.supervisor.wait_ready(agent_id, timeout=self.settings.spawn_timeout)
+        except ProcessError:
+            await self.agents.transition(agent_id, AgentStatus.FAILED, reason="registration timeout")
+            raise
+        await self.agents.transition(agent_id, AgentStatus.IDLE)
+        _ = instance
+        return agent_row
+
+    def _build_spec(self, agent_row: dict, worktree_path: str | None) -> ProcessSpec:
+        env = {
+            "AGT_SOCKET_PATH": self.socket_path or "",
+            "AGT_AGENT_ID": agent_row["id"],
+            "AGT_SESSION_ID": agent_row["session_id"],
+            "AGT_AGENT_NAME": agent_row["name"],
+            "AGT_PARENT_AGENT_ID": agent_row.get("parent_id") or "",
+            "AGT_MODEL": agent_row.get("model") or "",
+            "AGT_MODEL_BASE_URL": self.model_settings.base_url,
+            "AGT_MODEL_TIMEOUT": str(self.model_settings.timeout),
+            "AGT_MODEL_TEMPERATURE": str(self.model_settings.temperature),
+        }
+        if self.model_settings.api_key:
+            env["AGT_MODEL_API_KEY"] = self.model_settings.api_key
+        if worktree_path:
+            env["AGT_WORKTREE_PATH"] = worktree_path
+        if workspace_path := agent_row.get("workspace_path"):
+            env["AGT_WORKSPACE_PATH"] = str(workspace_path)
+        return ProcessSpec(
+            agent_id=agent_row["id"],
+            session_id=agent_row["session_id"],
+            argv=list(self.settings.default_agent_command),
+            cwd=worktree_path or (workspace_path or None),
+            env=env,
+            restart_policy=self.settings.default_restart_policy.value,
+        )
+
+    # ------------------------------------------------------------ messaging
+    async def send_to_agent(
+        self,
+        target_agent_id: str,
+        content: str,
+        *,
+        sender_agent_id: str | None = None,
+        kind: str = "user_message",
+    ) -> dict:
+        """Deliver a message to an agent's durable inbox through the broker."""
+        target = await self.agents.get(target_agent_id)
+        if sender_agent_id:
+            sender = await self.agents.get(sender_agent_id)
+            if sender["session_id"] != target["session_id"]:
+                raise AuthorizationError("cross-session agent messaging is not permitted")
+        if self.conversations is not None:
+            await self.conversations.append(
+                session_id=target["session_id"],
+                agent_id=target_agent_id,
+                role="agent" if sender_agent_id else "user",
+                content=content,
+            )
+        result = await self.broker.publish(
+            queue=inbox_queue(target_agent_id),
+            payload={
+                "kind": kind,
+                "content": content,
+                "sender_agent_id": sender_agent_id,
+                "session_id": target["session_id"],
+            },
+            durable=True,
+            sender_agent_id=sender_agent_id,
+        )
+        await self.emitter(
+            AGENT_MESSAGE,
+            session_id=target["session_id"],
+            agent_id=target_agent_id,
+            sender_agent_id=sender_agent_id,
+            kind=kind,
+            message_id=result["message_id"],
+        )
+        target_row = await self.agents.get(target_agent_id)
+        if target_row["status"] == AgentStatus.IDLE.value:
+            await self.agents.transition(target_agent_id, AgentStatus.RUNNING)
+        return result
+
+    async def deliver_prompt(self, root_agent_id: str, prompt: str) -> dict:
+        return await self.send_to_agent(root_agent_id, prompt, kind="prompt")
+
+    # ------------------------------------------------------------ lifecycle events
+    async def handle_agent_completed(self, agent_id: str, result: str | None) -> dict:
+        row = await self.agents.transition(
+            agent_id, AgentStatus.COMPLETED, reason="agent reported completion"
+        )
+        self.supervisor.mark_completed(agent_id)
+        if self.conversations is not None and result:
+            await self.conversations.append(
+                session_id=row["session_id"], agent_id=agent_id, role="assistant", content=result
+            )
+        if row.get("parent_id"):
+            await self.send_to_agent(
+                row["parent_id"],
+                result or "",
+                sender_agent_id=agent_id,
+                kind="child_result",
+            )
+        asyncio.get_running_loop().create_task(self._reap_later(agent_id))
+        await self._maybe_complete_session(row["session_id"])
+        return row
+
+    async def handle_agent_failed(self, agent_id: str, reason: str) -> dict:
+        row = await self.agents.transition(
+            agent_id, AgentStatus.FAILED, reason=reason or "agent reported failure"
+        )
+        if row.get("parent_id"):
+            await self.send_to_agent(
+                row["parent_id"],
+                f"agent {agent_id} failed: {reason}",
+                sender_agent_id=agent_id,
+                kind="child_failed",
+            )
+        await self._maybe_complete_session(row["session_id"])
+        return row
+
+    async def _reap_later(self, agent_id: str, grace: float = 5.0) -> None:
+        """Give the process a moment to exit on its own, then terminate it."""
+        await asyncio.sleep(grace)
+        instance = self.supervisor.get_by_agent(agent_id)
+        if instance is not None and instance.status.value in ("starting", "ready", "running"):
+            try:
+                await self.supervisor.terminate_agent(agent_id, grace=5.0)
+            except (NotFoundError, ProcessError):
+                pass
+
+    async def _maybe_complete_session(self, session_id: str) -> None:
+        if self.sessions is None:
+            return
+        session = await self.sessions.get(session_id)
+        if session["status"] != AgentStatus.IDLE.value and session["status"] != "active":
+            return
+        agents = await self.agents.list(session_id=session_id)
+        if any(self.agents.is_active_status(agent["status"]) for agent in agents):
+            return
+        if self.tasks is not None:
+            open_tasks = [
+                t
+                for t in await self.tasks.list_all(session_id=session_id)
+                if t["status"] in ("pending", "ready", "running", "blocked")
+            ]
+            if open_tasks:
+                return
+        await self.sessions.mark_completed(session_id)
+
+    # ------------------------------------------------------------ control
+    async def interrupt_agent(self, agent_id: str) -> dict:
+        row = await self.agents.get(agent_id)
+        await self.broker.publish(
+            queue=inbox_queue(agent_id),
+            payload={"kind": "control", "command": "interrupt"},
+            durable=False,
+        )
+        if row["status"] == AgentStatus.RUNNING.value:
+            return await self.agents.transition(agent_id, AgentStatus.WAITING, reason="interrupted")
+        return row
+
+    async def resume_agent(self, agent_id: str) -> dict:
+        row = await self.agents.get(agent_id)
+        await self.broker.publish(
+            queue=inbox_queue(agent_id),
+            payload={"kind": "control", "command": "resume"},
+            durable=False,
+        )
+        if row["status"] in (AgentStatus.WAITING.value, AgentStatus.BLOCKED.value):
+            return await self.agents.transition(agent_id, AgentStatus.RUNNING, reason="resumed")
+        return row
+
+    async def terminate_agent(self, agent_id: str) -> dict:
+        row = await self.agents.get(agent_id)
+        try:
+            await self.supervisor.terminate_agent(agent_id, grace=5.0)
+        except (NotFoundError, ProcessError):
+            logger.info("no live process for agent %s during terminate", agent_id)
+        if self.agents.is_active_status(row["status"]):
+            return await self.agents.transition(agent_id, AgentStatus.TERMINATED, reason="terminated")
+        return row
+
+    async def terminate_session(self, session_id: str) -> None:
+        agents = await self.agents.list(session_id=session_id)
+        for agent in agents:
+            if self.agents.is_active_status(agent["status"]):
+                await self.terminate_agent(agent["id"])
+            if self.workspaces is not None:
+                await self.workspaces.release_agent_worktree(agent["id"], cleanup_git=True)
+
+    async def resume_session(self, session_id: str) -> None:
+        """Respawn a root agent for a resumed session if none is active."""
+        agents = await self.agents.list(session_id=session_id)
+        if any(self.agents.is_active_status(agent["status"]) for agent in agents):
+            return
+        session = await self.sessions.get(session_id)
+        roots = [a for a in agents if a["parent_id"] is None]
+        model = (roots[-1].get("model") if roots else None) or self.default_model
+        await self.spawn_root(session, model=model)
+
+    # ------------------------------------------------------------ recovery
+    async def recover(self) -> list[str]:
+        """Respawn agents that were mid-flight when the daemon stopped."""
+        recovered: list[str] = []
+        active_sessions = set(await self.sessions.active_session_ids()) if self.sessions else set()
+        for row in await self.agents_repo.list_all():
+            if not self.agents.is_active_status(row["status"]):
+                continue
+            if row["session_id"] not in active_sessions:
+                await self.agents.transition(row["id"], AgentStatus.INTERRUPTED, reason="session inactive")
+                continue
+            try:
+                if row["status"] != AgentStatus.CREATED.value:
+                    await self.agents.transition(row["id"], AgentStatus.INTERRUPTED, reason="runtime restart")
+                await self.agents.transition(row["id"], AgentStatus.STARTING)
+                await self._start_agent_process_from_row(row)
+                recovered.append(row["id"])
+            except Exception as exc:
+                logger.warning("could not recover agent %s: %s", row["id"], exc)
+                try:
+                    await self.agents.transition(row["id"], AgentStatus.FAILED, reason=str(exc))
+                except Exception:
+                    pass
+        if recovered:
+            logger.info("recovered %d agents after restart", len(recovered))
+        return recovered
+
+    async def _start_agent_process_from_row(self, row: dict) -> None:
+        worktree_path = None
+        if row.get("worktree_id") and self.workspaces is not None:
+            worktree = await self.workspaces.worktree_by_id(row["worktree_id"])
+            if worktree is not None:
+                worktree_path = worktree["path"]
+        if self.broker is not None:
+            await self.broker.queues.ensure(inbox_queue(row["id"]), durable=True)
+        spec = self._build_spec(row, worktree_path)
+        await self.supervisor.spawn(spec)
+        await self.supervisor.wait_ready(row["id"], timeout=self.settings.spawn_timeout)
+        await self.agents.transition(row["id"], AgentStatus.IDLE)
+
+    # ------------------------------------------------------------ inspection
+    async def describe_command(self) -> str:
+        return shlex.join(self.settings.default_agent_command)
+
+    async def context_for(self, agent_id: str) -> dict:
+        """Execution context delivered to an agent at registration time."""
+        row = await self.agents.get(agent_id)
+        session = (
+            await self.sessions.get(row["session_id"]) if self.sessions is not None else {}
+        )
+        worktree_path = None
+        if row.get("worktree_id") and self.workspaces is not None:
+            worktree = await self.workspaces.worktree_by_id(row["worktree_id"])
+            worktree_path = worktree["path"] if worktree else None
+        return {
+            "agent_id": agent_id,
+            "session_id": row["session_id"],
+            "parent_id": row.get("parent_id"),
+            "name": row["name"],
+            "role": row.get("role"),
+            "model": row.get("model"),
+            "workspace_path": row.get("workspace_path"),
+            "worktree_path": worktree_path,
+            "prompt": session.get("prompt"),
+            "inbox_queue": inbox_queue(agent_id),
+        }

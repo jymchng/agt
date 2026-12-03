@@ -1,0 +1,181 @@
+"""Session lifecycle management."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Awaitable, Callable
+
+from agt.events.models import (
+    SESSION_COMPLETED,
+    SESSION_CREATED,
+    SESSION_FAILED,
+    SESSION_UPDATED,
+)
+from agt.exceptions import NotFoundError, StateTransitionError
+from agt.persistence.repositories.agents import AgentRepository
+from agt.persistence.repositories.sessions import SessionRepository
+from agt.persistence.repositories.tasks import TaskRepository
+from agt.sessions.models import (
+    Session,
+    SessionStatus,
+    new_session_id,
+    validate_session_transition,
+)
+
+logger = logging.getLogger(__name__)
+
+Emitter = Callable[..., Awaitable[None]]
+
+
+class SessionManager:
+    """Creates and manages sessions; the root agent is created on session creation."""
+
+    def __init__(
+        self,
+        repo: SessionRepository,
+        agents: AgentRepository,
+        tasks: TaskRepository,
+        emitter: Emitter,
+    ) -> None:
+        self.repo = repo
+        self.agents = agents
+        self.tasks = tasks
+        self.emitter = emitter
+        # Injected at runtime assembly:
+        self.orchestrator = None  # AgentOrchestrator
+        self.conversations = None  # ConversationRepository
+
+    async def create(
+        self,
+        name: str,
+        *,
+        prompt: str | None = None,
+        workspace_id: str | None = None,
+        workspace_path: str | None = None,
+        model: str | None = None,
+        execution_config: dict | None = None,
+    ) -> dict:
+        session = Session(session_id=new_session_id(), name=name, prompt=prompt)
+        if workspace_path and not workspace_id:
+            workspace_id = workspace_id  # resolved by caller via WorkspaceManager
+        session.workspace_id = workspace_id
+        await self.repo.insert(
+            session_id=session.id,
+            name=session.name,
+            status=session.status.value,
+            root_agent_id=None,
+            workspace_id=workspace_id,
+            prompt=prompt,
+            execution_config=__import__("json").dumps(execution_config or {}),
+        )
+        await self.emitter(SESSION_CREATED, session_id=session.id, name=name)
+        if self.orchestrator is not None:
+            root = await self.orchestrator.spawn_root(session.to_dict(), model=model)
+            session.root_agent_id = root["id"]
+            await self.repo.update_fields(session.id, root_agent_id=root["id"])
+        if prompt and self.conversations is not None and session.root_agent_id:
+            await self.conversations.append(
+                session_id=session.id, agent_id=session.root_agent_id, role="user", content=prompt
+            )
+            await self.orchestrator.deliver_prompt(session.root_agent_id, prompt)
+        row = await self.repo.get(session.id)
+        logger.info("session %s (%s) created", session.id, name)
+        return row
+
+    async def get(self, session_id: str) -> dict:
+        row = await self.repo.get(session_id)
+        if row is None:
+            raise NotFoundError(f"session {session_id!r} not found")
+        return row
+
+    async def get_model(self, session_id: str) -> Session:
+        return Session.from_row(await self.get(session_id))
+
+    async def list(self, statuses: list[str] | None = None) -> list[dict]:
+        return await self.repo.list_all(statuses)
+
+    async def rename(self, session_id: str, name: str) -> dict:
+        await self.get(session_id)
+        await self.repo.update_fields(session_id, name=name)
+        await self.emitter(SESSION_UPDATED, session_id=session_id, name=name)
+        return await self.get(session_id)
+
+    async def transition(self, session_id: str, new_status: SessionStatus | str) -> dict:
+        row = await self.get(session_id)
+        validate_session_transition(row["status"], SessionStatus(new_status).value)
+        await self.repo.update_fields(session_id, status=SessionStatus(new_status).value)
+        await self.emitter(SESSION_UPDATED, session_id=session_id, status=SessionStatus(new_status).value)
+        return await self.get(session_id)
+
+    async def archive(self, session_id: str) -> dict:
+        return await self.transition(session_id, SessionStatus.ARCHIVED)
+
+    async def resume(self, session_id: str) -> dict:
+        row = await self.get(session_id)
+        if row["status"] != SessionStatus.ACTIVE.value:
+            await self.transition(session_id, SessionStatus.ACTIVE)
+        if self.orchestrator is not None:
+            await self.orchestrator.resume_session(session_id)
+        return await self.get(session_id)
+
+    async def suspend(self, session_id: str) -> dict:
+        return await self.transition(session_id, SessionStatus.SUSPENDED)
+
+    async def terminate(self, session_id: str) -> dict:
+        await self.get(session_id)
+        if self.orchestrator is not None:
+            await self.orchestrator.terminate_session(session_id)
+        return await self.transition(session_id, SessionStatus.TERMINATED)
+
+    async def delete(self, session_id: str, *, confirm: bool = False) -> dict:
+        row = await self.get(session_id)
+        if row["status"] == SessionStatus.ACTIVE.value and not confirm:
+            raise StateTransitionError(
+                "deleting an active session requires explicit confirmation"
+            )
+        agents = await self.agents.list_by_session(session_id)
+        if self.orchestrator is not None:
+            for agent in agents:
+                try:
+                    await self.orchestrator.terminate_agent(agent["id"])
+                except Exception:
+                    logger.warning("failed to terminate agent %s during delete", agent["id"])
+        await self.tasks.delete_by_session(session_id)
+        await self.agents.delete_by_session(session_id)
+        await self.repo.delete(session_id)
+        logger.info("session %s deleted", session_id)
+        return {"deleted": session_id}
+
+    async def mark_completed(self, session_id: str) -> None:
+        await self.transition(session_id, SessionStatus.COMPLETED)
+        await self.emitter(SESSION_COMPLETED, session_id=session_id)
+
+    async def mark_failed(self, session_id: str, reason: str) -> None:
+        await self.transition(session_id, SessionStatus.FAILED)
+        await self.emitter(SESSION_FAILED, session_id=session_id, reason=reason)
+
+    async def summary(self, session_id: str) -> dict:
+        row = await self.get(session_id)
+        agents = await self.agents.list_by_session(session_id)
+        tasks = await self.tasks.list_all(session_id=session_id)
+        conversation = (
+            await self.conversations.list_messages(session_id, limit=1)
+            if self.conversations is not None
+            else []
+        )
+        return {
+            **row,
+            "agent_count": len(agents),
+            "active_agents": sum(
+                1 for a in agents if a["status"] in ("created", "starting", "idle", "running", "waiting", "blocked")
+            ),
+            "task_count": len(tasks),
+            "active_tasks": sum(1 for t in tasks if t["status"] in ("pending", "ready", "running", "blocked")),
+            "last_activity": (conversation[-1]["created_at"] if conversation else row["updated_at"]),
+        }
+
+    async def active_session_ids(self) -> list[str]:
+        rows = await self.repo.list_all(
+            statuses=[SessionStatus.ACTIVE.value, SessionStatus.SUSPENDED.value]
+        )
+        return [row["id"] for row in rows]

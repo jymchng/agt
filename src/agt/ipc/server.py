@@ -1,0 +1,178 @@
+"""Unix domain socket server accepting and supervising IPC connections."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from pathlib import Path
+
+from agt.exceptions import ProtocolError
+from agt.ipc.connection import Connection
+from agt.ipc.messages import error_frame, response_frame
+from agt.ipc.protocol import (
+    ERR_INTERNAL,
+    ERR_INVALID_MESSAGE,
+    ERR_UNAUTHORIZED,
+    Frame,
+)
+from agt.utils import new_id
+
+logger = logging.getLogger(__name__)
+
+ANONYMOUS_GRACE_SECONDS = 30.0
+
+
+class IPCServer:
+    """Accepts connections, enforces authentication and dispatches frames.
+
+    The server itself is transport-only: request handling is delegated to a
+    ``dispatcher`` callable ``(conn, frame) -> dict | None`` provided by the
+    runtime API layer. Push frames (events, broker deliveries) are sent by
+    other components directly through :meth:`Connection.send` /
+    :meth:`Connection.send_event`.
+    """
+
+    def __init__(
+        self,
+        socket_path: str | Path,
+        dispatcher,
+        *,
+        max_frame_size: int = 1_048_576,
+        control_buffer: int = 512,
+        event_buffer: int = 2048,
+        on_disconnect=None,
+        auth_manager=None,
+    ) -> None:
+        self.socket_path = Path(socket_path)
+        self.dispatcher = dispatcher
+        self.max_frame_size = max_frame_size
+        self.control_buffer = control_buffer
+        self.event_buffer = event_buffer
+        self.on_disconnect = on_disconnect
+        self.auth_manager = auth_manager
+        self._server: asyncio.Server | None = None
+        self.connections: dict[str, Connection] = {}
+        self.runtime_id = new_id("rt")
+        self._grace_tasks: set[asyncio.Task] = set()
+        self._frame_tasks: set[asyncio.Task] = set()
+
+    async def start(self) -> None:
+        """Bind the socket with restrictive permissions and start serving."""
+        self.socket_path.parent.mkdir(parents=True, exist_ok=True)
+        if self.socket_path.exists():
+            # A previous runtime crashed without cleaning up; verify it is dead.
+            try:
+                _reader, _writer = await asyncio.wait_for(
+                    asyncio.open_unix_connection(str(self.socket_path)), timeout=0.5
+                )
+                _writer.close()
+                raise RuntimeError(
+                    f"another runtime appears to be listening on {self.socket_path}"
+                )
+            except (TimeoutError, ConnectionError, FileNotFoundError, OSError):
+                self.socket_path.unlink(missing_ok=True)
+        self._server = await asyncio.start_unix_server(
+            self._handle_client,
+            path=str(self.socket_path),
+            limit=self.max_frame_size + 4096,
+        )
+        os.chmod(self.socket_path, 0o600)
+        logger.info("ipc server listening on %s", self.socket_path)
+
+    async def stop(self) -> None:
+        if self._server is not None:
+            self._server.close()
+            try:
+                await asyncio.wait_for(self._server.wait_closed(), timeout=5.0)
+            except TimeoutError:
+                logger.warning("server wait_closed timed out; continuing shutdown")
+            self._server = None
+        for task in list(self._frame_tasks):
+            task.cancel()
+        for conn in list(self.connections.values()):
+            await conn.close("server stopping")
+        for task in list(self._grace_tasks):
+            task.cancel()
+        if self.socket_path.exists():
+            self.socket_path.unlink(missing_ok=True)
+        logger.info("ipc server stopped")
+
+    def broadcast_event(self, frame: Frame) -> None:
+        """Send a runtime event frame to every authenticated connection."""
+        for conn in list(self.connections.values()):
+            if conn.authenticated:
+                conn.send_event(frame)
+
+    async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        conn = Connection(
+            reader,
+            writer,
+            max_frame_size=self.max_frame_size,
+            control_buffer=self.control_buffer,
+            event_buffer=self.event_buffer,
+            connection_id=new_id("conn"),
+        )
+        self.connections[conn.connection_id] = conn
+        conn.start_writer()
+        grace = asyncio.get_running_loop().create_task(self._anonymous_grace(conn))
+        self._grace_tasks.add(grace)
+        logger.info("client connected: %s (pid=%s)", conn.connection_id, conn.peer_pid)
+        try:
+            while not conn.closed:
+                try:
+                    frame = await conn.read_frame()
+                except ProtocolError as exc:
+                    conn.send(error_frame(None, ERR_INVALID_MESSAGE, str(exc)))
+                    await conn.close("protocol error")
+                    break
+                # Handlers run concurrently per connection so a slow handler
+                # (e.g. backpressure wait) cannot starve the same client.
+                task = asyncio.get_running_loop().create_task(self._process_frame(conn, frame))
+                self._frame_tasks.add(task)
+                task.add_done_callback(self._frame_tasks.discard)
+        except (ConnectionError, BrokenPipeError):
+            logger.info("client %s disconnected", conn.connection_id)
+        except asyncio.CancelledError:
+            raise
+        finally:
+            grace.cancel()
+            self._grace_tasks.discard(grace)
+            self.connections.pop(conn.connection_id, None)
+            await conn.close("disconnected")
+            if self.on_disconnect is not None:
+                try:
+                    self.on_disconnect(conn)
+                except Exception:
+                    logger.exception("disconnect handler failed for %s", conn.connection_id)
+
+    async def _anonymous_grace(self, conn: Connection) -> None:
+        await asyncio.sleep(ANONYMOUS_GRACE_SECONDS)
+        if not conn.authenticated and not conn.closed:
+            logger.info("closing unauthenticated connection %s", conn.connection_id)
+            await conn.close("authentication timeout")
+
+    async def _process_frame(self, conn: Connection, frame: Frame) -> None:
+        if frame.type == "ping":
+            conn.send(
+                response_frame(
+                    frame, {"server_time": frame.timestamp, "runtime_id": self.runtime_id}
+                )
+            )
+            return
+        if not conn.authenticated and frame.type != "runtime.hello":
+            conn.send(
+                error_frame(frame, ERR_UNAUTHORIZED, "send runtime.hello before any other request")
+            )
+            return
+        try:
+            result = await self.dispatcher(conn, frame)
+        except Exception as exc:
+            code = getattr(exc, "code", ERR_INTERNAL)
+            logger.warning(
+                "request %s (%s) failed: %s", frame.type, frame.message_id, exc
+            )
+            conn.send(error_frame(frame, code, str(exc)))
+            return
+        if result is not None:
+            conn.send(response_frame(frame, result))

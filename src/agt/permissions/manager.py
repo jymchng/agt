@@ -1,0 +1,172 @@
+"""Permission enforcement: policies, pending requests and approvals.
+
+Permissions are enforced by the runtime, never by the TUI (PRD section 12).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+
+from agt.events.models import (
+    PERMISSION_APPROVED,
+    PERMISSION_REJECTED,
+    PERMISSION_REQUESTED,
+)
+from agt.exceptions import NotFoundError, PermissionDeniedError
+from agt.permissions.models import (
+    PermissionDecision,
+    PermissionPolicyTable,
+    RequestStatus,
+    new_request_id,
+)
+from agt.persistence.repositories.permissions import PermissionRepository
+
+logger = logging.getLogger(__name__)
+
+Emitter = Callable[..., Awaitable[None]]
+
+
+class PermissionManager:
+    """Evaluates tool/operation permission requests against configured policy."""
+
+    def __init__(
+        self,
+        repo: PermissionRepository,
+        emitter: Emitter,
+        *,
+        policy_overrides: dict[str, str] | None = None,
+        request_timeout: float | None = None,
+    ) -> None:
+        self.repo = repo
+        self.emitter = emitter
+        self.policies = PermissionPolicyTable(policy_overrides)
+        self.request_timeout = request_timeout
+        self._pending_futures: dict[str, asyncio.Future] = {}
+
+    def decide(self, category: str) -> str:
+        return self.policies.decide(category).value
+
+    def snapshot_policies(self) -> dict[str, str]:
+        return self.policies.snapshot()
+
+    async def request(
+        self,
+        *,
+        agent_id: str | None,
+        session_id: str | None,
+        category: str,
+        operation: str,
+        args: dict | None = None,
+        reason: str | None = None,
+    ) -> dict:
+        """Evaluate a permission request; returns the decision record.
+
+        ``allow`` auto-approves, ``deny`` raises PermissionDeniedError,
+        ``ask`` parks the request until a user approves or rejects it.
+        """
+        decision = self.policies.decide(category)
+        request_id = new_request_id()
+        if decision is PermissionDecision.ALLOW:
+            await self.repo.insert(
+                request_id=request_id,
+                session_id=session_id,
+                agent_id=agent_id,
+                category=category,
+                operation=operation,
+                args=args or {},
+                reason=reason,
+            )
+            await self.repo.resolve(request_id, RequestStatus.AUTO_APPROVED.value, "policy")
+            await self.emitter(
+                PERMISSION_APPROVED,
+                session_id=session_id,
+                agent_id=agent_id,
+                request_id=request_id,
+                category=category,
+                operation=operation,
+                auto=True,
+            )
+            return {"request_id": request_id, "status": RequestStatus.AUTO_APPROVED.value}
+
+        await self.repo.insert(
+            request_id=request_id,
+            session_id=session_id,
+            agent_id=agent_id,
+            category=category,
+            operation=operation,
+            args=args or {},
+            reason=reason,
+        )
+
+        if decision is PermissionDecision.DENY:
+            await self.repo.resolve(request_id, RequestStatus.AUTO_DENIED.value, "policy")
+            await self.emitter(
+                PERMISSION_REJECTED,
+                session_id=session_id,
+                agent_id=agent_id,
+                request_id=request_id,
+                category=category,
+                operation=operation,
+                auto=True,
+            )
+            raise PermissionDeniedError(
+                f"operation {operation!r} in category {category!r} is denied by policy"
+            )
+
+        # ASK: park until a client responds.
+        await self.emitter(
+            PERMISSION_REQUESTED,
+            session_id=session_id,
+            agent_id=agent_id,
+            request_id=request_id,
+            category=category,
+            operation=operation,
+            args=args or {},
+            reason=reason,
+        )
+        loop = asyncio.get_running_loop()
+        future: asyncio.Future = loop.create_future()
+        self._pending_futures[request_id] = future
+        try:
+            if self.request_timeout is not None:
+                approved = await asyncio.wait_for(future, timeout=self.request_timeout)
+            else:
+                approved = await future
+        except TimeoutError:
+            self._pending_futures.pop(request_id, None)
+            await self.repo.resolve(request_id, RequestStatus.EXPIRED.value, "timeout")
+            raise PermissionDeniedError(
+                f"permission request {request_id} expired without a decision"
+            ) from None
+        return {"request_id": request_id, "status": "approved" if approved else "rejected"}
+
+    async def respond(self, request_id: str, approve: bool, *, note: str | None = None, by: str = "user") -> dict:
+        row = await self.repo.get(request_id)
+        if row is None:
+            raise NotFoundError(f"permission request {request_id!r} not found")
+        if row["status"] != RequestStatus.PENDING.value:
+            raise NotFoundError(f"permission request {request_id!r} is already {row['status']}")
+        status = RequestStatus.APPROVED if approve else RequestStatus.REJECTED
+        await self.repo.resolve(request_id, status.value, by, note)
+        future = self._pending_futures.pop(request_id, None)
+        if future is not None and not future.done():
+            future.set_result(approve)
+        await self.emitter(
+            PERMISSION_APPROVED if approve else PERMISSION_REJECTED,
+            session_id=row["session_id"],
+            agent_id=row["agent_id"],
+            request_id=request_id,
+            category=row["category"],
+            operation=row["operation"],
+            by=by,
+        )
+        logger.info("permission request %s %s by %s", request_id, status.value, by)
+        return await self.repo.get(request_id)
+
+    async def list_pending(self) -> list[dict]:
+        return await self.repo.list_pending()
+
+    async def list_recent(self, limit: int = 100) -> list[dict]:
+        return await self.repo.list_recent(limit)
