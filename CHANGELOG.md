@@ -6,7 +6,24 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [0.1.0] - 2026-12-03
 
+### Removed
+
+- The `sent to <agent id>` notice after submitting a message. The message
+  already appears in the transcript, so the banner was noise; failures still
+  notify.
+
 ### Added
+
+- `[model]` configuration section (`base_url`, `name`, `api_key`, `timeout`,
+  `temperature`) as the single place a model endpoint is configured. The
+  orchestrator forwards it to every spawned agent as `AGT_MODEL_BASE_URL`,
+  `AGT_MODEL_API_KEY`, `AGT_MODEL_TIMEOUT` and `AGT_MODEL_TEMPERATURE`, and
+  new root agents take their model from `[model] name`. The settings page
+  shows the effective endpoint and model.
+- The TUI opens a fresh session on launch and puts the cursor in that
+  session's composer, so the first keystroke types into the prompt. Every
+  navigation to a page that carries a composer focuses it; home, the agent
+  hub, keeps its table focused.
 
 - Runtime daemon (`agt daemon`) with durable SQLite persistence, migrations,
   and recovery of sessions, agents, tasks and durable broker messages after

@@ -36,8 +36,21 @@ default_agent_command = ["/usr/bin/python3", "-m", "my_org.my_agent"]
 `AgentClient()` reads from the environment when spawned by the runtime:
 `AGT_SOCKET_PATH`, `AGT_AGENT_ID`, `AGT_SESSION_ID`,
 `AGT_PROCESS_INSTANCE_ID`, `AGT_PARENT_AGENT_ID`, `AGT_WORKSPACE_PATH`,
-`AGT_WORKTREE_PATH`, `AGT_MODEL`. Every parameter can also be passed
-explicitly.
+`AGT_WORKTREE_PATH`, `AGT_MODEL`, `AGT_MODEL_BASE_URL`, `AGT_MODEL_API_KEY`,
+`AGT_MODEL_TIMEOUT`, `AGT_MODEL_TEMPERATURE`. Every parameter can also be
+passed explicitly.
+
+The model variables come from the `[model]` section of `config.toml`, which is
+the single place an endpoint is configured:
+
+```toml
+[model]
+base_url = "http://localhost:4000"   # any OpenAI-compatible endpoint
+name = "gpt-6-luna"
+# api_key = "..."                    # omit when the endpoint needs none
+timeout = 120
+temperature = 0.0
+```
 
 ## What `start()` gives you
 
