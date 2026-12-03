@@ -177,7 +177,24 @@ class AgtApp(App):
                 "warning",
                 "runtime not reachable yet; retrying in the background",
             )
-        await self.navigator.navigate(self.default_page)
+        first = await self._landing_page() if connected else self.default_page
+        await self.navigator.navigate(first[0], **first[1])
+
+    async def _landing_page(self) -> tuple[str, dict]:
+        """Open a fresh session so the cursor lands in a composer (home is the hub).
+
+        The TUI exists to be typed into, so launching it starts a new session
+        and navigates straight to that session's page, composer focused. When
+        the runtime refuses, home is still a useful place to be.
+        """
+        try:
+            created = await self.runtime.request("session.create", {"name": "session"})
+            session_id = created["session"]["id"]
+        except Exception as exc:
+            logger.debug("could not create a session on launch: %s", exc)
+            return self.default_page, {}
+        logger.debug("launched into new session %s", session_id)
+        return "session", {"session_id": session_id}
 
     def _apply_theme(self, theme: Theme) -> None:
         """Derive the Textual theme from the palette so CSS and Rich agree."""

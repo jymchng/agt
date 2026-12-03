@@ -30,10 +30,21 @@ class PageNavigator:
         The composer is the reason the TUI exists, so it takes the keyboard on
         arrival: a page that carries one focuses it, and the user can start
         typing without first hunting for the prompt.
+
+        This is scheduled with ``call_after_refresh`` rather than awaited
+        directly: Textual focuses the first focusable widget while a screen
+        mounts (the transcript's scroll container here), and that would steal
+        the cursor straight back from us.
         """
         focus = getattr(screen, "focus_composer", None)
         if focus is None:
             return
+        try:
+            screen.call_after_refresh(self._apply_focus, screen, focus)
+        except Exception:
+            pass
+
+    async def _apply_focus(self, screen, focus) -> None:
         try:
             await focus()
         except Exception:
