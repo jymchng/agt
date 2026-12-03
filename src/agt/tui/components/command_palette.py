@@ -25,6 +25,7 @@ from textual.containers import Vertical
 from textual.screen import Screen
 from textual.widgets import Input, OptionList, Static
 
+from agt.tui.commands import PALETTE_COMMANDS
 from agt.tui.theme import glyphs, style
 from agt.tui.widgets import rule_text
 
@@ -36,17 +37,7 @@ class CommandPalette(Screen):
 
     BINDINGS: ClassVar[list] = [("escape", "close", "Close")]
 
-    COMMANDS: ClassVar[list[tuple[str, str]]] = [
-        ("home", "Go to Home"),
-        ("sessions", "Go to Sessions"),
-        ("agents", "Go to Agents"),
-        ("tasks", "Go to Tasks"),
-        ("workspace", "Go to Workspace"),
-        ("approvals", "Go to Approvals"),
-        ("activity", "Go to Activity"),
-        ("settings", "Go to Settings"),
-        ("/help", "Show help"),
-    ]
+    COMMANDS: ClassVar[list[tuple[str, str]]] = PALETTE_COMMANDS
 
     DEFAULT_CSS = """
     CommandPalette { align: center middle; background: ansi_default 40%; }

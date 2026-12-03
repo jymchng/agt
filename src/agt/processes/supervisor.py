@@ -268,8 +268,14 @@ class ProcessSupervisor:
         if instance is None or instance.status in (ProcessStatus.EXITED, ProcessStatus.FAILED, ProcessStatus.STOPPED):
             return
         explicitly = self._stopping or instance.exit_kind is ProcessExitKind.EXPLICIT
-        if exit_code == 0 and signal_name is None:
-            kind = ProcessExitKind.EXPLICIT if explicitly else ProcessExitKind.NORMAL
+        if explicitly:
+            # The supervisor asked this process to stop, so that is what happened
+            # however it died: an agent that traps SIGTERM exits 0, while one that
+            # does not returns -SIGTERM. Classifying the second case as SIGNAL
+            # would record an explicit stop as a failure.
+            kind = ProcessExitKind.EXPLICIT
+        elif exit_code == 0 and signal_name is None:
+            kind = ProcessExitKind.NORMAL
         elif exit_code is None:
             kind = ProcessExitKind.DISCONNECT
         else:

@@ -219,3 +219,35 @@ async def test_heartbeat_staleness_triggers_disconnect_restart(runtime: Runtime,
         instance.exit_kind is ProcessExitKind.DISCONNECT
         or supervisor.get_by_agent(agent_id).restart_count >= 1
     )
+
+
+async def test_sigterm_without_handler_is_an_explicit_stop(runtime: Runtime, supervisor):
+    """A process killed by SIGTERM is a stop, not a failure.
+
+    Regression: an agent that traps SIGTERM exits 0, while one that does not
+    exits with ``-SIGTERM``. Classifying the second case by its return code
+    recorded an explicit termination as a failure, and the assertion below
+    failed intermittently depending on which path the child took.
+    """
+
+    class _Instance:
+        status = ProcessStatus.STOPPING
+        exit_kind = None
+
+    await seed_agent(runtime, "agent_sig")
+    spec = make_spec(runtime, "agent_sig", "s1", [sys.executable, "-c", "import time; time.sleep(60)"])
+    await supervisor.spawn(spec)
+    await wait_for(lambda: supervisor.get_by_agent("agent_sig") is not None, timeout=20)
+    instance = supervisor.get_by_agent("agent_sig")
+    # Exactly what terminate_instance records before it signals the process.
+    instance.exit_kind = ProcessExitKind.EXPLICIT
+    instance.status = ProcessStatus.STOPPING
+
+    await supervisor.terminate_agent("agent_sig", grace=5.0)
+    await wait_for(
+        lambda: supervisor.get_by_agent("agent_sig").status is ProcessStatus.STOPPED,
+        timeout=10,
+    )
+    stopped = supervisor.get_by_agent("agent_sig")
+    assert stopped.status is ProcessStatus.STOPPED
+    assert stopped.exit_kind is ProcessExitKind.EXPLICIT
