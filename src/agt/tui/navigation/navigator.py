@@ -44,9 +44,21 @@ class PageNavigator:
         except Exception:
             pass
 
-    async def _apply_focus(self, screen, focus) -> None:
+    def _apply_focus(self, screen, focus) -> None:
+        """Focus the page's composer, unless the page has since gone away.
+
+        A synchronous callback on purpose: ``call_after_refresh`` discards the
+        return value, so an ``async def`` here would never be awaited. The
+        coroutine therefore runs on a worker, and the stack check keeps a late
+        callback from grabbing the cursor on a screen the user already left.
+        """
         try:
-            await focus()
+            if not screen.is_current:
+                return
+        except Exception:
+            return
+        try:
+            self.app.run_worker(focus(), exclusive=False)
         except Exception:
             # Focus is a convenience: a page that is not ready yet must still
             # render, and the next navigation will try again.
