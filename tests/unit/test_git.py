@@ -1,0 +1,151 @@
+"""Git adapter and worktree manager tests against real repositories."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from agt.exceptions import GitError, PathSafetyError
+from agt.workspaces.git import GitAdapter
+from agt.workspaces.worktrees import WorktreeManager, sanitize
+from tests.fixtures.conftest import make_git_workspace
+
+
+@pytest.fixture()
+def repo(tmp_path: Path) -> Path:
+    return make_git_workspace(tmp_path)
+
+
+@pytest.fixture()
+def git() -> GitAdapter:
+    return GitAdapter(timeout=15.0)
+
+
+async def test_is_repository_and_root(git, repo):
+    assert await git.is_repository(repo) is True
+    assert await git.repository_root(repo) == str(repo.resolve())
+    assert await git.is_repository(repo.parent) is False
+
+
+async def test_status_and_branch(git, repo):
+    status = await git.status(repo)
+    assert status["clean"] is True
+    assert status["branch"]
+    (repo / "new.txt").write_text("x")
+    status = await git.status(repo)
+    assert status["clean"] is False
+    assert status["changes"][0]["file"] == "new.txt"
+    assert await git.changed_files(repo) == ["new.txt"]
+
+
+async def test_diff_and_log(git, repo):
+    (repo / "new.txt").write_text("content")
+    assert "-content" not in await git.diff(repo)  # untracked not in diff
+    diff = await git.diff(repo, staged=True)
+    assert isinstance(diff, str)
+    entries = await git.log(repo, limit=5)
+    assert entries[0]["subject"] == "init"
+
+
+async def test_worktree_list(git, repo):
+    worktrees = await git.worktree_list(repo)
+    assert len(worktrees) == 1
+    assert worktrees[0]["path"] == str(repo.resolve())
+
+
+async def test_worktree_add_and_remove(git, repo, tmp_path):
+    wt_path = tmp_path / "isolated"
+    await git.worktree_add(repo, wt_path, "agt/test-branch")
+    assert (wt_path / "README.md").exists()
+    worktrees = await git.worktree_list(repo)
+    assert len(worktrees) == 2
+    branch = await git.current_branch(wt_path)
+    assert branch == "agt/test-branch"
+    await git.worktree_remove(wt_path)
+    assert not wt_path.exists()
+
+
+async def test_commit_all_and_merge(git, repo, tmp_path):
+    wt_path = tmp_path / "wt2"
+    await git.worktree_add(repo, wt_path, "agt/feature")
+    (wt_path / "feature.txt").write_text("feature work")
+    await git.commit_all(wt_path, "add feature", author="agt <a@b.c>")
+    log = await git.log(wt_path, limit=1)
+    assert log[0]["subject"] == "add feature"
+    assert log[0]["author"].startswith("agt")
+    result = await git.merge_branch(repo, "agt/feature")
+    assert result["merged"] is True
+    assert (repo / "feature.txt").exists()
+
+
+async def test_merge_conflict_detection(git, repo, tmp_path):
+    wt_path = tmp_path / "wt3"
+    await git.worktree_add(repo, wt_path, "agt/conflict")
+    (repo / "README.md").write_text("main version")
+    await git.commit_all(repo, "main change")
+    (wt_path / "README.md").write_text("agent version")
+    await git.commit_all(wt_path, "agent change")
+    result = await git.merge_branch(repo, "agt/conflict")
+    assert result["merged"] is False
+    assert result["conflicts"]
+
+
+async def test_git_failure_raises(git, repo):
+    with pytest.raises(GitError):
+        await git.check("rev-parse", "--verify", "no-such-ref", cwd=repo)
+
+
+async def test_default_branch(git, repo):
+    branch = await git.default_branch(repo)
+    assert isinstance(branch, str) and branch
+
+
+def test_sanitize_names():
+    assert sanitize("main agent!") == "main-agent"
+    assert sanitize("../../etc") == "etc"
+    assert sanitize("---") == "agent"
+
+
+async def test_worktree_manager_create_and_ownership(repo, tmp_path):
+    from agt.persistence.database import Database
+    from agt.persistence.migrations import Migrator
+    from agt.persistence.repositories.workspaces import WorkspaceRepository
+
+    db = Database(tmp_path / "wt.db")
+    await db.connect()
+    await Migrator(db).migrate()
+    repo_repo = WorkspaceRepository(db)
+    await repo_repo.insert(workspace_id="ws_1", path=str(repo), name="project")
+    git = GitAdapter(timeout=15.0)
+    manager = WorktreeManager(repo_repo, git, None)
+
+    agent = {"id": "agent_wt1", "session_id": "s1", "name": "main"}
+    worktree = await manager.create_for_agent(str(repo), "ws_1", agent)
+    assert worktree is not None
+    assert worktree["agent_id"] == "agent_wt1"
+    assert "main" in worktree["branch"]
+    # Idempotent for the same agent path.
+    again = await manager.create_for_agent(str(repo), "ws_1", agent)
+    assert again["id"] == worktree["id"]
+
+    assert await repo_repo.worktree_for_agent("agent_wt1") is not None
+
+    removed = await manager.remove_for_agent("agent_wt1", cleanup_git=True)
+    assert removed is not None
+    assert await repo_repo.worktree_for_agent("agent_wt1") is None
+    await db.close()
+
+
+async def test_path_validation_within_workspace(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    inside = tmp_path / "inside"
+    inside.mkdir()
+    manager = WorktreeManager(None, None, None)
+    resolved = manager.validate_within_workspace(inside, "sub/file.txt")
+    assert str(inside) in str(resolved)
+    with pytest.raises(PathSafetyError):
+        manager.validate_within_workspace(inside, outside)
+    with pytest.raises(PathSafetyError):
+        manager.validate_within_workspace(inside, "../outside/file")

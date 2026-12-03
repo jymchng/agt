@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="agt">
+  <title>agt</title>
+  <desc>The agt diamond, undetailed. For favicons and sizes below 32px.</desc>
+  <defs>
+    <linearGradient id="agt-ink" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7aa2f7"/>
+      <stop offset="1" stop-color="#bb9af7"/>
+    </linearGradient>
+  </defs>
+  <path d="M64 8L120 64L64 120L8 64Z" fill="url(#agt-ink)"/>
+</svg>

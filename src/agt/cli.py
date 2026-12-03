@@ -1,0 +1,400 @@
+"""agt command line interface.
+
+The CLI is a plain runtime client: it uses the identical IPC API as the TUI
+and never touches the database directly.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from agt import __version__
+from agt.config import DEFAULT_CONFIG_TOML, load_config
+from agt.config.paths import config_file_path
+from agt.exceptions import AgtError
+from agt.ipc.client import RuntimeClient
+
+CONNECT_TIMEOUT = 3.0
+
+
+# --------------------------------------------------------------------------- helpers
+def _client(config_path: str | None = None) -> RuntimeClient:
+    config = load_config(config_path)
+    return RuntimeClient(str(config.runtime.socket_path))
+
+
+async def _with_client(config_path, handler):
+    client = _client(config_path)
+    await client.connect(client_kind="cli", capabilities={"tool": "cli"})
+    try:
+        return await handler(client)
+    finally:
+        await client.close()
+
+
+def _print_table(rows: list[dict], columns: list[str]) -> None:
+    if not rows:
+        print("(no rows)")
+        return
+    widths = {
+        col: max(len(col), *(len(str(row.get(col, ""))) for row in rows)) for col in columns
+    }
+    header = "  ".join(col.ljust(widths[col]) for col in columns)
+    print(header)
+    print("-" * len(header))
+    for row in rows:
+        print("  ".join(str(row.get(col, "")).ljust(widths[col]) for col in columns))
+
+
+def _print_json(data) -> None:
+    print(json.dumps(data, indent=2, default=str))
+
+
+def _runtime_alive(socket_path: str) -> bool:
+    try:
+        return Path(socket_path).exists()
+    except OSError:
+        return False
+
+
+async def _wait_for_runtime(socket_path: str, timeout: float) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        client = RuntimeClient(socket_path)
+        try:
+            await client.connect(client_kind="cli")
+            await client.close()
+            return True
+        except Exception:
+            await asyncio.sleep(0.2)
+    return False
+
+
+def _spawn_daemon(config_path: str | None) -> subprocess.Popen | None:
+    """Start a detached daemon subprocess for the attach flow."""
+    log_path = Path.home() / ".local" / "share" / "agt" / "daemon.out"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    log_file = log_path.open("ab")
+    argv = [sys.executable, "-m", "agt", "daemon"]
+    if config_path:
+        argv += ["--config", config_path]
+    creationflags = 0
+    start_new_session = True
+    return subprocess.Popen(
+        argv,
+        stdout=log_file,
+        stderr=log_file,
+        stdin=subprocess.DEVNULL,
+        start_new_session=start_new_session,
+        creationflags=creationflags,
+        env={**os.environ},
+    )
+
+
+# --------------------------------------------------------------------------- commands
+def cmd_version(_args) -> int:
+    print(f"agt {__version__}")
+    return 0
+
+
+def cmd_config(args) -> int:
+    if getattr(args, "show_sample", False):
+        print(DEFAULT_CONFIG_TOML)
+        return 0
+    path = args.config or config_file_path()
+    if not Path(path).exists():
+        print(f"# no configuration file at {path}; defaults in effect")
+        print(DEFAULT_CONFIG_TOML)
+        return 0
+    print(Path(path).read_text())
+    return 0
+
+
+def cmd_daemon(args) -> int:
+    from agt.runtime.daemon import main_daemon
+
+    return main_daemon(args.config)
+
+
+def cmd_status(args) -> int:
+    async def handler(client: RuntimeClient):
+        status = await client.request("runtime.status", {})
+        _print_json(status)
+        return 0
+
+    return asyncio.run(_with_client(args.config, handler))
+
+
+def cmd_stop(args) -> int:
+    async def handler(client: RuntimeClient):
+        status = await client.request("runtime.status", {})
+        active_agents = status.get("agents", {}).get("active", 0)
+        if active_agents and not args.yes:
+            if not sys.stdin.isatty():
+                print(f"runtime has {active_agents} active agent(s); re-run with --yes to confirm")
+                return 1
+            answer = input(f"Stop runtime with {active_agents} active agent(s)? [y/N] ")
+            if answer.strip().lower() not in {"y", "yes"}:
+                print("aborted")
+                return 1
+        await client.request("runtime.shutdown", {})
+        print("runtime shutdown requested")
+        return 0
+
+    return asyncio.run(_with_client(args.config, handler))
+
+
+def _launch_tui(socket_path: str) -> int:
+    from agt.tui.app import run_tui
+
+    return run_tui(socket_path)
+
+
+def cmd_attach(args) -> int:
+    """Attach a TUI to an existing runtime (or the default command's flow)."""
+    config = load_config(args.config)
+    socket_path = str(config.runtime.socket_path)
+
+    async def probe():
+        return await _wait_for_runtime(socket_path, timeout=1.0)
+
+    alive = asyncio.run(probe())
+    if not alive:
+        if args.no_start:
+            print(f"no runtime at {socket_path}; start one with 'agt daemon'")
+            return 1
+        print(f"starting runtime daemon at {socket_path} ...")
+        _spawn_daemon(args.config)
+        if not asyncio.run(_wait_for_runtime(socket_path, config.runtime.attach_timeout)):
+            print("runtime did not become ready in time; see ~/.local/share/agt/daemon.out")
+            return 1
+    return _launch_tui(socket_path)
+
+
+def cmd_sessions_list(args) -> int:
+    async def handler(client: RuntimeClient):
+        result = await client.request("session.list", {"statuses": args.statuses})
+        rows = [
+            {
+                "id": s["id"],
+                "name": s["name"],
+                "status": s["status"],
+                "root_agent": s.get("root_agent_id") or "-",
+                "created": s.get("created_at", ""),
+            }
+            for s in result["sessions"]
+        ]
+        _print_table(rows, ["id", "name", "status", "root_agent", "created"])
+        return 0
+
+    return asyncio.run(_with_client(args.config, handler))
+
+
+def cmd_sessions_create(args) -> int:
+    async def handler(client: RuntimeClient):
+        payload = {"name": args.name}
+        if args.prompt:
+            payload["prompt"] = args.prompt
+        if args.workspace:
+            payload["workspace_path"] = args.workspace
+        if args.model:
+            payload["model"] = args.model
+        result = await client.request("session.create", payload)
+        session = result["session"]
+        print(f"created session {session['id']} ({session['name']})")
+        return 0
+
+    return asyncio.run(_with_client(args.config, handler))
+
+
+def cmd_sessions_inspect(args) -> int:
+    async def handler(client: RuntimeClient):
+        result = await client.request("session.get", {"session_id": args.session_id})
+        _print_json(result)
+        return 0
+
+    return asyncio.run(_with_client(args.config, handler))
+
+
+def cmd_sessions_terminate(args) -> int:
+    async def handler(client: RuntimeClient):
+        result = await client.request("session.terminate", {"session_id": args.session_id})
+        print(f"session {args.session_id} -> {result['session']['status']}")
+        return 0
+
+    return asyncio.run(_with_client(args.config, handler))
+
+
+def cmd_agents_list(args) -> int:
+    async def handler(client: RuntimeClient):
+        result = await client.request("agent.list", {"session_id": args.session})
+        rows = [
+            {
+                "id": a["id"],
+                "name": a["name"],
+                "role": a.get("role") or "-",
+                "status": a["status"],
+                "session": a["session_id"],
+            }
+            for a in result["agents"]
+        ]
+        _print_table(rows, ["id", "name", "role", "status", "session"])
+        return 0
+
+    return asyncio.run(_with_client(args.config, handler))
+
+
+def cmd_agents_inspect(args) -> int:
+    async def handler(client: RuntimeClient):
+        result = await client.request("agent.get", {"agent_id": args.agent_id})
+        _print_json(result)
+        return 0
+
+    return asyncio.run(_with_client(args.config, handler))
+
+
+def cmd_agents_terminate(args) -> int:
+    async def handler(client: RuntimeClient):
+        result = await client.request("agent.terminate", {"agent_id": args.agent_id})
+        print(f"agent {args.agent_id} -> {result['agent']['status']}")
+        return 0
+
+    return asyncio.run(_with_client(args.config, handler))
+
+
+def cmd_broker_status(args) -> int:
+    async def handler(client: RuntimeClient):
+        _print_json(await client.request("broker.status", {}))
+        return 0
+
+    return asyncio.run(_with_client(args.config, handler))
+
+
+def cmd_broker_queues(args) -> int:
+    async def handler(client: RuntimeClient):
+        result = await client.request("broker.queues", {})
+        rows = [
+            {
+                "name": q["name"],
+                "durable": q["durable"],
+                "pending": q["pending"],
+                "capacity": q["capacity"],
+            }
+            for q in result["queues"]
+        ]
+        _print_table(rows, ["name", "durable", "pending", "capacity"])
+        return 0
+
+    return asyncio.run(_with_client(args.config, handler))
+
+
+# --------------------------------------------------------------------------- parser
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="agt",
+        description="autonomous coding agent runtime and multi-session terminal UI",
+    )
+    parser.add_argument("--config", help="path to config.toml (default ~/.config/agt/config.toml)")
+    sub = parser.add_subparsers(dest="command")
+
+    sub.add_parser("version", help="print version").set_defaults(func=cmd_version)
+    sub.add_parser("config", help="print effective configuration").set_defaults(func=cmd_config)
+
+    daemon_p = sub.add_parser("daemon", help="start the runtime daemon in this terminal")
+    daemon_p.add_argument("--config", dest="config", default=argparse.SUPPRESS, help="config file path")
+    daemon_p.set_defaults(func=cmd_daemon)
+
+    attach_p = sub.add_parser("attach", help="attach a TUI client to the runtime")
+    attach_p.add_argument("--config", dest="config", default=argparse.SUPPRESS, help="config file path")
+    attach_p.add_argument("--no-start", action="store_true", help="never spawn a daemon")
+    attach_p.set_defaults(func=cmd_attach, no_start=False)
+
+    status_p = sub.add_parser("status", help="print runtime status")
+    status_p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
+    status_p.set_defaults(func=cmd_status)
+
+    stop_p = sub.add_parser("stop", help="stop the runtime daemon gracefully")
+    stop_p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
+    stop_p.add_argument("--yes", action="store_true", help="skip confirmation for active agents")
+    stop_p.set_defaults(func=cmd_stop)
+
+    sessions_p = sub.add_parser("sessions", help="manage sessions")
+    sessions_sub = sessions_p.add_subparsers(dest="sessions_command", required=True)
+
+    p = sessions_sub.add_parser("list")
+    p.add_argument("--status", dest="statuses", nargs="*")
+    p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
+    p.set_defaults(func=cmd_sessions_list)
+
+    p = sessions_sub.add_parser("create")
+    p.add_argument("--name", required=True)
+    p.add_argument("--prompt")
+    p.add_argument("--workspace")
+    p.add_argument("--model")
+    p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
+    p.set_defaults(func=cmd_sessions_create)
+
+    p = sessions_sub.add_parser("inspect")
+    p.add_argument("session_id")
+    p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
+    p.set_defaults(func=cmd_sessions_inspect)
+
+    p = sessions_sub.add_parser("terminate")
+    p.add_argument("session_id")
+    p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
+    p.set_defaults(func=cmd_sessions_terminate)
+
+    agents_p = sub.add_parser("agents", help="manage agents")
+    agents_sub = agents_p.add_subparsers(dest="agents_command", required=True)
+
+    p = agents_sub.add_parser("list")
+    p.add_argument("--session", dest="session")
+    p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
+    p.set_defaults(func=cmd_agents_list)
+
+    p = agents_sub.add_parser("inspect")
+    p.add_argument("agent_id")
+    p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
+    p.set_defaults(func=cmd_agents_inspect)
+
+    p = agents_sub.add_parser("terminate")
+    p.add_argument("agent_id")
+    p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
+    p.set_defaults(func=cmd_agents_terminate)
+
+    broker_p = sub.add_parser("broker", help="inspect the MPMC broker")
+    broker_sub = broker_p.add_subparsers(dest="broker_command", required=True)
+    p = broker_sub.add_parser("status")
+    p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
+    p.set_defaults(func=cmd_broker_status)
+    p = broker_sub.add_parser("queues")
+    p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
+    p.set_defaults(func=cmd_broker_queues)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not hasattr(args, "func"):
+        # Default behaviour: attach flow (start daemon if needed, run TUI).
+        args.config = getattr(args, "config", None)
+        args.no_start = False
+        return cmd_attach(args)
+    try:
+        return args.func(args)
+    except AgtError as exc:
+        print(f"error [{exc.code}]: {exc}", file=sys.stderr)
+        return 1
+    except ConnectionError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        print("hint: start the runtime with 'agt daemon' or run 'agt'", file=sys.stderr)
+        return 1

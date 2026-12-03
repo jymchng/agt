@@ -1,0 +1,98 @@
+"""Small shared utilities: IDs, timestamps and logging.
+
+The runtime deliberately depends only on the standard library here so that
+the runtime layer stays independent of Textual and Rich.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import secrets
+import struct
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+
+_LOG_FORMAT = "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
+
+
+def utc_now() -> datetime:
+    """Return the current time as an aware UTC datetime."""
+    return datetime.now(UTC)
+
+
+def iso_now() -> str:
+    """Return the current time as an ISO-8601 UTC string with ``Z`` suffix."""
+    return utc_now().strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+def iso(dt: datetime) -> str:
+    """Format an aware datetime as ISO-8601 UTC with ``Z`` suffix."""
+    return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+_B32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+
+def _ulid_suffix() -> str:
+    """Generate a 26-character, time-sortable, Crockford-base32 suffix."""
+    millis = time.time_ns() // 1_000_000
+    entropy = secrets.randbits(80)
+    value = (millis & 0xFFFFFFFFFFFF) << 80 | entropy
+    chars: list[str] = []
+    for shift in range(125, -5, -5):
+        chars.append(_B32[(value >> shift) & 0x1F])
+    return "".join(chars)
+
+
+def new_id(prefix: str) -> str:
+    """Return a fresh ``<prefix>_<ulid>`` identifier."""
+    return f"{prefix}_{_ulid_suffix()}"
+
+
+def setup_logging(
+    level: str = "INFO",
+    log_file: str | Path | None = None,
+) -> None:
+    """Configure structured stdlib logging for the runtime.
+
+    Sensitive data must never be logged; callers are responsible for the
+    content they pass, this function only configures formatting.
+    """
+    root = logging.getLogger("agt")
+    root.setLevel(getattr(logging, level.upper(), logging.INFO))
+    root.handlers.clear()
+    formatter = logging.Formatter(_LOG_FORMAT)
+    stream = logging.StreamHandler()
+    stream.setFormatter(formatter)
+    root.addHandler(stream)
+    if log_file:
+        path = Path(log_file).expanduser()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        file_handler = logging.FileHandler(path)
+        file_handler.setFormatter(formatter)
+        root.addHandler(file_handler)
+    root.propagate = False
+
+
+def peer_credentials(sock: object) -> tuple[int, int, int] | None:
+    """Return ``(uid, pid, gid)`` for a local Unix socket peer, if available."""
+    try:
+        raw = sock.getsockopt(0, 17, 12)  # SOL_SOCKET / SO_PEERCRED (Linux)
+        pid, uid, gid = struct.unpack("3i", raw)
+        return uid, pid, gid
+    except (OSError, AttributeError, ValueError):
+        return None
+
+
+def expand_path(value: str | Path) -> Path:
+    """Expand ``~`` and environment variables in a path value."""
+    return Path(os.path.expandvars(str(value))).expanduser()
+
+
+def truncate(text: str, limit: int = 2000) -> str:
+    """Truncate text for logging or bounded display purposes."""
+    if len(text) <= limit:
+        return text
+    return text[:limit] + f"... [+{len(text) - limit} chars]"

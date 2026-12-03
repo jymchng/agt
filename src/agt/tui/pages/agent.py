@@ -1,0 +1,393 @@
+"""Agent page: inspection and direct control of one agent (PRD 14.8).
+
+Layout, top to bottom::
+
+    ── agent ───────────────────────────────────────── main · running ──
+     ◆ main  root · running
+
+     id         agt_4f11
+     session    web-refactor
+     model      opus-4.8
+     process    4821 (running)
+     restarts   0
+     heartbeat  14:02:11
+     worktree   /tmp/agt/web-refactor
+
+    ❯ add retry to the queue poll
+    ◆ main · opus-4.8 · 14:02
+    I'll start with the poll loop in broker/queue.py.
+    · process output · 3 lines
+
+    ── children ──────────────────────────────────────────── 1 total ──
+     ● worker   child    running
+
+    ╭─ this agent ──────────────────────────────────────────────── Safe ─╮
+    │ ❯ ask, or type / for commands, @ for files                          │
+    ╰─────────────────────────────────────────────────────────────────────╯
+     ● Idle · opus-4.8 · ctx 12% ▰▱▱▱▱ · 2 sessions · main*        ? shortcuts
+
+The metadata block is :func:`agt.tui.widgets.kv_rows`; the conversation is a
+:class:`agt.tui.transcript.Transcript` rendered into a scrolling :class:`Static`,
+so history of any length stays readable and scrolls to the newest row.
+"""
+
+from __future__ import annotations
+
+from typing import ClassVar
+
+from rich.text import Text
+from textual.containers import Vertical, VerticalScroll
+from textual.widgets import DataTable, Static
+
+from agt.tui.components.composer import Composer
+from agt.tui.pages.base import PageBase, rule
+from agt.tui.theme import glyphs, style
+from agt.tui.transcript import Transcript
+from agt.tui.widgets import kv_rows
+
+__all__ = ["AgentPage"]
+
+_STATUS_TOKENS = {
+    "running": "success",
+    "active": "success",
+    "idle": "info",
+    "starting": "info",
+    "created": "muted",
+    "waiting": "warning",
+    "blocked": "warning",
+    "completed": "success",
+    "failed": "danger",
+    "terminated": "muted",
+    "interrupted": "warning",
+}
+
+#: How many trailing process-output lines the conversation shows.
+_OUTPUT_LINES = 10
+
+
+def _heartbeat_text(value: object) -> str:
+    """A heartbeat as ``HH:MM:SS`` when it is an ISO timestamp, else as given."""
+    text = str(value or "")
+    if not text:
+        return ""
+    if len(text) >= 19 and text[10] == "T":
+        return text[11:19]
+    return text
+
+
+def _marker(status: str) -> tuple[str, str]:
+    """The (glyph, token) pair a status is drawn with."""
+    token = _STATUS_TOKENS.get(status, "muted")
+    g = glyphs()
+    if token == "danger":
+        return g.fail, token
+    if token == "warning":
+        return g.warn, token
+    if token in ("success", "info"):
+        return g.bullet, token
+    return g.info, token
+
+
+class AgentPage(PageBase):
+    """One agent: its metadata, its conversation, its children, its composer."""
+
+    page_name = "agent"
+
+    BINDINGS: ClassVar[list] = [
+        ("i", "interrupt", "Interrupt"),
+        ("r", "resume", "Resume"),
+        ("x", "terminate", "Terminate"),
+        ("b,escape", "go_back", "Back"),
+    ]
+
+    DEFAULT_CSS = """
+    AgentPage { background: ansi_default; }
+    AgentPage #agent-body { height: 1fr; background: ansi_default; }
+    AgentPage #agent-meta { height: auto; padding: 1 1 0 1; background: ansi_default; }
+    AgentPage #agent-process { height: auto; padding: 0 1 1 1; background: ansi_default; }
+    AgentPage #agent-conversation {
+        height: 1fr;
+        padding: 0 1;
+        background: ansi_default;
+        scrollbar-size-vertical: 1;
+    }
+    AgentPage #agent-conversation-text { height: auto; background: ansi_default; }
+    AgentPage .section { height: 1; padding: 0 1; background: ansi_default; }
+    AgentPage #agent-children {
+        height: auto;
+        max-height: 6;
+        padding: 0 1;
+        background: ansi_default;
+        border: none;
+    }
+    AgentPage #agent-children:focus { text-style: reverse; }
+    AgentPage #agent-error { height: auto; padding: 0 1; background: ansi_default; }
+    AgentPage #agent-composer { padding: 0 1; }
+    """
+
+    def __init__(self, app_ref, params: dict | None = None, **kwargs) -> None:
+        super().__init__(app_ref, params, **kwargs)
+        self.agent_id = (params or {}).get("agent_id", "")
+        self._transcript = Transcript()
+        self._agent: dict = {}
+        self._process: dict = {}
+        self._context_info: dict = {}
+        self._children: list[dict] = []
+
+    # ── layout ───────────────────────────────────────────────────────────────
+
+    def compose(self):
+        yield from self.compose_base()
+        with Vertical(id="agent-body"):
+            yield Static("", id="agent-meta")
+            yield Static("", id="agent-process")
+            with VerticalScroll(id="agent-conversation"):
+                yield Static("", id="agent-conversation-text")
+            yield Static(rule("children", width=0), id="agent-children-head", classes="section")
+            yield DataTable(id="agent-children")
+            yield Static("", id="agent-error")
+            yield Composer(target_label="this agent", id="agent-composer")
+        yield from self.compose_dock()
+
+    async def on_mount(self) -> None:
+        table = self.query_one("#agent-children", DataTable)
+        table.cursor_type = "row"
+        table.show_header = False
+        table.add_columns("", "name", "role", "status")
+        await self.refresh_data()
+
+    async def focus_composer(self) -> None:
+        """The agent page opens with the cursor in the composer."""
+        self.query_one(Composer).focus_input()
+
+    def on_resize(self) -> None:
+        super().on_resize()
+        self._redraw_headings()
+        self._redraw_meta()
+        self._redraw_process()
+        self._redraw_transcript()
+
+    def _redraw_headings(self) -> None:
+        try:
+            heading = self.query_one("#agent-children-head", Static)
+            heading.update(
+                rule(
+                    "children",
+                    width=heading.size.width or self.size.width,
+                    note=f"{len(self._children)} total",
+                )
+            )
+        except Exception:
+            pass
+
+    # ── data ─────────────────────────────────────────────────────────────────
+
+    async def refresh_data(self) -> None:
+        try:
+            result = await self.client.request("agent.get", {"agent_id": self.agent_id})
+            agent = result["agent"]
+            messages = await self.client.request(
+                "session.messages",
+                {"session_id": agent["session_id"], "agent_id": self.agent_id},
+            )
+            output = await self.client.request(
+                "agent.output", {"agent_id": self.agent_id, "limit": 20}
+            )
+        except Exception as exc:
+            self._safe_notify(f"runtime unreachable: {exc}", "error")
+            self._show_error(f"runtime unreachable: {exc}")
+            return
+
+        self._show_error("")
+        self._agent = agent
+        self._process = result.get("process") or {}
+        self._context_info = result.get("context") or {}
+        self._children = result.get("children", []) or []
+        self.store.agents[agent["id"]] = agent
+
+        self.page_note = agent["status"]
+        self.on_resize()
+        self._fill_conversation(messages.get("messages", []) or [], output.get("output") or [])
+        self._fill_children()
+        self.refresh_status()
+
+    def _redraw_meta(self) -> None:
+        """``◆ main  root · running`` — the page's one-line identity.
+
+        The id rides on a second, ``subtle`` line so nothing is lost when the
+        page is deep-linked, while the identity line keeps its shape.
+        """
+        if not self._agent:
+            return
+        agent = self._agent
+        status = agent.get("status", "")
+        token = _STATUS_TOKENS.get(status, "muted")
+        line = Text()
+        line.append(f"{glyphs().diamond} ", style=style("accent"))
+        line.append(agent.get("name", "agent"), style=style("text", bold=True))
+        line.append(f"  {agent.get('role') or 'agent'}", style=style("muted"))
+        line.append(f" {glyphs().sep} ", style=style("subtle"))
+        line.append(status or "unknown", style=style(token))
+        line.append("\n")
+        line.append(f"  {agent.get('id', '')}", style=style("subtle"))
+        try:
+            self.query_one("#agent-meta", Static).update(line)
+        except Exception:
+            pass
+
+    def _redraw_process(self) -> None:
+        """The ``label  value`` block: ids, process, heartbeat and worktree."""
+        if not self._agent:
+            return
+        agent = self._agent
+        process = self._process
+        try:
+            widget = self.query_one("#agent-process", Static)
+        except Exception:
+            return
+        width = widget.size.width or self.size.width or 80
+        pids = process.get("os_pid")
+        status = process.get("status") or "n/a"
+        rows = [
+            ("id", agent.get("id") or ""),
+            ("session", agent.get("session_id") or ""),
+            ("model", agent.get("model") or ""),
+            ("process", f"{pids if pids is not None else '—'} ({status})"),
+            ("restarts", str(process.get("restart_count", 0))),
+            ("heartbeat", _heartbeat_text(process.get("last_heartbeat"))),
+            ("worktree", str(self._context_info.get("worktree_path") or "")),
+        ]
+        widget.update(kv_rows(rows, max(20, width - 2)))
+
+    def _fill_conversation(self, messages: list[dict], output: list[str]) -> None:
+        """Rebuild the narrative: a user band, answers, then process output."""
+        self._transcript.clear()
+        agent = self._agent
+        name = agent.get("name") or "agent"
+        model = agent.get("model") or ""
+        for message in messages:
+            role = message.get("role", "")
+            content = message.get("content", "") or ""
+            if role == "user":
+                self._transcript.add_user(content)
+            else:
+                row = self.store.agents.get(message.get("agent_id") or "") or {}
+                self._transcript.add_agent(content, agent=row.get("name") or name, model=model)
+        if output:
+            lines = [str(line) for line in output[-_OUTPUT_LINES:]]
+            self._transcript.add_notice(
+                "info",
+                f"process output {glyphs().sep} {len(output)} lines",
+                "\n".join(lines),
+            )
+        self._redraw_transcript()
+
+    def _redraw_transcript(self) -> None:
+        try:
+            widget = self.query_one("#agent-conversation-text", Static)
+        except Exception:
+            return
+        width = max(20, (widget.size.width or self.size.width) - 2)
+        rows = self._transcript.render(width)
+        text = Text()
+        for index, row in enumerate(rows):
+            if index:
+                text.append("\n")
+            text.append_text(row)
+        widget.update(text)
+        try:
+            self.query_one("#agent-conversation", VerticalScroll).scroll_end(animate=False)
+        except Exception:
+            pass
+
+    def _fill_children(self) -> None:
+        """``● worker  child  running`` rows, keyed by the child's id."""
+        try:
+            table = self.query_one("#agent-children", DataTable)
+        except Exception:
+            return
+        table.clear()
+        for child in self._children:
+            status = child.get("status", "")
+            token = _STATUS_TOKENS.get(status, "muted")
+            marker, marker_token = _marker(status)
+            table.add_row(
+                Text(marker, style=style(marker_token)),
+                Text(child.get("name", "agent")),
+                Text(child.get("role") or "agent", style=style("muted")),
+                Text(status, style=style(token)),
+                key=child.get("id", ""),
+            )
+        self._redraw_headings()
+        if not self._children:
+            table.add_row(
+                Text(glyphs().info, style=style("subtle")),
+                Text("no children", style=style("subtle")),
+                Text("", style=style("subtle")),
+                Text("", style=style("subtle")),
+                key="",
+            )
+
+    def _show_error(self, message: str) -> None:
+        try:
+            widget = self.query_one("#agent-error", Static)
+        except Exception:
+            return
+        if message:
+            widget.update(Text(f"{glyphs().warn} {message}", style=style("danger")))
+        else:
+            widget.update("")
+
+    # ── interaction ──────────────────────────────────────────────────────────
+
+    def on_composer_submitted(self, event: Composer.Submitted) -> None:
+        event.stop()
+        text = event.text
+        if not text.strip():
+            return
+        self.agt_app.run_worker(
+            self._send_message(text), exclusive=False
+        )
+        self._transcript.add_user(text)
+        self._redraw_transcript()
+
+    async def _send_message(self, text: str) -> None:
+        try:
+            await self.client.request(
+                "agent.message", {"target_agent_id": self.agent_id, "content": text}
+            )
+        except Exception as exc:
+            self._safe_notify(f"agent.message failed: {exc}", "error")
+
+    async def on_runtime_event(self, envelope: dict) -> None:
+        if envelope.get("agent_id") == self.agent_id:
+            self.store.apply_event(envelope)
+            await self.refresh_data()
+
+    def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
+        key = event.row_key.value if event.row_key else None
+        if key:
+            self.agt_app.run_worker(
+                self.navigator.navigate("agent", agent_id=key), exclusive=False
+            )
+
+    def _control(self, request_type: str) -> None:
+        self.agt_app.run_worker(self._do_control(request_type), exclusive=False)
+
+    async def _do_control(self, request_type: str) -> None:
+        try:
+            await self.client.request(request_type, {"agent_id": self.agent_id})
+            self.show_notice("success", f"{request_type.split('.')[-1]} ok")
+            await self.refresh_data()
+        except Exception as exc:
+            self._safe_notify(f"{request_type} failed: {exc}", "error")
+            self.show_notice("error", f"{request_type.split('.')[-1]} failed")
+
+    def action_interrupt(self) -> None:
+        self._control("agent.interrupt")
+
+    def action_resume(self) -> None:
+        self._control("agent.resume")
+
+    def action_terminate(self) -> None:
+        self._control("agent.terminate")

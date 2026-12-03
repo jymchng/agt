@@ -1,0 +1,142 @@
+"""TUI tests using Textual's testing facilities (PRD 25.5)."""
+
+from __future__ import annotations
+
+from agt.ipc.client import RuntimeClient
+from tests.fixtures.conftest import wait_for
+
+
+async def test_app_connects_and_shows_home(tui_app):
+    app, _pilot = tui_app
+    await wait_for(lambda: _settled(app), timeout=10)
+    assert app.screen is not None
+    assert app.navigator is not None
+
+
+def _settled(app) -> bool:
+    return app.navigator is not None and len(app.screen_stack) >= 1
+
+
+async def test_navigation_to_all_pages(tui_app):
+    app, pilot = tui_app
+    for page in ("sessions", "agents", "tasks", "workspace", "approvals", "activity", "settings", "home"):
+        await app.navigator.navigate(page)
+        await pilot.pause()
+        assert app.screen.page_name == page, f"navigation to {page} failed"
+
+
+async def test_back_navigation(tui_app):
+    app, pilot = tui_app
+    await app.navigator.navigate("sessions")
+    await pilot.pause()
+    assert app.screen.page_name == "sessions"
+    await app.navigator.back()
+    await pilot.pause()
+    assert app.screen.page_name == "home"
+
+
+async def test_sessions_page_lists_created_session(tui_app, runtime):
+    app, pilot = tui_app
+    client = RuntimeClient(str(runtime.config.runtime.socket_path))
+    await client.connect(client_kind="cli")
+    created = await client.request("session.create", {"name": "visible-session"})
+    await client.close()
+
+    await app.navigator.navigate("sessions")
+    await pilot.pause()
+    await _refresh_screen(app, pilot)
+    from textual.widgets import DataTable
+
+    table = app.screen.query_one("#sessions-table", DataTable)
+    await wait_for(lambda: table.row_count >= 1, timeout=10)
+    assert created["session"]["id"] in {str(k.value) for k in table.rows}
+
+
+async def _refresh_screen(app, pilot) -> None:
+    if hasattr(app.screen, "refresh_data"):
+        await app.screen.refresh_data()
+    await pilot.pause()
+
+
+async def test_session_page_composer_submit_sends_message(tui_app, runtime):
+    app, pilot = tui_app
+    client = RuntimeClient(str(runtime.config.runtime.socket_path))
+    await client.connect(client_kind="cli")
+    created = await client.request("session.create", {"name": "composer-session"})
+    session_id = created["session"]["id"]
+    detail = await client.request("session.get", {"session_id": session_id})
+    root = detail["agents"][0]["id"]
+    await wait_for(
+        lambda: _agent_ready_for(client, root, ("idle", "running")), timeout=25
+    )
+    await client.close()
+
+    await app.navigator.navigate("session", session_id=session_id)
+    await pilot.pause()
+    from agt.tui.components.composer import Composer
+
+    composer = app.screen.query_one("#session-composer", Composer)
+    area = composer.query_one("#composer-input")
+    area.text = "@main hello from the tui"
+    composer.submit()
+    await pilot.pause()
+    # The message flows through the runtime broker to the agent inbox.
+    await wait_for(
+        lambda: _message_recorded(runtime, session_id, "hello from the tui"), timeout=15
+    )
+
+
+async def _agent_ready_for(client: RuntimeClient, agent_id: str, statuses) -> bool:
+    detail = await client.request("agent.get", {"agent_id": agent_id})
+    return detail["agent"]["status"] in statuses
+
+
+async def _message_recorded(runtime, session_id: str, needle: str) -> bool:
+    client = RuntimeClient(str(runtime.config.runtime.socket_path))
+    await client.connect(client_kind="cli")
+    messages = await client.request("session.messages", {"session_id": session_id})
+    await client.close()
+    return any(needle in m["content"] for m in messages["messages"])
+
+
+async def test_command_palette_opens_and_closes(tui_app):
+    app, pilot = tui_app
+    app.action_palette()
+    await pilot.pause()
+    from agt.tui.components.command_palette import CommandPalette
+
+    assert isinstance(app.screen, CommandPalette)
+    app.screen.action_close()
+    await pilot.pause()
+    assert not isinstance(app.screen, CommandPalette)
+
+
+async def test_slash_command_navigation(tui_app):
+    app, pilot = tui_app
+    await app.run_slash_command("/approvals")
+    await pilot.pause()
+    assert app.screen.page_name == "approvals"
+
+
+async def test_runtime_event_updates_store(tui_app, runtime):
+    app, _pilot = tui_app
+    client = RuntimeClient(str(runtime.config.runtime.socket_path))
+    await client.connect(client_kind="cli")
+    created = await client.request("session.create", {"name": "evented"})
+    await client.close()
+    await wait_for(
+        lambda: created["session"]["id"] in app.state.sessions
+        or bool(app.state.activity), timeout=10
+    )
+    assert len(app.state.activity) >= 1
+
+
+async def test_terminal_resize(tui_app):
+    app, pilot = tui_app
+    await pilot.resize_terminal(80, 24)
+    await pilot.pause()
+    assert app.size == (80, 24)
+    # Pages remain functional after resize.
+    await app.navigator.navigate("sessions")
+    await pilot.pause()
+    assert app.screen.page_name == "sessions"

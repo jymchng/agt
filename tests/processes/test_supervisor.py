@@ -1,0 +1,221 @@
+"""Process supervision tests against real subprocesses (PRD 25.3)."""
+
+from __future__ import annotations
+
+import sys
+
+import pytest
+
+from agt.processes.models import ProcessExitKind, ProcessSpec, ProcessStatus
+from agt.runtime.lifecycle import Runtime
+from tests.fixtures.conftest import wait_for
+
+
+def make_spec(
+    runtime: Runtime,
+    agent_id: str,
+    session_id: str,
+    argv: list[str],
+    *,
+    env: dict | None = None,
+    restart_policy: str = "on_failure",
+) -> ProcessSpec:
+    return ProcessSpec(
+        agent_id=agent_id,
+        session_id=session_id,
+        argv=argv,
+        env={
+            "AGT_SOCKET_PATH": str(runtime.config.runtime.socket_path),
+            "AGT_AGENT_ID": agent_id,
+            "AGT_SESSION_ID": session_id,
+            **(env or {}),
+        },
+        restart_policy=restart_policy,
+    )
+
+
+def _is_ready(supervisor, agent_id: str) -> bool:
+    instance = supervisor.get_by_agent(agent_id)
+    return instance is not None and instance.status in (ProcessStatus.READY, ProcessStatus.RUNNING)
+
+
+async def seed_agent(runtime: Runtime, agent_id: str, session_id: str = "s1") -> None:
+    """Create the session/agent rows the echo agent expects (orchestrator parity).
+
+    Without these rows the agent's startup progress call fails and the
+    process exits before the READY window can be observed.
+    """
+    from agt.persistence.repositories.agents import AgentRepository
+    from agt.persistence.repositories.sessions import SessionRepository
+
+    sessions = SessionRepository(runtime.db)
+    if await sessions.get(session_id) is None:
+        await sessions.insert(
+            session_id=session_id, name=f"session-{session_id}", status="active",
+            root_agent_id=None, workspace_id=None, prompt=None,
+        )
+    agents = AgentRepository(runtime.db)
+    if await agents.get(agent_id) is None:
+        await agents.insert(
+            agent_id=agent_id, session_id=session_id, parent_id=None,
+            name=agent_id.split("_")[-1], role=None, status="created",
+            model=None, workspace_path=None, worktree_id=None,
+        )
+
+
+def _is_terminal(supervisor, agent_id: str) -> bool:
+    instance = supervisor.get_by_agent(agent_id)
+    return instance is not None and instance.status in (ProcessStatus.FAILED, ProcessStatus.EXITED, ProcessStatus.STOPPED)
+
+
+@pytest.fixture()
+async def supervisor(runtime: Runtime):
+    yield runtime.supervisor
+    await runtime.supervisor.stop_all(grace=2.0)
+
+
+async def test_spawn_register_ready(runtime: Runtime, supervisor):
+    await seed_agent(runtime, "agent_sup1")
+    instance = await supervisor.spawn(
+        make_spec(runtime, "agent_sup1", "s1", [sys.executable, "-m", "agt.examples.echo_agent"])
+    )
+    assert instance.os_pid is not None
+    await wait_for(lambda: _is_ready(supervisor, "agent_sup1"), timeout=20)
+    instance = supervisor.get_by_agent("agent_sup1")
+    # The echo agent heartbeats immediately, so READY or RUNNING are both valid.
+    assert instance.status in (ProcessStatus.READY, ProcessStatus.RUNNING)
+
+
+async def test_heartbeat_marks_running(runtime: Runtime, supervisor):
+    await seed_agent(runtime, "agent_hb")
+    await supervisor.spawn(
+        make_spec(runtime, "agent_hb", "s1", [sys.executable, "-m", "agt.examples.echo_agent"])
+    )
+    await wait_for(lambda: _is_ready(supervisor, "agent_hb"), timeout=20)
+    await supervisor.heartbeat("agent_hb")
+    instance = supervisor.get_by_agent("agent_hb")
+    assert instance.status is ProcessStatus.RUNNING
+    assert instance.last_heartbeat is not None
+
+
+async def test_graceful_termination_no_restart(runtime: Runtime, supervisor):
+    await seed_agent(runtime, "agent_term")
+    await supervisor.spawn(
+        make_spec(runtime, "agent_term", "s1", [sys.executable, "-m", "agt.examples.echo_agent"])
+    )
+    await wait_for(lambda: _is_ready(supervisor, "agent_term"), timeout=20)
+    await supervisor.terminate_agent("agent_term", grace=5.0)
+    instance = supervisor.get_by_agent("agent_term")
+    assert instance.status is ProcessStatus.STOPPED
+    assert instance.exit_kind is ProcessExitKind.EXPLICIT
+    import asyncio
+
+    await asyncio.sleep(0.4)
+    # Explicit termination must not respawn (PRD 5.3).
+    assert supervisor.get_by_agent("agent_term").status is ProcessStatus.STOPPED
+
+
+async def test_restart_policy_on_failure_with_backoff(runtime: Runtime, supervisor):
+    agent_id = "agent_crash"
+    argv = [sys.executable, "-c", "import sys; sys.exit(3)"]
+    await supervisor.spawn(make_spec(runtime, agent_id, "s1", argv))
+    # Config: restart_max_attempts=3, fast backoff for tests.
+    await wait_for(
+        lambda: supervisor.get_by_agent(agent_id) is not None
+        and supervisor.get_by_agent(agent_id).restart_count >= 1,
+        timeout=10,
+    )
+    await wait_for(
+        lambda: _exhausted(supervisor, agent_id),
+        timeout=15,
+    )
+
+
+def _exhausted(supervisor, agent_id: str) -> bool:
+    instance = supervisor.get_by_agent(agent_id)
+    return (
+        instance is not None
+        and instance.restart_count >= 3
+        and instance.status in (ProcessStatus.FAILED, ProcessStatus.EXITED)
+        and supervisor._restart_tasks.get(agent_id) is None
+    )
+
+
+async def test_never_policy_no_restart(runtime: Runtime, supervisor):
+    agent_id = "agent_never"
+    spec = make_spec(
+        runtime, agent_id, "s1", [sys.executable, "-c", "import sys; sys.exit(1)"],
+        restart_policy="never",
+    )
+    await supervisor.spawn(spec)
+    await wait_for(lambda: _is_terminal(supervisor, agent_id), timeout=10)
+    import asyncio
+
+    await asyncio.sleep(0.5)
+    assert supervisor.get_by_agent(agent_id).restart_count == 0
+
+
+async def test_completed_agents_not_restarted(runtime: Runtime, supervisor):
+    agent_id = "agent_ok"
+    argv = [sys.executable, "-c", "print('done'); import sys; sys.exit(0)"]
+    await supervisor.spawn(make_spec(runtime, agent_id, "s1", argv))
+    supervisor.mark_completed(agent_id)
+    await wait_for(lambda: _is_terminal(supervisor, agent_id), timeout=10)
+    import asyncio
+
+    await asyncio.sleep(0.5)
+    assert supervisor.get_by_agent(agent_id).restart_count == 0
+
+
+async def test_output_capture_bounded(runtime: Runtime, supervisor):
+    agent_id = "agent_output"
+    argv = [sys.executable, "-c", "print('hello stdout')"]
+    await supervisor.spawn(make_spec(runtime, agent_id, "s1", argv))
+    await wait_for(lambda: bool(supervisor.output_tail(agent_id)), timeout=10)
+    tail = supervisor.output_tail(agent_id)
+    assert any("hello stdout" in line for line in tail)
+
+
+async def test_validate_registration_rejects_mismatch(runtime: Runtime, supervisor):
+    agent_id = "agent_auth"
+    await seed_agent(runtime, agent_id)
+    instance = await supervisor.spawn(
+        make_spec(runtime, agent_id, "s1", [sys.executable, "-m", "agt.examples.echo_agent"])
+    )
+    from agt.exceptions import AgentIdentityError
+
+    with pytest.raises(AgentIdentityError):
+        supervisor.validate_registration(agent_id, "proc_wrong_instance", None)
+    with pytest.raises(AgentIdentityError):
+        supervisor.validate_registration("agent_unknown", instance.instance_id, None)
+    context = supervisor.validate_registration(agent_id, instance.instance_id, instance.os_pid)
+    assert context["agent_id"] == agent_id
+
+
+async def test_concurrent_processes(runtime: Runtime, supervisor):
+    agent_ids = [f"agent_multi_{i}" for i in range(3)]
+    for agent_id in agent_ids:
+        await seed_agent(runtime, agent_id)
+        await supervisor.spawn(
+            make_spec(runtime, agent_id, "s1", [sys.executable, "-m", "agt.examples.echo_agent"])
+        )
+    await wait_for(lambda: all(_is_ready(supervisor, a) for a in agent_ids), timeout=25)
+    instances = [supervisor.get_by_agent(a) for a in agent_ids]
+    assert len({i.os_pid for i in instances}) == 3
+
+
+async def test_heartbeat_staleness_triggers_disconnect_restart(runtime: Runtime, supervisor):
+    agent_id = "agent_stale"
+    spec = make_spec(
+        runtime, agent_id, "s1", [sys.executable, "-c", "import time; time.sleep(60)"],
+        restart_policy="always",
+    )
+    await supervisor.spawn(spec)
+    instance = supervisor.get_by_agent(agent_id)
+    instance.status = ProcessStatus.RUNNING
+    instance.last_heartbeat = "2020-01-01T00:00:00.000Z"
+    await supervisor.check_heartbeats()
+    assert (
+        instance.exit_kind is ProcessExitKind.DISCONNECT
+        or supervisor.get_by_agent(agent_id).restart_count >= 1
+    )

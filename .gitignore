@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+
+# Tooling
+.pytest_cache/
+.ruff_cache/
+.nox/
+.coverage
+coverage.xml
+htmlcov/
+
+# Runtime artifacts
+*.db
+*.db-wal
+*.db-shm
+*.sock
+agt.pid
+daemon.out
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+
+# Local scratch scripts and generated previews
+.scratch/

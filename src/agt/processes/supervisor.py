@@ -1,0 +1,559 @@
+"""Process supervision: spawning, monitoring, restarts and graceful shutdown.
+
+An agent's logical identity is independent of its process instance: a
+restarted process receives a new ``instance_id`` while keeping its
+``agent_id`` (PRD section 4.5). Readiness requires an explicit IPC
+registration — an existing OS process alone is NOT sufficient (PRD 5.5).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import signal
+from collections.abc import Awaitable, Callable
+
+from agt.config.models import AgentsSection, RestartPolicy
+from agt.events.models import (
+    PROCESS_EXITED,
+    PROCESS_RESTARTED,
+    PROCESS_STARTED,
+)
+from agt.exceptions import AgentIdentityError, NotFoundError, ProcessError
+from agt.persistence.repositories.processes import ProcessRepository
+from agt.processes.models import (
+    ProcessExitKind,
+    ProcessInstance,
+    ProcessSpec,
+    ProcessStatus,
+    RestartRecord,
+)
+from agt.processes.policies import RestartCalculator
+from agt.utils import iso_now
+
+logger = logging.getLogger(__name__)
+
+OUTPUT_BUFFER_LINES = 200
+
+
+class ProcessSupervisor:
+    """Spawns and supervises agent processes using asyncio subprocess APIs.
+
+    All operations are non-blocking; output pumps run as incremental reader
+    tasks with bounded in-memory buffers.
+    """
+
+    def __init__(
+        self,
+        settings: AgentsSection,
+        repo: ProcessRepository,
+        *,
+        emitter: Callable[..., Awaitable[None]] | None = None,
+        monitor_enabled: bool = True,
+    ) -> None:
+        self.settings = settings
+        self.repo = repo
+        self.emitter = emitter
+        self.restart_calc = RestartCalculator(
+            max_attempts=settings.restart_max_attempts,
+            backoff_base=settings.restart_backoff_base,
+            backoff_max=settings.restart_backoff_max,
+        )
+        self.instances: dict[str, ProcessInstance] = {}
+        self.latest_by_agent: dict[str, str] = {}
+        self._processes: dict[str, asyncio.subprocess.Process] = {}
+        self._pump_tasks: dict[str, list[asyncio.Task]] = {}
+        self._exit_watchers: dict[str, asyncio.Task] = {}
+        self._restart_tasks: dict[str, asyncio.Task] = {}
+        self._registration_waiters: dict[str, asyncio.Future] = {}
+        self._completed_agents: set[str] = set()
+        self._stopping = False
+        self._monitor_enabled = monitor_enabled
+        self._monitor_task: asyncio.Task | None = None
+        self.restart_history: list[RestartRecord] = []
+
+    # ------------------------------------------------------------ lifecycle
+    async def start(self) -> None:
+        if self._monitor_enabled:
+            self._monitor_task = asyncio.get_running_loop().create_task(self._monitor_loop())
+
+    async def stop(self) -> None:
+        self._stopping = True
+        for task in self._restart_tasks.values():
+            task.cancel()
+        self._restart_tasks.clear()
+        if self._monitor_task is not None:
+            self._monitor_task.cancel()
+            try:
+                await self._monitor_task
+            except asyncio.CancelledError:
+                pass
+        for instance_id in list(self.instances.keys()):
+            await self.terminate_instance(instance_id, grace=self.settings.spawn_timeout, explicit=False)
+
+    # ------------------------------------------------------------ spawning
+    async def spawn(self, spec: ProcessSpec, *, parent_instance_id: str | None = None) -> ProcessInstance:
+        """Spawn a process asynchronously; does not block the event loop."""
+        instance = ProcessInstance(
+            agent_id=spec.agent_id,
+            session_id=spec.session_id,
+            parent_instance_id=parent_instance_id,
+            status=ProcessStatus.SPAWNING,
+            argv=list(spec.argv),
+            restart_policy=spec.restart_policy,
+        )
+        self.instances[instance.instance_id] = instance
+        self.latest_by_agent[spec.agent_id] = instance.instance_id
+        await self.repo.insert(
+            instance_id=instance.instance_id,
+            agent_id=spec.agent_id,
+            session_id=spec.session_id,
+            parent_instance_id=parent_instance_id,
+            status=instance.status.value,
+            argv=instance.argv,
+            restart_count=instance.restart_count,
+        )
+        env = dict(os.environ)
+        env.update(spec.env)
+        env.setdefault("PYTHONUNBUFFERED", "1")
+        env["AGT_PROCESS_INSTANCE_ID"] = instance.instance_id
+        try:
+            process = await asyncio.create_subprocess_exec(
+                *spec.argv,
+                cwd=spec.cwd,
+                env=env,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                stdin=asyncio.subprocess.DEVNULL,
+                start_new_session=True,
+            )
+        except (OSError, ValueError) as exc:
+            instance.status = ProcessStatus.FAILED
+            instance.exit_code = -1
+            instance.exit_kind = ProcessExitKind.FAILURE
+            instance.exit_at = iso_now()
+            await self.repo.update_fields(
+                instance.instance_id, status="failed", exit_code=-1, exit_at=instance.exit_at
+            )
+            logger.error("failed to spawn agent %s: %s", spec.agent_id, exc)
+            raise ProcessError(f"cannot spawn agent process: {exc}") from exc
+
+        instance.os_pid = process.pid
+        instance.status = ProcessStatus.STARTING
+        await self.repo.update_fields(instance.instance_id, os_pid=process.pid, status="starting")
+        self._processes[instance.instance_id] = process
+        self._pump_tasks[instance.instance_id] = [
+            asyncio.get_running_loop().create_task(self._pump(process.stdout, instance, "stdout")),
+            asyncio.get_running_loop().create_task(self._pump(process.stderr, instance, "stderr")),
+        ]
+        self._exit_watchers[instance.instance_id] = asyncio.get_running_loop().create_task(
+            self._exit_watcher(process, instance)
+ )
+        await self._emit(
+            PROCESS_STARTED,
+            session_id=spec.session_id,
+            agent_id=spec.agent_id,
+            instance_id=instance.instance_id,
+            os_pid=process.pid,
+        )
+        logger.info(
+            "spawned process %s for agent %s (pid=%s)",
+            instance.instance_id,
+            spec.agent_id,
+            process.pid,
+        )
+        return instance
+
+    async def _pump(self, stream: asyncio.StreamReader | None, instance: ProcessInstance, name: str) -> None:
+        """Incrementally capture output without unbounded memory use."""
+        if stream is None:
+            return
+        while True:
+            try:
+                line = await stream.readline()
+            except (ConnectionError, ValueError):
+                break
+            if not line:
+                break
+            text = line.decode(errors="replace").rstrip()
+            instance.output_buffer.append(f"[{name}] {text}")
+            del instance.output_buffer[:-OUTPUT_BUFFER_LINES]
+            logger.debug("agent %s %s: %s", instance.agent_id, name, text[:500])
+
+    # ------------------------------------------------------------ registration
+    def validate_registration(
+        self, agent_id: str, process_instance_id: str, peer_pid: int | None
+    ) -> dict:
+        """Validate an agent's IPC registration against supervisor records.
+
+        Raises :class:`AgentIdentityError` on any mismatch, which prevents
+        impersonation of managed agents by unrelated local processes.
+        """
+        instance_id = self.latest_by_agent.get(agent_id)
+        if instance_id is None:
+            raise AgentIdentityError(f"agent {agent_id!r} was not spawned by this runtime")
+        instance = self.instances.get(instance_id)
+        if instance is None or instance.instance_id != process_instance_id:
+            raise AgentIdentityError(
+                f"process instance {process_instance_id!r} does not match expected"
+                f" {instance_id!r} for agent {agent_id!r}"
+            )
+        if peer_pid is not None and instance.os_pid is not None and peer_pid != instance.os_pid:
+            raise AgentIdentityError(
+                f"peer pid {peer_pid} does not match spawned pid {instance.os_pid}"
+                f" for agent {agent_id!r}"
+            )
+        if instance.status not in (ProcessStatus.STARTING, ProcessStatus.READY, ProcessStatus.RUNNING):
+            raise AgentIdentityError(
+                f"agent {agent_id!r} process is not accepting registrations"
+                f" (status={instance.status.value})"
+            )
+        was_starting = instance.status is ProcessStatus.STARTING
+        instance.status = ProcessStatus.READY
+        instance.last_heartbeat = iso_now()
+        self._sync_status(instance)
+        waiter = self._registration_waiters.pop(agent_id, None)
+        if waiter is not None and not waiter.done():
+            waiter.set_result(instance)
+        if was_starting:
+            logger.info("agent %s registered and ready (instance=%s)", agent_id, instance.instance_id)
+        return {"agent_id": agent_id, "session_id": instance.session_id or ""}
+
+    async def wait_ready(self, agent_id: str, timeout: float) -> ProcessInstance:
+        """Await IPC registration of the agent's current process instance."""
+        waiter: asyncio.Future = asyncio.get_running_loop().create_future()
+        existing = self._registration_waiters.get(agent_id)
+        if existing is not None and not existing.done():
+            waiter = existing
+        else:
+            self._registration_waiters[agent_id] = waiter
+            instance = self.get_by_agent(agent_id)
+            if instance is not None and instance.status is ProcessStatus.READY:
+                waiter.set_result(instance)
+        try:
+            return await asyncio.wait_for(waiter, timeout=timeout)
+        except TimeoutError:
+            self._registration_waiters.pop(agent_id, None)
+            raise ProcessError(
+                f"agent {agent_id!r} did not register within {timeout}s"
+            ) from None
+
+    async def heartbeat(self, agent_id: str, process_instance_id: str | None = None) -> None:
+        instance = self.get_by_agent(agent_id)
+        if instance is None:
+            return
+        if process_instance_id and process_instance_id != instance.instance_id:
+            raise AgentIdentityError("heartbeat from stale process instance")
+        instance.last_heartbeat = iso_now()
+        if instance.status is ProcessStatus.READY:
+            instance.status = ProcessStatus.RUNNING
+            self._sync_status(instance)
+
+    # ------------------------------------------------------------ exit/restart
+    async def _exit_watcher(self, process: asyncio.subprocess.Process, instance: ProcessInstance) -> None:
+        """Await process termination and feed the result into the supervisor."""
+        returncode = await process.wait()
+        signal_name: str | None = None
+        if returncode is not None and returncode < 0:
+            try:
+                signal_name = signal.Signals(-returncode).name
+            except ValueError:
+                signal_name = f"signal {-returncode}"
+        await self.monitor_exit(instance.instance_id, returncode if returncode is not None else None, signal_name)
+
+    async def monitor_exit(self, instance_id: str, exit_code: int | None, signal_name: str | None) -> None:
+        """Called when an OS process exits (from an exit watcher task)."""
+        instance = self.instances.get(instance_id)
+        if instance is None or instance.status in (ProcessStatus.EXITED, ProcessStatus.FAILED, ProcessStatus.STOPPED):
+            return
+        explicitly = self._stopping or instance.exit_kind is ProcessExitKind.EXPLICIT
+        if exit_code == 0 and signal_name is None:
+            kind = ProcessExitKind.EXPLICIT if explicitly else ProcessExitKind.NORMAL
+        elif exit_code is None:
+            kind = ProcessExitKind.DISCONNECT
+        else:
+            kind = ProcessExitKind.SIGNAL if signal_name else ProcessExitKind.FAILURE
+        await self.handle_exit(instance, exit_code, signal_name, kind)
+
+    async def handle_exit(
+        self,
+        instance: ProcessInstance,
+        exit_code: int | None,
+        signal_name: str | None,
+        kind: ProcessExitKind,
+    ) -> None:
+        instance.exit_code = exit_code
+        instance.exit_signal = signal_name
+        instance.exit_kind = kind
+        instance.exit_at = iso_now()
+        instance.status = (
+            ProcessStatus.STOPPED
+            if kind is ProcessExitKind.EXPLICIT
+            else (ProcessStatus.FAILED if kind is not ProcessExitKind.NORMAL else ProcessStatus.EXITED)
+        )
+        self._sync_status(instance)
+        # This coroutine runs inside the exit watcher; popping it is enough —
+        # cancelling it here would abort handle_exit itself.
+        self._cleanup_tasks(instance.instance_id, cancel_watcher=False)
+        waiter = self._registration_waiters.pop(instance.agent_id, None)
+        if waiter is not None and not waiter.done():
+            waiter.set_exception(ProcessError(f"agent {instance.agent_id!r} process exited before registering"))
+        await self._emit(
+            PROCESS_EXITED,
+            session_id=instance.session_id,
+            agent_id=instance.agent_id,
+            instance_id=instance.instance_id,
+            exit_code=exit_code,
+            signal=signal_name,
+            kind=kind.value,
+        )
+        logger.info(
+            "process %s (agent=%s) exited: code=%s signal=%s kind=%s",
+            instance.instance_id,
+            instance.agent_id,
+            exit_code,
+            signal_name,
+            kind.value,
+        )
+        await self._maybe_restart(instance, kind)
+
+    async def _maybe_restart(self, instance: ProcessInstance, kind: ProcessExitKind) -> None:
+        if self._stopping:
+            return
+        completed_ok = instance.agent_id in self._completed_agents
+        policy = RestartPolicy(self._policy_for(instance.agent_id, instance))
+        attempts = instance.restart_count
+        if not self.restart_calc.should_restart(
+            policy,
+            exit_kind=kind,
+            exit_code=instance.exit_code,
+            explicitly_stopped=kind is ProcessExitKind.EXPLICIT,
+            completed_ok=completed_ok,
+            attempts=attempts,
+        ):
+            return
+        delay = self.restart_calc.backoff_delay(attempts + 1)
+        instance.status = ProcessStatus.RESTARTING
+        self._sync_status(instance)
+        record = RestartRecord(
+            instance_id=instance.instance_id,
+            agent_id=instance.agent_id,
+            attempt=attempts + 1,
+            reason=f"exit kind={kind.value} code={instance.exit_code}",
+        )
+        self.restart_history.append(record)
+        logger.info(
+            "scheduling restart #%d for agent %s in %.2fs",
+            attempts + 1,
+            instance.agent_id,
+            delay,
+        )
+        task = asyncio.get_running_loop().create_task(self._restart_later(instance, delay))
+        self._restart_tasks[instance.agent_id] = task
+
+    async def _restart_later(self, instance: ProcessInstance, delay: float) -> None:
+        await asyncio.sleep(delay)
+        self._restart_tasks.pop(instance.agent_id, None)
+        if self._stopping:
+            return
+        spec = ProcessSpec(
+            agent_id=instance.agent_id,
+            session_id=instance.session_id or "",
+            argv=instance.argv,
+            restart_policy=self._policy_for(instance.agent_id, instance),
+        )
+        new_instance = await self.spawn(spec, parent_instance_id=instance.instance_id)
+        new_instance.restart_count = instance.restart_count + 1
+        await self.repo.update_fields(
+            new_instance.instance_id, restart_count=new_instance.restart_count
+        )
+        await self._emit(
+            PROCESS_RESTARTED,
+            session_id=instance.session_id,
+            agent_id=instance.agent_id,
+            old_instance_id=instance.instance_id,
+            instance_id=new_instance.instance_id,
+            attempt=new_instance.restart_count,
+        )
+        logger.info(
+            "agent %s restarted as instance %s (attempt %d)",
+            instance.agent_id,
+            new_instance.instance_id,
+            new_instance.restart_count,
+        )
+
+    def _policy_for(self, agent_id: str, instance: ProcessInstance) -> str:
+        """Per-agent policy recorded at spawn time, falling back to the default."""
+        if instance.restart_policy:
+            return instance.restart_policy
+        return self.settings.default_restart_policy.value
+
+    def mark_completed(self, agent_id: str) -> None:
+        """Suppress restarts for agents that finished their work gracefully."""
+        self._completed_agents.add(agent_id)
+
+    # ------------------------------------------------------------ termination
+    async def terminate_instance(self, instance_id: str, *, grace: float = 10.0, explicit: bool = True) -> None:
+        instance = self.instances.get(instance_id)
+        if instance is None:
+            raise NotFoundError(f"process instance {instance_id!r} not found")
+        if explicit:
+            instance.exit_kind = ProcessExitKind.EXPLICIT
+        process = self._processes.get(instance_id)
+        if process is None or process.returncode is not None:
+            return
+        instance.status = ProcessStatus.STOPPING
+        self._sync_status(instance)
+        restart_task = self._restart_tasks.pop(instance.agent_id, None)
+        if restart_task is not None:
+            restart_task.cancel()
+        try:
+            os.killpg(os.getpgid(process.pid), signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):
+            try:
+                process.terminate()
+            except ProcessLookupError:
+                return
+        try:
+            await asyncio.wait_for(process.wait(), timeout=grace)
+        except TimeoutError:
+            logger.warning("agent %s ignored SIGTERM; sending SIGKILL", instance.agent_id)
+            try:
+                os.killpg(os.getpgid(process.pid), signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+            await process.wait()
+
+    async def terminate_agent(self, agent_id: str, *, grace: float = 10.0) -> None:
+        instance_id = self.latest_by_agent.get(agent_id)
+        if instance_id is None:
+            raise NotFoundError(f"agent {agent_id!r} has no process instance")
+        await self.terminate_instance(instance_id, grace=grace, explicit=True)
+
+    async def stop_all(self, grace: float = 10.0) -> None:
+        self._stopping = True
+        for task in self._restart_tasks.values():
+            task.cancel()
+        self._restart_tasks.clear()
+        for instance_id in list(self._processes.keys()):
+            try:
+                await self.terminate_instance(instance_id, grace=grace, explicit=False)
+            except NotFoundError:
+                continue
+
+    # ------------------------------------------------------------ monitoring
+    async def _monitor_loop(self) -> None:
+        """Detect missed heartbeats and startup that never registers."""
+        while True:
+            await asyncio.sleep(min(self.settings.heartbeat_interval, 5.0))
+            await self.check_heartbeats()
+
+    async def check_heartbeats(self) -> None:
+        now = iso_now()
+        for instance in list(self.instances.values()):
+            if instance.status not in (ProcessStatus.READY, ProcessStatus.RUNNING, ProcessStatus.STARTING):
+                continue
+            stale_for = _seconds_since(instance.created_at)
+            if instance.status is ProcessStatus.STARTING:
+                if stale_for > self.settings.spawn_timeout:
+                    await self._fail_stuck_start(instance)
+                continue
+            stale_for = _seconds_since(instance.last_heartbeat)
+            if stale_for > self.settings.heartbeat_timeout:
+                logger.warning(
+                    "agent %s missed heartbeats (%.1fs); treating as disconnected",
+                    instance.agent_id,
+                    stale_for,
+                )
+                await self.terminate_instance(instance.instance_id, grace=5.0, explicit=False)
+                await self.handle_exit(
+                    instance, None, None, ProcessExitKind.DISCONNECT
+                )
+        _ = now
+
+    async def _fail_stuck_start(self, instance: ProcessInstance) -> None:
+        logger.warning("agent %s never registered; terminating stuck process", instance.agent_id)
+        await self.terminate_instance(instance.instance_id, grace=5.0, explicit=False)
+        instance.status = ProcessStatus.FAILED
+        self._sync_status(instance)
+        await self.handle_exit(instance, None, None, ProcessExitKind.DISCONNECT)
+
+    # ------------------------------------------------------------ queries
+    def get_by_agent(self, agent_id: str) -> ProcessInstance | None:
+        instance_id = self.latest_by_agent.get(agent_id)
+        return self.instances.get(instance_id) if instance_id else None
+
+    def get_instance(self, instance_id: str) -> ProcessInstance:
+        instance = self.instances.get(instance_id)
+        if instance is None:
+            raise NotFoundError(f"process instance {instance_id!r} not found")
+        return instance
+
+    def list_by_session(self, session_id: str) -> list[ProcessInstance]:
+        return [i for i in self.instances.values() if i.session_id == session_id]
+
+    def output_tail(self, agent_id: str, limit: int = 50) -> list[str]:
+        instance = self.get_by_agent(agent_id)
+        return list(instance.output_buffer[-limit:]) if instance else []
+
+    def snapshot(self, instance: ProcessInstance) -> dict:
+        return {
+            "instance_id": instance.instance_id,
+            "agent_id": instance.agent_id,
+            "session_id": instance.session_id,
+            "os_pid": instance.os_pid,
+            "parent_instance_id": instance.parent_instance_id,
+            "status": instance.status.value,
+            "restart_count": instance.restart_count,
+            "created_at": instance.created_at,
+            "last_heartbeat": instance.last_heartbeat,
+            "exit_code": instance.exit_code,
+            "exit_signal": instance.exit_signal,
+            "exit_kind": instance.exit_kind.value if instance.exit_kind else None,
+            "exit_at": instance.exit_at,
+        }
+
+    def alive_pids(self) -> set[int]:
+        return {
+            i.os_pid
+            for i in self.instances.values()
+            if i.os_pid and i.status in (ProcessStatus.STARTING, ProcessStatus.READY, ProcessStatus.RUNNING)
+        }
+
+    def _cleanup_tasks(self, instance_id: str, *, cancel_watcher: bool = True) -> None:
+        self._processes.pop(instance_id, None)
+        watcher = self._exit_watchers.pop(instance_id, None)
+        if watcher is not None and cancel_watcher:
+            watcher.cancel()
+        for task in self._pump_tasks.pop(instance_id, []):
+            task.cancel()
+
+    def _sync_status(self, instance: ProcessInstance) -> None:
+        async def _persist() -> None:
+            await self.repo.update_fields(instance.instance_id, status=instance.status.value)
+
+        try:
+            asyncio.get_running_loop().create_task(_persist())
+        except RuntimeError:
+            pass
+
+    async def _emit(self, event_type: str, **payload) -> None:
+        if self.emitter is None:
+            return
+        try:
+            await self.emitter(event_type, **payload)
+        except Exception:
+            logger.exception("event emission failed for %s", event_type)
+
+
+def _seconds_since(timestamp: str | None) -> float:
+    if not timestamp:
+        return 1e9
+    from datetime import UTC, datetime
+
+    try:
+        dt = datetime.strptime(timestamp, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=UTC)
+    except ValueError:
+        return 1e9
+    return max(0.0, (datetime.now(UTC) - dt).total_seconds())

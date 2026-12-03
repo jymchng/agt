@@ -1,0 +1,273 @@
+"""Runtime lifecycle: assembly, startup, recovery, shutdown.
+
+The runtime is fully independent of the TUI: it runs headless and serves
+every client over the same versioned IPC protocol.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+
+from agt import __version__
+from agt.agents.hierarchy import Hierarchy
+from agt.agents.manager import AgentManager
+from agt.agents.orchestrator import AgentOrchestrator
+from agt.broker.broker import Broker
+from agt.config.models import AgtConfig
+from agt.events.bus import EventBus
+from agt.events.dispatcher import EventDispatcher
+from agt.events.models import RUNTIME_STARTED, RUNTIME_STOPPED
+from agt.events.store import EventStore
+from agt.ipc.messages import event_frame
+from agt.ipc.server import IPCServer
+from agt.permissions.manager import PermissionManager
+from agt.persistence.database import Database
+from agt.persistence.migrations import Migrator
+from agt.persistence.repositories.agents import AgentRepository
+from agt.persistence.repositories.broker import BrokerRepository
+from agt.persistence.repositories.conversations import ConversationRepository
+from agt.persistence.repositories.events import EventRepository
+from agt.persistence.repositories.permissions import PermissionRepository
+from agt.persistence.repositories.processes import ProcessRepository
+from agt.persistence.repositories.sessions import SessionRepository
+from agt.persistence.repositories.tasks import TaskRepository
+from agt.persistence.repositories.workspaces import WorkspaceRepository
+from agt.processes.supervisor import ProcessSupervisor
+from agt.runtime.api import ApiRouter
+from agt.runtime.tools import ToolExecutor
+from agt.sessions.manager import SessionManager
+from agt.tasks.manager import TaskManager
+from agt.tasks.scheduler import TaskScheduler
+from agt.workspaces.manager import WorkspaceManager
+
+logger = logging.getLogger(__name__)
+
+
+class Runtime:
+    """The runtime daemon: owns every subsystem and its lifecycle."""
+
+    def __init__(self, config: AgtConfig, *, monitor_enabled: bool = True) -> None:
+        self.config = config
+        self.monitor_enabled = monitor_enabled
+        self.db: Database | None = None
+        self.ipc: IPCServer | None = None
+        self.api: ApiRouter | None = None
+        self.broker: Broker | None = None
+        self.supervisor: ProcessSupervisor | None = None
+        self.bus: EventBus | None = None
+        self.events_store: EventStore | None = None
+        self.dispatcher: EventDispatcher | None = None
+        self.sessions: SessionManager | None = None
+        self.agents: AgentManager | None = None
+        self.agents_repo: AgentRepository | None = None
+        self.orchestrator: AgentOrchestrator | None = None
+        self.tasks: TaskManager | None = None
+        self.permissions: PermissionManager | None = None
+        self.tools: ToolExecutor | None = None
+        self.workspaces: WorkspaceManager | None = None
+        self.conversations: ConversationRepository | None = None
+        self.scheduler: TaskScheduler | None = None
+        self._event_pump: asyncio.Task | None = None
+        self._running = False
+        self._started_at = time.monotonic()
+        self._shutdown_requested = asyncio.Event()
+
+    # ------------------------------------------------------------ lifecycle
+    async def start(self) -> None:
+        if self._running:
+            return
+        cfg = self.config
+        self.db = Database(cfg.runtime.database_path)
+        await Migrator(self.db).migrate()
+
+        events_repo = EventRepository(self.db)
+        self.bus = EventBus(max_queue_size=cfg.broker.event_buffer)
+        self.events_store = EventStore(events_repo)
+        self.dispatcher = EventDispatcher(self.events_store, self.bus)
+
+        self.agents_repo = AgentRepository(self.db)
+        sessions_repo = SessionRepository(self.db)
+        tasks_repo = TaskRepository(self.db)
+        processes_repo = ProcessRepository(self.db)
+        permissions_repo = PermissionRepository(self.db)
+        workspaces_repo = WorkspaceRepository(self.db)
+        broker_repo = BrokerRepository(self.db)
+        self.conversations = ConversationRepository(self.db)
+
+        self.broker = Broker(
+            cfg.broker,
+            broker_repo,
+            connection_provider=self._connection_provider,
+            event_emitter=self.dispatcher.emit,
+        )
+        self.supervisor = ProcessSupervisor(
+            cfg.agents,
+            processes_repo,
+            emitter=self.dispatcher.emit,
+            monitor_enabled=self.monitor_enabled,
+        )
+        self.agents = AgentManager(self.agents_repo, self.dispatcher.emit)
+        hierarchy = Hierarchy(self.agents_repo, cfg.agents)
+        self.orchestrator = AgentOrchestrator(
+            cfg,
+            self.supervisor,
+            self.agents,
+            hierarchy,
+            self.agents_repo,
+            self.dispatcher.emit,
+            broker=self.broker,
+            conversations=self.conversations,
+            sessions=None,  # wired below (cycle)
+            socket_path=str(cfg.runtime.socket_path),
+        )
+        self.sessions = SessionManager(sessions_repo, self.agents_repo, tasks_repo, self.dispatcher.emit)
+        self.sessions.orchestrator = self.orchestrator
+        self.sessions.conversations = self.conversations
+        self.orchestrator.sessions = self.sessions
+        self.tasks = TaskManager(tasks_repo, self.dispatcher.emit)
+        self.tasks.orchestrator = self.orchestrator
+        self.tasks.agents = self.agents
+        self.orchestrator.tasks = self.tasks
+        self.permissions = PermissionManager(permissions_repo, self.dispatcher.emit)
+        self.workspaces = WorkspaceManager(workspaces_repo, cfg.workspaces, self.dispatcher.emit)
+        self.workspaces.session_workspace_resolver = self._resolve_session_workspace
+        self.orchestrator.workspaces = self.workspaces
+        self.tools = ToolExecutor(
+            self.permissions,
+            self.dispatcher.emit,
+            worktree_validator=self._validate_tool_path,
+            default_timeout=30.0,
+        )
+        self.scheduler = TaskScheduler(self.tasks, self.agents, interval=2.0)
+
+        self.api = ApiRouter(self)
+        self.ipc = IPCServer(
+            cfg.runtime.socket_path,
+            self.api.handle_frame,
+            max_frame_size=cfg.broker.max_message_size,
+            control_buffer=cfg.broker.outbound_buffer,
+            event_buffer=cfg.broker.event_buffer,
+            on_disconnect=self.api.on_disconnect,
+        )
+
+        # Start subsystems: broker first (restores durable queues), then IPC.
+        await self.broker.start()
+        await self.supervisor.start()
+        await self.ipc.start()
+        self._event_pump = asyncio.get_running_loop().create_task(self._pump_events_to_clients())
+        self.scheduler.start()
+
+        await self.orchestrator.recover()
+        self._running = True
+        self._started_at = time.monotonic()
+        await self.dispatcher.emit(
+            RUNTIME_STARTED,
+            version=__version__,
+            socket_path=str(cfg.runtime.socket_path),
+            database_path=str(cfg.runtime.database_path),
+        )
+        logger.info(
+            "runtime started: socket=%s db=%s",
+            cfg.runtime.socket_path,
+            cfg.runtime.database_path,
+        )
+
+    async def shutdown(self, grace: float = 10.0) -> None:
+        """Graceful shutdown: agents may checkpoint before termination."""
+        if not self._running:
+            return
+        self._running = False
+        logger.info("runtime shutdown initiated (grace=%.1fs)", grace)
+        try:
+            if self.dispatcher is not None:
+                await self.dispatcher.emit(RUNTIME_STOPPED, grace_seconds=grace)
+        except Exception:
+            logger.exception("failed to emit runtime.stopped")
+        if self.scheduler is not None:
+            await self.scheduler.stop()
+        # Stop accepting clients first so disconnect redeliveries run while
+        # the broker and database are still alive.
+        if self.ipc is not None:
+            await self.ipc.stop()
+        if self.broker is not None:
+            await self.broker.stop()
+        if self.supervisor is not None:
+            await self.supervisor.stop_all(grace=grace)
+        if self._event_pump is not None:
+            self._event_pump.cancel()
+            try:
+                await self._event_pump
+            except asyncio.CancelledError:
+                pass
+            self._event_pump = None
+        # Let any queued cleanup tasks (disconnect redeliveries) settle.
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        if self.db is not None:
+            await self.db.close()
+        logger.info("runtime stopped")
+
+    def request_shutdown(self) -> asyncio.Task:
+        """Schedule graceful shutdown from any context."""
+        return asyncio.get_running_loop().create_task(self.shutdown(self.config.runtime.shutdown_grace_seconds))
+
+    # ------------------------------------------------------------ helpers
+    def _connection_provider(self, connection_id: str):
+        if self.ipc is None:
+            return None
+        return self.ipc.connections.get(connection_id)
+
+    async def _resolve_session_workspace(self, session_id: str) -> str | None:
+        if self.sessions is None:
+            return None
+        try:
+            row = await self.sessions.get(session_id)
+        except Exception:
+            return None
+        return row.get("workspace_id")
+
+    def _validate_tool_path(self, sandbox_root: str, candidate: str):
+        from agt.workspaces.worktrees import WorktreeManager
+
+        return WorktreeManager.validate_within_workspace(sandbox_root, candidate)
+
+    async def _pump_events_to_clients(self) -> None:
+        """Forward persisted runtime events to subscribed IPC clients."""
+        assert self.bus is not None
+        sub = await self.bus.subscribe(["*"], subscriber_id="ipc-pump")
+        while True:
+            event = await sub.queue.get()
+            if self.ipc is None:
+                continue
+            assert self.api is not None
+            for conn in list(self.ipc.connections.values()):
+                if conn.authenticated and self.api.registry.matches(conn.connection_id, event.event_type):
+                    conn.send_event(event_frame(event))
+
+    async def status(self) -> dict:
+        assert self.sessions is not None and self.agents is not None and self.broker is not None
+        session_rows = await self.sessions.list()
+        agent_rows = await self.agents.list()
+        active_agents = [a for a in agent_rows if self.agents.is_active_status(a["status"])]
+        pending_permissions = await self.permissions.list_pending()
+        return {
+            "version": __version__,
+            "protocol_version": 1,
+            "pid": None,
+            "uptime_seconds": round(time.monotonic() - self._started_at, 2),
+            "running": self._running,
+            "sessions": {
+                "total": len(session_rows),
+                "active": sum(1 for s in session_rows if s["status"] == "active"),
+            },
+            "agents": {
+                "total": len(agent_rows),
+                "active": len(active_agents),
+            },
+            "broker": self.broker.status(),
+            "pending_permissions": len(pending_permissions),
+            "socket_path": str(self.config.runtime.socket_path),
+            "database_path": str(self.config.runtime.database_path),
+        }

@@ -1,0 +1,171 @@
+<p align="center">
+  <img src="brand/agt-mark.svg" alt="agt" width="112" height="112">
+</p>
+
+<h1 align="center">agt</h1>
+
+<p align="center">
+  <a href="https://github.com/jymchng/agt/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/jymchng/agt/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/jymchng/agt/releases"><img alt="Version" src="https://img.shields.io/badge/version-0.1.0-bb9af7"></a>
+  <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-7aa2f7">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-9ece6a"></a>
+  <a href="docs/tui-style-guide.md"><img alt="TUI: Textual" src="https://img.shields.io/badge/TUI-Textual-7dcfff"></a>
+  <a href="https://docs.astral.sh/ruff/"><img alt="Lint: ruff" src="https://img.shields.io/badge/lint-ruff-e0af68"></a>
+</p>
+
+Autonomous coding-agent runtime and multi-session terminal UI, implemented
+entirely in Python.
+
+agt is both the agent runtime and its terminal control center: a durable
+multi-session runtime (sessions, agents, processes, MPMC messaging,
+persistence, workspaces, permissions) plus a polished Textual interface that
+attaches to it over Unix Domain Sockets. Closing the TUI never stops your
+agents; the runtime keeps running in the background.
+
+## Features
+
+- Multiple concurrent sessions with independent root agents
+- Recursively nested subagents (configurable depth and concurrency)
+- Independent agent processes with supervision and automatic recovery
+- Built-in MPMC message broker over Unix Domain Sockets (queues,
+  competing consumers, pub/sub, broadcast, request/response, durable
+  delivery with ACK/NACK, retries, dead-letter queues, backpressure)
+- Durable event history with replay and filtering
+- Per-agent isolated Git worktrees within shared project workspaces
+- Runtime-enforced permissions with allow/deny/ask policies
+- Structured tool execution with streaming events
+- Multi-client TUI attachment (`agt` in several terminals, same runtime)
+- Language-neutral agent protocol + Python SDK
+
+## Install
+
+Requires Python 3.12+.
+
+```bash
+uv pip install -e ".[dev]"     # from a checkout
+```
+
+## Quickstart
+
+```bash
+agt                 # start a daemon if none is running, then open the TUI
+agt daemon          # run the runtime standalone
+agt attach          # attach another TUI to the same runtime
+agt status          # inspect the runtime from any terminal
+```
+
+Create a session from the CLI and watch it in the TUI:
+
+```bash
+agt sessions create --name auth --workspace ~/code/myproject \
+                    --prompt "Explore the authentication module"
+agt sessions list
+```
+
+Send messages to an agent directly:
+
+```bash
+agt agents list
+# messages go through the same broker the agents use:
+# @backend-agent Implement refresh token support   (from the Session page composer)
+```
+
+Stop the runtime (asks for confirmation when agents are active):
+
+```bash
+agt stop --yes
+```
+
+## Configuration
+
+`~/.config/agt/config.toml` (see `agt config` for the effective file):
+
+```toml
+[runtime]
+socket_path = "~/.local/share/agt/agt.sock"
+database_path = "~/.local/share/agt/agt.db"
+heartbeat_interval = 10
+reconnect = true
+
+[broker]
+max_message_size = 1048576
+default_visibility_timeout = 30
+max_retries = 5
+default_queue_capacity = 1000
+
+[agents]
+max_concurrent_agents = 20
+max_hierarchy_depth = 10
+default_restart_policy = "on_failure"
+
+[workspaces]
+default_isolated_worktrees = true
+cleanup_completed_worktrees = false
+
+[ui]
+theme = "dark"
+default_page = "home"
+show_timestamps = true
+tool_output_verbosity = "compact"
+```
+
+## Writing an agent
+
+Agents are independent OS processes speaking the public protocol — they do
+not need agt's internals. In Python, use the SDK:
+
+```python
+import asyncio
+from agt.agents.sdk import AgentClient
+
+async def main():
+    client = AgentClient()
+    client.on_message("user_message", handle)
+    await client.start()
+    await client.run_forever()
+
+async def handle(client, payload):
+    await client.progress("thinking...")
+    await client.complete("all done")
+
+asyncio.run(main())
+```
+
+The deterministic reference agent is available at
+`python -m agt.examples.echo_agent` and is used as the default agent
+command for new sessions.
+
+## Documentation
+
+- [docs/architecture.md](docs/architecture.md) — components and boundaries
+- [docs/ipc-protocol.md](docs/ipc-protocol.md) — wire protocol reference
+- [docs/broker.md](docs/broker.md) — MPMC broker semantics
+- [docs/agent-sdk.md](docs/agent-sdk.md) — building agents
+- [docs/persistence.md](docs/persistence.md) — database schema
+- [docs/keyboard-shortcuts.md](docs/keyboard-shortcuts.md) — TUI keys
+
+## Development
+
+```bash
+nox -s tests        # pytest with the >90% coverage gate
+nox -s tests-fast   # pytest without the gate
+nox -s lint         # ruff
+```
+
+### Test suite and coverage status (v0.1.0)
+
+The suite ships 246 tests across units, broker integration over real Unix
+sockets, process supervision against real subprocesses, runtime end-to-end
+flows, daemon/CLI process tests and Textual pilot tests — all passing.
+
+Measured coverage for this release is **84%** (branch coverage enabled).
+The PRD requires >90%, and CI enforces that gate (`--cov-fail-under=90` in
+the `test` job), so the coverage job currently fails by design until the
+remaining gaps are closed. The largest uncovered areas are TUI page
+interaction internals, some supervisor/monitor branches and the daemon's
+signal-driven paths. Contributions narrowing those are very welcome; the
+tests must not be weakened or excluded to reach the target.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

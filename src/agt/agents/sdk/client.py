@@ -1,0 +1,217 @@
+"""Agent SDK client: build agents in Python against the language-neutral protocol."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import signal
+from collections.abc import Awaitable, Callable
+
+from agt.ipc.client import RuntimeClient
+from agt.ipc.protocol import KIND_AGENT, PUSH_DELIVER
+
+logger = logging.getLogger(__name__)
+
+MessageHandler = Callable[[dict], Awaitable[None]]
+
+
+class AgentContext(dict):
+    """Execution context delivered by the runtime at registration time."""
+
+    def __getattr__(self, name: str):
+        try:
+            return self[name]
+        except KeyError as exc:
+            raise AttributeError(name) from exc
+
+    @property
+    def session_id(self) -> str | None:
+        return self.get("session_id")
+
+    @property
+    def agent_id(self) -> str | None:
+        return self.get("agent_id")
+
+    @property
+    def parent_id(self) -> str | None:
+        return self.get("parent_id")
+
+    @property
+    def worktree_path(self) -> str | None:
+        return self.get("worktree_path")
+
+    @property
+    def prompt(self) -> str | None:
+        return self.get("prompt")
+
+
+class AgentClient:
+    """SDK entry point for independently executable agent processes.
+
+    Handles registration, heartbeats, inbox consumption, progress reporting,
+    tool execution, child spawning and graceful shutdown over the public
+    wire protocol.
+    """
+
+    def __init__(
+        self,
+        *,
+        socket_path: str | None = None,
+        agent_id: str | None = None,
+        process_instance_id: str | None = None,
+        capabilities: dict | None = None,
+        heartbeat_interval: float = 5.0,
+        name: str = "sdk-agent",
+    ) -> None:
+        self.socket_path = socket_path or os.environ.get("AGT_SOCKET_PATH") or ""
+        self.agent_id = agent_id or os.environ.get("AGT_AGENT_ID") or ""
+        self.process_instance_id = process_instance_id or os.environ.get("AGT_PROCESS_INSTANCE_ID") or ""
+        self.capabilities = capabilities or {}
+        self.heartbeat_interval = heartbeat_interval
+        self.name = name
+        self.client = RuntimeClient(self.socket_path)
+        self.context = AgentContext()
+        self._handlers: dict[str, list[MessageHandler]] = {}
+        self._heartbeat_task: asyncio.Task | None = None
+        self._stopping = asyncio.Event()
+        self._registered = False
+
+    # ------------------------------------------------------------ lifecycle
+    async def start(self) -> AgentContext:
+        """Connect, register, receive context and start consuming the inbox."""
+        if not self.socket_path:
+            raise RuntimeError("AGT_SOCKET_PATH is not set; agents must be spawned by the runtime")
+        welcome = await self.client.connect(
+            client_kind=KIND_AGENT,
+            agent_id=self.agent_id,
+            process_instance_id=self.process_instance_id,
+            capabilities=self.capabilities,
+        )
+        self.context = AgentContext(welcome.get("context") or {})
+        self.client.on_push(PUSH_DELIVER, self._on_delivery)
+        self._registered = True
+        self._heartbeat_task = asyncio.get_running_loop().create_task(self._heartbeat_loop())
+        logger.info(
+            "agent %s started (session=%s)", self.context.agent_id, self.context.session_id
+        )
+        return self.context
+
+    async def run_forever(self) -> None:
+        """Block until stop() or SIGTERM/SIGINT."""
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                loop.add_signal_handler(sig, self._handle_signal, sig)
+            except (NotImplementedError, RuntimeError):
+                pass
+        await self._stopping.wait()
+        await self.stop()
+
+    def _handle_signal(self, sig: int) -> None:
+        logger.info("agent %s received signal %s; shutting down", self.agent_id, sig)
+        self._stopping.set()
+
+    async def stop(self) -> None:
+        """Graceful shutdown: cancel heartbeats and disconnect."""
+        self._stopping.set()
+        if self._heartbeat_task is not None:
+            self._heartbeat_task.cancel()
+            try:
+                await self._heartbeat_task
+            except asyncio.CancelledError:
+                pass
+            self._heartbeat_task = None
+        await self.client.close()
+
+    async def _heartbeat_loop(self) -> None:
+        while not self._stopping.is_set():
+            await asyncio.sleep(self.heartbeat_interval)
+            if not self.client.connected:
+                return
+            try:
+                await self.client.request("agent.heartbeat", {}, timeout=5.0)
+            except Exception:
+                logger.warning("heartbeat failed; continuing")
+
+    # ------------------------------------------------------------ messaging
+    def on_message(self, kind: str, handler: MessageHandler) -> None:
+        """Register a handler for inbox payloads of the given ``kind``."""
+        self._handlers.setdefault(kind, []).append(handler)
+
+    async def _on_delivery(self, frame) -> None:
+        message = frame.payload.get("message") or {}
+        kind = message.get("payload", {}).get("kind", "")
+        payload = message.get("payload", {})
+        payload.setdefault("message_id", message.get("message_id"))
+        handlers = self._handlers.get(kind, [])
+        for handler in handlers:
+            try:
+                result = handler(payload)
+                if asyncio.iscoroutine(result):
+                    await result
+            except Exception:
+                logger.exception("message handler for kind %s failed", kind)
+            finally:
+                await self._safe_ack(frame.payload.get("delivery_id"))
+
+    async def _safe_ack(self, delivery_id: str | None) -> None:
+        if delivery_id:
+            try:
+                await self.client.request("broker.ack", {"delivery_id": delivery_id})
+            except Exception:
+                logger.warning("could not ack delivery %s", delivery_id)
+
+    # ------------------------------------------------------------ reporting
+    async def progress(self, message: str, *, progress: float | None = None) -> None:
+        await self.client.request(
+            "agent.progress",
+            {"agent_id": self.agent_id, "message": message, "progress": progress},
+        )
+
+    async def complete(self, result: str) -> None:
+        """Report successful completion; the runtime marks the agent COMPLETED."""
+        await self.client.request(
+            "agent.complete",
+            {"agent_id": self.agent_id, "result": result},
+        )
+
+    async def fail(self, reason: str) -> None:
+        await self.client.request(
+            "agent.fail",
+            {"agent_id": self.agent_id, "reason": reason},
+        )
+
+    # ------------------------------------------------------------ tools
+    async def run_tool(self, tool: str, args: dict, timeout: float = 60.0) -> dict:
+        """Execute a runtime tool with permission enforcement."""
+        return await self.client.request(
+            "tool.execute",
+            {"tool": tool, "args": args},
+            timeout=timeout,
+        )
+
+    # ------------------------------------------------------------ agents
+    async def send_to_agent(self, target_agent_id: str, content: str) -> dict:
+        return await self.client.request(
+            "agent.message",
+            {"target_agent_id": target_agent_id, "content": content},
+        )
+
+    async def send_to_parent(self, content: str) -> dict | None:
+        parent_id = self.context.parent_id
+        if not parent_id:
+            return None
+        return await self.send_to_agent(parent_id, content)
+
+    async def spawn_child(self, name: str, *, role: str | None = None) -> dict:
+        return await self.client.request(
+            "agent.spawn",
+            {"parent_id": self.agent_id, "name": name, "role": role},
+        )
+
+    # ------------------------------------------------------------ tasks
+    async def complete_task(self, task_id: str, result: str | None = None) -> dict:
+        return await self.client.request(
+            "task.complete", {"task_id": task_id, "result": result}
+        )
