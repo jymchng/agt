@@ -30,6 +30,7 @@ import time
 from rich.text import Text
 from textual.app import App, ComposeResult
 
+from agt.tui.commands import NAVIGATION
 from agt.tui.components.command_palette import CommandPalette
 from agt.tui.components.status_bar import StatusBar
 from agt.tui.navigation.navigator import PageNavigator
@@ -389,36 +390,47 @@ class AgtApp(App):
     # ── commands ─────────────────────────────────────────────────────────────
 
     async def run_slash_command(self, command: str) -> None:
-        """Execute a composer slash command (PRD 15.3)."""
-        name = command.lstrip("/").split(" ")[0]
+        """Execute a composer slash command (PRD 15.3).
+
+        A command is settled here — navigating, toggling or refreshing — and is
+        never forwarded to an agent as chat. The vocabulary lives in
+        :mod:`agt.tui.commands` so the palette, ``/help`` and the composer's
+        menu cannot drift apart.
+        """
+        name = command.lstrip("/").split(" ")[0].strip().lower()
         if name == "help":
-            self._notify(
-                "info",
-                "f2 home · f3 sessions · f4 agents · f5 tasks · f6 workspace ·"
-                " f7 approvals · f8 activity · f9 settings · ctrl+p commands",
-            )
+            self._notify("info", self._help_text())
             return
         if name == "theme":
             self.action_toggle_theme()
             return
-        mapping = {
-            "session": "sessions",
-            "sessions": "sessions",
-            "agent": "agents",
-            "agents": "agents",
-            "task": "tasks",
-            "tasks": "tasks",
-            "workspace": "workspace",
-            "approvals": "approvals",
-            "activity": "activity",
-            "settings": "settings",
-            "home": "home",
-        }
-        page = mapping.get(name)
+        if name == "refresh":
+            screen = self.screen
+            refresh = getattr(screen, "refresh_data", None)
+            if refresh is not None:
+                await refresh()
+            return
+        if name == "back":
+            await self.navigator.back()
+            return
+        if name == "new":
+            page, params = await self._landing_page()
+            await self.navigator.navigate(page, **params)
+            return
+        page = NAVIGATION.get(name)
         if page:
             await self.navigator.navigate(page)
-        else:
-            self._notify("warning", f"unknown command {command}")
+            return
+        self._notify("warning", f"unknown command /{name} — ctrl+p lists what exists")
+
+    def _help_text(self) -> str:
+        """The keys and the command namespace, in one notice-sized line."""
+        names = " ".join(f"/{name}" for name in sorted(set(NAVIGATION)))
+        return (
+            f"f2 home · f3 sessions · f4 agents · f5 tasks · f6 workspace ·"
+            f" f7 approvals · f8 activity · f9 settings · ctrl+p commands ·"
+            f" commands: {names}"
+        )
 
     def action_palette(self) -> None:
         self.push_screen(CommandPalette(self))

@@ -6,6 +6,18 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [0.1.0] - 2026-12-03
 
+### Fixed
+
+- Slash commands typed in the composer were sent to the agent as chat text, so
+  `/sessions` appeared in the transcript and never navigated. A leading `/name`
+  is now resolved as a command before anything is sent, on both the session and
+  the agent page; text with a slash elsewhere (`src/agt`) is still prose.
+- An explicitly terminated process was recorded as failed when it died from the
+  SIGTERM itself rather than exiting 0, which made the restart policy consider a
+  deliberate stop a crash and made `test_graceful_termination_no_restart` flake.
+  A stop the supervisor asked for is now classified as `explicit` however the
+  process dies.
+
 ### Removed
 
 - The `sent to <agent id>` notice after submitting a message. The message
@@ -24,6 +36,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
   session's composer, so the first keystroke types into the prompt. Every
   navigation to a page that carries a composer focuses it; home, the agent
   hub, keeps its table focused.
+- A slash-command menu in the composer (`/` lists, typing filters, `↑`/`↓`
+  select, `tab` completes, `escape` closes), backed by one registry in
+  `agt.tui.commands` that the command palette, `/help` and the menu all share.
+- `@agent-name message` works from the agent page too, so the root can address a
+  subagent without going back to the session page.
 
 - Runtime daemon (`agt daemon`) with durable SQLite persistence, migrations,
   and recovery of sessions, agents, tasks and durable broker messages after

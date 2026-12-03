@@ -306,3 +306,56 @@ async def test_back_action_from_page(tui):
     app.screen.go_back()
     await pilot.pause()
     assert app.screen.page_name == "home"
+
+
+def test_slash_prefixed_token_is_a_command():
+    """A leading ``/`` is a command; a slash inside prose is not."""
+    from agt.tui.commands import parse_command, resolve_command
+
+    assert parse_command("/sessions") == ("sessions", "")
+    assert parse_command("  /help  ") == ("help", "")
+    assert parse_command("explain src/agt/tui") is None
+    assert parse_command("a / b") is None
+    assert resolve_command("/agents").target == "agents"
+    assert resolve_command("/sessions").kind == "navigate"
+    assert resolve_command("/nope").kind == "action"
+    assert resolve_command("fix the poll loop") is None
+
+
+def test_slash_menu_filters_and_completes():
+    """Typing ``/`` opens the menu; Tab completes the highlighted command."""
+    from textual.app import App
+
+    from agt.tui.components.composer import Composer
+
+    class Harness(App):
+        def compose(self):
+            yield Composer(target_label="root agent")
+
+    async def run() -> None:
+        app = Harness()
+        async with app.run_test(size=(80, 20)) as pilot:
+            composer = app.query_one(Composer)
+            composer.focus_input()
+            await pilot.pause()
+
+            assert not composer.menu_open, "the menu stays hidden until a '/' is typed"
+            composer._area.text = "/ag"
+            composer.refresh_menu()
+            await pilot.pause()
+            assert composer.menu_open
+            assert [row.syntax for row in composer._menu_rows] == ["/agents"]
+
+            composer.complete_from_menu()
+            await pilot.pause()
+            assert composer.text == "/agents "
+            assert not composer.menu_open, "completing closes the menu"
+
+            # A space ends the command token, so the menu gets out of the way.
+            composer._area.text = "/agents something"
+            composer.refresh_menu()
+            assert not composer.menu_open
+
+    import asyncio
+
+    asyncio.run(run())

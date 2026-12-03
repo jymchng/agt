@@ -37,6 +37,7 @@ from textual.message import Message
 from textual.widget import Widget
 from textual.widgets import Static, TextArea
 
+from agt.tui.commands import suggestions
 from agt.tui.theme import glyphs, style
 
 __all__ = ["Composer", "ComposerBar"]
@@ -85,14 +86,35 @@ class _PromptArea(TextArea):
         self.cursor_blink = False
 
     async def _on_key(self, event) -> None:
-        if getattr(event, "key", None) == "enter":
+        key = getattr(event, "key", None)
+        composer = self._composer()
+        if composer is not None and composer.menu_open:
+            # The menu only owns the keys it advertises; everything else edits
+            # the prompt and refreshes the list.
+            if key in ("up", "down"):
+                event.stop()
+                event.prevent_default()
+                composer.move_menu(1 if key == "down" else -1)
+                return
+            if key == "tab":
+                event.stop()
+                event.prevent_default()
+                composer.complete_from_menu()
+                return
+            if key == "escape":
+                event.stop()
+                event.prevent_default()
+                composer.close_menu()
+                return
+        if key == "enter":
             event.stop()
             event.prevent_default()
-            composer = self._composer()
             if composer is not None:
                 composer.submit()
             return
         await super()._on_key(event)
+        if composer is not None:
+            composer.refresh_menu()
 
     def _composer(self) -> Composer | None:
         """The enclosing composer, when this widget is mounted inside one."""
@@ -139,6 +161,13 @@ class Composer(Widget):
         height: 1;
         background: ansi_default;
     }
+    Composer #composer-menu {
+        height: auto;
+        max-height: 8;
+        background: ansi_default;
+        display: none;
+    }
+    Composer #composer-menu.visible { display: block; }
     Composer #composer-hint {
         height: 1;
         background: ansi_default;
@@ -173,6 +202,9 @@ class Composer(Widget):
         self.mode = mode
         self.history: list[str] = []
         self.history_index: int | None = None
+        #: The command rows the menu is currently showing (empty = hidden).
+        self._menu_rows: list = []
+        self._menu_index = 0
 
     # ── layout ───────────────────────────────────────────────────────────────
 
@@ -187,6 +219,7 @@ class Composer(Widget):
                     show_line_numbers=False,
                     compact=True,
                 )
+        yield Static(Text(""), id="composer-menu", markup=False)
         yield Static(Text(HINT, style=style("subtle")), id="composer-hint")
 
     def on_mount(self) -> None:
@@ -274,6 +307,87 @@ class Composer(Widget):
         """Keep the addressing label; the frame's title is what the user sees."""
         self.target_label = label
 
+    # ── the slash menu ───────────────────────────────────────────────────────
+
+    @property
+    def menu_open(self) -> bool:
+        """Whether the slash menu is showing rows."""
+        return bool(self._menu_rows)
+
+    def refresh_menu(self) -> None:
+        """Show the commands matching what is typed, or hide the menu.
+
+        The menu appears only while the prompt is a single unterminated token
+        that starts with ``/`` — the moment the user types a space the text is
+        an argument or prose, and guessing further would be in the way.
+        """
+        text = self.text
+        head = text.split("\n", 1)[0]
+        if not head.startswith("/") or " " in head:
+            self.close_menu()
+            return
+        rows = suggestions(head)
+        if not rows:
+            self.close_menu()
+            return
+        self._menu_rows = rows
+        self._menu_index = min(self._menu_index, len(rows) - 1)
+        self._paint_menu()
+
+    def close_menu(self) -> None:
+        """Hide the menu and forget its rows."""
+        self._menu_rows = []
+        self._menu_index = 0
+        try:
+            menu = self.query_one("#composer-menu", Static)
+            menu.update(Text(""))
+            menu.remove_class("visible")
+        except Exception:
+            pass
+
+    def move_menu(self, delta: int) -> None:
+        """Move the menu's highlight by *delta*, wrapping at both ends."""
+        if not self._menu_rows:
+            return
+        self._menu_index = (self._menu_index + delta) % len(self._menu_rows)
+        self._paint_menu()
+
+    def complete_from_menu(self) -> None:
+        """Replace the typed token with the highlighted command."""
+        if not self._menu_rows:
+            return
+        chosen = self._menu_rows[self._menu_index]
+        self._area.text = f"{chosen.syntax} "
+        self._area.move_cursor(self._area.document.end)
+        self.close_menu()
+
+    def _paint_menu(self) -> None:
+        """Draw the rows: syntax in the accent token, description muted."""
+        try:
+            menu = self.query_one("#composer-menu", Static)
+        except Exception:
+            return
+        width = max(20, (self.size.width or 60) - 4)
+        room = max(12, width - 2 - max(cell_len(r.syntax) for r in self._menu_rows) - 3)
+        body = Text()
+        for index, row in enumerate(self._menu_rows):
+            selected = index == self._menu_index
+            if index:
+                body.append("\n")
+            marker = glyphs().right if selected else " "
+            body.append(f" {marker} ", style=style("accent" if selected else "subtle"))
+            body.append(
+                row.syntax,
+                style=style("accent", bold=True) if selected else style("text"),
+            )
+            body.append("  ")
+            body.append(
+                _cut(row.description, room),
+                style=style("muted"),
+            )
+        menu.update(body)
+        menu.add_class("visible")
+
     # ── the buffer ───────────────────────────────────────────────────────────
 
     def focus_input(self) -> None:
@@ -295,6 +409,7 @@ class Composer(Widget):
             return
         self.history.append(text)
         self.history_index = None
+        self.close_menu()
         self._area.text = ""
         self.post_message(self.Submitted(text))
 

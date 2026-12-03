@@ -46,11 +46,31 @@ Global bindings (available on every page):
 
 | Key | Action |
 | --- | --- |
-| plain text | Send to the session's root agent |
+| plain text | Send to the session's root agent (on an Agent page, to that agent) |
 | `@agent-name message` | Address a specific agent in the session |
 | `ctrl+enter` or `ctrl+s` | Submit |
 | `ctrl+up` / `ctrl+down` | Input history |
-| `/session` `/agent` `/task` `/workspace` `/approvals` `/activity` `/settings` `/help` | Slash commands |
+| `↑` / `↓` | Move through the slash menu while it is open |
+| `tab` | Complete the highlighted command |
+| `escape` | Close the slash menu without submitting |
+| `/name` | Run a command (see below) |
+
+Typing `/` at the start of the prompt opens a menu of commands, filtered as you
+type. A slash only means *command* at the **start** of the prompt followed by a
+name: `src/agt/tui` or `a / b` are ordinary prose and go to the agent. A command
+is never sent to an agent as chat, and an unknown one reports itself in the
+notice row instead.
+
+| Command | Action |
+| --- | --- |
+| `/home` `/sessions` `/agents` `/tasks` `/workspace` | Open a page |
+| `/approvals` `/activity` `/settings` | Open a page |
+| `/session` `/agent` `/task` | Aliases for the plural pages |
+| `/help` | Show keys and the command list |
+| `/theme` | Switch dark / light |
+| `/refresh` | Re-read the current page from the runtime |
+| `/back` | Return to the previous page |
+| `/new` | Start a new session and open it |
 
 The composer stays responsive while agents are running: submissions are
 accepted anytime and the runtime defines delivery semantics (durable

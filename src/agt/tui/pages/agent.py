@@ -39,6 +39,7 @@ from rich.text import Text
 from textual.containers import Vertical, VerticalScroll
 from textual.widgets import DataTable, Static
 
+from agt.tui.commands import resolve_command
 from agt.tui.components.composer import Composer
 from agt.tui.pages.base import PageBase, rule
 from agt.tui.theme import glyphs, style
@@ -128,6 +129,7 @@ class AgentPage(PageBase):
     def __init__(self, app_ref, params: dict | None = None, **kwargs) -> None:
         super().__init__(app_ref, params, **kwargs)
         self.agent_id = (params or {}).get("agent_id", "")
+        self.session_id = ""
         self._transcript = Transcript()
         self._agent: dict = {}
         self._process: dict = {}
@@ -203,6 +205,9 @@ class AgentPage(PageBase):
         self._process = result.get("process") or {}
         self._context_info = result.get("context") or {}
         self._children = result.get("children", []) or []
+        # The page is addressed by agent id alone, so remember which session the
+        # agent belongs to before anything tries to enumerate its siblings.
+        self.session_id = agent.get("session_id") or ""
         self.store.agents[agent["id"]] = agent
 
         self.page_note = agent["status"]
@@ -352,12 +357,53 @@ class AgentPage(PageBase):
         self._redraw_transcript()
 
     async def _send_message(self, text: str) -> None:
+        # Commands win over chat here too; "@name rest" addresses another agent
+        # in the same session, so this page can reach a peer, not just itself.
+        command = resolve_command(text)
+        if command is not None:
+            if command.kind == "navigate":
+                await self.navigator.navigate(command.target)
+            else:
+                await self.agt_app.run_slash_command(text)
+            return
+        target, content = await self._resolve_target(text)
         try:
             await self.client.request(
-                "agent.message", {"target_agent_id": self.agent_id, "content": text}
+                "agent.message", {"target_agent_id": target, "content": content}
             )
         except Exception as exc:
             self._safe_notify(f"agent.message failed: {exc}", "error")
+
+    async def _resolve_target(self, text: str) -> tuple[str, str]:
+        """``("@reviewer hi")`` → the reviewer's id and ``"hi"``; else this agent.
+
+        Addressing a sibling is the point of ``@`` on an agent page: the root can
+        hand work to a subagent without going back to the session page. An
+        unknown name keeps the text intact and points at the mistake.
+        """
+        if not text.startswith("@"):
+            return self.agent_id, text
+        head, _, rest = text.partition(" ")
+        name = head[1:].strip()
+        if not name:
+            return self.agent_id, text
+        try:
+            session_id = self.session_id or self._session_from_store()
+            if not session_id:
+                return self.agent_id, text
+            result = await self.client.request("session.get", {"session_id": session_id})
+            match = next((a for a in result.get("agents", []) if a["name"] == name), None)
+        except Exception:
+            return self.agent_id, text
+        if match is None:
+            self._safe_notify(f"no agent named {name!r} in this session", "warning")
+            return self.agent_id, text
+        return match["id"], rest
+
+    def _session_from_store(self) -> str:
+        """The session id, from the conversation store when refresh has not run yet."""
+        row = self.store.agents.get(self.agent_id) or {}
+        return str(row.get("session_id") or "")
 
     async def on_runtime_event(self, envelope: dict) -> None:
         if envelope.get("agent_id") == self.agent_id:

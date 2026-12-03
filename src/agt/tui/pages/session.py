@@ -35,6 +35,7 @@ from rich.text import Text
 from textual.containers import Vertical, VerticalScroll
 from textual.widgets import Static
 
+from agt.tui.commands import resolve_command
 from agt.tui.components.composer import Composer
 from agt.tui.pages.base import PageBase
 from agt.tui.transcript import Transcript
@@ -179,6 +180,16 @@ class SessionPage(PageBase):
         self.agt_app.run_worker(self._send_message(event.text), exclusive=False)
 
     async def _send_message(self, text: str) -> None:
+        # A leading "/" is a command for the TUI, never chat for the agent: the
+        # composer is the only control surface, so /sessions must not arrive in
+        # the transcript as prose.
+        command = resolve_command(text)
+        if command is not None:
+            if command.kind == "navigate":
+                await self.navigator.navigate(command.target)
+            else:
+                await self.agt_app.run_slash_command(text)
+            return
         try:
             session = await self.client.request("session.get", {"session_id": self.session_id})
             root_agent = session["session"].get("root_agent_id")
