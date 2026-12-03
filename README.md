@@ -158,13 +158,14 @@ The suite ships 246 tests across units, broker integration over real Unix
 sockets, process supervision against real subprocesses, runtime end-to-end
 flows, daemon/CLI process tests and Textual pilot tests — all passing.
 
-Measured coverage for this release is **84%** (branch coverage enabled).
-The PRD requires >90%, and CI enforces that gate (`--cov-fail-under=90` in
-the `test` job), so the coverage job currently fails by design until the
-remaining gaps are closed. The largest uncovered areas are TUI page
-interaction internals, some supervisor/monitor branches and the daemon's
-signal-driven paths. Contributions narrowing those are very welcome; the
-tests must not be weakened or excluded to reach the target.
+Measured coverage for this release is **78%** (branch coverage enabled;
+`pytest --cov=src/agt` over the full suite). The PRD requires >90%, and CI
+enforces that gate (`--cov-fail-under=90` in the `test` job), so the coverage
+job currently fails by design until the remaining gaps are closed. The largest
+uncovered areas are TUI page interaction internals (`transcript.py` 37%,
+`approvals.py` 51%, `workspace.py` 57%), some supervisor/monitor branches and
+the daemon's signal-driven paths. Contributions narrowing those are very
+welcome; the tests must not be weakened or excluded to reach the target.
 
 ## License
 
