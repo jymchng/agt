@@ -140,3 +140,35 @@ async def test_terminal_resize(tui_app):
     await app.navigator.navigate("sessions")
     await pilot.pause()
     assert app.screen.page_name == "sessions"
+
+
+async def test_session_page_shows_only_the_conversation(tui_app, runtime):
+    """The page carries the transcript and the composer, nothing else.
+
+    The summary line ("◆ active · 1 agent · 0 tasks · root main") and the
+    "── agents ──" table were removed on request: the agents have their own page
+    (g), so repeating them above the prompt was clutter. This test keeps them
+    from creeping back, since the widgets were the only thing rendering them.
+    """
+    app, pilot = tui_app
+    client = RuntimeClient(str(runtime.config.runtime.socket_path))
+    await client.connect(client_kind="cli")
+    created = await client.request("session.create", {"name": "bare-session"})
+    session_id = created["session"]["id"]
+    await client.close()
+
+    await app.navigator.navigate("session", session_id=session_id)
+    await pilot.pause()
+
+    ids = {widget.id for widget in app.screen.walk_children()}
+    assert "session-summary" not in ids, "the summary line was removed on request"
+    assert "session-agents" not in ids, "the agents table was removed on request"
+    assert "session-agents-head" not in ids
+    assert "conversation" in ids and "session-composer" in ids
+
+    screen = "\n".join(
+        "".join(strip.text for strip in line)
+        for line in app.screen._compositor.render_strips()
+    )
+    for gone in ("◆ active", "0 tasks", "── agents"):
+        assert gone not in screen, f"{gone!r} should no longer be on the session page"
