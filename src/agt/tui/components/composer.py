@@ -1,26 +1,28 @@
-"""The composer: the prompt in its framed panel (TUX-02, PRD section 15).
+"""The composer: the prompt under a titled rule (TUX-02, PRD section 15).
 
-The composer is drawn as a rounded box whose **top border carries the session
-title and the mode badge**, the shape the whole TUI's chrome follows::
+The composer is a rule whose right end carries the session title and the mode
+badge, with the prompt below it::
 
-    ╭─ fix flaky scheduler test ─────────────────────────────── Safe ─╮
-    │ ❯ ask, or type / for commands, @ for files                      │
-    ╰─────────────────────────────────────────────────────────────────╯
-     ● Idle · opus-4.8 · ctx 12% ▰▱▱▱▱                                 /help
-
-Below 50 columns the box gives way to two rules (the top one right-aligned with
-``title · Badge``), which need less width for the same information::
-
-    ────────────────────────────────────────── fix the tests · Safe ─
+    ── fix flaky scheduler test ────────────────────────────── Safe ─
      ❯ ask, or type / for commands, @ for files
-    ─────────────────────────────────────────────────────────────────
+     enter send · ctrl+enter newline · ctrl+p commands
+
+There is no box. Rounded corners and side walls cost two columns of every
+prompt row and add nothing the rule does not already say, so the frame is a
+single rule above the prompt and nothing below it.
+
+Below 50 columns the title is dropped before the badge is, so the mode is
+always visible::
+
+    ──────────────────────────────────────────────────────────── Safe ─
+     ❯ ask anything
 
 Every colour is a :mod:`agt.tui.theme` token (the frame is the brand yellow) and
 every non-ASCII character a theme glyph, so a theme switch restyles the frame.
 
-Keystrokes: Enter submits, Shift+Enter inserts a newline, Ctrl+Enter and Ctrl+S
-submit too, Ctrl+P/Ctrl+N (and Ctrl+↑/Ctrl+↓) walk the history. Submissions are
-allowed while agents run; the runtime defines the queuing semantics.
+Keystrokes: Enter submits, Ctrl+Enter inserts a newline and Ctrl+S submits,
+Ctrl+P/Ctrl+N (and Ctrl+↑/Ctrl+↓) walk the history. Submissions are allowed
+while agents run; the runtime defines the queuing semantics.
 """
 
 from __future__ import annotations
@@ -39,8 +41,6 @@ from agt.tui.theme import glyphs, style
 
 __all__ = ["Composer", "ComposerBar"]
 
-#: Below this many columns the box becomes two rules.
-RULES_BELOW = 50
 #: The placeholder forms, longest first: the widest one that fits is shown.
 PLACEHOLDER = (
     "ask, or type / for commands, @ for files",
@@ -75,7 +75,14 @@ class _PromptArea(TextArea):
     Enter could not submit. This subclass takes the key first and asks the
     composer to submit; ``ctrl+enter`` (bound on the composer, and reaching it
     because ``TextArea`` does not consume modified enter) inserts the newline.
+
+    The cursor does not blink: a stop-start caret in the middle of a terminal
+    reading flow pulls the eye away from the transcript, so it sits still.
     """
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.cursor_blink = False
 
     async def _on_key(self, event) -> None:
         if getattr(event, "key", None) == "enter":
@@ -116,7 +123,7 @@ class Composer(Widget):
         min-height: 1;
         background: ansi_default;
     }
-    Composer #composer-prompt, Composer #composer-edge {
+    Composer #composer-prompt {
         width: 2;
         height: auto;
         background: ansi_default;
@@ -128,7 +135,7 @@ class Composer(Widget):
         background: ansi_default;
         padding: 0;
     }
-    Composer #composer-top, Composer #composer-bottom {
+    Composer #composer-top {
         height: 1;
         background: ansi_default;
     }
@@ -180,8 +187,6 @@ class Composer(Widget):
                     show_line_numbers=False,
                     compact=True,
                 )
-                yield Static(self._edge_text(), id="composer-edge")
-        yield Static("", id="composer-bottom")
         yield Static(Text(HINT, style=style("subtle")), id="composer-hint")
 
     def on_mount(self) -> None:
@@ -190,25 +195,18 @@ class Composer(Widget):
     def on_resize(self) -> None:
         self._redraw_frame()
 
-    def _form(self) -> str:
-        """``box`` or ``rules``: the frame this width gets."""
-        return "rules" if (self.size.width or 0) < RULES_BELOW else "box"
-
     def _badge(self) -> tuple[Text, int]:
         """The mode badge (``Safe``) in its mode token, bold."""
         token = _MODE_TOKENS.get(self.mode.casefold(), "muted")
         text = Text(self.mode, style=style(token, bold=True))
         return text, text.cell_len
 
-    def _title_room(self, cols: int, badge_width: int, form: str) -> int:
-        if form == "rules":
-            # fill (3) + " " + title + " · " + badge + " " + rule (1)
-            return cols - 3 - 1 - 3 - badge_width - 1 - 1
-        # "╭─ " + title + " " + fill + " " + badge + " ─╮"
-        return cols - 1 - 3 - 1 - badge_width - 2 - 2 - 1
+    def _title_room(self, cols: int, badge_width: int) -> int:
+        # fill (3) + " " + title + " · " + badge + " " + rule (1)
+        return cols - 3 - 1 - 3 - badge_width - 1 - 1
 
-    def _fitted_title(self, cols: int, badge_width: int, form: str) -> str:
-        room = self._title_room(cols, badge_width, form)
+    def _fitted_title(self, cols: int, badge_width: int) -> str:
+        room = self._title_room(cols, badge_width)
         ellipsis = glyphs().ellipsis
         if room < cell_len(ellipsis) + 1:
             return ""
@@ -217,74 +215,41 @@ class Composer(Widget):
         return self.title
 
     def top_border(self, cols: int) -> Text:
-        """The top border: ``╭─ title ──── Safe ─╮``, or the rules form."""
+        """The header rule above the prompt: ``── session-1 ──────── Safe ─``.
+
+        A rule rather than a box: the frame's corners and side walls were
+        decoration that cost two columns of every prompt row, and the rule
+        carries exactly the same title and mode badge.
+        """
         cols = max(1, cols)
         g = glyphs()
         badge, badge_width = self._badge()
-        form = self._form()
-        title = self._fitted_title(cols, badge_width, form)
+        title = self._fitted_title(cols, badge_width)
 
-        if form == "rules":
-            label_width = (cell_len(title) + 3 + badge_width) if title else badge_width
-            fill = max(0, cols - label_width - 3)
-            line = Text()
-            line.append(g.rule * fill, style("frame"))
-            if title:
-                line.append(" ")
-                line.append(title, style("muted"))
-                line.append(f" {g.sep} ", style("muted"))
-            else:
-                line.append(" ")
-            line.append_text(badge)
-            line.append(" ")
-            line.append(g.rule, style("frame"))
-            return line
-
-        tl, tr, _bl, _br, h, _v = g.box
-        head = f"{tl}{h} "
-        # "╭─ " + title + " " + fill + " " + badge + " ─╮"
-        used = cell_len(head) + (cell_len(title) + 1 if title else 0) + badge_width + 2 + 2
-        fill = max(0, cols - used)
-        line = Text()
-        line.append(head, style("frame"))
+        label_width = (cell_len(title) + 3 + badge_width) if title else badge_width
+        fill = max(0, cols - label_width - 3)
+        line = Text(no_wrap=True, overflow="crop")
+        line.append(g.rule * fill, style=style("frame"))
         if title:
-            line.append(title, style("muted"))
-            line.append(" ", style("frame"))
-        line.append(h * fill, style("frame"))
-        line.append(" ")
+            line.append(" ")
+            line.append(title, style=style("muted"))
+            line.append(f" {g.sep} ", style=style("muted"))
+        else:
+            line.append(" ")
         line.append_text(badge)
         line.append(" ")
-        line.append(f"{h}{tr}", style("frame"))
+        line.append(g.rule, style=style("frame"))
         return line
-
-    def bottom_border(self, cols: int) -> Text:
-        """The bottom border: ``╰────╯``, or a bare rule in the rules form."""
-        cols = max(1, cols)
-        g = glyphs()
-        if self._form() == "rules":
-            return Text(g.rule * cols, style=style("frame"))
-        _tl, _tr, bl, br, h, _v = g.box
-        return Text(bl + h * max(0, cols - 2) + br, style=style("frame"))
 
     def _prompt_text(self) -> Text:
         g = glyphs()
         return Text(f"{g.prompt} ", style=style("frame", bold=True))
 
-    def _edge_text(self) -> Text:
-        """The right-hand border of the body row (``│``), in the frame's colour."""
-        if self._form() == "rules":
-            return Text("")
-        return Text(f" {glyphs().box[5]}", style=style("frame"))
-
     def on_text_area_changed(self, _event: TextArea.Changed) -> None:
-        """Grow the input with its content, up to ``max-height``; redraw the edge."""
+        """Grow the input with its content, up to ``max-height``."""
         area = self._area
         lines = max(1, area.document.line_count)
         area.styles.height = min(8, lines)
-        try:
-            self.query_one("#composer-edge", Static).update(self._edge_text())
-        except Exception:
-            pass
 
     # ── redraw ───────────────────────────────────────────────────────────────
 
@@ -292,8 +257,6 @@ class Composer(Widget):
         cols = self.size.width or self.app.size.width
         try:
             self.query_one("#composer-top", Static).update(self.top_border(cols))
-            self.query_one("#composer-bottom", Static).update(self.bottom_border(cols))
-            self.query_one("#composer-edge", Static).update(self._edge_text())
         except Exception:  # not mounted yet, or tearing down
             return
 

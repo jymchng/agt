@@ -14,8 +14,37 @@ __all__ = [
     "meter_cells",
     "middle_truncate",
     "short_model",
+    "status_token",
     "wrap_display_text",
 ]
+
+#: Domain status → palette token. Shared so a status reads the same colour in a
+#: page header, an agent tree and a table row; ``running`` is success and
+#: ``idle`` info, which is the pairing the whole TUI already uses.
+STATUS_TOKENS: dict[str, str] = {
+    "running": "success",
+    "active": "success",
+    "online": "success",
+    "completed": "success",
+    "idle": "info",
+    "starting": "info",
+    "created": "muted",
+    "waiting": "warning",
+    "blocked": "warning",
+    "interrupted": "warning",
+    "paused": "warning",
+    "failed": "danger",
+    "error": "danger",
+    "offline": "danger",
+    "terminated": "muted",
+    "cancelled": "muted",
+    "read-only": "muted",
+}
+
+
+def status_token(status: str) -> str:
+    """The palette token a domain *status* should be drawn in."""
+    return STATUS_TOKENS.get(status.strip().lower(), "muted")
 
 _TOKEN_UNITS = ("k", "M", "B", "T", "P", "E", "Z", "Y", "R", "Q")
 

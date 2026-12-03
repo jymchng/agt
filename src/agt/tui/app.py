@@ -2,17 +2,14 @@
 
 The app draws the chrome every page shares:
 
-    ◆ agt 0.1.0
-      online · safe mode
-      ~/python_projects/agt  (main)
-
-    ── home ─────────────────────────────────────────────────── 3 sessions ──
-    ... the page's own body ...
+    ──────────────────────────────── home ────────────────────────────────
+    ... the page's own body, including whatever identity the landing screen
+        chooses to show ...
 
      ● Idle · ctx 12% ▰▱▱▱▱ · opus-4.8 · 3 sessions · main*        ? shortcuts
 
-- The **welcome block** prints once, above the first page (see
-  :mod:`agt.tui.welcome`).
+- The **title row** is a centred rule carrying the page's name; pages compose
+  it themselves through :meth:`PageBase.compose_base`.
 - The **status line** is one row at the bottom of every screen, owned by this
   app, drawn by :mod:`agt.tui.statusline` from the runtime's state and the
   event-fed :class:`~agt.tui.state.store.UIState`. Pages never draw their own.
@@ -64,6 +61,8 @@ from agt.tui.theme import (
 logger = logging.getLogger(__name__)
 
 GLOBAL_BINDINGS = [
+    ("ctrl+q", "quit", "Quit"),
+    ("ctrl+c", "quit_confirm", "Quit (twice)"),
     ("ctrl+p", "palette", "Commands"),
     ("f2", "goto('home')", "Home"),
     ("f3", "goto('sessions')", "Sessions"),
@@ -78,12 +77,13 @@ GLOBAL_BINDINGS = [
 
 #: How long a notice stays under the status row.
 NOTICE_SECONDS = 6.0
+#: How long a first Ctrl+C stays armed before it is forgotten.
+QUIT_CONFIRM_SECONDS = 4.0
 #: How often the status line's spinner advances while work runs.
 SPINNER_SECONDS = 0.12
 
 AGT_CSS = """
 App, Screen { background: ansi_default; }
-#welcome { height: auto; padding: 1 0 0 0; background: ansi_default; }
 #status-dock { height: auto; dock: bottom; background: ansi_default; }
 .page-title { height: 1; background: ansi_default; }
 #notice-row { height: auto; max-height: 4; padding: 0 1; background: ansi_default; }
@@ -107,11 +107,15 @@ class AgtApp(App):
         *,
         theme_name: str = "dark",
         version: str = "0.1.0",
+        start_session: bool = False,
         **kwargs,
     ) -> None:
         super().__init__(**kwargs)
         self.socket_path = socket_path
         self.default_page = default_page
+        #: Launch into a fresh session (the ``agt`` entry point); tests navigate
+        #: for themselves and stay on ``default_page``.
+        self.start_session = start_session
         self.state = UIState()
         self.version = version
         self.runtime: TuiRuntimeClient | None = None
@@ -139,6 +143,9 @@ class AgtApp(App):
         self._unsubscribe_theme = on_theme_change(self._apply_theme)
         self._notice_deadline = 0.0
         self._spin_timer = None
+        #: True once the first Ctrl+C has asked for confirmation.
+        self._quit_armed = False
+        self._quit_armed_until = 0.0
         #: True while the runtime reports an agent at work (the spinner then turns).
         self._driving = False
 
@@ -154,8 +161,8 @@ class AgtApp(App):
         """The app owns no chrome: every page composes its own (see ``PageBase``).
 
         The identity block used to live here and only ever rendered behind the
-        first pushed page, so it never reached the terminal. Pages that carry it
-        now draw it themselves via ``PageBase.show_header``.
+        first pushed page, so it never reached the terminal. The landing screen
+        now draws its own identity in the style the TUI calls for.
         """
         return iter(())
 
@@ -177,8 +184,10 @@ class AgtApp(App):
                 "warning",
                 "runtime not reachable yet; retrying in the background",
             )
-        first = await self._landing_page() if connected else self.default_page
-        await self.navigator.navigate(first[0], **first[1])
+        page, params = self.default_page, {}
+        if connected and self.start_session:
+            page, params = await self._landing_page()
+        await self.navigator.navigate(page, **params)
 
     async def _landing_page(self) -> tuple[str, dict]:
         """Open a fresh session so the cursor lands in a composer (home is the hub).
@@ -414,6 +423,23 @@ class AgtApp(App):
     def action_palette(self) -> None:
         self.push_screen(CommandPalette(self))
 
+    def action_quit_confirm(self) -> None:
+        """Ctrl+C once arms quitting, twice within a moment exits.
+
+        A single Ctrl+C is the reflex for "stop what you are doing", and in a
+        TUI that keeps agents running in the background, exiting on it would be
+        a trap. The first press arms a short window and says so in the notice
+        row; a second press inside it quits. The runtime keeps running either
+        way, so nothing on the daemon side is affected (PRD 8.2).
+        """
+        now = time.monotonic()
+        if now < self._quit_armed_until and self._quit_armed:
+            self.exit()
+            return
+        self._quit_armed = True
+        self._quit_armed_until = now + QUIT_CONFIRM_SECONDS
+        self._notify("warning", "press ctrl+c again to exit (agents keep running)")
+
     def action_goto(self, page: str) -> None:
         self.run_worker(self.navigator.navigate(page), exclusive=False)
 
@@ -445,6 +471,6 @@ class AgtApp(App):
 
 def run_tui(socket_path: str, default_page: str = "home") -> int:
     """Blocking entry point for the TUI (used by ``agt attach`` and default ``agt``)."""
-    app = AgtApp(socket_path, default_page=default_page)
+    app = AgtApp(socket_path, default_page=default_page, start_session=True)
     app.run()
     return 0

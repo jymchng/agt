@@ -17,7 +17,6 @@ title set into it (:func:`rule`), matching the rest of the chrome.
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 from rich.cells import cell_len
@@ -29,9 +28,8 @@ from textual.widgets import Static
 
 from agt.tui.components.status_bar import StatusBar
 from agt.tui.theme import glyphs, style
-from agt.tui.welcome import WelcomeInfo, claim_label, git_branch, render_welcome
 
-__all__ = ["PageBase", "claim_label", "fit_width", "rule"]
+__all__ = ["PageBase", "centred_rule", "fit_width", "rule"]
 
 
 def fit_width(text: str, width: int) -> str:
@@ -51,6 +49,29 @@ def fit_width(text: str, width: int) -> str:
     return "".join(out).rstrip() + ellipsis
 
 
+def centred_rule(title: str, width: int, *, token: str = "muted", title_token: str = "accent") -> Text:
+    """*title* centred in a rule of exactly *width* cells.
+
+    ``────────── session ──────────`` — a heading that reads as a title rather
+    than as a labelled divider, which is what a page's first row should be.
+    A title too wide for the row is shortened with the theme's ellipsis.
+    """
+    g = glyphs()
+    width = max(1, width)
+    label = f" {title} "
+    if cell_len(label) > width:
+        room = max(0, width - 2 - cell_len(g.ellipsis))
+        label = f" {fit_width(title, room)}{g.ellipsis} " if room > 0 else ""
+    left = max(0, (width - cell_len(label)) // 2)
+    right = max(0, width - cell_len(label) - left)
+    line = Text(no_wrap=True, overflow="crop")
+    line.append(g.rule * left, style=style(token))
+    if label:
+        line.append(label, style=style(title_token))
+    line.append(g.rule * right, style=style(token))
+    return line
+
+
 def rule(title: str = "", *, width: int = 0, note: str = "", token: str = "muted") -> Text:
     """A rule with *title* set into its left and *note* right-aligned.
 
@@ -59,7 +80,7 @@ def rule(title: str = "", *, width: int = 0, note: str = "", token: str = "muted
 
     The result is always exactly *width* cells: a title or note too long for
     the row is shortened (with the theme's ellipsis) rather than allowed to
-    push the rule past the panel, which is what the reference does.
+    push the rule past the panel.
     """
     g = glyphs()
     ellipsis = g.ellipsis
@@ -69,10 +90,10 @@ def rule(title: str = "", *, width: int = 0, note: str = "", token: str = "muted
         head = f"{g.rule}{g.rule} {title} " if title else ""
         line = Text(no_wrap=True, overflow="ellipsis")
         if head:
-            line.append(head, style(token))
+            line.append(head, style=style(token))
         if note_part:
-            line.append(note_part, style("subtle"))
-        line.append(g.rule, style(token))
+            line.append(note_part, style=style("subtle"))
+        line.append(g.rule, style=style(token))
         return line
 
     # Fixed cost: "── " before a title, " " + note + " " after, and a rule tail.
@@ -92,11 +113,11 @@ def rule(title: str = "", *, width: int = 0, note: str = "", token: str = "muted
     fill = max(0, width - cell_len(head) - cell_len(note_part) - cell_len(g.rule))
     line = Text(no_wrap=True, overflow="crop")
     if head:
-        line.append(head, style(token))
-    line.append(g.rule * fill, style(token))
+        line.append(head, style=style(token))
+    line.append(g.rule * fill, style=style(token))
     if note_part:
-        line.append(note_part, style("subtle"))
-    line.append(g.rule, style(token))
+        line.append(note_part, style=style("subtle"))
+    line.append(g.rule, style=style(token))
     return line
 
 
@@ -110,9 +131,6 @@ class PageBase(Screen):
     page_name = "base"
     #: What the title row says after the page's name (``3 total``).
     page_note = ""
-    #: Draw the product's identity block above the title rule (home only: the
-    #: reference prints it once, over the landing screen, not on every page).
-    show_header = False
 
     def __init__(self, app_ref, params: dict[str, Any] | None = None, **kwargs) -> None:
         super().__init__(**kwargs)
@@ -122,9 +140,11 @@ class PageBase(Screen):
     # ── chrome ───────────────────────────────────────────────────────────────
 
     def compose_base(self) -> ComposeResult:
-        """The session header, then the page's title rule. Yield this first."""
-        if self.show_header:
-            yield Static(self.header_block(), id="welcome")
+        """The page's title row. Yield this first.
+
+        There is no product banner above it: the frame opens straight into the
+        page the user is on, and the status line carries the runtime state.
+        """
         yield Static(self.title_row(), id="page-title", classes="page-title")
 
     def compose_dock(self) -> ComposeResult:
@@ -139,46 +159,6 @@ class PageBase(Screen):
             yield StatusBar(self.agt_app.status_state() if self.agt_app else None)
             yield Static("", id="notice-row")
 
-    def header_block(self) -> Text:
-        """The identity block: product, model, mode and working directory."""
-        app = self.agt_app
-        status = (getattr(app.state, "runtime_status", None) or {}) if app else {}
-        session = self._current_session()
-        info = WelcomeInfo(
-            version=str(getattr(app, "version", "")),
-            state="online" if getattr(app.state, "connected", False) else "offline",
-            model=str(status.get("model") or ""),
-            mode=getattr(getattr(app, "state", None), "mode", "Safe"),
-            directory=self._workdir(),
-            home=Path.home(),
-            branch=git_branch(self._workdir()),
-            session=str(session.get("name") or ""),
-            detail=claim_label(session) if session else "",
-        )
-        try:
-            width = self.size.width or self.app.size.width
-        except Exception:
-            width = 80
-        rows = render_welcome(info, width).renderables
-        block = Text()
-        for index, row in enumerate(rows):
-            if index:
-                block.append("\n")
-            block.append_text(row)
-        return block
-
-    def _current_session(self) -> dict[str, Any]:
-        """The session this page is about, when it has one."""
-        session_id = self.params.get("session_id")
-        if not session_id:
-            return {}
-        return dict(self.store.sessions.get(session_id) or {})
-
-    def _workdir(self) -> Path:
-        session = self._current_session()
-        path = session.get("workspace_path")
-        return Path(path) if path else Path.cwd()
-
     async def focus_composer(self) -> None:
         """Put the cursor in this page's composer, if it has one.
 
@@ -187,23 +167,25 @@ class PageBase(Screen):
         """
 
     def title_row(self) -> Text:
-        """``── sessions ────────────────────────────────── 3 total ──``."""
+        """The page header: a centred title rule.
+
+        ``─── session ───────────────────────────────────────────────────``
+
+        No diamond and no trailing status: the page name alone, set into the
+        rule, is what the frame's first row says. State lives on the status
+        line, where it is always visible and never competes with the title.
+        """
         try:
             width = self.size.width or self.app.size.width
         except Exception:
             width = 80
-        return rule(self.page_name, width=width, note=self.page_note)
+        return centred_rule(self.page_name, width)
 
     def on_resize(self) -> None:
         try:
             self.query_one("#page-title", Static).update(self.title_row())
         except Exception:
             pass
-        if self.show_header:
-            try:
-                self.query_one("#welcome", Static).update(self.header_block())
-            except Exception:
-                pass
 
     # ── accessors ────────────────────────────────────────────────────────────
 
