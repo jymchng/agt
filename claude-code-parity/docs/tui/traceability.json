@@ -1968,28 +1968,28 @@
     "tests": ""
   },
   "MSG-09": {
-    "impl": "The agent page resolves a typed `@name text` against `session.get`'s agents by exact `name` inside the same session (`agt.tui.pages.agent.AgentPage._resolve_target`) and then sends `agent.message`.",
-    "notes": "There are no canonical handles or slugs, no resolution order (id, handle, unique handle prefix, unique title), no `ambiguous_target` answer listing the candidates, and no `parent`/`children`/`@reply`/`main` shortcuts. The daemon method takes a raw `target_agent_id`, so addressing is the client's problem and an unknown name is only a TUI warning.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`agt.agents.messaging.resolve_handle` resolves a handle in a fixed order — id, then exact name, then a unique name prefix — and raises `UnknownAgent` or `AmbiguousHandle` (which names the candidates) rather than guessing. `@name` and `name` are the same handle, so what the composer completes is what `SendMessage` accepts.",
+    "notes": "",
+    "status": "done",
+    "tests": "tests/unit/test_agent_messaging.py::test_an_ambiguous_prefix_is_refused_and_names_the_candidates, ::test_an_exact_name_wins_over_a_prefix_match, ::test_an_unknown_handle_is_an_error_not_a_default"
   },
   "MSG-10": {
-    "impl": "Discovery is `agent.list`/`agent.get` plus the agents page and `agt.tui.components.agent_tree.AgentTree`.",
-    "notes": "No `list_agents` model tool and no `session.peers`: the model has no way to see who it can message (the tool set is Bash, Read, Write, Edit, Glob, Grep, TodoWrite, AskUserQuestion, Monitor, Task, ExitPlanMode), and `/list-agents` or `/peers` do not exist in the command registry.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`ListAgents` is a real model tool (`BUILTIN_TOOLS`) listing every agent in the session with its handle, role, status and a `self` marker, and the daemon route `session.peers` returns the same rows plus each peer's `waiting` count. The TUI's `@` popup reads the same source.",
+    "notes": "",
+    "status": "done",
+    "tests": "tests/unit/test_agent_messaging.py::test_list_agents_is_a_real_model_tool, ::test_list_agents_marks_the_caller"
   },
   "MSG-11": {
-    "impl": "",
-    "notes": "Neither `send_message` nor `list_agents` exists as a tool, so there is no default policy, no result text (`Queued for …`, `Resumed …`, `Not sent: <reason>`) and no effect on the permission engine to describe.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`SendMessage` is a real model tool: `to`, `message`, `summary`, `in_reply_to` and `notify_when_idle`, with `mutating=False` so sending asks no permission. A failed resolution returns an `is_error` tool result naming the problem, so the model can retry rather than crash the turn.",
+    "notes": "",
+    "status": "done",
+    "tests": "tests/unit/test_agent_messaging.py::test_send_message_is_a_real_model_tool, ::test_a_send_resolves_the_handle_and_delivers_once, ::test_an_unknown_target_is_reported_not_raised"
   },
   "MSG-12": {
-    "impl": "",
-    "notes": "No `in_reply_to` field, no `@reply` resolution and no `answered_client` outcome: `agent.message` writes a conversation row and returns only `message_id`, so a reply cannot be threaded or routed back to its sender.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`SendMessage` takes `in_reply_to` and `notify_when_idle` and both ride back in the result; `summary` labels the message.",
+    "notes": "The plumbing exists and is tested, but nothing yet *renders* a reply as a reply (MSG-14/MSG-15 have no received/sent rows) and no background watcher fires on `notify_when_idle`, so the flag is recorded rather than honoured.",
+    "status": "partial",
+    "tests": "tests/unit/test_agent_messaging.py::test_in_reply_to_and_notify_when_idle_ride_along"
   },
   "MSG-13": {
     "impl": "`agt.tui.mentions` is the mention source, and `Composer.refresh_menu` runs it on every keystroke: `mention_token` finds the `@`-token under the caret, `agents_mention` lists the session's agents (name, kind, status) and `files_mention` walks the workspace with a skip-list for generated trees. `Composer.complete_from_menu` replaces only that token, so `send @rev` becomes `send @reviewer ` with the sentence intact; `route_mention` in the same module then sends the message to the named agent wherever the mention sits, and `unknown_mention_at_start` reports a mistyped address at position 0 instead of silently falling back to the root.",
@@ -2028,10 +2028,10 @@
     "tests": ""
   },
   "MSG-19": {
-    "impl": "",
-    "notes": "No `notify_when_idle` anywhere: `send_to_agent` takes no such parameter, no column stores it, and nothing observes a recipient's turn ending to send one idle notice.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`SendMessage` accepts `notify_when_idle` and `Messenger.waiting_messages` reports a peer's queued depth.",
+    "notes": "No notice is ever delivered when the target goes idle: there is no watcher, no stored flag and no event. The parameter is accepted and recorded, which is honest but not the behaviour the row asks for.",
+    "status": "partial",
+    "tests": "tests/unit/test_agent_messaging.py::test_waiting_counts_read_the_real_inbox_queue_name"
   },
   "MSG-20": {
     "impl": "The broker enforces its own limits on every inbox (`agt.config.models.BrokerSection`): `max_message_size` (default 1 MiB) rejects an oversized payload, `default_queue_capacity` (default 1000) returns a backpressure refusal when full, `max_retries` dead-letters a message, and the `(message_id, queue)` primary key of `broker_messages` suppresses a duplicate publish.",

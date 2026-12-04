@@ -159,9 +159,12 @@ def _scalar(value: str) -> str | bool | int:
     """
     text = _unquote(value.strip())
     lowered = text.lower()
-    if lowered == "true":
+    # YAML's other spellings for booleans. Without them `background: no` is the
+    # *string* "no", which `bool(...)` reads as true — a silent inversion of
+    # exactly the field it is least obvious about.
+    if lowered in ("true", "yes", "on"):
         return True
-    if lowered == "false":
+    if lowered in ("false", "no", "off"):
         return False
     if text.isdigit():
         return int(text)
