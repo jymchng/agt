@@ -46,12 +46,14 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
+from datetime import datetime
 
 from rich.cells import cell_len
 from rich.console import Console
 from rich.text import Text
 
 from agt.tui.formatters import compact_duration, middle_truncate, short_model, wrap_display_text
+from agt.tui.markdown import markdown_rows
 from agt.tui.notice import Notice, Severity, severity_of
 from agt.tui.theme import glyphs, style
 
@@ -77,6 +79,16 @@ BAR_GAP = 2
 #: from the pane's left edge: the reference puts them at column 5, two in from
 #: the composer's gutter (which sits in column 3).
 INDENT = 3
+
+#: Claude Code's rotating verbs for a finished turn ("Cogitated", "Cooked" …).
+#: The choice is stable per turn rather than random per frame, so a redraw does
+#: not make the same turn claim it did something different.
+TURN_VERBS = ("Worked", "Cooked", "Cogitated", "Crunched", "Brewed", "Baked", "Noodled")
+
+#: Answers stop growing at this many columns even on a wide terminal, because a
+#: 200-column measure is unreadable prose (REND-22). Claude Code caps the same
+#: way; terminal width wins when there is less room than this.
+MAX_ANSWER_WIDTH = 100
 
 #: Tool names whose verb reads better than a title-cased identifier.
 _VERBS: dict[str, str] = {
@@ -317,16 +329,14 @@ def assistant_metadata(
 
 
 def _answer_rows(text: str, width: int) -> list[Text]:
-    """The assistant's answer at :data:`INDENT` columns, wrapped to *width*."""
-    gutter = _indent(width)
-    room = max(1, width - gutter)
-    rows: list[Text] = []
-    for line in _wrap_plain(text or "", room):
-        for piece in _wrap_rich(line, room):
-            row = Text(" " * gutter)
-            row.append_text(piece)
-            rows.append(row)
-    return rows
+    """The assistant's answer at :data:`INDENT` columns, rendered from Markdown.
+
+    The model answers in Markdown; printing it raw left literal ``**`` and ``#``
+    in front of the user (REND-03). The renderer indents by the answer gutter
+    itself, so the rows come back ready to place.
+    """
+    gutter = " " * _indent(width)
+    return markdown_rows(text or "", max(1, width), indent=gutter)
 
 
 # ── tool rows ────────────────────────────────────────────────────────────────
@@ -457,6 +467,9 @@ class Transcript:
 
     def __init__(self) -> None:
         self.entries: list[TranscriptEntry] = []
+        #: Cap the measure of an answer, as ``answers.maxWidth`` does. 0 or less
+        #: disables the cap entirely.
+        self.max_answer_width = MAX_ANSWER_WIDTH
         #: Whether a run of tool calls is summarised into one line (the default)
         #: or expanded into a row each (the agent page, where detail is the point).
         self.collapse_tools = True
@@ -531,6 +544,18 @@ class Transcript:
 
     # ── rendering ────────────────────────────────────────────────────────────
 
+    def answer_width(self, width: int) -> int:
+        """The measure an answer is rendered to when the view is *width* wide.
+
+        The cap applies to prose only: a tool's output keeps the full width,
+        since it is often a log line that should not be rewrapped narrower than
+        the terminal.
+        """
+        width = max(1, width)
+        if self.max_answer_width and self.max_answer_width > 0:
+            return min(width, self.max_answer_width)
+        return width
+
     def render(self, width: int) -> list[Text]:
         """Every entry as styled rows at *width*, blank rows between distinct blocks.
 
@@ -562,7 +587,10 @@ class Transcript:
             flush_tools()
             if rows and _needs_gap(previous_kind, entry.kind):
                 rows.append(Text(""))
-            rows.extend(self.render_entry(entry, width))
+            measure = width
+            if entry.kind in ("agent", "header"):
+                measure = self.answer_width(width)
+            rows.extend(self.render_entry(entry, measure))
             previous_kind = entry.kind
         flush_tools()
         return rows
@@ -587,11 +615,13 @@ class Transcript:
         if kind == "notice":
             return _notice_rows(entry.text, entry.output, severity_of(entry.severity), width)
         rows = _answer_rows(entry.text, width)
-        footer = assistant_metadata(
-            mode=entry.mode,
-            agent=entry.agent,
-            model=entry.model,
+        # The turn summary is Claude Code's closing line; the older metadata row
+        # stays available but only prints when there is no duration to report,
+        # so a turn never wears two footers.
+        footer = turn_summary(
             seconds=entry.seconds,
+            seed=f"{entry.text[:64]}{entry.timestamp}",
+            done_at=_clock(entry.timestamp),
             tokens_out=entry.tokens_out,
             width=width,
         )
@@ -599,6 +629,85 @@ class Transcript:
             rows.append(Text(""))
             rows.append(footer)
         return rows
+
+
+def _clock(timestamp: float) -> str:
+    """``12:58 PM`` for a unix *timestamp*; empty when the entry has none."""
+    if not timestamp:
+        return ""
+    try:
+        moment = datetime.fromtimestamp(timestamp)
+    except (OverflowError, OSError, ValueError):
+        return ""
+    hour = moment.strftime("%I").lstrip("0") or "12"
+    return f"{hour}:{moment.strftime('%M %p')}"
+
+
+def _short_seconds(seconds: float) -> str:
+    """``7s``, ``1m 32s``, ``2m 7s`` — the form a turn summary uses."""
+    total = int(max(0.0, seconds))
+    if total < 60:
+        return f"{total}s"
+    minutes, rest = divmod(total, 60)
+    return f"{minutes}m {rest}s" if rest else f"{minutes}m"
+
+
+def turn_verb(seconds: float, *, seed: str = "") -> str:
+    """Which verb a finished turn reports, stable for the same turn."""
+    if seconds < 1:
+        # A turn that took under a second reports the plainest verb; "Cogitated
+        # for 0s" is a claim the turn did not earn.
+        return "Worked"
+    index = (sum(ord(ch) for ch in seed) + int(seconds)) % len(TURN_VERBS)
+    return TURN_VERBS[index]
+
+
+def turn_summary(
+    *,
+    seconds: float | None = None,
+    seed: str = "",
+    done_at: str = "",
+    shells_running: int = 0,
+    monitors_running: int = 0,
+    agents_running: int = 0,
+    tokens_out: int = 0,
+    width: int = 0,
+) -> Text:
+    """``✻ Worked for 10s · done 12:58 PM``, Claude Code's turn-summary line.
+
+    Every part is conditional and nothing is fabricated: a turn with an unknown
+    duration says ``✻ Done``, and the background counts appear only when
+    something is actually still running.
+    """
+    g = glyphs()
+    row = Text()
+    if width:
+        row.append(" " * _indent(width))
+    if agents_running:
+        plural = "agent" if agents_running == 1 else "agents"
+        body = f"Waiting for {agents_running} background {plural} to finish"
+    elif seconds is not None and seconds >= 0:
+        body = f"{turn_verb(seconds, seed=seed)} for {_short_seconds(seconds)}"
+    else:
+        body = "Done"
+    row.append(f"{g.flower} ", style=style("accent"))
+    row.append(body, style=style("subtle"))
+    if not agents_running:
+        if done_at:
+            row.append(f" {g.sep} ", style=style("subtle"))
+            row.append(f"done {done_at}", style=style("subtle"))
+        if shells_running:
+            noun = "shell" if shells_running == 1 else "shells"
+            row.append(f" {g.sep} ", style=style("subtle"))
+            row.append(f"{shells_running} {noun} still running", style=style("subtle"))
+        if monitors_running:
+            noun = "monitor" if monitors_running == 1 else "monitors"
+            row.append(f" {g.sep} ", style=style("subtle"))
+            row.append(f"{monitors_running} {noun} still running", style=style("subtle"))
+    if tokens_out:
+        row.append(f" {g.sep} ", style=style("subtle"))
+        row.append(f"{tokens_out:,} tokens", style=style("subtle"))
+    return row
 
 
 def agent_metadata_or_blank(entry: TranscriptEntry, width: int = 0) -> Text:

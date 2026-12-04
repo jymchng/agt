@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 10 | 172 | 232 | 4 | 21 | 439 |
+| all | 11 | 174 | 229 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -232,7 +232,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 |---|---|---|
 | REND-01 | One bottom-anchored transcript column, no sidebar and no permanent panel: `agt.tui.pages.session.SessionPage`… — There is no dialogs-replace-the-composer mechanism (COMP-31): permission prompts are a… | partial |
 | REND-02 | `agt.tui.transcript.user_band` draws the user message inside the composer's heavy `┃` gutter with a blank bar… — The grammar is OpenCode's, not Claude Code's: the user message is a `┃` band with no `❯ `… | partial |
-| REND-03 | There is no markdown renderer: `agt.tui.transcript` wraps plain text with `wrap_display_text`/`_wrap_rich`… | gap |
+| REND-03 | `agt.tui.markdown` renders the answer subset answers actually use: ATX headings (bold, dimmer with depth),… — No table renderer (it needs a column solver; misaligned output would be worse than… | partial |
 | REND-04 | No syntax highlighting: there is no lexer, no cache and no toggle. `Ctrl+T` is bound to the todo report… | gap |
 | REND-05 | Streaming reaches the TUI as `agt.events` envelopes and is applied by… — There is no open-item caret `▍`, no guaranteed one-frame close on… | partial |
 | REND-06 | `agt.tui.components.tool_execution` renders one row per tool event: `_tool_line` builds `<glyph> Name(args)`… — The glyphs and strings are OpenCode's, not Claude Code's: no `⎿` hanging result marker,… | partial |
@@ -242,7 +242,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | REND-10 | No live tail: a running command does not stream its output into the row, there is no `… +N lines (<elapsed> ·… | gap |
 | REND-11 | `agt.tui.transcript` has no `∴` reasoning rows: `summary_row` counts `thoughts` but the text of a reasoning… | gap |
 | REND-12 | No `Thought for Ns` line and no `reasoning` activity label with an elapsed ticker; the summary row's… | gap |
-| REND-13 | `agt.tui.transcript.assistant_metadata` builds one dim row per answer: `<mode or agent> · <model> · <elapsed>… — It is the OpenCode metadata row, not Claude Code's turn summary: no `✻ Worked for 10s ·… | partial |
+| REND-13 | `agt.tui.transcript.turn_summary` builds Claude Code's closing line: `✻ <verb> for <elapsed> · done <clock>`,… — Background counts are inputs to `turn_summary`; the session page does not yet pass live… | partial |
 | REND-14 | The running-turn footer is `agt.tui.statusline.StatusLine`: while a turn runs the mode pill is followed by… — The footer is not Claude Code's activity line: it carries no literal label (`waiting for… | partial |
 | REND-15 | `AgtApp.detailed_transcript` (Ctrl+O) is passed to the pages, which ask for more rows from… — There is no dedicated detailed view: no right-aligned `HH:MM:SS <model>` stamp from… | partial |
 | REND-16 | None of these tool lines exist: no `● Skill(<name>)`/`⎿ Loaded skill` (skills unimplemented), no `● Calling… | gap |
@@ -250,8 +250,8 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | REND-18 | One clock: `AgtApp` runs a single `set_interval(SPINNER_SECONDS, self._tick)` that advances `self._frame`,… — No blinking approval marker, no completion flash, no sweep, no static equivalent flag and… | partial |
 | REND-19 | `agt.config.models.UiSection` carries `show_timestamps`, `timestamp_format`, `tool_output_verbosity` and… — There is no show-turn-duration key, no 12/24 h choice (only a strftime pattern), no… | partial |
 | REND-20 | No side diff panel: `/diff` navigates to the workspace page and nothing opens automatically at ≥144 columns.… | gap |
-| REND-21 | Links are not rendered: no OSC 8 hyperlinks, no `text (url)` fallback, no override setting and no… | gap |
-| REND-22 | No response-width cap: `agt.tui.transcript._wrap_plain`/`_wrap_rich` wrap the answer at the full available… | gap |
+| REND-21 | A link renders as `text (url)` and the span carries the URL as an OSC 8 target, so a supporting terminal… — No `owner/repo#123` linkification and no PR badge in the footer — `StatusState` has no… | partial |
+| REND-22 | `Transcript.answer_width` caps prose at `MAX_ANSWER_WIDTH` (100) and falls back to the terminal width when… | done |
 | REND-23 | The applied effort is shown where the daemon reports it. `agt.tui.pages.home._render_identity` draws `<model>… — Effort never appears in the running state, because it is always empty in practice:… | partial |
 
 ## 1.9 PERM — approvals, modes, rules

@@ -1074,10 +1074,10 @@
     "tests": ""
   },
   "REND-03": {
-    "impl": "",
-    "notes": "There is no markdown renderer: `agt.tui.transcript` wraps plain text with `wrap_display_text`/`_wrap_rich` and never parses headings, emphasis, inline code, bullets, numbered lists, blockquotes, tables, rules, fenced code or links. No Rich `Markdown`, no syntax colours, no partial-markdown rendering while streaming. REND-03 has no implementation.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`agt.tui.markdown` renders the answer subset answers actually use: ATX headings (bold, dimmer with depth), paragraphs, bullets and ordered lists with continuation lines aligned under the text, fenced code kept verbatim and dim, blockquotes, and inline bold/italic/code/strike/links. `Transcript` renders agent and header entries through it via `_answer_rows`. Tables, images and HTML fall through as their source text.",
+    "notes": "No table renderer (it needs a column solver; misaligned output would be worse than source), no image support and no HTML.",
+    "status": "partial",
+    "tests": "tests/tui/test_markdown.py"
   },
   "REND-04": {
     "impl": "",
@@ -1134,10 +1134,10 @@
     "tests": ""
   },
   "REND-13": {
-    "impl": "`agt.tui.transcript.assistant_metadata` builds one dim row per answer: `<mode or agent> · <model> · <elapsed> · <rate> tok/s`, omitting any field the runtime does not know.",
-    "notes": "It is the OpenCode metadata row, not Claude Code's turn summary: no `✻ Worked for 10s · done 12:58 PM`, no literal verb, no `· N shell(s) still running`/`· N monitor still running`, no `Waiting for N background agent(s) to finish`, no token or cost fields and no config key to hide it. `agent_metadata_or_blank` prints a blank row for spacing.",
+    "impl": "`agt.tui.transcript.turn_summary` builds Claude Code's closing line: `✻ <verb> for <elapsed> · done <clock>`, plus `· N shell(s) still running`, `· N monitor(s) still running` and `· N tokens` when known, and it becomes `✻ Waiting for N background agents to finish` while children run. Verbs rotate over `TURN_VERBS` and are stable per turn; nothing is shown that the runtime does not know.",
+    "notes": "Background counts are inputs to `turn_summary`; the session page does not yet pass live shell/monitor counts, so in the TUI those segments appear only when a caller supplies them. There is no config key to hide the line.",
     "status": "partial",
-    "tests": ""
+    "tests": "tests/tui/test_turn_summary.py"
   },
   "REND-14": {
     "impl": "The running-turn footer is `agt.tui.statusline.StatusLine`: while a turn runs the mode pill is followed by `esc to interrupt` (`INTERRUPT_HINT`), plus `← N agents`, `N shell(s)`/`N monitor(s)` and `? for shortcuts` when idle, all ` · `-joined and dropped from the right as the row narrows. `AgtApp._status()` builds the `StatusState` from `runtime.status` and `AgtApp._tick` repaints it on a timer. `agt.tui.components.working_meter.working_row` — the eight-cell OpenCode marquee with the `esc interrupt` label — is still a tested pure helper but no page draws it.",
@@ -1182,16 +1182,16 @@
     "tests": ""
   },
   "REND-21": {
-    "impl": "",
-    "notes": "Links are not rendered: no OSC 8 hyperlinks, no `text (url)` fallback, no override setting and no `owner/repo#123` linkification. There is no PR badge in the footer (`agt.tui.statusline.StatusState` has no git or PR field).",
-    "status": "gap",
-    "tests": ""
+    "impl": "A link renders as `text (url)` and the span carries the URL as an OSC 8 target, so a supporting terminal makes it clickable without changing the row's width; `agt.tui.markdown.set_hyperlinks(False)` turns the target off.",
+    "notes": "No `owner/repo#123` linkification and no PR badge in the footer — `StatusState` has no git or PR field.",
+    "status": "partial",
+    "tests": "tests/tui/test_turn_summary.py::test_a_link_carries_its_target, ::test_the_fallback_text_still_shows_the_url, ::test_links_can_be_turned_off"
   },
   "REND-22": {
-    "impl": "",
-    "notes": "No response-width cap: `agt.tui.transcript._wrap_plain`/`_wrap_rich` wrap the answer at the full available width and there is no setting, no minimum and no prose-only rule to apply it to.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`Transcript.answer_width` caps prose at `MAX_ANSWER_WIDTH` (100) and falls back to the terminal width when that is narrower; `max_answer_width = 0` disables it. Tool output keeps the full width.",
+    "notes": "",
+    "status": "done",
+    "tests": "tests/tui/test_turn_summary.py::test_prose_stops_at_the_readable_measure, ::test_a_narrow_terminal_wins_over_the_cap, ::test_no_answer_row_exceeds_the_measure"
   },
   "REND-23": {
     "status": "partial",
