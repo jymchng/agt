@@ -211,6 +211,17 @@ class InstructionLoader:
         files = self.discover(workspace)
         self.loaded = files
         parts = [BASE_SYSTEM_PROMPT]
+        # A subagent spawned from a definition runs with that definition's body
+        # as its prompt; the workspace instructions still follow, unless the
+        # definition asked to omit them (`omitClaudeMd`).
+        definition = self._definition_for(agent, workspace)
+        if definition is not None and definition.body:
+            parts.append(f"# Agent: {definition.name}\n")
+            parts.append(definition.description + "\n")
+            parts.append(definition.body + "\n")
+            if definition.omit_claude_md:
+                files = []
+                self.loaded = []
         if files:
             parts.append("# Instructions\n")
             for item in files:
@@ -226,6 +237,22 @@ class InstructionLoader:
             for skill in skills:
                 parts.append(f"- {skill.get('name')}: {skill.get('description', '')}\n")
         return "\n".join(parts)
+
+    def _definition_for(self, agent: dict | None, workspace: str | None):
+        """The definition *agent* was spawned from, when there is one.
+
+        The agent row carries the definition's *name* (``agent.spawn``'s
+        ``definition`` argument), not a path: a name survives a workspace move
+        and two agents of the same type share one file.
+        """
+        if not agent:
+            return None
+        wanted = str(agent.get("definition") or agent.get("role") or "").strip()
+        if not wanted:
+            return None
+        from agt.agents.definitions import load_definitions
+
+        return load_definitions(workspace).get(wanted)
 
     def listing(self) -> list[dict]:
         rows = [

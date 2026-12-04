@@ -84,6 +84,9 @@ class SessionPage(PageBase):
         #: The session's workspace path, resolved once for the ``@`` file popup.
         #: Empty until the daemon answers, which keeps the popup to agents only.
         self._workspace_path = ""
+        #: The workspace's agent definitions, listed by the ``@`` popup so a
+        #: *type* can be told apart from a live agent of that name.
+        self._definitions: list[dict] = []
 
     # ── layout ───────────────────────────────────────────────────────────────
 
@@ -155,11 +158,28 @@ class SessionPage(PageBase):
         # daemon owns it, so it is read rather than remembered.
         await self._publish_mode()
         await self._publish_workspace(session)
+        await self._publish_definitions()
         self.page_note = ""
         self._redraw_title()
         await self._update_transcript()
         self._update_composer(session, agents)
         self.refresh_status()
+
+    async def _publish_definitions(self) -> None:
+        """Fetch the workspace's agent definitions for the ``@`` popup.
+
+        A failure leaves the list empty rather than blocking the page: the
+        popup still offers live agents and files.
+        """
+        if self._definitions:
+            return
+        try:
+            result = await self.client.request(
+                "agents.definitions", {"session_id": self.session_id or None}
+            )
+        except Exception:
+            return
+        self._definitions = result.get("definitions") or []
 
     async def _publish_workspace(self, session: dict) -> None:
         """Resolve the workspace path the ``@`` file popup walks.
@@ -280,7 +300,7 @@ class SessionPage(PageBase):
         # What an ``@`` may name: this session's agents (its daemon rows, so a
         # name is never invented) and the session's workspace path, so the file
         # half of the popup lists the tree the agent will actually read.
-        composer.set_mention_sources(agents, self._workspace_path)
+        composer.set_mention_sources(agents, self._workspace_path, self._definitions)
 
     # ── interaction ──────────────────────────────────────────────────────────
 
@@ -304,12 +324,34 @@ class SessionPage(PageBase):
                 self._safe_notify("session has no root agent", "error")
                 return
             agents = session["agents"]
+            if not self._definitions:
+                await self._publish_definitions()
             unknown = unknown_mention_at_start(text, agents)
+            # A mention that names no *live* agent may still name a definition
+            # the session can spawn from (the popup lists both). Spawning on the
+            # first message is what makes a definition usable from the composer:
+            # `@reviewer look at this` starts the reviewer type and hands it the
+            # words after the mention.
             if unknown is not None:
-                # A message that *opens* with a mention and names nobody is a
-                # mistyped address, not prose: saying so beats sending it to the
-                # root agent and letting the user wonder why it answered.
-                self._safe_notify(f"no agent named {unknown!r} in this session", "error")
+                spawned_id = await self._spawn_for_mention(unknown)
+                if spawned_id is None:
+                    # A message that *opens* with a mention and names nobody is a
+                    # mistyped address, not prose: saying so beats sending it to
+                    # the root agent and letting the user wonder why it answered.
+                    self._safe_notify(
+                        f"no agent or definition named {unknown!r} in this session", "error"
+                    )
+                    return
+                # The mention is the address: what follows it is the message.
+                body = text.split(None, 1)[1].strip() if " " in text.strip() else ""
+                if body:
+                    await self.client.request(
+                        "agent.message", {"target_agent_id": spawned_id, "content": body}
+                    )
+                self._transcript.add_user(body or text)
+                self._seen_messages = 0
+                self._redraw_transcript()
+                await self.refresh_data()
                 return
             # A mention may sit anywhere in the line (the popup offers it
             # anywhere); the first one that names an agent takes the message.
@@ -326,6 +368,30 @@ class SessionPage(PageBase):
             self._redraw_transcript()
         except Exception as exc:
             self._safe_notify(f"message failed: {exc}", "error")
+
+    async def _spawn_for_mention(self, name: str) -> str | None:
+        """Spawn the agent *name* names as a definition; its new id, or ``None``.
+
+        Only a name the workspace actually defines is spawned — a typo must
+        not invent an agent. The name also has to be free: an existing agent of
+        that name would already have been found by ``route_mention``.
+        """
+        if not any(str(row.get("name")) == name for row in self._definitions):
+            return None
+        try:
+            session = await self.client.request("session.get", {"session_id": self.session_id})
+            root = session["session"].get("root_agent_id")
+            if not root:
+                return None
+            spawned = await self.client.request(
+                "agent.spawn",
+                {"parent_id": root, "name": name, "definition": name},
+            )
+            self._safe_notify(f"spawned {name} from its definition", "info")
+            return str(spawned["agent"]["id"])
+        except Exception as exc:
+            self._safe_notify(f"could not spawn {name!r}: {exc}", "error")
+            return None
 
     async def on_runtime_event(self, envelope: dict) -> None:
         """Fold the event into the narrative: tools become rows, not a log."""

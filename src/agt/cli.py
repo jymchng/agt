@@ -304,6 +304,48 @@ def cmd_agents_list(args) -> int:
     return asyncio.run(_with_client(args.config, handler))
 
 
+def cmd_agents_spawn(args) -> int:
+    async def handler(client: RuntimeClient):
+        payload = {
+            "parent_id": args.parent_id,
+            "name": args.name,
+            "role": args.role,
+            "model": args.model,
+        }
+        if args.definition:
+            payload["definition"] = args.definition
+        result = await client.request("agent.spawn", payload)
+        agent = result["agent"]
+        print(f"spawned {agent['name']} ({agent['id']}) -> {agent['status']}")
+        return 0
+
+    return asyncio.run(_with_client(args.config, handler))
+
+
+def cmd_agents_definitions(args) -> int:
+    async def handler(client: RuntimeClient):
+        result = await client.request("agents.definitions", {"session_id": args.session})
+        rows = [
+            {
+                "name": row["name"],
+                "source": row.get("source") or "-",
+                "model": row.get("model") or "-",
+                "path": row.get("path") or "-",
+                "description": (row.get("description") or "")[:60],
+            }
+            for row in result.get("definitions") or []
+        ]
+        if rows:
+            _print_table(rows, ["name", "source", "model", "path", "description"])
+        else:
+            print("no agent definitions under .agt/agents")
+        for problem in result.get("diagnostics") or []:
+            print(f"warning: {problem}")
+        return 0
+
+    return asyncio.run(_with_client(args.config, handler))
+
+
 def cmd_agents_inspect(args) -> int:
     async def handler(client: RuntimeClient):
         result = await client.request("agent.get", {"agent_id": args.agent_id})
@@ -446,6 +488,24 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("agent_id")
     p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
     p.set_defaults(func=cmd_agents_inspect)
+
+    p = agents_sub.add_parser("spawn", help="spawn a subagent, optionally from a definition")
+    p.add_argument("parent_id", help="the agent to spawn under")
+    p.add_argument("--name", required=True)
+    p.add_argument("--role", dest="role")
+    p.add_argument("--model", dest="model")
+    p.add_argument(
+        "--definition",
+        dest="definition",
+        help="a `.agt/agents/<name>.md` definition to run as",
+    )
+    p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
+    p.set_defaults(func=cmd_agents_spawn)
+
+    p = agents_sub.add_parser("definitions", help="list the workspace's agent definitions")
+    p.add_argument("--session", dest="session")
+    p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
+    p.set_defaults(func=cmd_agents_definitions)
 
     p = agents_sub.add_parser("terminate")
     p.add_argument("agent_id")
