@@ -5,6 +5,7 @@ Global bindings (available on every page):
 | Key | Action |
 | --- | --- |
 | `ctrl+p` | Command palette (fuzzy navigation + `/` commands) |
+| `?` | Help page — keys, commands and aliases (empty prompt only) |
 | `f2` | Home page |
 | `f3` | Sessions page |
 | `f4` | Agents page |
@@ -66,7 +67,7 @@ notice row instead.
 | `/home` `/sessions` `/agents` `/tasks` `/workspace` | Open a page |
 | `/approvals` `/activity` `/settings` | Open a page |
 | `/session` `/agent` `/task` | Aliases for the plural pages |
-| `/help` | Show keys and the command list |
+| `/help` | Open the help page (also `?` on an empty prompt) |
 | `/theme` | Switch dark / light |
 | `/refresh` | Re-read the current page from the runtime |
 | `/back` | Return to the previous page |

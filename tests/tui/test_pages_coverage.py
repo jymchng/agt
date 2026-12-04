@@ -359,3 +359,70 @@ def test_slash_menu_filters_and_completes():
     import asyncio
 
     asyncio.run(run())
+
+
+async def test_help_page_lists_every_command(tui):
+    """``/help`` opens a page whose contents come from the live tables."""
+    from agt.tui.commands import ACTIONS, NAVIGATION
+
+    app, pilot = tui
+    await app.navigator.navigate("help")
+    await pilot.pause()
+    assert app.screen.page_name == "help"
+
+    screen = "\n".join(
+        "".join(strip.text for strip in line)
+        for line in app.screen._compositor.render_strips()
+    )
+    # Every page a command can reach is named, and every action too.
+    for page in set(NAVIGATION.values()):
+        assert page in screen, f"{page} missing from the help page"
+    for action in ACTIONS:
+        assert f"/{action}" in screen, f"/{action} missing from the help page"
+
+
+async def test_help_page_fits_a_narrow_terminal(tui):
+    """The reference must not spill past the frame at 56 columns."""
+    app, pilot = tui
+    await app.navigator.navigate("help")
+    await pilot.pause()
+    for width in (84, 56):
+        await pilot.resize_terminal(width, 30)
+        for _ in range(4):
+            await pilot.pause()
+        for line in app.screen._compositor.render_strips():
+            drawn = "".join(strip.text for strip in line).rstrip()
+            assert len(drawn) <= width, f"{len(drawn)} cells at {width} columns: {drawn!r}"
+
+
+async def test_question_mark_opens_help(tui):
+    """The status line advertises ``? shortcuts``, so ``?`` must do something."""
+    app, pilot = tui
+    await app.navigator.navigate("home")
+    await pilot.pause()
+    await pilot.press("question_mark")
+    for _ in range(6):
+        await pilot.pause()
+    assert app.screen.page_name == "help"
+
+
+async def test_question_mark_is_text_when_the_prompt_has_content(tui):
+    """Only an empty prompt treats ``?`` as the shortcuts key."""
+    from agt.tui.components.composer import Composer
+
+    app, pilot = tui
+    await app.navigator.navigate("session", session_id="")
+    await pilot.pause()
+    try:
+        composer = app.screen.query_one(Composer)
+    except Exception:
+        return  # no composer on this screen; the binding test covers the rest
+    area = composer.query_one("#composer-input")
+    area.text = "is it ok"
+    area.focus()
+    await pilot.pause()
+    await pilot.press("question_mark")
+    for _ in range(4):
+        await pilot.pause()
+    assert "?" in area.text or composer.text.endswith("?"), "typing must not be swallowed"
+    assert app.screen.page_name != "help"

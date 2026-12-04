@@ -39,6 +39,7 @@ from agt.tui.pages.agent import AgentPage
 from agt.tui.pages.agents import AgentsPage
 from agt.tui.pages.approvals import ApprovalsPage
 from agt.tui.pages.base import PageBase
+from agt.tui.pages.help import HelpPage
 from agt.tui.pages.home import HomePage
 from agt.tui.pages.registry import PageRegistry
 from agt.tui.pages.session import SessionPage
@@ -65,6 +66,7 @@ GLOBAL_BINDINGS = [
     ("ctrl+q", "quit", "Quit"),
     ("ctrl+c", "quit_confirm", "Quit (twice)"),
     ("ctrl+p", "palette", "Commands"),
+    ("question_mark", "help", "Shortcuts"),  # printable "?"
     ("f2", "goto('home')", "Home"),
     ("f3", "goto('sessions')", "Sessions"),
     ("f4", "goto('agents')", "Agents"),
@@ -134,6 +136,7 @@ class AgtApp(App):
             ApprovalsPage,
             ActivityPage,
             SettingsPage,
+            HelpPage,
         ):
             self.page_registry.register(page_cls.page_name, page_cls)
         #: The palette is process-wide; the app follows it so its CSS agrees.
@@ -399,7 +402,7 @@ class AgtApp(App):
         """
         name = command.lstrip("/").split(" ")[0].strip().lower()
         if name == "help":
-            self._notify("info", self._help_text())
+            await self.navigator.navigate("help")
             return
         if name == "theme":
             self.action_toggle_theme()
@@ -423,14 +426,10 @@ class AgtApp(App):
             return
         self._notify("warning", f"unknown command /{name} — ctrl+p lists what exists")
 
-    def _help_text(self) -> str:
-        """The keys and the command namespace, in one notice-sized line."""
-        names = " ".join(f"/{name}" for name in sorted(set(NAVIGATION)))
-        return (
-            f"f2 home · f3 sessions · f4 agents · f5 tasks · f6 workspace ·"
-            f" f7 approvals · f8 activity · f9 settings · ctrl+p commands ·"
-            f" commands: {names}"
-        )
+
+    def action_help(self) -> None:
+        """``?`` opens the reference the status line advertises."""
+        self.run_worker(self.navigator.navigate("help"), exclusive=False)
 
     def action_palette(self) -> None:
         self.push_screen(CommandPalette(self))
