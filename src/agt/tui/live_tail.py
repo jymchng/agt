@@ -495,6 +495,11 @@ class LiveTails:
             args = payload.get("args")
             args = args if isinstance(args, dict) else {}
             command = str(args.get("command") or args.get("description") or "")
+            if not command:
+                # Only a call with a command has output to tail and a timeout
+                # to print. A ``Read``/``Grep`` started event must not flash a
+                # ``Running… (0s · timeout 2m)`` row it cannot stand behind.
+                return False
             timeout = _timeout_of(args)
             self.start(
                 execution_id,
