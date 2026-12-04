@@ -474,3 +474,30 @@ async def test_the_workspace_page_renders_a_non_diff_reply_as_plain_lines(
     assert "workspace.log" in text
     # Not a diff, so nothing was numbered or banded.
     assert "@@" not in text
+
+
+# ── the same renderer serves edit results ────────────────────────────────────
+
+
+def test_an_edit_results_diff_goes_through_the_renderer() -> None:
+    """A tool result that is a diff is banded, not printed as raw ``+``/``-``."""
+    from agt.tui.components.tool_execution import _result_rows
+
+    text = "--- a/x.py\n+++ b/x.py\n@@ -1,1 +1,2 @@\n ctx\n+added\n"
+    rows = _result_rows(text, ok=True, width=60)
+    plain = "\n".join(row.plain for row in rows)
+    assert "--- a/x.py" not in plain
+    assert "+ added" in plain
+    added = next(row for row in rows if "added" in row.plain)
+    backgrounds = {span.style.bgcolor for span in added.spans if span.style.bgcolor}
+    assert style("text", background="diff_add_bg").bgcolor in backgrounds
+    # Indented under the tool row's elbow, and still inside the width.
+    assert rows[0].plain.startswith("└ ") or rows[0].plain.startswith("` ")
+    assert all(cell_len(row.plain) <= 60 for row in rows)
+
+
+def test_a_plain_tool_result_keeps_its_preview() -> None:
+    from agt.tui.components.tool_execution import _result_rows
+
+    rows = _result_rows("84 lines", ok=True, width=60)
+    assert [row.plain.strip() for row in rows] == ["└ 84 lines"]
