@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Captures how Claude Code renders user messages in its transcript, with the
-# raw SGR escape codes, for the craft TUI parity work.
+# raw SGR escape codes, for the agt TUI parity work.
 #
 # Run by the owner (agents are not allowed to launch Claude Code with a
 # separate config directory). Everything is isolated:
@@ -12,7 +12,7 @@
 set -euo pipefail
 
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
-BASE=${BASE:-$HOME/.cache/craft-ux-usermsg}
+BASE=${BASE:-$HOME/.cache/agt-ux-usermsg}
 CFG=$BASE/claude-config
 SANDBOX=$BASE/sandbox
 SOCK=$BASE/tmux.sock
@@ -65,12 +65,12 @@ env -i HOME="$HOME" PATH="$PATH" USER="${USER:-}" LANG=en_US.UTF-8 \
 wait_for 'for shortcuts|^❯|^>' 60
 
 # Probe 1: a short message with inline code.
-t send-keys -t probe -l 'craft-ux-probe: reply with only the word OK. Here is `inline code`.'
+t send-keys -t probe -l 'agt-ux-probe: reply with only the word OK. Here is `inline code`.'
 t send-keys -t probe Enter
 wait_for '● *OK' 120
 
 # Probe 2: a message long enough to wrap, to see the band width and indent.
-t send-keys -t probe -l "craft-ux-probe: reply with only the word DONE. $(printf 'wrap%.0s ' {1..40})end."
+t send-keys -t probe -l "agt-ux-probe: reply with only the word DONE. $(printf 'wrap%.0s ' {1..40})end."
 t send-keys -t probe Enter
 wait_for '● *DONE' 120
 sleep 1

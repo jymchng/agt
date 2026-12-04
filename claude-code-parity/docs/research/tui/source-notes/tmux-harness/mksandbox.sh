@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the toy sandbox repository used for the Claude Code hands-on trials.
 set -eu
-SB="/root/.cache/craft-tui-research/sandbox-cc"
+SB="/root/.cache/agt-tui-research/sandbox-cc"
 mkdir -p "$SB"
 cd "$SB"
 if [ ! -d .git ]; then git init -q -b main .; fi

@@ -4,15 +4,15 @@ The first working row prints a long status line to show truncation; a working ro
 
 === 120x40
  ▐▛███▛█   Claude Code v2.1.333
-▝▜██████▀  New sessions: gpt-6-luna · xhigh effort · ~/.cache/craft-ux-research/sandbox
+▝▜██████▀  New sessions: gpt-6-luna · xhigh effort · ~/.cache/agt-ux-research/sandbox
  ▝▝   ▝▝   2 working · 7 completed
 
   Pinned
   ∙ for i in…                  stopped                                                                                5m
 
   Working
-  · for i in…                  craft-ux-probe building the widget step 8 of the long task with a rather long statu…  11s
-❯ ✻ echo craft-ux-probe wait…  craft-ux-probe waiting                                                                 8s
+  · for i in…                  agt-ux-probe building the widget step 8 of the long task with a rather long statu…  11s
+❯ ✻ echo agt-ux-probe wait…  agt-ux-probe waiting                                                                 8s
 
   Completed
   ∙ for i in…                  stopped                                                                                5m
@@ -20,7 +20,7 @@ The first working row prints a long status line to show truncation; a working ro
   ∙ for i in…                  stopped                                                                                5m
   ∙ for i in…                  stopped                                                                               11m
   ∙ for i in…                  stopped                                                                               11m
-  ∙ echo craft-ux-probe sile…  stopped                                                                               11m
+  ∙ echo agt-ux-probe sile…  stopped                                                                               11m
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ❯ describe a task for a new session
@@ -29,15 +29,15 @@ The first working row prints a long status line to show truncation; a working ro
 
 === 160x50
  ▐▛███▛█   Claude Code v2.1.333
-▝▜██████▀  New sessions: gpt-6-luna · xhigh effort · ~/.cache/craft-ux-research/sandbox
+▝▜██████▀  New sessions: gpt-6-luna · xhigh effort · ~/.cache/agt-ux-research/sandbox
  ▝▝   ▝▝   2 working · 7 completed
 
   Pinned
   ∙ for i in…                  stopped                                                                                                                        5m
 
   Working
-  ✶ for i in…                  craft-ux-probe building the widget step 10 of the long task with a rather long status line for truncation tests               13s
-❯ ✻ echo craft-ux-probe wait…  craft-ux-probe waiting                                                                                                        10s
+  ✶ for i in…                  agt-ux-probe building the widget step 10 of the long task with a rather long status line for truncation tests               13s
+❯ ✻ echo agt-ux-probe wait…  agt-ux-probe waiting                                                                                                        10s
 
   Completed
   ∙ for i in…                  stopped                                                                                                                        5m
@@ -45,7 +45,7 @@ The first working row prints a long status line to show truncation; a working ro
   ∙ for i in…                  stopped                                                                                                                        5m
   ∙ for i in…                  stopped                                                                                                                       11m
   ∙ for i in…                  stopped                                                                                                                       11m
-  ∙ echo craft-ux-probe sile…  stopped                                                                                                                       11m
+  ∙ echo agt-ux-probe sile…  stopped                                                                                                                       11m
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ❯ describe a task for a new session
@@ -55,15 +55,15 @@ The first working row prints a long status line to show truncation; a working ro
 === 80x24
  ▐▛███▛█   Claude Code v2.1.333
 ▝▜██████▀  New sessions: gpt-6-luna · xhigh effort
- ▝▝   ▝▝   ~/.cache/craft-ux-research/sandbox
+ ▝▝   ▝▝   ~/.cache/agt-ux-research/sandbox
            2 working · 7 completed
 
   Pinned
   ∙ for i in…                  stopped                                        5m
 
   Working
-  ✶ for i in…                  craft-ux-probe building the widget step 12 …  15s
-❯ ✻ echo craft-ux-probe wait…  craft-ux-probe waiting                        12s
+  ✶ for i in…                  agt-ux-probe building the widget step 12 …  15s
+❯ ✻ echo agt-ux-probe wait…  agt-ux-probe waiting                        12s
 
   Completed
   ∙ for i in…                  stopped                                        5m
@@ -84,8 +84,8 @@ The first working row prints a long status line to show truncation; a working ro
   ∙ for i in…                  stopped                    5m
 
   Working
-  * for i in…                  craft-ux-probe building…  16s
-❯ ✻ echo craft-ux-probe wait…  craft-ux-probe waiting    14s
+  * for i in…                  agt-ux-probe building…  16s
+❯ ✻ echo agt-ux-probe wait…  agt-ux-probe waiting    14s
 
   Completed
   ∙ for i in…                  stopped                    5m

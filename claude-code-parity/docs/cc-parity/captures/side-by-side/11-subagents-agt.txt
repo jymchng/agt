@@ -1,4 +1,4 @@
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:00Z. Two subagents running
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:00Z. Two subagents running
 # ---- screen ----
 
 
@@ -40,7 +40,7 @@
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   ⏵⏵ bypass permissions on · esc to interrupt                                                               gpt-6-luna
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:01Z. After the subagent turn ended
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:01Z. After the subagent turn ended
 # ---- screen ----
 ● Confirmed: 3 functions in calc.py and 4 test methods in test_calc.py.
 
@@ -82,7 +82,7 @@
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   ⏵⏵ bypass permissions on · ? for shortcuts                                                                gpt-6-luna
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:02Z. PgUp x3: start of the subagent turn
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:02Z. PgUp x3: start of the subagent turn
 # ---- screen ----
 ❯ Launch two subagents in parallel: one counts the functions in calc.py, the other counts the test methods in test_calc…
 
@@ -124,7 +124,7 @@
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   ⏵⏵ bypass permissions on · ? for shortcuts                                                                gpt-6-luna
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:03Z. /agents
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:03Z. /agents
 # ---- screen ----
 ✻ Scribbled for 2s · done 7:01 AM
 
@@ -166,9 +166,9 @@
       General-purpose agent for researching questions, searching code and carrying out multi-step tasks on its own. Use…
 
   ↑/↓ to navigate · Enter to view · x to stop · Esc to close
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:04Z. Enter on the first agent row (agent transcript view)
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:04Z. Enter on the first agent row (agent transcript view)
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     sxh v0.1.0-d405a57 · sxhd v0.1.0-d405a57
+▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 
@@ -207,10 +207,10 @@
 ───────────────────────────────────────────────────────────────────────────────────────────────── Count calc functions ─
 ❯ Message @general-purpose…
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ bypass permissions on · ? for shortcuts                                                       reconnected to sxhd
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:04Z. /hub (agent hub)
+  ⏵⏵ bypass permissions on · ? for shortcuts                                                       reconnected to agtd
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:04Z. /hub (agent hub)
 # ---- screen ----
-sxh agents · sxh v0.1.0-d405a57 · sxhd v0.1.0-d405a57
+agt agents · agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
 new: gpt-6-luna · /home/ai-slave/.claude/jobs/c144afde/tmp/cmp2/ws
 nothing running · 2 idle · refreshing every 2s
 left ws-1203-0655 · enter returns · esc returns
@@ -250,9 +250,9 @@ left ws-1203-0655 · enter returns · esc returns
 ❯ start a task in a new session · @ and ! are not available yet
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   enter to open · space to peek · x to stop · alt+↑/↓ for groups · esc to return
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:13Z. HEAD build 580e7d4: two subagents running
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:13Z. HEAD build 580e7d4: two subagents running
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     sxh v0.1.0-580e7d4 · sxhd v0.1.0-580e7d4
+▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-580e7d4 · agtd v0.1.0-580e7d4
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 
@@ -292,7 +292,7 @@ left ws-1203-0655 · enter returns · esc returns
   ⏵⏵ bypass permissions on · esc to interrupt · ← 1 agent                                                   gpt-6-luna
   ● main
   ◯ general-purpose  Count calc.py functions                                                                          1s
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:14Z. HEAD: /agents
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:14Z. HEAD: /agents
 # ---- screen ----
 ✻ Bushwhacked for 1s · done 7:13 AM
 
@@ -334,9 +334,9 @@ left ws-1203-0655 · enter returns · esc returns
       General-purpose agent for researching questions, searching code and carrying out multi-step tasks on its own. Use…
 
   ↑/↓ to navigate · Enter to view · x to stop · Esc to close
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:15Z. HEAD: Enter on an agent row (agent view)
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:15Z. HEAD: Enter on an agent row (agent view)
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     sxh v0.1.0-580e7d4 · sxhd v0.1.0-580e7d4
+▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-580e7d4 · agtd v0.1.0-580e7d4
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 

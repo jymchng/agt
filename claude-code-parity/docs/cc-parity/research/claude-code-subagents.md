@@ -290,7 +290,7 @@ back, completion notices that the parent consumes, steering, and the count in th
 
 ### 3.2 Concept map
 
-| Claude Code (Part A/B) | agt today | Gap or decision |
+| Claude Code (Part A/B) | | Gap or decision |
 |---|---|---|
 | `Agent` tool call: `subagent_type`, `description`, prompt, `model`, `isolation`, `name`, background by default (A4, A14) | | No short `description` (title) separate from `task_description`; no per-call `model` alias outside `configuration`; no `name` for addressing (use the child session id or a unique title). `new_worktree` is documented as returning `unsupported` (agent-hub-research §10.12 item 5): required for A47 parity |
 | Foreground vs background (A14-A16, `Ctrl+B`, `f to foreground`) | | Map `await` = foreground, `detached` = background. agt default should follow Claude (background); the TUI needs a "move to background" action on an open `await` and "foreground" on a detached child (no protocol method yet: a client-side view change for foreground, a parent-turn re-park for background) |

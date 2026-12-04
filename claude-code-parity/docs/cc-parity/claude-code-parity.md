@@ -29,7 +29,7 @@ agt architecture facts that shape many rows: sessions, turns, approvals, process
 
 ### 2.1 Launch, trust, renderer
 
-| Feature | Evidence | agt today | What agt needs | Pri · reason |
+| Feature | Evidence | | | Pri · reason |
 |---|---|---|---|---|
 | Start in a conversation straight away (no home screen) | UX §1, Doc(agent-view) | | | P0 · core |
 | Continue most recent / resume by id or name at launch (`-c`, `-r`) | Help, Doc(sessions) | | | P0 · daily use |
@@ -66,7 +66,7 @@ agt architecture facts that shape many rows: sessions, turns, approvals, process
 
 ### 2.2 Composer
 
-| Feature | Evidence | agt today | What agt needs | Pri · reason |
+| Feature | Evidence | | | Pri · reason |
 |---|---|---|---|---|
 | Enter submits; Ctrl+J, Alt+Enter, `\`+Enter, Shift+Enter newline | UX §11.2 | | | P0 |
 | Emacs editing keys, kill ring, undo | UX §7 | | | P0 |
@@ -108,7 +108,7 @@ agt architecture facts that shape many rows: sessions, turns, approvals, process
 
 agt's commands on `main` (design §7): `/help /sessions /resume /approvals /tasks /agents /new /clear /back /interrupt /cancel /steer /archive /fork /mode /background /foreground /attach /detach /history /unqueue /theme /status /config /refresh /stop /retry /exit`; `/permissions /plan` are registered but unavailable with the missing capability named; `/model /compact /context /usage /cost /diff` work when the server lists their methods. Rows below give Claude Code's command first.
 
-| Command | Evidence | agt today | What agt needs | Pri · reason |
+| Command | Evidence | | | Pri · reason |
 |---|---|---|---|---|
 | `/help` | T-MISC-01 | | | P0 |
 | `/clear` (`/new`, `/reset`) | UX §13.1 | | | P0 |
@@ -165,7 +165,7 @@ agt's commands on `main` (design §7): `/help /sessions /resume /approvals /task
 
 ### 2.4 Keybindings
 
-| Feature | Evidence | agt today | What agt needs | Pri · reason |
+| Feature | Evidence | | | Pri · reason |
 |---|---|---|---|---|
 | Submit / newline / editing / history / interrupt / quit defaults | UX §7 | | | P0 |
 | Mode cycle (Shift+Tab) and footer indicator | T-MODE-02 | | | P0 · tied to modes |
@@ -188,7 +188,7 @@ agt's commands on `main` (design §7): `/help /sessions /resume /approvals /task
 
 ### 2.5 Conversation rendering, tools, thinking
 
-| Feature | Evidence | agt today | What agt needs | Pri · reason |
+| Feature | Evidence | | | Pri · reason |
 |---|---|---|---|---|
 | Markdown: headings, lists, tables, quotes, links, code | UX §8.2 | | | P0 |
 | Syntax highlighting in code and diffs | UX §8.2 | | | P1 |
@@ -215,7 +215,7 @@ agt's commands on `main` (design §7): `/help /sessions /resume /approvals /task
 
 ### 2.6 Permissions, modes, plan
 
-| Feature | Evidence | agt today | What agt needs | Pri · reason |
+| Feature | Evidence | | | Pri · reason |
 |---|---|---|---|---|
 | Approval prompt: title, requester, subject, options, comment | UX §10, T-EDIT-01 | | | P0 |
 | Approve once | UX §10 | | | P0 |
@@ -242,7 +242,7 @@ agt's commands on `main` (design §7): `/help /sessions /resume /approvals /task
 
 ### 2.7 Sessions, context, rewind
 
-| Feature | Evidence | agt today | What agt needs | Pri · reason |
+| Feature | Evidence | | | Pri · reason |
 |---|---|---|---|---|
 | Durable sessions that survive client exit; reattach | (agt design) | | | P0 |
 | Multiple clients on one session | Doc(sessions) | | | P0 |
@@ -269,7 +269,7 @@ agt's commands on `main` (design §7): `/help /sessions /resume /approvals /task
 
 ### 2.8 Background work, Monitor, scheduling
 
-| Feature | Evidence | agt today | What agt needs | Pri · reason |
+| Feature | Evidence | | | Pri · reason |
 |---|---|---|---|---|
 | Model starts a background shell (`run_in_background`) | T-BG-01 | | | P0 |
 | Footer counter of running shells/monitors; focus with Down | T-BG-01, T-MON-02 | | | P1 |
@@ -303,7 +303,7 @@ agt's commands on `main` (design §7): `/help /sessions /resume /approvals /task
 
 ### 2.9 Customisation and extension mechanisms
 
-| Feature | Evidence | agt today | What agt needs | Pri · reason |
+| Feature | Evidence | | | Pri · reason |
 |---|---|---|---|---|
 | Instruction files: `CLAUDE.md` chain, rules with `paths:`, `@` imports, `AGENTS.md` fallback | T-PLAN-01, Doc(memory) | | | P1 · project context |
 | Auto memory (Claude-written notes) | T-MEM-01 | | | P2 |
@@ -334,7 +334,7 @@ agt's commands on `main` (design §7): `/help /sessions /resume /approvals /task
 
 ### 2.10 Headless, SDK, platform surfaces
 
-| Feature | Evidence | agt today | What agt needs | Pri · reason |
+| Feature | Evidence | | | Pri · reason |
 |---|---|---|---|---|
 | One-shot prompt `claude -p "…"` with text / json / stream-json output | T-HEAD-01 | | | P0 · scripting and CI |
 | Resume or continue in headless runs | Doc(headless) | | | P1 |
@@ -361,7 +361,7 @@ agt's commands on `main` (design §7): `/help /sessions /resume /approvals /task
 
 These come from the trials and should not be copied.
 
-| Claude Code behaviour | Evidence | agt stance |
+| Claude Code behaviour | Evidence | |
 |---|---|---|
 | Background work dies with the session; `--continue` cannot re-arm a monitor | T-MON-06 | |
 | Exit asks whether to stop tasks | T-MON-06 | |
@@ -385,7 +385,7 @@ These come from the trials and should not be copied.
 
 Rows in §2 (a row may stand for several commands or keys; the bundled-skill and account-command rows stand for about 80 commands):
 
-| agt today | Rows | of which P0 | P1 | P2 | P3 |
+| | Rows | of which P0 | P1 | P2 | P3 |
 |---|---|---|---|---|---|
 | | 86 | 39 | 37 | 8 | 2 |
 | | 73 | 7 | 40 | 19 | 7 |

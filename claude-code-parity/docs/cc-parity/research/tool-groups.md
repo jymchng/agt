@@ -218,7 +218,7 @@ panel and teammate rows (`TBr`), not by the transcript.
 
 ## 9. Mapping to agt
 
-| CC | agt tool | Group kind |
+| CC | | Group kind |
 |---|---|---|
 | Read | | read (distinct `path`s) |
 | Grep / Glob | | search |

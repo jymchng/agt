@@ -3,10 +3,10 @@
 
 ∴ Reading project files
 
-● Read(/root/.cache/craft-ux-research/sandbox/calc.py)
+● Read(/root/.cache/agt-ux-research/sandbox/calc.py)
   ⎿  Read 23 lines
 
-● Read(/root/.cache/craft-ux-research/sandbox/README.md)
+● Read(/root/.cache/agt-ux-research/sandbox/README.md)
   ⎿  Read 7 lines
 
 ∴ Searching repository for greet

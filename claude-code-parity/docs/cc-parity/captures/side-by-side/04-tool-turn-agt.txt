@@ -1,6 +1,6 @@
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:35Z. After approving the first command; next prompt or end
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:35Z. After approving the first command; next prompt or end
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     sxh v0.1.0-d405a57 · sxhd v0.1.0-d405a57
+▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 
@@ -37,10 +37,10 @@
  ❯ 1. Yes
    2. Yes, and don't ask again this session for: python *
    3. Yes, and don't ask again in this workspace for: python *
-   4. No, and tell sxh what to do differently (esc)
+   4. No, and tell agt what to do differently (esc)
 
  Esc to cancel · Tab to amend
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:37Z. After approving python3 -m unittest (option 2)
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:37Z. After approving python3 -m unittest (option 2)
 # ---- screen ----
 
 
@@ -82,7 +82,7 @@
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   ? for shortcuts                                                                                           gpt-6-luna
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:37Z. Ctrl+O detailed transcript
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:37Z. Ctrl+O detailed transcript
 # ---- screen ----
 
 
@@ -124,9 +124,9 @@
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   ? for shortcuts                                                                                           gpt-6-luna
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:57Z. bypass: running sleep 30 (live row)
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:57Z. bypass: running sleep 30 (live row)
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     sxh v0.1.0-d405a57 · sxhd v0.1.0-d405a57
+▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 

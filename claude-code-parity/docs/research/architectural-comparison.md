@@ -6,7 +6,7 @@ Codex and OpenCode columns contain only **Verified** facts unless marked (I) Inf
 
 ## 1. Similarities and differences
 
-| Dimension | Codex | OpenCode | agt (target) |
+| Dimension | Codex | OpenCode | |
 |---|---|---|---|
 | Implementation language | Rust (Apache-2.0) | TypeScript on Bun/Effect (MIT) | |
 | Harness exposed as a server | `app-server`, long-lived process | `serve`/shared service, HTTP API | |
@@ -32,7 +32,7 @@ Codex and OpenCode columns contain only **Verified** facts unless marked (I) Inf
 
 ## 2. Features to adopt
 
-| Feature | From | How it lands in agt |
+| Feature | From | |
 |---|---|---|
 | Thread/Turn/Item with `started`/`delta`/`completed` item lifecycle; items are the source of truth | Codex | |
 | `initialize` + `initialized` handshake with capabilities and notification opt-out | Codex | |
@@ -53,7 +53,7 @@ Codex and OpenCode columns contain only **Verified** facts unless marked (I) Inf
 
 ## 3. Limitations to avoid
 
-| Limitation | Seen in | agt countermeasure |
+| Limitation | Seen in | |
 |---|---|---|
 | Ephemeral broadcast as the only delivery path; missed events are lost | OpenCode V1 `/event`, V2 `/api/event` | |
 | Pending approvals held in memory, rejected on dispose or reload | OpenCode V1, V2 reload | |

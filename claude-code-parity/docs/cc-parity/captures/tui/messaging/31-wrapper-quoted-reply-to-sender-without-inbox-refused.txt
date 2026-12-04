@@ -13,7 +13,7 @@
   {"success":false,"message":"No agent named 'alpha ready probe' is reachable.\nUse ListAgents to see everyone you can
   message."}
 ✻ Baked for 30s · done 7:46 AM
-────────────────────────────────────────────────────────────────────────────────────────────────── craft-ux-probe beta ─
+────────────────────────────────────────────────────────────────────────────────────────────────── agt-ux-probe beta ─
 ❯ 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   ⏸ manual mode on · ? for shortcuts

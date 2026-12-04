@@ -1,4 +1,4 @@
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:06Z. /model then Enter
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:06Z. /model then Enter
 # ---- screen ----
   ⎿  ✔ Inspect calculator module and existing test conventions
      ✔ Add power function and a corresponding test
@@ -39,8 +39,8 @@
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0616 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts                                 /model: not yet in sxh-tui
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:06Z. /effort then Enter
+  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts                                 /model: not yet in agt-tui
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:06Z. /effort then Enter
 # ---- screen ----
   ⎿  ✔ Inspect calculator module and existing test conventions
      ✔ Add power function and a corresponding test
@@ -82,7 +82,7 @@
 ❯ /effort
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   No commands match "/effort"
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:06Z. /context then Enter
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:06Z. /context then Enter
 # ---- screen ----
   ⎿  ✔ Inspect calculator module and existing test conventions
      ✔ Add power function and a corresponding test
@@ -123,8 +123,8 @@
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0616 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts                               /context: not yet in sxh-tui
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:06Z. /usage then Enter
+  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts                               /context: not yet in agt-tui
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:06Z. /usage then Enter
 # ---- screen ----
   ⎿  ✔ Inspect calculator module and existing test conventions
      ✔ Add power function and a corresponding test
@@ -165,8 +165,8 @@
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0616 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts                                 /usage: not yet in sxh-tui
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:07Z. /status
+  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts                                 /usage: not yet in agt-tui
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:07Z. /status
 # ---- screen ----
 ❯ run the shell command: sleep 30 && echo finished
 
@@ -178,10 +178,10 @@
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   Status
 
-  Version:         sxh-tui 0.1.0-d405a57
-  sxhd:            0.1.0-d405a57
-  Socket:          /home/ai-slave/.claude/jobs/c144afde/tmp/cmp2/state/sxh.sock
-  Client ID:       sxh-tui/ai-slave@vmi1175516/261857
+  Version:         agt-tui 0.1.0-d405a57
+  agtd:            0.1.0-d405a57
+  Socket:          /home/ai-slave/.claude/jobs/c144afde/tmp/cmp2/state/agt.sock
+  Client ID:       agt-tui/ai-slave@vmi1175516/261857
   Role:            approver
   Connection:      connected
 
@@ -208,7 +208,7 @@
                    workspace_roots, workspace_trust, worktree_sessions
 
   Esc to close
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:07Z. /help
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:07Z. /help
 # ---- screen ----
 
 ● finished
@@ -237,7 +237,7 @@
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   Help   General   Commands
 
-  sxh runs coding sessions in the sxhd daemon. Sessions keep running after you quit; any number of clients can attach.
+  agt runs coding sessions in the agtd daemon. Sessions keep running after you quit; any number of clients can attach.
 
   Shortcuts
   ! for shell mode                       esc esc to clear input                 ctrl+z to suspend
@@ -247,10 +247,10 @@
   ctrl+r to search prompts               ctrl+s to stash prompt
   ctrl+end to jump to bottom             ctrl+shift+_ to undo
 
-  For more help: sxh-tui --help
+  For more help: agt-tui --help
 
   ←/→ to switch · Esc to close
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:07Z. /help then Right
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:07Z. /help then Right
 # ---- screen ----
   ⎿  Error: context canceled
 
@@ -264,35 +264,35 @@
     /approvals
     Show pending approvals and questions across sessions
     /branch
-    not yet in sxh-tui
+    not yet in agt-tui
     /clear
-    Start a new session in this workspace; the old one keeps running in sxhd
+    Start a new session in this workspace; the old one keeps running in agtd
     /color <blue|cyan|green|orange|pink|purple|red|yellow|default>
     Set the prompt bar colour for this session
     /compact [instructions]
-    not yet in sxh-tui
+    not yet in agt-tui
     /config
     coming soon
     /context
-    not yet in sxh-tui
+    not yet in agt-tui
     /copy
     coming soon
     /diff
-    not yet in sxh-tui
+    not yet in agt-tui
     /exit
-    Exit sxh-tui; the session keeps running in sxhd
+    Exit agt-tui; the session keeps running in agtd
     /export [file]
-    not yet in sxh-tui
+    not yet in agt-tui
     /focus
     Show only the current turn (prompt, tool summary, answer)
     /goal [condition|clear]
     Keep working until a condition holds (no args: show the goal)
     ↓ 26 more
 
-  For more help: sxh-tui --help
+  For more help: agt-tui --help
 
   ↑/↓ to navigate · ←/→ to switch · Esc to close
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:09Z. /resume then Enter
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:09Z. /resume then Enter
 # ---- screen ----
   ⎿  ✔ Inspect calculator module and existing test conventions
      ✔ Add power function and a corresponding test
@@ -334,7 +334,7 @@
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts                                       /resume: coming soon
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:09Z. /rewind then Enter
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:09Z. /rewind then Enter
 # ---- screen ----
   ⎿  ✔ Inspect calculator module and existing test conventions
      ✔ Add power function and a corresponding test
@@ -375,8 +375,8 @@
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0616 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts                                /rewind: not yet in sxh-tui
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:09Z. /compact then Enter
+  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts                                /rewind: not yet in agt-tui
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:09Z. /compact then Enter
 # ---- screen ----
   ⎿  ✔ Inspect calculator module and existing test conventions
      ✔ Add power function and a corresponding test
@@ -417,8 +417,8 @@
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0616 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts                               /compact: not yet in sxh-tui
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:09Z. Esc Esc on the empty composer (rewind entry point)
+  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts                               /compact: not yet in agt-tui
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:09Z. Esc Esc on the empty composer (rewind entry point)
 # ---- screen ----
   ⎿  ✔ Inspect calculator module and existing test conventions
      ✔ Add power function and a corresponding test
@@ -460,7 +460,7 @@
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts                                                 gpt-6-luna
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:09Z. Ctrl+T (todo list toggle)
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:09Z. Ctrl+T (todo list toggle)
 # ---- screen ----
   ⎿  ✔ Inspect calculator module and existing test conventions
      ✔ Add power function and a corresponding test
@@ -502,7 +502,7 @@
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts                              Tasks hidden · ctrl+t to show
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:09Z. /todos
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:09Z. /todos
 # ---- screen ----
 ✻ Grepped for 56s · done 6:46 AM
 
@@ -544,9 +544,9 @@
   ✔ Run the test suite
 
   Esc to close
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:10Z. /clear
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:10Z. /clear
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     sxh v0.1.0-d405a57 · sxhd v0.1.0-d405a57
+▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 
@@ -585,8 +585,8 @@
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0710 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ? for shortcuts                                                                                  reconnected to sxhd
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:21Z. sxh-tui -r (session picker)
+  ? for shortcuts                                                                                  reconnected to agtd
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:21Z. agt-tui -r (session picker)
 # ---- screen ----
 Resume a session:
    1. ws-1203-0711             ses_2c7aac09fd5722b27e7282c2 · idle · 7:12 AM
@@ -628,7 +628,7 @@ Number (1-6, Enter for 1):
 
 
 
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:21Z. sxh-tui -r (session picker, plain numbered prompt before the TUI starts)
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:21Z. agt-tui -r (session picker, plain numbered prompt before the TUI starts)
 # ---- screen ----
 Resume a session:
    1. ws-1203-0711             ses_2c7aac09fd5722b27e7282c2 · idle · 7:12 AM

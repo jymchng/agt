@@ -8,7 +8,7 @@
 ✻ Crunched for 16s · done 7:44 AM
 ※ recap: You’re testing cross-session message handling; I replied “pong” and quoted the received label. Next: send the
   next instruction. (turn off recaps in /config)
-────────────────────────────────────────────────────────────────────────────────────────────────── craft-ux-probe beta ─
+────────────────────────────────────────────────────────────────────────────────────────────────── agt-ux-probe beta ─
 ❯ 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   ⏸ manual mode on · ? for shortcuts

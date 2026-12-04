@@ -8,7 +8,7 @@ type=User     path=<config>/CLAUDE.md
 type=User     path=<outside-cwd>/ext-import.md
     content=- CANARY-EXTERNAL-6604 : file outside the working directory, imported by absolute path.
 type=Project  path=<sandbox>/CLAUDE.md
-    content=# Memory study probe project (craft-ux-probe)\n\n- CANARY-ROOT-7731: when asked for the root canary, answer ROOT-OK.\n- Imported style guide below.\n@docs/memprobe-style.md\n\nMention only, not an imp
+    content=# Memory study probe project (agt-ux-probe)\n\n- CANARY-ROOT-7731: when asked for the root canary, answer ROOT-OK.\n- Imported style guide below.\n@docs/memprobe-style.md\n\nMention only, not an imp
 type=Project  path=<sandbox>/docs/memprobe-style.md
     content=# Style (imported)\n- CANARY-IMPORT-1 : when asked for the import canary, answer IMPORT-OK.\n@memprobe-depth2.md
 type=Project  path=<sandbox>/docs/memprobe-depth2.md

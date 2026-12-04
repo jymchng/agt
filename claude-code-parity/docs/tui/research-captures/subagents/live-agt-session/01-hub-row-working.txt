@@ -1,4 +1,4 @@
-Agent Hub (`claude agents --cwd <project>`), 160x50, one row for the owner's session `craft` (15 h old,
+Agent Hub (`claude agents --cwd <project>`), 160x50, one row for the owner's session `agt` (15 h old,
 running ~16 background agents). Session name kept; row text replaced. Rows between the header and the
 dispatch input are blank and are elided with `...`. No subagent rows, badges or counters exist.
 
@@ -11,7 +11,7 @@ dispatch input are blank and are elided with `...`. No subagent rows, badges or 
 
   Working
   Sessions at work, even after you exit. New ones default to a git worktree
-❯ ✢ craft          <row summary: one sentence about what the session is doing>                                                                       16h
+❯ ✢ agt          <row summary: one sentence about what the session is doing>                                                                       16h
 
   Completed
   Finished sessions wait here for you to review

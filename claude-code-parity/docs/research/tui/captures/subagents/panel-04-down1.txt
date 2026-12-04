@@ -1,7 +1,7 @@
 ▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.
 ▎ https://code.claude.com/docs/en/permission-modes
 
-❯ craft-ux-probe: spawn 3 general-purpose agents in the background, in parallel. Each one must run the Bash command
+❯ agt-ux-probe: spawn 3 general-purpose agents in the background, in parallel. Each one must run the Bash command
   "sleep 240" and then reply DONE. Do not wait for them; tell me when they are launched.
 
   Thought for 7s

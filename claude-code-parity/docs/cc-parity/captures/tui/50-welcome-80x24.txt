@@ -1,7 +1,7 @@
 [logo elided: 3-row block-character mascot in columns 1-9 of the next 3 rows]
            Claude Code v2.1.333
            gpt-6-luna with xhigh effort · API Usage Billing
-           ~/.cache/craft-ux-research/sandbox
+           ~/.cache/agt-ux-research/sandbox
 
 
 ────────────────────────────────────────────────────────────────────────────────

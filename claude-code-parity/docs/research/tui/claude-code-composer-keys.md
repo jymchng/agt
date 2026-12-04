@@ -99,7 +99,7 @@ difference list in section 5; `=` means agt matches.
 
 ### 3.1 Up
 
-| ID | Composer state | Queue | Cursor | Claude Code | Label and source | agt today | Δ |
+| ID | Composer state | Queue | Cursor | Claude Code | Label and source | | Δ |
 |---|---|---|---|---|---|---|---|
 | U1 | empty, not browsing | none | n/a | Recall the newest history entry of this directory (the current session's prompts first). The draft (empty) is kept. Top rule `History n/m`. | O UX 11.3 (`History 26/26`); D "Command history"; D changelog 2.1.72 (session first) | | 11, 21 |
 | U2 | empty | 1 or more messages | n/a | Take back all queued messages: composer = entries in queue order joined by `\n`; queue emptied; the placeholder `Press up to edit queued messages` disappears. | O UX 11.4 (two messages); D "Take back what you queued" | | 1 |
@@ -126,7 +126,7 @@ difference list in section 5; `=` means agt matches.
 
 ### 3.2 Down
 
-| ID | Composer state | Queue | Cursor | Claude Code | Label and source | agt today | Δ |
+| ID | Composer state | Queue | Cursor | Claude Code | Label and source | | Δ |
 |---|---|---|---|---|---|---|---|
 | D1 | empty, not browsing | none | n/a | With background work or agents listed in the footer: Down focuses the footer counter or switcher. Otherwise nothing. | O UX 7 key table ("Down, Composer, background work exists"); D changelog 2.1.84, 2.1.284, 2.1.314 | | = |
 | D2 | empty | 1+ messages | n/a | Down has no queue function (the docs list only Up). Same as D1. | D by omission; I | | = |
@@ -140,7 +140,7 @@ difference list in section 5; `=` means agt matches.
 
 ### 3.3 Queue lifecycle, Esc, send now
 
-| ID | Situation | Claude Code | Label and source | agt today | Δ |
+| ID | Situation | Claude Code | Label and source | | Δ |
 |---|---|---|---|---|---|
 | E1 | Enter with a draft while a turn runs | The message is queued and listed in the conversation (gray) with `⎿ Queued · ctrl+x ctrl+s to send now`; the composer clears and its placeholder becomes `Press up to edit queued messages`. Commands such as `/model`, `/effort`, `/fast`, `/status` run at once instead. | O capture `21`; D "Queue messages while Claude works" | | 3, 17, 18 |
 | E2 | Esc while a turn runs, queue non-empty (any draft) | Interrupts the turn; queued messages are sent next without another key; the draft is untouched. | O capture `22` (2.1.333); D Esc row and "Press Esc to interrupt..."; older: changelog 2.1.0, 2.1.69, 2.1.119, 2.1.295 pulled the queue back | | 4 |
@@ -153,7 +153,7 @@ difference list in section 5; `=` means agt matches.
 
 ### 3.4 Other keys that interact with Up and Down
 
-| ID | Key and state | Claude Code | Label and source | agt today | Δ |
+| ID | Key and state | Claude Code | Label and source | | Δ |
 |---|---|---|---|---|---|
 | K1 | Esc, Esc with text (outside vim) | First Esc shows `esc again to clear`; the second clears the draft and saves it to history; Up recalls it. In vim, the rewind menu opens from NORMAL only. | O UX 7 key table; D Esc+Esc row | | 15 |
 | K2 | Esc, Esc on an empty composer | Opens the rewind menu. | O UX 7; D | | = |
@@ -195,7 +195,7 @@ Inferred choice and name the probe in the test.
 
 Priority buckets are the matrix's: P0 core, P1 common, P2 nice, P3 rare.
 
-| # | Difference | Cells | Recommended agt behaviour | Pri |
+| # | Difference | Cells | | Pri |
 |---|---|---|---|---|
 | 1 | Take back pulls only the newest queued input (`pop_back`); older inputs stay queued. Alt+Up has the same limit and refuses when a draft exists. | U2, U22 | | P1 |
 | 2 | Take back is possible only with an empty composer. Claude Code takes back from the first row with a draft present and puts the queued text ahead of the draft. | U6, U12 | | P1 |

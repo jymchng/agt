@@ -910,7 +910,7 @@ development, off), `daemon_auto_start` (Stable, on), `multi_agent` (Deprecated, 
 
 Ranked by value for a daemon-backed, multi-client agent. "Why" is the argument for Agt; the mapping is in §5.
 
-| # | Feature | Why it matters for Agt |
+| # | Feature | |
 |---|---|---|
 | 1 | **Approval modal built from server-supplied decisions** with scoped options (once, session, persisted prefix, host, files), a decision trace line, an "Approve for me" auto-reviewer and a 1 s typing-idle guard (§2.9). | |
 | 2 | **Reconnect state machine** for a daemon-backed TUI: backoff 0/1/2/4/8 s within 120 s, queued sends suppressed, "Couldn't confirm whether ... was sent. It hasn't been resent.", draft stays editable, stale agent list (§2.27). | |

@@ -290,7 +290,7 @@ Code: `crates/agt-tui/src/screens/subagents/mod.rs` (rows, pill, keys),
 `state/subagents.rs`, `dispatch/subagents.rs`, `commands/subagents.rs`; snapshots
 `testing/snapshots/*subagent_snapshots__panel_three_{80x24,120x40}.snap`.
 
-| Aspect | Claude Code 2.1.335 | agt |
+| Aspect | Claude Code 2.1.335 | |
 |---|---|---|
 | Footer line | the mode line itself carries `N background tasks · ↓ to manage` (one line), blank line, rows last | |
 | Focus hint | replaces the footer line: `enter to view · x to stop · ctrl+x ctrl+k to stop all agents` | |

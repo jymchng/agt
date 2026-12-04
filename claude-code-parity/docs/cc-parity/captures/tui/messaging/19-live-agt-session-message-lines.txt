@@ -1,7 +1,7 @@
 # Owner's live session (name masked), viewed through a `claude agents` viewer started by the previous researcher on
 # the owner's real configuration (160x50). This capture is KEPT for its structural lines only and is a SAFETY INCIDENT
 # record: the viewer attached to a live session, and ten of the owner's background agents were stopped during the pass.
-# Keys the previous researcher sent to that viewer, from its transcript (tmux server `craft-msg`, now not to be reused):
+# Keys the previous researcher sent to that viewer, from its transcript (tmux server `agt-msg`, now not to be reused):
 #   Enter (hub: open group), Enter (open row), Down, Enter (attach), PageUp x6, PageDown x4.
 #   A final Left and Ctrl+C Ctrl+C (detach and quit) was REJECTED by the permission system and never ran.
 # No text was typed into any composer. Whether those navigation keys caused the stops is not established here.

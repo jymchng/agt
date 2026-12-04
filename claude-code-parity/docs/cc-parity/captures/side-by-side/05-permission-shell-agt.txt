@@ -1,6 +1,6 @@
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:35Z. run the tests: first permission prompt
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:35Z. run the tests: first permission prompt
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     sxh v0.1.0-d405a57 · sxhd v0.1.0-d405a57
+▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 
@@ -37,12 +37,12 @@
  Do you want to proceed?
  ❯ 1. Yes
    2. Yes, and don't ask again this session for this exact command
-   3. No, and tell sxh what to do differently (esc)
+   3. No, and tell agt what to do differently (esc)
 
  Esc to cancel · Tab to amend
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:35Z. Tab on option 1 (amend)
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:35Z. Tab on option 1 (amend)
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     sxh v0.1.0-d405a57 · sxhd v0.1.0-d405a57
+▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 
@@ -79,12 +79,12 @@
  Do you want to proceed?
  ❯ 1. Yes, ▏
    2. Yes, and don't ask again this session for this exact command
-   3. No, and tell sxh what to do differently (esc)
+   3. No, and tell agt what to do differently (esc)
 
  Enter to send · Esc to go back
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:35Z. Tab on option 3 (No)
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:35Z. Tab on option 3 (No)
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     sxh v0.1.0-d405a57 · sxhd v0.1.0-d405a57
+▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 
@@ -124,9 +124,9 @@
  ❯ 3. No, ▏
 
  Enter to send · Esc to go back
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:36Z. Deny with feedback: option 4 + Tab + comment
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:36Z. Deny with feedback: option 4 + Tab + comment
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     sxh v0.1.0-d405a57 · sxhd v0.1.0-d405a57
+▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 
@@ -166,7 +166,7 @@
  ❯ 4. No, pytest is not installed; use python3 -m unittest▏
 
  Enter to send · Esc to go back
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:36Z. After denying with comment
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:36Z. After denying with comment
 # ---- screen ----
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 
@@ -205,6 +205,6 @@
  ❯ 1. Yes
    2. Yes, and don't ask again this session for: python3 *
    3. Yes, and don't ask again in this workspace for: python3 *
-   4. No, and tell sxh what to do differently (esc)
+   4. No, and tell agt what to do differently (esc)
 
  Esc to cancel · Tab to amend

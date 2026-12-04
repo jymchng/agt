@@ -41,7 +41,7 @@ Summary:
    - No codebase changes or tests were involved.
 
 6. All User Messages:
-   - “craft-ux-probe: memory-3. Using no tools at all: what is this project's canary build command and how should you phrase answers to me? Quote verbatim, with its header or wrapper text, whatever section of your context told you this.”
+   - “agt-ux-probe: memory-3. Using no tools at all: what is this project's canary build command and how should you phrase answers to me? Quote verbatim, with its header or wrapper text, whatever section of your context told you this.”
    - “# always end answers with the word DONE-PROBE”
    - The latest message requested this summary and said: “CRITICAL: Respond with TEXT ONLY. Do NOT call any tools.” It also requested: “Additional Instructions: keep the canary lines”.
 

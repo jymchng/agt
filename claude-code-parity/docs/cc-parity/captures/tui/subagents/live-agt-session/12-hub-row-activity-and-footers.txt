@@ -1,11 +1,11 @@
 Hub row text variants seen for the same session over about an hour (each is a model-written one-line summary,
 replaced here by its shape), glyph and age. The row never showed a subagent count, badge or child row.
 
-  ✢ craft   <N> agents running: <three short task names>                         14h
-  ✻ craft   <one sentence in the first person about the next step>               15h
-  * craft   <one sentence>                                                        15h     (glyph mid-cycle)
-  ✻ craft   waiting on <name> subagent; will merge its work                      16h
-  * craft   <Verb>ing <object> and <verb>ing                                      16h
+  ✢ agt   <N> agents running: <three short task names>                         14h
+  ✻ agt   <one sentence in the first person about the next step>               15h
+  * agt   <one sentence>                                                        15h     (glyph mid-cycle)
+  ✻ agt   waiting on <name> subagent; will merge its work                      16h
+  * agt   <Verb>ing <object> and <verb>ing                                      16h
 
 Header line while it ran: `1 working`. Group description lines (empty `Needs input` and `Completed` still shown
 because the lone row sits in `Working`).

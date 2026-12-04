@@ -749,7 +749,7 @@ About 176 settings keys and 170 environment variables are tabulated in `handoff/
 
 See `docs/tui/claude-code-parity.md` for the row-by-row matrix. Summary:
 
-| Feature | Agt needs |
+| Feature | |
 |---|---|
 | Fullscreen renderer, scrolling, search, mouse | |
 | Composer features (stash, history search, paste collapse, external editor) | |

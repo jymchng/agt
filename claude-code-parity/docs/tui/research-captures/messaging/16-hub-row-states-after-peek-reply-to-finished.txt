@@ -6,7 +6,7 @@
  ▝▝   ▝▝   1 working · 2 completed
 
   Working
-❯ ✻ craft-ux-probe-alpha  [the reply text, echoed as the row activity]        15m
+❯ ✻ agt-ux-probe-alpha  [the reply text, echoed as the row activity]        15m
 
   Completed
   ...
@@ -15,4 +15,4 @@
  ▝▝   ▝▝   3 completed
 
   Completed
-❯ ✻ craft-ux-probe-alpha  replied with grape                                   8s
+❯ ✻ agt-ux-probe-alpha  replied with grape                                   8s

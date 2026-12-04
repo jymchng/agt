@@ -3,7 +3,7 @@
            Claude Code v2.1.333
            gpt-6-luna with xhigh effort
            API Usage Billing
-           ~/.cache/craft-ux-research/sandbox
+           ~/.cache/agt-ux-research/sandbox
 
 
 ────────────────────────────────────────────────────────────

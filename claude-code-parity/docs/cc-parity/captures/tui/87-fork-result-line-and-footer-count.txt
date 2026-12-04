@@ -1,7 +1,7 @@
   CLAUDE_CODE_TMPDIR), or pass --messaging-socket-path · restart
   with --debug-file <path> to write a debug log explaining why
 
-❯ craft-ux-probe: read long.txt with the Read tool in eight
+❯ agt-ux-probe: read long.txt with the Read tool in eight
   chunks of 50 lines, one call per chunk, then give one sentence
   per chunk (c)
 

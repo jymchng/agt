@@ -1,6 +1,6 @@
 
   >_ OpenAI Codex (v0.172.0)
-     ~/.cache/craft-tui-research/sandbox-codex
+     ~/.cache/agt-tui-research/sandbox-codex
 
   Keyboard shortcuts  ·  Tab: Keyboard
 
@@ -19,5 +19,5 @@
 
 › Ask Codex to do anything
 
-  GPT-6-Luna default · ~/.cache/craft-tui-research/sandbox-codex
+  GPT-6-Luna default · ~/.cache/agt-tui-research/sandbox-codex
   ? / esc close

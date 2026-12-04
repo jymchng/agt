@@ -5,7 +5,7 @@
 
 ## memory-1: started before any MEMORY.md existed
   type=Project  path=<sandbox>/CLAUDE.md
-    content=# Memory study probe project (craft-ux-probe)\n\n- CANARY-ROOT-7731: when asked for the root canary, answer ROOT-OK.\n- Imported style guide below.\n@docs/memprobe-style.md\n\nMention only, not an imp
+    content=# Memory study probe project (agt-ux-probe)\n\n- CANARY-ROOT-7731: when asked for the root canary, answer ROOT-OK.\n- Imported style guide below.\n@docs/memprobe-style.md\n\nMention only, not an imp
   type=Project  path=<sandbox>/docs/memprobe-style.md
     content=# Style (imported)\n- CANARY-IMPORT-1 : when asked for the import canary, answer IMPORT-OK.\n@memprobe-depth2.md
   type=Project  path=<sandbox>/docs/memprobe-depth2.md
@@ -21,7 +21,7 @@
 
 ## memory-4: started after the index existed (memory-3, started 2 minutes after the first memory write, did NOT get it)
   type=Project  path=<sandbox>/CLAUDE.md
-    content=# Memory study probe project (craft-ux-probe)\n\n- CANARY-ROOT-7731: when asked for the root canary, answer ROOT-OK.\n- Imported style guide below.\n@docs/memprobe-style.md\n\nMention only, not an imp
+    content=# Memory study probe project (agt-ux-probe)\n\n- CANARY-ROOT-7731: when asked for the root canary, answer ROOT-OK.\n- Imported style guide below.\n@docs/memprobe-style.md\n\nMention only, not an imp
   type=Project  path=<sandbox>/docs/memprobe-style.md
     content=# Style (imported)\n- CANARY-IMPORT-1 : when asked for the import canary, answer IMPORT-OK.\n@memprobe-depth2.md
   type=Project  path=<sandbox>/docs/memprobe-depth2.md

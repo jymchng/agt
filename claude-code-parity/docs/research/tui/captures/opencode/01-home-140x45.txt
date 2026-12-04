@@ -9,7 +9,7 @@
                                  ┃
                                  ┃  Build · gpt-6-luna Local Gateway
                                  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-                                 /tmp/craft-oc-sandbox:main                shift+tab agents  ctrl+p commands
+                                 /tmp/agt-oc-sandbox:main                shift+tab agents  ctrl+p commands
 
                                                                                                                                      2.4.3
 

@@ -1,4 +1,4 @@
-# sxh-tui 120x40 (build d405a57), session byp, about 10 s into the two-subagent turn: the queued-input area shows the raw <task_notification> text and a scheduled wake-up prompt as if the user had typed them.
+# agt-tui 120x40 (build d405a57), session byp, about 10 s into the two-subagent turn: the queued-input area shows the raw <task_notification> text and a scheduled wake-up prompt as if the user had typed them.
 # ---- screen ----
   ⎿  Backgrounded agent (ctrl+o to expand)
 
@@ -22,12 +22,12 @@
 
 ❯ <task_notification child_session="ses_a095ab1d8f9778b4e4031097" status="completed" subagent_type="general-purpose"
   description="Count calc functions">
-  This is an automated notice from sxh, not a message from the user. The background subagent has finished with status
+  This is an automated notice from agt, not a message from the user. The background subagent has finished with status
   completed. Usage: 4401 input tokens, 72 output tokens, 3 model calls.
   … +4 lines
   <task_notification child_session="ses_e8030dae5b9cf70d6b27a263" status="completed" subagent_type="general-purpose"
   description="Count calc tests">
-  This is an automated notice from sxh, not a message from the user. The background subagent has finished with status
+  This is an automated notice from agt, not a message from the user. The background subagent has finished with status
   completed. Usage: 6355 input tokens, 76 output tokens, 3 model calls.
   … +4 lines
   [scheduled wake-up you set earlier] Check if both parallel counting subagents have reported; if not, wait for their

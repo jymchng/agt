@@ -424,7 +424,7 @@ Binary B:751963; Documented costs, interactive-mode:
 Columns: the CC behaviour; the agt requirement that covers it (or none); whether that row's current text
 already states the behaviour (yes / partly / no). "agt today" is checked in §5.
 
-| # | CC behaviour (section) | agt row | Row text says it? |
+| # | CC behaviour (section) | | Row text says it? |
 |---|---|---|---|
 | G1 | `/usage`, `/status`, `/autocompact` run immediately during a turn; `/context` does not (§1) | | partly: lists `/usage` and `/status`; does not say `/context` waits; `/autocompact` not listed |
 | G2 | `/cost` opens Usage with the session block first; `/stats` opens the Stats tab; aliases hidden from the menu (§1) | | partly: "hidden aliases `/cost`, `/stats`" only |

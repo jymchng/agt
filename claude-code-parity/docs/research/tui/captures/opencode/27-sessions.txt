@@ -13,7 +13,7 @@
   ┃                           Search sessions in sandbox-opencode                                          esc
 
      + 1 edit                 Today
-                          ┃ ▪ Single-word reply request                                       craft-oc-sandbox
+                          ┃ ▪ Single-word reply request                                       agt-oc-sandbox
      Created third.txt con
 
      Build · gpt-6-luna ·     all projects ctrl+a                                delete ctrl+d   rename ctrl+r
@@ -41,5 +41,5 @@
   ┃
   ┃  Build · gpt-6-luna Local Gateway
   ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-  /tmp/craft-oc-sandbox:main                                          7.0K (3%)  ctrl+p commands    /tmp/craft-oc-sandbox:main
+  /tmp/agt-oc-sandbox:main                                          7.0K (3%)  ctrl+p commands    /tmp/agt-oc-sandbox:main
 

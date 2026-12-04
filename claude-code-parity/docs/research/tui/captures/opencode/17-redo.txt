@@ -41,5 +41,5 @@
   ┃
   ┃  Build · gpt-6-luna Local Gateway
   ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-  /tmp/craft-oc-sandbox:main                                          6.3K (3%)  ctrl+p commands    /tmp/craft-oc-sandbox:main
+  /tmp/agt-oc-sandbox:main                                          6.3K (3%)  ctrl+p commands    /tmp/agt-oc-sandbox:main
 

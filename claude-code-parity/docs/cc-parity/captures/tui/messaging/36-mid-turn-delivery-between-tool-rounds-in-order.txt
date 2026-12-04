@@ -16,7 +16,7 @@
 ✻ Cooked for 1m 45s · done 7:54 AM
 ※ recap: The current task was to read long.txt twelve times and list cross-session messages received during the reads;
   all twelve reads are complete, and three messages were reported. No further action is pending.
-────────────────────────────────────────────────────────────────────────────────────────────────── craft-ux-probe beta ─
+────────────────────────────────────────────────────────────────────────────────────────────────── agt-ux-probe beta ─
 ❯ 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   ⏸ manual mode on · ← 1 agent

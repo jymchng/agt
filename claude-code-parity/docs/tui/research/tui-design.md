@@ -87,7 +87,7 @@ input line. It is a second output path over the same state, not a second layout 
 
 ### 1.2 Evidence
 
-| Criterion | Classic (main screen, inline) | Fullscreen (alt screen) | Verdict for agt |
+| Criterion | Classic (main screen, inline) | Fullscreen (alt screen) | |
 |---|---|---|---|
 | Resize | [O ux §8.3, anim §4.9] One repaint about 310 ms after a resize, 3.6–4.0 kB: each row is cleared and repainted. [D survey #16, #17] Each resize leaves a stale frame in scrollback. A bisected regression; closed "not planned", with fullscreen as the workaround. | Only the viewport is repainted, and scrollback is untouched. [I] No debounce is needed. | |
 | Scrollback duplication | [O ux §8.3] Ctrl+O and switching into a subagent view re-print the transcript, so scrollback holds duplicate headers. | The transcript is app-owned, so nothing is duplicated. | |
@@ -210,7 +210,7 @@ Ctrl+O switches the main view to transcript mode [O tui/12, cc/25].
 
 The terminal modes set and restored by bubbletea [D src `cursed_renderer.go`, `tea.go`]:
 
-| Mode | Set by | agt value |
+| Mode | Set by | |
 |---|---|---|
 | Alt screen `?1049` | `View.AltScreen` | |
 | Cursor `?25` | `View.Cursor` | |
@@ -1607,7 +1607,7 @@ and `command:<name>` confirmed]. Path: `$XDG_CONFIG_HOME/agt/keybindings.json`.
 **Contexts [I, mapped to Claude Code's 27 [D]].** Resolution order: the deepest active context
 first, then its parents, then `global`.
 
-| agt context | Claude Code contexts |
+| | Claude Code contexts |
 |---|---|
 | | Global |
 | | Chat |

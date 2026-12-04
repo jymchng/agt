@@ -13,8 +13,8 @@
  to auto mode" below
  List repository docs directory names
 ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
- │ if [ -d /root/.cache/craft-ux-research/sandbox/docs ]; then
- │ find /root/.cache/craft-ux-research/sandbox/docs -mindepth 1
+ │ if [ -d /root/.cache/agt-ux-research/sandbox/docs ]; then
+ │ find /root/.cache/agt-ux-research/sandbox/docs -mindepth 1
  │ -maxdepth 1 -printf '%f\n' | sort; else printf
  │ '__DOCS_DIRECTORY_MISSING__\n'; fi
 ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌

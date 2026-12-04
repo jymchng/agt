@@ -1,6 +1,6 @@
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:33Z. Typed /nosuchcommand (before Enter)
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:33Z. Typed /nosuchcommand (before Enter)
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     sxh v0.1.0-d405a57 · sxhd v0.1.0-d405a57
+▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 
@@ -40,9 +40,9 @@
 ❯ /nosuchcommand
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   No commands match "/nosuchcommand"
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:33Z. After Enter on /nosuchcommand
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:33Z. After Enter on /nosuchcommand
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     sxh v0.1.0-d405a57 · sxhd v0.1.0-d405a57
+▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 
@@ -82,9 +82,9 @@
 ❯ /nosuchcommand
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   No commands match "/nosuchcommand"
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:33Z. Second Enter on /nosuchcommand
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:33Z. Second Enter on /nosuchcommand
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     sxh v0.1.0-d405a57 · sxhd v0.1.0-d405a57
+▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 
@@ -124,9 +124,9 @@
 ❯ /nosuchcommand
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   No commands match "/nosuchcommand"
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:33Z. Esc then Enter on /nosuchcommand
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:33Z. Esc then Enter on /nosuchcommand
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     sxh v0.1.0-d405a57 · sxhd v0.1.0-d405a57
+▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 
@@ -166,9 +166,9 @@
 ❯ /nosuchcommand
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   No commands match "/nosuchcommand"
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:34Z. Enter on /nosuchcommand then Ctrl+U at once: the toast becomes visible
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:34Z. Enter on /nosuchcommand then Ctrl+U at once: the toast becomes visible
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     sxh v0.1.0-d405a57 · sxhd v0.1.0-d405a57
+▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 
@@ -208,9 +208,9 @@
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   ? for shortcuts                                                                         ctrl+y to paste deleted text
-# sxh-tui 80x24, tmux capture-pane -p, 2026-12-03T06:22Z. After Ctrl+D Ctrl+D on the empty composer (exit)
+# agt-tui 80x24, tmux capture-pane -p, 2026-12-03T06:22Z. After Ctrl+D Ctrl+D on the empty composer (exit)
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     sxh v0.1.0-d405a57 · sxhd v0.1.0-d405a57
+▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 

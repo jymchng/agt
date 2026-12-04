@@ -35,5 +35,5 @@
   [ ] reasoning             Current reasoning level
   [ ] project-name          Project name (omitted when unavailable)
 ↓
-  GPT-6-Luna medium fast · ~/.cache/craft-tui-research/sandbox-codex · say hello
+  GPT-6-Luna medium fast · ~/.cache/agt-tui-research/sandbox-codex · say hello
   space toggle · ←/→ reorder · enter save · esc cancel

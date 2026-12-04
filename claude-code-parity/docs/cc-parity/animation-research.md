@@ -403,7 +403,7 @@ the next visible change (a blink needs two wake-ups per second, not twelve).
 
 ### 8.4 Mapping onto agt events
 
-| agt state (source) | Presentation | Stops when |
+| | Presentation | Stops when |
 |---|---|---|
 | | Static "queued" marker, no motion | `turn.started` or cancel |
 | | `Spinner` + label "waiting for model" + `ElapsedTicker` from `Turn.started_at` + `Sweep` | First `item.created` / `item.delta` |

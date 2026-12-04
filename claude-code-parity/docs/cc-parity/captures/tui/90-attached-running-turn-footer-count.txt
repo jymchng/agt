@@ -11,13 +11,13 @@
 
 ✻ Sautéed for 2m 16s · done 10:10 PM
 
-❯ craft-ux-probe: reply with the word ok
+❯ agt-ux-probe: reply with the word ok
 
 ● ok
 
 ✻ Cooked for 16s · done 10:38 PM
 
-❯ craft-ux-probe: read long.txt with the Read tool in eight
+❯ agt-ux-probe: read long.txt with the Read tool in eight
   chunks of 50 lines, one call per chunk, then one sentence per
   chunk
 

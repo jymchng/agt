@@ -6,7 +6,7 @@
 
 ✻ Brewed for 4m 5s · done 9:36 PM
 
-❯ craft-ux-probe: launch ONE background Agent subagent that
+❯ agt-ux-probe: launch ONE background Agent subagent that
   reads long.txt with the Read tool in eight chunks of 50 lines
   (offset and limit), one chunk per call, and writes one
   sentence per chunk. Do nothing else yourself.

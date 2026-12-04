@@ -41,5 +41,5 @@
   ┃
   ┃  Shell
   ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-  /tmp/craft-oc-sandbox:main                                                 esc exit shell mode    /tmp/craft-oc-sandbox:main
+  /tmp/agt-oc-sandbox:main                                                 esc exit shell mode    /tmp/agt-oc-sandbox:main
 

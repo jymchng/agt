@@ -1,6 +1,6 @@
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:58Z. Background shell started; footer pill
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:58Z. Background shell started; footer pill
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     sxh v0.1.0-d405a57 · sxhd v0.1.0-d405a57
+▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 
@@ -40,9 +40,9 @@
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   ⏵⏵ bypass permissions on · 1 shell ↓ to manage · ? for shortcuts                                          gpt-6-luna
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:59Z. Down from the empty composer (footer pill focus)
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:59Z. Down from the empty composer (footer pill focus)
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     sxh v0.1.0-d405a57 · sxhd v0.1.0-d405a57
+▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 
@@ -82,9 +82,9 @@
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   ⏵⏵ bypass permissions on ·  1 shell  enter to view tasks · ? for shortcuts                                gpt-6-luna
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:59Z. Enter on the focused pill
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:59Z. Enter on the focused pill
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     sxh v0.1.0-d405a57 · sxhd v0.1.0-d405a57
+▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 
@@ -124,7 +124,7 @@
     Earlier in this session (0)
 
   ↑/↓ to navigate · x to stop · Enter to view · Esc to close
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:59Z. Enter on the shell row (detail)
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:59Z. Enter on the shell row (detail)
 # ---- screen ----
 
 ❯ run the shell command: sleep 30 && echo finished
@@ -166,9 +166,9 @@
   Showing 1 line
 
   ← to go back · Enter/Space to close · Esc to close
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:00Z. After closing the detail; did the completion start a turn?
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:00Z. After closing the detail; did the completion start a turn?
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     sxh v0.1.0-d405a57 · sxhd v0.1.0-d405a57
+▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 
@@ -208,7 +208,7 @@
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   ⏵⏵ bypass permissions on · ? for shortcuts                                                                gpt-6-luna
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:00Z. /tasks with nothing running
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:00Z. /tasks with nothing running
 # ---- screen ----
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
@@ -250,7 +250,7 @@
   ❯ Earlier in this session (1)
 
   Esc to close
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:27Z. HEAD: running command with live output (before Ctrl+B)
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:27Z. HEAD: running command with live output (before Ctrl+B)
 # ---- screen ----
 ● Agent "Count calc.py functions" finished · 7s
   ⎿  3 — counted the three top-level `def` statements in `calc.py`.
@@ -292,7 +292,7 @@
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   ⏵⏵ bypass permissions on · ? for shortcuts                                                                gpt-6-luna
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:27Z. HEAD: after Ctrl+B Ctrl+B
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:27Z. HEAD: after Ctrl+B Ctrl+B
 # ---- screen ----
 ● Agent "Count calc.py functions" finished · 7s
   ⎿  3 — counted the three top-level `def` statements in `calc.py`.
@@ -334,7 +334,7 @@
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   ⏵⏵ bypass permissions on · ? for shortcuts                                                                gpt-6-luna
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:28Z. HEAD: foreground command with live output
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:28Z. HEAD: foreground command with live output
 # ---- screen ----
 
 ✻ Fiddled for 2s · done 7:14 AM
@@ -376,7 +376,7 @@
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   ⏵⏵ bypass permissions on · esc to interrupt                                                               gpt-6-luna
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:28Z. HEAD: after Ctrl+B Ctrl+B on the running command
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:28Z. HEAD: after Ctrl+B Ctrl+B on the running command
 # ---- screen ----
   ⎿  4 — counted methods named `test_*` in `test_calc.py`.
 

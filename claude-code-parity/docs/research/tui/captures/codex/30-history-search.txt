@@ -35,5 +35,5 @@
 
 ! seq 1 60
 
-  GPT-6-Luna medium fast · ~/.cache/craft-tui-research/sandbox-codex · say hello
+  GPT-6-Luna medium fast · ~/.cache/agt-tui-research/sandbox-codex · say hello
   reverse-i-search: seq  enter accept · esc cancel

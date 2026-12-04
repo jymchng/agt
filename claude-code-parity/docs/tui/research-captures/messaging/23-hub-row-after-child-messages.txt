@@ -2,7 +2,7 @@
 # Observed: child messages do not change the row by themselves; the row shows the session's own summary.
 
  ▐▛███▛█   Claude Code v2.1.334
-▝▜██████▀  New sessions: gpt-6-luna · high effort · ~/.cache/craft-ux-research/sandbox
+▝▜██████▀  New sessions: gpt-6-luna · high effort · ~/.cache/agt-ux-research/sandbox
  ▝▝   ▝▝   1 completed
   Needs input
   Sessions that have a question or need your decision land here

@@ -30,7 +30,7 @@ Agt architecture facts that shape many rows: sessions, turns, approvals, process
 
 ### 2.1 Launch, trust, renderer
 
-| Feature | Evidence | Agt today | What Agt needs | Pri · reason |
+| Feature | Evidence | | | Pri · reason |
 |---|---|---|---|---|
 | Start in a conversation straight away (no home screen) | UX §1, Doc(agent-view) | | | P0 · core |
 | Continue most recent / resume by id or name at launch (`-c`, `-r`) | Help, Doc(sessions) | | | P0 · daily use |
@@ -67,7 +67,7 @@ Agt architecture facts that shape many rows: sessions, turns, approvals, process
 
 ### 2.2 Composer
 
-| Feature | Evidence | Agt today | What Agt needs | Pri · reason |
+| Feature | Evidence | | | Pri · reason |
 |---|---|---|---|---|
 | Enter submits; Ctrl+J, Alt+Enter, `\`+Enter, Shift+Enter newline | UX §11.2 | | | P0 |
 | Emacs editing keys, kill ring, undo | UX §7 | | | P0 |
@@ -109,7 +109,7 @@ Agt architecture facts that shape many rows: sessions, turns, approvals, process
 
 Agt's commands on `main` (design §7): `/help /sessions /resume /approvals /tasks /agents /new /clear /back /interrupt /cancel /steer /archive /fork /mode /background /foreground /attach /detach /history /unqueue /theme /status /config /refresh /stop /retry /exit`; `/model /compact /context /usage /cost /diff /plan /permissions /skills` and `/<skill-name>` work when the server lists their methods. Rows below give Claude Code's command first.
 
-| Command | Evidence | Agt today | What Agt needs | Pri · reason |
+| Command | Evidence | | | Pri · reason |
 |---|---|---|---|---|
 | `/help` | T-MISC-01 | | | P0 |
 | `/clear` (`/new`, `/reset`) | UX §13.1 | | | P0 |
@@ -166,7 +166,7 @@ Agt's commands on `main` (design §7): `/help /sessions /resume /approvals /task
 
 ### 2.4 Keybindings
 
-| Feature | Evidence | Agt today | What Agt needs | Pri · reason |
+| Feature | Evidence | | | Pri · reason |
 |---|---|---|---|---|
 | Submit / newline / editing / history / interrupt / quit defaults | UX §7 | | | P0 |
 | Mode cycle (Shift+Tab) and footer indicator | T-MODE-02 | | | P0 · tied to modes |
@@ -189,7 +189,7 @@ Agt's commands on `main` (design §7): `/help /sessions /resume /approvals /task
 
 ### 2.5 Conversation rendering, tools, thinking
 
-| Feature | Evidence | Agt today | What Agt needs | Pri · reason |
+| Feature | Evidence | | | Pri · reason |
 |---|---|---|---|---|
 | Markdown: headings, lists, tables, quotes, links, code | UX §8.2 | | | P0 |
 | Syntax highlighting in code and diffs | UX §8.2 | | | P1 |
@@ -216,7 +216,7 @@ Agt's commands on `main` (design §7): `/help /sessions /resume /approvals /task
 
 ### 2.6 Permissions, modes, plan
 
-| Feature | Evidence | Agt today | What Agt needs | Pri · reason |
+| Feature | Evidence | | | Pri · reason |
 |---|---|---|---|---|
 | Approval prompt: title, requester, subject, options, comment | UX §10, T-EDIT-01 | | | P0 |
 | Approve once | UX §10 | | | P0 |
@@ -243,7 +243,7 @@ Agt's commands on `main` (design §7): `/help /sessions /resume /approvals /task
 
 ### 2.7 Sessions, context, rewind
 
-| Feature | Evidence | Agt today | What Agt needs | Pri · reason |
+| Feature | Evidence | | | Pri · reason |
 |---|---|---|---|---|
 | Durable sessions that survive client exit; reattach | (Agt design) | | | P0 |
 | Multiple clients on one session | Doc(sessions) | | | P0 |
@@ -275,7 +275,7 @@ Agt's commands on `main` (design §7): `/help /sessions /resume /approvals /task
 
 ### 2.8 Background work, Monitor, scheduling
 
-| Feature | Evidence | Agt today | What Agt needs | Pri · reason |
+| Feature | Evidence | | | Pri · reason |
 |---|---|---|---|---|
 | Model starts a background shell (`run_in_background`) | T-BG-01 | | | P0 |
 | Footer counter of running shells/monitors; focus with Down | T-BG-01, T-MON-02 | | | P1 |
@@ -309,7 +309,7 @@ Agt's commands on `main` (design §7): `/help /sessions /resume /approvals /task
 
 ### 2.9 Customisation and extension mechanisms
 
-| Feature | Evidence | Agt today | What Agt needs | Pri · reason |
+| Feature | Evidence | | | Pri · reason |
 |---|---|---|---|---|
 | Instruction files: `CLAUDE.md` chain, rules with `paths:`, `@` imports, `AGENTS.md` fallback | T-PLAN-01, Doc(memory), Obs(memory O1-O5) | | | P1 · project context |
 | Auto memory (Claude-written notes) | T-MEM-01, Doc(memory), Obs(memory O6-O10) | | | P1 · raised from P2: it is the persistent half of the parity goal |
@@ -340,7 +340,7 @@ Agt's commands on `main` (design §7): `/help /sessions /resume /approvals /task
 
 ### 2.10 Headless, SDK, platform surfaces
 
-| Feature | Evidence | Agt today | What Agt needs | Pri · reason |
+| Feature | Evidence | | | Pri · reason |
 |---|---|---|---|---|
 | One-shot prompt `claude -p "…"` with text / json / stream-json output | T-HEAD-01 | | | P0 · scripting and CI |
 | Resume or continue in headless runs | Doc(headless) | | | P1 |
@@ -367,7 +367,7 @@ Agt's commands on `main` (design §7): `/help /sessions /resume /approvals /task
 
 Added 2026-12-02 from `docs/research/tui/claude-code-memory.md` (35 documented rows D1-D35, 22 observed rows O1-O23, captures in `docs/tui/research-captures/memory/`). `Doc(memory)` is `https://code.claude.com/docs/en/memory`; `Obs(memory On)` is a row of the study. The three memory rows in §2.9 point here. 21 rows (13 P1, 4 P2, 4 P3; 4 `partial`, 2 `n.a.`, 15 `missing`). Status of each row on `main` is in its fourth column.
 
-| Feature | Evidence | Agt today | What Agt needs | Pri · reason |
+| Feature | Evidence | | | Pri · reason |
 |---|---|---|---|---|
 | Walk from the working directory to the repository root, on-demand nested `CLAUDE.md` / `AGENTS.md` with a `Loaded <path>` line | Doc(memory), Obs(O5) | | | P1 · project context |
 | `CLAUDE.local.md` and `.agt/instructions.local.md` (uncommitted) | Doc(memory), Obs(O1) | | | P1 |
@@ -395,7 +395,7 @@ Added 2026-12-02 from `docs/research/tui/claude-code-memory.md` (35 documented r
 
 Evidence: `docs/research/tui/claude-code-messaging.md` (`Msg D#` documented, `Msg O#` observed in the isolated hub). **Owner decisions applied:** every session is equivalent (no row narrows one session's tools or permissions against another, and none adds a per-session inbound gate); nothing taken from other projects. "Daemon" means the daemon and protocol, shared by every client.
 
-| ID | Feature | Evidence | Agt today | What Agt needs (protocol / runtime / TUI) | Pri · reason |
+| ID | Feature | Evidence | | | Pri · reason |
 |---|---|---|---|---|---|
 | MSG-01 | Message to a **running** subagent is queued and read at its next tool round; the sender gets "queued … at its next tool round" and the child row shows `N queued` | Msg D2, D12, D13, O1, O2 | | | P1 · basic delegation loop |
 | MSG-02 | Message to a **finished, failed or turn-limited** subagent resumes it in the background with full history; the result says "resumed"; it shows as running again | Msg D2, D4, O3, O4 | | | P1 · follow-up work on a child |
@@ -429,7 +429,7 @@ Evidence: `docs/research/tui/claude-code-messaging.md` (`Msg D#` documented, `Ms
 
 These come from the trials and should not be copied.
 
-| Claude Code behaviour | Evidence | Agt stance |
+| Claude Code behaviour | Evidence | |
 |---|---|---|
 | Background work dies with the session; `--continue` cannot re-arm a monitor | T-MON-06 | |
 | Exit asks whether to stop tasks | T-MON-06 | |
@@ -458,7 +458,7 @@ These come from the trials and should not be copied.
 
 Rows in §2.1 to §2.11 (a row may stand for several commands or keys; the bundled-skill and account-command rows stand for about 80 commands): the 283 rows of the 2026-12-01 study as extended by the work packages since, plus the 27 messaging rows `MSG-01`…`MSG-27` added on 2026-12-02. The memory and instruction rows of §2.12 are not counted here; the three instruction and memory rows of §2.9 are.
 
-| Agt today | Rows | of which P0 | P1 | P2 | P3 |
+| | Rows | of which P0 | P1 | P2 | P3 |
 |---|---|---|---|---|---|
 | | 126 | 43 | 63 | 17 | 3 |
 | | 72 | 7 | 39 | 19 | 7 |

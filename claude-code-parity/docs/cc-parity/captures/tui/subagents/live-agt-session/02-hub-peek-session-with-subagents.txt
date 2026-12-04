@@ -6,7 +6,7 @@ about the ~16 running subagents. Footer: `enter to open · space to close · ctr
  ▝▝   ▝▝   1 working
 
   Working
-❯ * craft          <row summary>                                                                                                                     15h
+❯ * agt          <row summary>                                                                                                                     15h
 
 
 

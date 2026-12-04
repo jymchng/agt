@@ -181,7 +181,7 @@ Read on `main` at 9841d6a (2026-12-02). agt facts below are **Source** (code pat
 
 ### 3.1 What exists
 
-| Area | What agt has | Where |
+| Area | | Where |
 |---|---|---|
 | Context engine | | `agt-runtime/src/context/contributors.rs`, `engine.rs` (`compose_system`), `docs/extensions/skills-hook.md` |
 | Instruction files | | `contributors.rs` (`ProjectInstructions`), `agt-daemon/src/compose/runtime.rs:189`, `agt-daemon/src/adapters/conversation.rs` (`read_project_file`, `safe_relative`) |
@@ -194,7 +194,7 @@ Read on `main` at 9841d6a (2026-12-02). agt facts below are **Source** (code pat
 
 ### 3.2 What is missing, by Claude Code feature
 
-| Claude Code feature (row) | agt today | Gap |
+| Claude Code feature (row) | | Gap |
 |---|---|---|
 | Parent-directory walk and subdirectory on-demand files (D2, D3) | | Walk from the session working directory to the repository root; on-demand activation when a tool touches a subdirectory, recorded durably |
 | User and managed instruction files (D1) | | `$XDG_CONFIG_HOME/agt/instructions.md` (+ `rules/`) and `/etc/agt/instructions.md` |
@@ -571,7 +571,7 @@ Controls:
 
 ### 4.15 Deliberate differences from Claude Code
 
-| Claude Code | agt | Why |
+| Claude Code | | Why |
 |---|---|---|
 | Auto memory is files in `~/.claude/projects/<repo>/memory/` | | multi-client, history, rollback, isolation (O19) |
 | Memory written with `Write`, no structure enforced | | O9: dedupe depends on the model; code can enforce |

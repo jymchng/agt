@@ -592,7 +592,7 @@ Owner decision in the memory study: every session of a project gets the same ins
 
 Each stance is a requirement in its own right and is also folded into the area row named in the last column but one. All come from `claude-code-parity.md` §3. Rows marked `adapted` above for other reasons (UX §15 differences, hub improvements) are not repeated here.
 
-| ID | Requirement (agt stance) | Claude Code behaviour it replaces | Evidence | Class | Area rows | Pri | Side |
+| ID | | Claude Code behaviour it replaces | Evidence | Class | Area rows | Pri | Side |
 |---|---|---|---|---|---|---|---|
 | STANCE-01 | | Background work dies with the session; `--continue` cannot re-arm a monitor | PM§3; T-MON-06 | observed | BG-09, LAUNCH-15 | P0* | daemon |
 | STANCE-02 | | Exit asks `Exit and stop tasks` / `Move to background and exit` / `Stay` | PM§3; T-MON-06; cap cc/12 | observed | LAUNCH-13, LAUNCH-14, HUB-02 | P2* | TUI |

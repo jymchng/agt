@@ -1,4 +1,4 @@
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:47Z. Two messages queued while sleep 25 runs
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:47Z. Two messages queued while sleep 25 runs
 # ---- screen ----
       4      def test_average(self):
 
@@ -40,9 +40,9 @@
 ❯ Press up to edit queued messages
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   ⏵⏵ accept edits on (shift+tab to cycle) · esc to interrupt · ctrl+t to hide tasks                         gpt-6-luna
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:57Z. bypass: one queued message while sleep 30 runs
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:57Z. bypass: one queued message while sleep 30 runs
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     sxh v0.1.0-d405a57 · sxhd v0.1.0-d405a57
+▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 

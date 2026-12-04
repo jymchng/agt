@@ -1,4 +1,4 @@
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:46Z. Plan mode: plan approval
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:46Z. Plan mode: plan approval
 # ---- screen ----
 
 ❯ add a power(a, b) function to calc.py with a test
@@ -24,7 +24,7 @@
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  Ready to code?
 
- Here is sxh's plan:
+ Here is agt's plan:
 ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
  1. Add power(a, b) to calc.py, returning a ** b and documenting it consistently with the existing helpers.
  2. Import power in test_calc.py and add a unit test asserting a representative result (for example, power(2, 3) == 8).
@@ -32,15 +32,15 @@
 ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- sxh has written up a plan and is ready to execute. Would you like to proceed?
+ agt has written up a plan and is ready to execute. Would you like to proceed?
 
  ❯ 1. Yes, and auto-accept edits
    2. Yes, manually approve edits
-   3. Tell sxh what to change
+   3. Tell agt what to change
       shift+tab to approve with this feedback
 
  ctrl+g to edit in $EDITOR · ~/.claude/jobs/c144afde/tmp/cmp2/state/plans/ses_85504f6d4f985067270816bf.md
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:46Z. After choosing 1 in plan approval
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:46Z. After choosing 1 in plan approval
 # ---- screen ----
       4 +
       5 +
@@ -82,7 +82,7 @@
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts                                                 gpt-6-luna
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:46Z. PgUp after the plan executed (plan trace)
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:46Z. PgUp after the plan executed (plan trace)
 # ---- screen ----
 ❯ add a power(a, b) function to calc.py with a test
 
@@ -124,9 +124,9 @@
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts                                                 gpt-6-luna
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:55Z. Launched with --dangerously-skip-permissions
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:55Z. Launched with --dangerously-skip-permissions
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     sxh v0.1.0-d405a57 · sxhd v0.1.0-d405a57
+▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 
