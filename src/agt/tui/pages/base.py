@@ -1,14 +1,15 @@
 """Page base class shared by all agt pages.
 
-Pages are full-screen frames in the TUI's own layout: a rule-headed title row,
-the page body, and the chrome every screen shares at the bottom — the notice
-row and the single status line::
+Pages are full-screen frames in the TUI's own layout: a title row, the page
+body, and the chrome every screen shares at the bottom — the notice row and the
+two footer rows::
 
     ── sessions ──────────────────────────────────────────── 3 total ──
      name        status   agents
      ...
      ! 2 approvals are waiting.
-     ● Idle · opus-4.8 · ctx 12% ▰▱▱▱▱ · 3 sessions · main*   ? shortcuts
+      /tmp/craft-rewrite             17.0K (8%)  ctrl+p commands
+                                                      0.1.0
 
 The title row and the status dock come from :meth:`compose_base`, which every
 page yields first. Sections inside a page are introduced by a rule with the
