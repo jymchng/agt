@@ -133,8 +133,11 @@ class SessionPage(PageBase):
         self._new_since_pause = 0
         #: The session's plan, as the daemon reports it (PLAN-02).
         self._plan: PlanState = PlanState()
-        #: The plan-approval request the dialog is currently open for, if any.
+        #: The plan the dialog is currently open for (an "already open" guard);
+        #: distinct from the daemon's request id below.
         self._plan_dialog_request: str | None = None
+        #: The daemon permission request id the plan dialog will answer.
+        self._plan_request_id: str | None = None
 
     # ── layout ───────────────────────────────────────────────────────────────
 
@@ -686,6 +689,9 @@ class SessionPage(PageBase):
             # event must not stack a second dialog on the stack.
             return
         self._plan_dialog_request = marker
+        # The *request id* is what the daemon knows; the marker is only this
+        # page's "already open" guard, and the two must not be confused.
+        self._plan_request_id = request_id
         from agt.tui.components.plan_dialog import PlanDialog
 
         root = self.agt_app.state.agents.get(
@@ -709,7 +715,7 @@ class SessionPage(PageBase):
 
     async def _decide_plan(self, decision) -> None:
         """Send the dialog's answer through ``session.plan.decide``."""
-        request_id = self._plan_dialog_request
+        request_id = self._plan_request_id
         payload = {
             "session_id": self.session_id,
             "choice": decision.key,
@@ -717,7 +723,7 @@ class SessionPage(PageBase):
         }
         if decision.feedback:
             payload["feedback"] = decision.feedback
-        if request_id and not request_id.startswith(("plan", "accept", "reject")):
+        if request_id:
             payload["request_id"] = request_id
         try:
             await self.client.request("session.plan.decide", payload)
@@ -725,6 +731,7 @@ class SessionPage(PageBase):
             self._safe_notify(f"could not record the plan decision: {exc}", "error")
         finally:
             self._plan_dialog_request = None
+            self._plan_request_id = None
         await self._publish_mode()
         await self._publish_plan()
         await self.refresh_data()
