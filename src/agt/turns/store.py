@@ -11,6 +11,7 @@ Statuses: ``queued`` → ``running`` → ``completed`` | ``failed`` | ``cancelle
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -102,7 +103,7 @@ class TurnStore:
         )
         await self.db.execute(
             "INSERT INTO turns (id, session_id, agent_id, source, prompt, status, permission_mode,"
-            " model, effort, queued_at) VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?)",
+            " model, effort, queued_at, payload) VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?)",
             (
                 record.id,
                 record.session_id,
@@ -113,36 +114,62 @@ class TurnStore:
                 record.model,
                 record.effort,
                 record.queued_at,
+                json.dumps(record.payload, default=str),
             ),
         )
         return record.to_dict()
 
+    @staticmethod
+    def _decode(row: dict | None) -> dict | None:
+        """The row with its JSON ``payload`` column decoded (COMP-17).
+
+        ``payload`` is where a turn's structured file references live, so the
+        engine can read them back after a restart without re-parsing a string
+        at every call site. A malformed value is an empty object rather than a
+        crash: the words of the prompt are still there and still runnable.
+        """
+        if row is None:
+            return None
+        raw = row.get("payload")
+        if isinstance(raw, str):
+            try:
+                row = {**row, "payload": json.loads(raw or "{}")}
+            except (TypeError, ValueError):
+                row = {**row, "payload": {}}
+        return row
+
     async def get(self, turn_id: str) -> dict | None:
-        return await self.db.fetch_one("SELECT * FROM turns WHERE id = ?", (turn_id,))
+        return self._decode(await self.db.fetch_one("SELECT * FROM turns WHERE id = ?", (turn_id,)))
 
     async def list(self, session_id: str, *, status: str | None = None, limit: int = 200) -> list[dict]:
         if status:
-            return await self.db.fetch_all(
+            rows = await self.db.fetch_all(
                 "SELECT * FROM turns WHERE session_id = ? AND status = ? ORDER BY queued_at LIMIT ?",
                 (session_id, status, limit),
             )
-        return await self.db.fetch_all(
-            "SELECT * FROM turns WHERE session_id = ? ORDER BY queued_at LIMIT ?",
-            (session_id, limit),
-        )
+        else:
+            rows = await self.db.fetch_all(
+                "SELECT * FROM turns WHERE session_id = ? ORDER BY queued_at LIMIT ?",
+                (session_id, limit),
+            )
+        return [self._decode(row) or {} for row in rows]
 
     async def next_queued(self, session_id: str) -> dict | None:
-        return await self.db.fetch_one(
-            "SELECT * FROM turns WHERE session_id = ? AND status = 'queued'"
-            " ORDER BY queued_at, rowid LIMIT 1",
-            (session_id,),
+        return self._decode(
+            await self.db.fetch_one(
+                "SELECT * FROM turns WHERE session_id = ? AND status = 'queued'"
+                " ORDER BY queued_at, rowid LIMIT 1",
+                (session_id,),
+            )
         )
 
     async def running(self, session_id: str) -> dict | None:
-        return await self.db.fetch_one(
-            "SELECT * FROM turns WHERE session_id = ? AND status = 'running'"
-            " ORDER BY started_at DESC LIMIT 1",
-            (session_id,),
+        return self._decode(
+            await self.db.fetch_one(
+                "SELECT * FROM turns WHERE session_id = ? AND status = 'running'"
+                " ORDER BY started_at DESC LIMIT 1",
+                (session_id,),
+            )
         )
 
     async def update(self, turn_id: str, **fields: Any) -> None:
