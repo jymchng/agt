@@ -24,6 +24,7 @@ user replace the socket and speak to the daemon.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import stat
 import tempfile
@@ -35,6 +36,8 @@ __all__ = [
     "SocketDirectory",
     "ensure_socket_directory",
     "fallback_dir",
+    "fallback_socket_name",
+    "fallback_socket_path",
     "vet_directory",
 ]
 
@@ -53,6 +56,8 @@ class SocketDirectory:
     refusal: str = ""
     #: The directory that was asked for first (differs from *path* after a fallback).
     requested: Path | None = None
+    #: The socket path to bind: *path*/``<name>``, where a fallback hashes the name.
+    socket_path: Path | None = None
 
     @property
     def ok(self) -> bool:
@@ -174,6 +179,25 @@ def fallback_dir(uid: int | None = None) -> Path:
     return Path(tempfile.gettempdir()) / f"agt-socks-{actual}"
 
 
+def fallback_socket_name(requested: Path | str) -> str:
+    """The file name to use in the fallback directory for *requested*.
+
+    Claude Code names its daemon socket directory after a hash of the config
+    directory, so two configurations of one user never share a control socket
+    (``runtime-dirs.md`` §2.2). The fallback directory is per *uid*, not per
+    configuration, so the hash has to go in the file name instead: two agt
+    configurations that both fall back must not collide on ``agt.sock``, or one
+    daemon answers the other's clients.
+    """
+    digest = hashlib.sha256(str(Path(requested).expanduser()).encode()).hexdigest()
+    return f"agt-{digest[:8]}.sock"
+
+
+def fallback_socket_path(requested: Path | str, uid: int | None = None) -> Path:
+    """The socket path to use when *requested*'s directory is refused."""
+    return fallback_dir(uid) / fallback_socket_name(requested)
+
+
 def ensure_socket_directory(requested: Path) -> SocketDirectory:
     """Vet *requested*; create it if it is ours to create; else fall back.
 
@@ -185,7 +209,9 @@ def ensure_socket_directory(requested: Path) -> SocketDirectory:
     if not refusal:
         refusal = _create_private(requested)
     if not refusal:
-        return SocketDirectory(path=requested, requested=requested)
+        return SocketDirectory(
+            path=requested, requested=requested, socket_path=None
+        )
     alternative = fallback_dir()
     if alternative == requested:
         return SocketDirectory(path=None, refusal=refusal, requested=requested)

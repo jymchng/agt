@@ -73,6 +73,20 @@ agt attach          # attach another TUI to the same runtime
 agt status          # inspect the runtime from any terminal
 ```
 
+Run one prompt without the TUI, and pick the conversation back up later:
+
+```bash
+agt "explain the retry logic in broker/"   # same as: agt -p "<prompt>"
+agt -c "and what about the backoff?"       # continue the latest session here
+agt -r auth "add a test for it"            # resume a session by name or id
+agt -p "summarise README" --output-format json
+```
+
+`-c`/`--continue` is scoped to the working directory, so it never resumes
+another project's conversation; `-r`/`--resume` takes an id, a name or an id
+prefix and refuses to guess when the match is ambiguous. Neither ever starts a
+new session in place of the one you asked for.
+
 Create a session from the CLI and watch it in the TUI:
 
 ```bash

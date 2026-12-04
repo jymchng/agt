@@ -171,25 +171,32 @@ def test_the_fallback_name_is_per_uid():
 # ── the client finds a daemon that fell back ─────────────────────────────────
 
 
-def test_the_client_tries_the_configured_path_first(tmp_path, monkeypatch):
-    monkeypatch.setattr("agt.ipc.sockets.fallback_dir", lambda uid=None: tmp_path / "fb")
-    candidates = socket_candidates(tmp_path / "configured" / "agt.sock")
-    assert candidates[0] == tmp_path / "configured" / "agt.sock"
-    assert candidates[1] == tmp_path / "fb" / "agt.sock"
-
-
-def test_the_client_resolves_to_whichever_exists(tmp_path, monkeypatch):
-    fallback = tmp_path / "fb"
-    fallback.mkdir()
-    monkeypatch.setattr("agt.ipc.sockets.fallback_dir", lambda uid=None: fallback)
+def test_the_client_tries_the_configured_path_first(tmp_path):
     configured = tmp_path / "configured" / "agt.sock"
-    (fallback / "agt.sock").touch()
-    assert resolve_socket_path(configured) == fallback / "agt.sock"
+    candidates = socket_candidates(configured)
+    assert candidates[0] == configured
+    # The fallback name carries a hash, so two configurations never collide.
+    assert candidates[1].name.startswith("agt-")
+    assert candidates[1].name.endswith(".sock")
+    assert candidates[1].name != configured.name
 
 
-def test_no_socket_anywhere_reports_the_configured_path(tmp_path, monkeypatch):
+def test_two_configurations_get_different_fallback_names(tmp_path):
+    first = socket_candidates(tmp_path / "a" / "agt.sock")[1]
+    second = socket_candidates(tmp_path / "b" / "agt.sock")[1]
+    assert first != second, "two configs must not share one fallback socket"
+
+
+def test_the_client_resolves_to_whichever_exists(tmp_path):
+    configured = tmp_path / "configured" / "agt.sock"
+    fallback = socket_candidates(configured)[1]
+    fallback.parent.mkdir(parents=True, exist_ok=True)
+    fallback.touch()
+    assert resolve_socket_path(configured) == fallback
+
+
+def test_no_socket_anywhere_reports_the_configured_path(tmp_path):
     """The error must name the place the user asked for, not the fallback."""
-    monkeypatch.setattr("agt.ipc.sockets.fallback_dir", lambda uid=None: tmp_path / "fb")
     configured = tmp_path / "configured" / "agt.sock"
     assert resolve_socket_path(configured) == configured
 
@@ -218,5 +225,43 @@ async def test_the_server_vets_its_directory(monkeypatch, tmp_path):
         assert server.socket_warning, "the fallback must be reported, not silent"
         assert "symlink" in server.socket_warning
         assert server.socket_path.parent == fallback
+    finally:
+        await server.stop()
+
+
+def test_the_fallback_socket_name_is_hashed_from_the_requested_path(tmp_path):
+    """Two configurations that both fall back must not share one socket."""
+    from agt.ipc.sockets import fallback_socket_name
+
+    a = fallback_socket_name(tmp_path / "a" / "agt.sock")
+    b = fallback_socket_name(tmp_path / "b" / "agt.sock")
+    assert a != b
+    assert a.startswith("agt-") and a.endswith(".sock")
+    # 8 hex digits, like Claude Code's daemon directory suffix.
+    assert len(a) == len("agt-") + 8 + len(".sock")
+    assert fallback_socket_name(tmp_path / "a" / "agt.sock") == a
+
+
+async def test_a_fallback_bind_uses_the_hashed_name(tmp_path, monkeypatch):
+    from agt.ipc.server import IPCServer
+    from agt.ipc.sockets import fallback_dir
+
+    monkeypatch.setattr("agt.ipc.sockets.tempfile.gettempdir", lambda: str(tmp_path / "tmp"))
+    (tmp_path / "tmp").mkdir()
+    wanted = tmp_path / "wanted"
+    wanted.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(wanted)
+
+    async def dispatcher(conn, frame):  # pragma: no cover - never called
+        return None
+
+    requested = link / "agt.sock"
+    server = IPCServer(requested, dispatcher)
+    await server.start()
+    try:
+        assert server.socket_path.parent == fallback_dir()
+        assert server.socket_path.name != "agt.sock", "the fallback name must be hashed"
+        assert (fallback_dir() / server.socket_path.name).exists()
     finally:
         await server.stop()

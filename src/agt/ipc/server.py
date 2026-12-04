@@ -16,7 +16,7 @@ from agt.ipc.protocol import (
     ERR_UNAUTHORIZED,
     Frame,
 )
-from agt.ipc.sockets import ensure_socket_directory
+from agt.ipc.sockets import ensure_socket_directory, fallback_socket_path
 from agt.utils import new_id
 
 logger = logging.getLogger(__name__)
@@ -76,9 +76,13 @@ class IPCServer:
             raise RuntimeError(verdict.describe())
         if verdict.fell_back:
             logger.warning("%s", verdict.describe())
-        # Keep the requested *file* name so a client reading the config and a
-        # daemon that fell back still agree; only the directory moved.
-        self.socket_path = verdict.path / self.socket_path.name
+            # The fallback directory is per *uid*, so the file name carries a
+            # hash of the requested directory: two agt configurations that both
+            # fall back must not collide on one socket (Claude Code does the
+            # same with its daemon directory, runtime-dirs.md §2.2).
+            self.socket_path = fallback_socket_path(self.socket_path)
+        else:
+            self.socket_path = verdict.path / self.socket_path.name
         self.socket_path.parent.mkdir(parents=True, exist_ok=True)
         if self.socket_path.exists():
             # A previous runtime crashed without cleaning up; verify it is dead.
