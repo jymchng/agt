@@ -168,9 +168,235 @@ MIGRATION_0002_NOTIFICATION_PREFERENCES = """
 ALTER TABLE sessions ADD COLUMN execution_config TEXT NOT NULL DEFAULT '{}';
 """
 
+MIGRATION_0003_PARITY_CORE = """
+ALTER TABLE sessions ADD COLUMN permission_mode TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE sessions ADD COLUMN plan_state TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE sessions ADD COLUMN context_state TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE sessions ADD COLUMN title TEXT;
+ALTER TABLE sessions ADD COLUMN parent_session_id TEXT;
+ALTER TABLE sessions ADD COLUMN forked_from_message_id TEXT;
+ALTER TABLE sessions ADD COLUMN team_id TEXT;
+ALTER TABLE sessions ADD COLUMN background INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS turns (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    agent_id TEXT,
+    source TEXT NOT NULL DEFAULT 'user',
+    prompt TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'queued',
+    permission_mode TEXT,
+    model TEXT,
+    effort TEXT,
+    input_tokens INTEGER,
+    output_tokens INTEGER,
+    cache_read_tokens INTEGER,
+    cache_write_tokens INTEGER,
+    cost_micro_usd INTEGER,
+    stop_reason TEXT,
+    error TEXT,
+    queued_at TEXT NOT NULL,
+    started_at TEXT,
+    ended_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_turns_session ON turns(session_id, queued_at);
+
+CREATE TABLE IF NOT EXISTS conversation_items (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    agent_id TEXT,
+    turn_id TEXT,
+    seq INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    role TEXT,
+    content TEXT NOT NULL DEFAULT '',
+    payload TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    rewound_at TEXT,
+    compacted_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_items_session ON conversation_items(session_id, seq);
+
+CREATE TABLE IF NOT EXISTS session_grants (
+    id TEXT PRIMARY KEY,
+    session_id TEXT,
+    scope TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    pattern TEXT NOT NULL,
+    decision TEXT NOT NULL DEFAULT 'allow',
+    created_at TEXT NOT NULL,
+    expires_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_grants_session ON session_grants(session_id, scope);
+
+CREATE TABLE IF NOT EXISTS workspace_trust (
+    workspace_path TEXT PRIMARY KEY,
+    trusted INTEGER NOT NULL DEFAULT 1,
+    recorded_at TEXT NOT NULL,
+    recorded_by TEXT
+);
+
+CREATE TABLE IF NOT EXISTS permission_rules (
+    id TEXT PRIMARY KEY,
+    scope TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    pattern TEXT NOT NULL,
+    decision TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS questions (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    agent_id TEXT,
+    turn_id TEXT,
+    payload TEXT NOT NULL DEFAULT '{}',
+    answer TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT NOT NULL,
+    answered_at TEXT,
+    answered_by TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_questions_status ON questions(session_id, status);
+
+CREATE TABLE IF NOT EXISTS todo_items (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    active_form TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',
+    position INTEGER NOT NULL DEFAULT 0,
+    owner_agent_id TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_todos_session ON todo_items(session_id, position);
+
+CREATE TABLE IF NOT EXISTS monitors (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    agent_id TEXT,
+    process_instance_id TEXT,
+    description TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'process',
+    state TEXT NOT NULL DEFAULT 'running',
+    deadline_at TEXT,
+    batch_seconds REAL NOT NULL DEFAULT 0.5,
+    max_events INTEGER,
+    events_seen INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    ended_at TEXT,
+    end_reason TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_monitors_session ON monitors(session_id, state);
+
+CREATE TABLE IF NOT EXISTS schedules (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'cron',
+    spec TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    recurring INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    next_run_at TEXT,
+    expires_at TEXT,
+    paused INTEGER NOT NULL DEFAULT 0,
+    last_run_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_schedules_due ON schedules(paused, next_run_at);
+
+CREATE TABLE IF NOT EXISTS goals (
+    session_id TEXT PRIMARY KEY,
+    condition TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'active',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    last_verdict TEXT,
+    attempts INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS usage_records (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    agent_id TEXT,
+    turn_id TEXT,
+    model TEXT,
+    input_tokens INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+    cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+    cost_micro_usd INTEGER,
+    priced INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_usage_session ON usage_records(session_id, created_at);
+
+CREATE TABLE IF NOT EXISTS checkpoints (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    turn_id TEXT,
+    item_id TEXT,
+    prompt TEXT,
+    prompt_at TEXT,
+    created_at TEXT NOT NULL,
+    files TEXT NOT NULL DEFAULT '[]'
+);
+CREATE INDEX IF NOT EXISTS idx_checkpoints_session ON checkpoints(session_id, created_at);
+
+CREATE TABLE IF NOT EXISTS file_snapshots (
+    id TEXT PRIMARY KEY,
+    checkpoint_id TEXT NOT NULL,
+    path TEXT NOT NULL,
+    existed INTEGER NOT NULL DEFAULT 1,
+    content TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS settings_values (
+    scope TEXT NOT NULL,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (scope, key)
+);
+
+CREATE TABLE IF NOT EXISTS pending_inputs (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    turn_id TEXT,
+    kind TEXT NOT NULL DEFAULT 'text',
+    content TEXT NOT NULL DEFAULT '',
+    payload TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    delivered_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_pending_inputs ON pending_inputs(session_id, turn_id);
+
+CREATE TABLE IF NOT EXISTS session_messages (
+    id TEXT PRIMARY KEY,
+    sender_session_id TEXT,
+    target_session_id TEXT,
+    content TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'text',
+    read_at TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_session_messages ON session_messages(target_session_id, read_at);
+
+CREATE TABLE IF NOT EXISTS trust_records (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    payload TEXT NOT NULL DEFAULT '{}',
+    decision TEXT NOT NULL DEFAULT 'pending',
+    recorded_at TEXT NOT NULL
+);
+"""
+
 MIGRATIONS: list[tuple[str, str]] = [
     ("0001_init", MIGRATION_0001_INIT),
     ("0002_session_execution_config", MIGRATION_0002_NOTIFICATION_PREFERENCES),
+    ("0003_parity_core", MIGRATION_0003_PARITY_CORE),
 ]
 
 

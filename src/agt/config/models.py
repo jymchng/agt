@@ -103,6 +103,23 @@ class ModelSection(BaseModel):
     #: The model's context window in tokens, used only to render the fill
     #: percentage ("16.7K (8%)"). No endpoint reports it, so it is configured.
     context_window: int = Field(default=200_000, gt=0)
+    #: Wire protocol: ``anthropic`` (Messages API, the default), ``openai``
+    #: (chat completions) or ``fake`` (a scripted provider, for tests).
+    protocol: str = "anthropic"
+    #: Cap on output tokens per model call.
+    max_tokens: int = Field(default=8192, ge=1, le=200_000)
+    #: Extended-thinking budget in tokens; ``0`` disables it.
+    thinking_budget: int = Field(default=0, ge=0, le=100_000)
+    #: Session effort level (``low``…``max``); empty means the model default.
+    effort: str = ""
+    #: Optional price overrides in USD per million tokens. When unset, usage is
+    #: reported as ``unpriced`` rather than guessed (ARCH-04).
+    input_price: float | None = None
+    output_price: float | None = None
+    cache_read_price: float | None = None
+    cache_write_price: float | None = None
+    #: Automatic compaction threshold as a fraction of the context window.
+    autocompact_threshold: float = Field(default=0.9, gt=0.0, le=1.0)
 
     @field_validator("base_url")
     @classmethod

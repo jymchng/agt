@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from pathlib import Path
 
 from agt import __version__
 from agt.agents.hierarchy import Hierarchy
@@ -20,8 +21,11 @@ from agt.events.bus import EventBus
 from agt.events.dispatcher import EventDispatcher
 from agt.events.models import RUNTIME_STARTED, RUNTIME_STOPPED
 from agt.events.store import EventStore
+from agt.goals.service import GoalService
+from agt.instructions import InstructionLoader
 from agt.ipc.messages import event_frame
 from agt.ipc.server import IPCServer
+from agt.monitors.manager import MonitorManager
 from agt.permissions.manager import PermissionManager
 from agt.persistence.database import Database
 from agt.persistence.migrations import Migrator
@@ -38,9 +42,21 @@ from agt.processes.supervisor import ProcessSupervisor
 from agt.runtime.api import ApiRouter
 from agt.runtime.tools import ToolExecutor
 from agt.runtime.usage import runtime_usage
+from agt.schedules.service import ScheduleService
 from agt.sessions.manager import SessionManager
+from agt.sessions.parity import (
+    CheckpointService,
+    GrantService,
+    ModeService,
+    QuestionService,
+    TodoService,
+    TrustService,
+)
 from agt.tasks.manager import TaskManager
 from agt.tasks.scheduler import TaskScheduler
+from agt.turns.engine import TurnEngine
+from agt.turns.items import ItemStore
+from agt.turns.store import TurnStore
 from agt.workspaces.manager import WorkspaceManager
 
 logger = logging.getLogger(__name__)
@@ -76,6 +92,21 @@ class Runtime:
         self.workspaces: WorkspaceManager | None = None
         self.conversations: ConversationRepository | None = None
         self.scheduler: TaskScheduler | None = None
+        # ── Claude Code parity services (see AGENTS.md) ──────────────────────
+        self.turn_store: TurnStore | None = None
+        self.items: ItemStore | None = None
+        self.modes: ModeService | None = None
+        self.grants: GrantService | None = None
+        self.todos: TodoService | None = None
+        self.questions: QuestionService | None = None
+        self.trust: TrustService | None = None
+        self.checkpoints: CheckpointService | None = None
+        self.instructions: InstructionLoader | None = None
+        self.monitors: MonitorManager | None = None
+        self.goals: GoalService | None = None
+        self.schedules: ScheduleService | None = None
+        self.turn_engine: TurnEngine | None = None
+        self._schedule_tick: asyncio.Task | None = None
         self._event_pump: asyncio.Task | None = None
         self._running = False
         self._started_at = time.monotonic()
@@ -153,6 +184,23 @@ class Runtime:
         )
         self.scheduler = TaskScheduler(self.tasks, self.agents, interval=2.0)
 
+        # ── Claude Code parity services ─────────────────────────────────────
+        self.turn_store = TurnStore(self.db)
+        self.items = ItemStore(self.db)
+        self.modes = ModeService(self.db, self.dispatcher.emit)
+        self.grants = GrantService(self.db, self.dispatcher.emit)
+        self.todos = TodoService(self.db, self.dispatcher.emit)
+        self.questions = QuestionService(self.db, self.dispatcher.emit)
+        self.trust = TrustService(self.db, self.dispatcher.emit)
+        self.checkpoints = CheckpointService(self.db, self.dispatcher.emit)
+        self.instructions = InstructionLoader(
+            user_config_dir=Path(cfg.runtime.database_path).expanduser().parent
+        )
+        self.monitors = MonitorManager(self)
+        self.goals = GoalService(self)
+        self.schedules = ScheduleService(self)
+        self.turn_engine = TurnEngine(self, self._provider_for)
+
         self.api = ApiRouter(self)
         self.ipc = IPCServer(
             cfg.runtime.socket_path,
@@ -171,6 +219,8 @@ class Runtime:
         self.scheduler.start()
 
         await self.orchestrator.recover()
+        await self.monitors.recover()
+        self._schedule_tick = asyncio.get_running_loop().create_task(self._schedule_loop())
         self._running = True
         self._started_at = time.monotonic()
         await self.dispatcher.emit(
@@ -198,6 +248,16 @@ class Runtime:
             logger.exception("failed to emit runtime.stopped")
         if self.scheduler is not None:
             await self.scheduler.stop()
+        if self._schedule_tick is not None:
+            self._schedule_tick.cancel()
+            try:
+                await self._schedule_tick
+            except asyncio.CancelledError:
+                pass
+            self._schedule_tick = None
+        if self.monitors is not None:
+            for row in await self.monitors.list(running_only=True):
+                await self.monitors.stop(row["id"], reason="daemon shutdown")
         # Stop accepting clients first so disconnect redeliveries run while
         # the broker and database are still alive.
         if self.ipc is not None:
@@ -243,6 +303,24 @@ class Runtime:
         from agt.workspaces.worktrees import WorktreeManager
 
         return WorktreeManager.validate_within_workspace(sandbox_root, candidate)
+
+    def _provider_for(self, config):
+        """Build the provider named by *config* (overridable in tests)."""
+        from agt.providers.registry import provider_for
+
+        return provider_for(config)
+
+    async def _schedule_loop(self) -> None:
+        """Tick scheduled prompts once a minute, aligned to the minute."""
+        while True:
+            try:
+                await asyncio.sleep(60 - (time.time() % 60))
+                if self.schedules is not None:
+                    await self.schedules.tick()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("schedule tick failed")
 
     async def _pump_events_to_clients(self) -> None:
         """Forward persisted runtime events to subscribed IPC clients."""

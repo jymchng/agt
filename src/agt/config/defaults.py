@@ -27,8 +27,18 @@ default_restart_policy = "on_failure"
 base_url = "http://localhost:4000"
 name = "gpt-6-luna"
 # api_key = "..."
+protocol = "anthropic"
 timeout = 120
 temperature = 0.0
+max_tokens = 8192
+context_window = 200000
+# thinking_budget = 4096
+# effort = "high"
+# Prices are USD per million tokens; set them or usage is reported "unpriced".
+# input_price = 3.0
+# output_price = 15.0
+# cache_read_price = 0.3
+# cache_write_price = 3.75
 
 [workspaces]
 default_isolated_worktrees = true
