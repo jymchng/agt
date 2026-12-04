@@ -158,6 +158,8 @@ class Glyphs:
     """The footer's mode mark while a mode auto-approves (``⏵⏵``)."""
     mode_pause: str = "\u23f8"
     """The footer's mode mark while a mode asks first (``⏸``)."""
+    dashed: str = "\u254c"
+    """A dashed rule (``╌``): the plan approval dialog fences its plan with it."""
 
 
 UNICODE_GLYPHS = Glyphs(
@@ -201,6 +203,7 @@ UNICODE_GLYPHS = Glyphs(
     plus="+",
     mode_go="\u23f5\u23f5",
     mode_pause="\u23f8",
+    dashed="\u254c",
 )
 
 ASCII_GLYPHS = Glyphs(
@@ -239,6 +242,9 @@ ASCII_GLYPHS = Glyphs(
     plus="+",
     mode_go=">>",
     mode_pause="||",
+    # Two rows of "=" read as the dashed fence in a terminal that cannot draw
+    # "╌"; a single "-" would vanish against the plain rules around it.
+    dashed="=",
 )
 
 

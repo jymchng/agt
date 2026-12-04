@@ -26,6 +26,8 @@ from agt.runtime.registry import ClientRegistry
 from agt.runtime.reload import reload_config
 from agt.runtime.usage import stats_report, usage_report
 from agt.sessions.parity import PERMISSION_MODES
+from agt.sessions.plans import plan_path_if_exists, write_plan_file
+from agt.turns.plan_flow import apply_plan_decision
 from agt.turns.usage import context_report, session_usage_report
 from agt.utils import iso_now
 
@@ -127,6 +129,7 @@ class ApiRouter:
             "session.mode.cycle": self._session_mode_cycle,
             "session.plan": self._session_plan_get,
             "session.plan.set": self._session_plan_set,
+            "session.plan.decide": self._session_plan_decide,
             "session.rewind": self._session_rewind,
             "session.checkpoints": self._session_checkpoints,
             "session.usage": self._session_usage,
@@ -915,6 +918,15 @@ class ApiRouter:
 
     # ------------------------------------------------------------ plan
     async def _session_plan_get(self, conn: Connection, frame: Frame) -> dict:
+        """The plan's text, whether it was approved, and *where its file is*.
+
+        ``path`` is the file's absolute path **only when that file exists**
+        (PLAN-02: the header above the composer reads ``Planning: <plan path>``
+        and a path that is not there would be a lie, so the field is ``null``
+        rather than a guess). Plan files are written by
+        :meth:`_session_plan_set`, so a session written before this route grew
+        the field reports ``path: null`` until its plan is stored again.
+        """
         _ = conn
         session_id = self._require(frame.payload, "session_id")
         row = await self.runtime.db.fetch_one(
@@ -923,16 +935,42 @@ class ApiRouter:
         if row is None:
             raise NotFoundError(f"session {session_id!r} not found")
         state = json.loads(row["plan_state"]) if row["plan_state"] else None
+        path = None
+        if isinstance(state, dict):
+            if not state:
+                # `plan_state` defaults to `'{}'`: an empty record is "no plan".
+                state = None
+            else:
+                path = plan_path_if_exists(self.runtime.config, session_id)
+                state = {**state, "path": path}
         return {"plan": state, "mode": await self.runtime.modes.get(session_id)}
 
     async def _session_plan_set(self, conn: Connection, frame: Frame) -> dict:
-        """Record the plan the model wrote, and whether the user approved it."""
+        """Record the plan the model wrote, and whether the user approved it.
+
+        The plan is daemon-owned *and* on disk (design D21: ``<data
+        dir>/plans/<session-id>.md``), because two surfaces name the file — the
+        planning header (PLAN-02) and the approval dialog's ``ctrl+g`` row
+        (PLAN-04/03). The database row stays the record; the file is the copy
+        ``$EDITOR`` opens. A failed write does not fail the route: the plan is
+        still recorded, and ``path`` then honestly says ``null``.
+        """
         _ = conn
         payload = frame.payload
         session_id = self._require(payload, "session_id")
+        content = payload.get("content") or ""
+        path = None
+        if content:
+            try:
+                path = str(write_plan_file(self.runtime.config, session_id, content))
+            except OSError:
+                logger.warning("could not write the plan file for %s", session_id, exc_info=True)
+                path = None
+        else:
+            path = plan_path_if_exists(self.runtime.config, session_id)
         stored = json.dumps(
             {
-                "content": payload.get("content") or "",
+                "content": content,
                 "approved": bool(payload.get("approved", False)),
                 "updated_at": iso_now(),
             }
@@ -945,8 +983,50 @@ class ApiRouter:
             "session.plan_updated",
             session_id=session_id,
             approved=bool(payload.get("approved", False)),
+            path=path,
         )
-        return {"plan": json.loads(stored)}
+        return {"plan": {**json.loads(stored), "path": path}}
+
+    async def _session_plan_decide(self, conn: Connection, frame: Frame) -> dict:
+        """Answer the plan approval dialog (PLAN-04) — one call, whole decision.
+
+        The approval is a daemon permission request (``category="plan"``,
+        ``operation="ExitPlanMode"``) that *any* client may decide, and agent
+        connections may not (:meth:`_refuse_agent_caller` — a model must never
+        approve its own plan). This route wraps the request decision and the
+        two effects Claude Code's dialog has: approving switches the mode
+        (``acceptEdits`` for option 1, ``default`` for option 2) and names an
+        untitled session from the plan's first line; rejecting keeps plan mode
+        and files any feedback text as the next user turn so the model revises.
+
+        *choice* is the option key (``accept_edits``, ``accept_manual``,
+        ``feedback``, ``clear_context``); a bare ``approve: bool`` is accepted
+        too, for a client that only has a yes/no.
+        """
+        self._refuse_agent_caller(conn, "session.plan.decide")
+        payload = frame.payload
+        session_id = self._require(payload, "session_id")
+        choice = str(payload.get("choice") or "")
+        approve = bool(payload.get("approve", choice in {"accept_edits", "accept_manual", "clear_context"}))
+        if not choice:
+            choice = "approve" if approve else "reject"
+
+        request_id = payload.get("request_id")
+        decided = None
+        if request_id:
+            decided = await self.runtime.permissions.respond(
+                str(request_id), approve, note=payload.get("feedback") or None, by="user"
+            )
+        result = await apply_plan_decision(
+            self.runtime, session_id, approve=approve, choice=choice, by="user"
+        )
+
+        follow_up_turn = None
+        feedback = str(payload.get("feedback") or "").strip()
+        if not approve and feedback and payload.get("submit_feedback", True):
+            follow_up_turn = await self.runtime.turn_engine.submit(session_id, feedback)
+
+        return {**result, "request": decided, "turn": follow_up_turn}
 
     # ------------------------------------------------------------ grants
     async def _grant_list(self, conn: Connection, frame: Frame) -> dict:
@@ -1194,6 +1274,17 @@ class ApiRouter:
         if not value:
             raise ProtocolError(f"missing required field {key!r}")
         return str(value)
+
+    @staticmethod
+    def _refuse_agent_caller(conn: Connection, route: str) -> None:
+        """A model may not answer a human's approval request, so no agent may.
+
+        The plan approval (PLAN-04) is a *human* decision, and Claude Code's
+        own rule is that an agent message can never stand in for one; an agent
+        connection that tried would be approving its own plan.
+        """
+        if conn.client_kind == KIND_AGENT or conn.agent_id:
+            raise AuthorizationError(f"{route} is reserved for client connections")
 
     @staticmethod
     def _require_own_agent(conn: Connection, agent_id: str) -> None:
