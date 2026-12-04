@@ -302,7 +302,21 @@ class CommandActions:
         self._say("compaction is unavailable: agt does not measure model context")
 
     async def _do_undo(self, _argument: str) -> None:
-        self._say("undo is unavailable: the runtime conversation store has no delete")
+        """``/undo`` — delete the session's most recent message, for real."""
+        session_id = current_session_id(self.app)
+        if not session_id:
+            self._say("no session open to undo", "warning")
+            return
+        result = await self.client.request("session.undo", {"session_id": session_id})
+        if not result.get("deleted"):
+            self._say("nothing to undo", "warning")
+            return
+        preview = " ".join(str(result.get("content") or "").split())
+        if len(preview) > 60:
+            preview = preview[:59].rstrip() + "…"
+        whom = "your" if result.get("role") == "user" else "the agent's"
+        self._say(f"undid {whom} last message{': ' + preview if preview else ''}")
+        await self._refresh_screen()
 
     async def _do_timeline(self, _argument: str) -> None:
         self._say("timeline is unavailable: the transcript is rendered as one page")
