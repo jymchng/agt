@@ -30,6 +30,7 @@ from rich.cells import cell_len
 from rich.text import Text
 
 from agt.tui.formatters import context_percent, short_model
+from agt.tui.sanitize import sanitize
 from agt.tui.theme import glyphs, style
 
 __all__ = ["StatusLine", "StatusState", "mode_segment", "status_sentence"]
@@ -206,7 +207,7 @@ class StatusLine:
             return Text(" " * cols, style=style("muted"), no_wrap=True)
         line.append("  ")
         used = 2
-        right = "  ".join(self.right_segments())
+        right = sanitize("  ".join(self.right_segments()))
         room = cols - 2 if not right else cols - 2 - cell_len(right) - 2
 
         # The left side, dropping whole segments from the right until it fits.
@@ -224,6 +225,10 @@ class StatusLine:
                         else:
                             line.append(f" {glyphs().sep} ", style=style("subtle"))
                             used += 3
+                    # A segment can carry daemon text (the model name, a
+                    # notice), so it goes through the sanitiser like every
+                    # other row (TERM-25).
+                    fragment = sanitize(fragment)
                     line.append(fragment, style=style(token))
                     used += cell_len(fragment)
                 break
@@ -235,6 +240,7 @@ class StatusLine:
                 continue
             text, token, _joiner = parts[0]
             room_left = max(1, cols - 2)
+            text = sanitize(text)
             line.append(text[:room_left], style=style(token))
             used = 2 + min(cell_len(text), room_left)
             break

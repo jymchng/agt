@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 31 | 188 | 195 | 4 | 21 | 439 |
+| all | 34 | 186 | 194 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -74,7 +74,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | TERM-08 | Ctrl+O toggles `AgtApp.detailed_transcript`, which pages consult when drawing entries; the binding exists… — There is no navigable transcript screen: no `/` search with highlighting, no n/N, j/k,… | partial |
 | TERM-09 | Not implemented: there is no sticky prompt header. The session page's top row is the session title rule… | gap |
 | TERM-10 | Not implemented: there is no `/focus` command, no focus view and no persisted focus setting (the command… | gap |
-| TERM-11 | Every page implements `on_resize` and redraws (`SessionPage.on_resize`, `Composer.on_resize`), widths are… — Missing: the `Terminal too small` guard - there is no minimum-size notice and no layout… | partial |
+| TERM-11 | Every page implements `on_resize` and redraws (`SessionPage.on_resize` re-wraps the transcript and the… | done |
 | TERM-12 | `Ctrl+L` is bound to `AgtApp.action_redraw` (`GLOBAL_BINDINGS`), which writes `agt.tui.terminal.FORCE_REDRAW`… | done |
 | TERM-13 | Not implemented: agt never queries DEC mode 2026 and does not wrap paints in begin/end synchronised-output… | gap |
 | TERM-14 | `agt.tui.terminal.set_title` builds ``OSC 0`` (control characters stripped) and… | done |
@@ -83,12 +83,12 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | TERM-17 | The composer is a Textual `TextArea`, so a paste arrives as one text insertion and never runs bindings… — Bracketed paste is Textual's default, not something agt enables or tests; there is no… | partial |
 | TERM-18 | `AgtApp.on_mount` writes `agt.tui.terminal.FOCUS_ON` (``CSI ?1004h``) and `restore_terminal` releases it;… — Missing: a focus arrival does not reload the theme (Textual owns the appearance), and the… | partial |
 | TERM-19 | `agt.tui.components.composer.NEWLINE_KEYS` binds ``shift+enter``, ``alt+enter`` and ``ctrl+j`` to… — Missing: the app never enables the kitty keyboard protocol or ``modifyOtherKeys`` for… | partial |
-| TERM-20 | Not implemented by agt: terminal restoration is Textual's (`App.run` restores the alternate screen and… | gap |
+| TERM-20 | `agt.tui.restore` holds the one restore path. `restore_sequences()` returns every byte AGT turned on -… | done |
 | TERM-21 | `Ctrl+Z` is bound to `AgtApp.action_suspend`, which calls `App.suspend()` in a worker, restores the terminal… | done |
 | TERM-22 | `agt.tui.terminal.tmux_advice` reads ``$TMUX``/``$TERM`` and reports what is missing as a hint (``set -g… | done |
 | TERM-23 | Nothing in agt depends on tmux: the TUI talks to `agt.ipc` over a Unix socket, the clipboard uses… | done |
 | TERM-24 | Not implemented (opt-in `/tmux` managed mode). Impact: none for users who do not want it. Remaining:… | gap |
-| TERM-25 | `Rich` renders every surface from `rich.text.Text` built in `agt.tui.transcript`, `agt.tui.pages.*` and… — There is no explicit sanitiser: nothing strips C0/C1, bidi or zero-width characters,… | partial |
+| TERM-25 | `agt.tui.sanitize.sanitize` is the one sanitiser: a scanner, not a pattern, because the escape shapes differ… | done |
 | TERM-26 | Width handling uses `rich.cells.cell_len` for measurement and… — Cell width (CJK/emoji) is handled by Rich, but truncation is by Python string index in… | partial |
 
 ## 1.4 A11Y — accessibility and motion

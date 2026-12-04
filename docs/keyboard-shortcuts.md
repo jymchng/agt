@@ -25,6 +25,10 @@ Global bindings (available on every page):
 | `ctrl+end` | Jump to the bottom of the transcript and resume auto-follow |
 | `ctrl+c` | Quit the TUI (never stops the runtime) |
 
+Below **40×10** the frame is not laid out at all: `Terminal too small: 36×9` /
+`agt needs at least 40×10` replaces it, the session keeps running, and the keys
+above still work, so `ctrl+c` twice is still the way out.
+
 ## Page actions
 
 | Page | Key | Action |

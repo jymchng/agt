@@ -52,12 +52,12 @@ from agt.tui.pages.settings import SettingsPage
 from agt.tui.pages.task import TaskPage
 from agt.tui.pages.tasks import TasksPage
 from agt.tui.pages.workspace import WorkspacePage
+from agt.tui.restore import SignalRestorer, restore_sequences
 from agt.tui.runtime_client import TuiRuntimeClient
 from agt.tui.state.store import Notice, UIState
 from agt.tui.statusline import StatusState
 from agt.tui.terminal import (
     FORCE_REDRAW,
-    clear_title,
     focus_sequence,
     progress_sequence,
     set_title,
@@ -236,6 +236,12 @@ class AgtApp(App):
         self.can_suspend: bool = True
         #: What this run should tell a tmux user, worked out at start (TERM-22).
         self.tmux_hints: list[str] = []
+        #: Restores the terminal on SIGTERM/SIGHUP, which kill the process
+        #: without Textual getting a chance to (TERM-20).
+        self._signal_restorer = SignalRestorer(self._write_terminal)
+        #: Whether the terminal has already been put back, so a signal during a
+        #: panic and an unmount do not both write the restore sequences.
+        self._restored = False
         #: ``True`` once a blurred window has frozen the decorative animation
         #: (TERM-18); any key or focus clears it.
         self.animations_stopped: bool = False
@@ -263,6 +269,9 @@ class AgtApp(App):
         # and the tab title, so a row of terminals is navigable (TERM-14).
         self._write_terminal(focus_sequence(True))
         self._install_title("agt")
+        # SIGTERM/SIGHUP kill the process without an unmount, so the restore has
+        # to happen in the handler (TERM-20).
+        self._signal_restorer.install()
         self.tmux_hints = tmux_advice().hints()
         self.navigator = PageNavigator(self, self.build_page)
         self.runtime = TuiRuntimeClient(
@@ -560,12 +569,49 @@ class AgtApp(App):
         self._write_terminal(set_title(self.format_window_title()))
 
     def restore_terminal(self) -> None:
-        """Put the terminal back: title, focus reporting and progress (TERM-20)."""
-        self._write_terminal(focus_sequence(False))
-        if self._entered_title is not None:
-            self._write_terminal(clear_title())
-            self._entered_title = None
-        self.clear_progress()
+        """Put the terminal back: title, focus reporting and progress (TERM-20).
+
+        Textual restores raw mode, the alternate screen, mouse and bracketed
+        paste on a normal exit; what it does not know about is everything *agt*
+        set - the tab title, focus reporting, the tab's progress indicator -
+        plus the two paths where Textual never gets to run at all (a signal, an
+        unhandled exception). All of them funnel through here, and every
+        sequence is idempotent, so being called twice costs two escape
+        sequences and nothing else.
+        """
+        self._progress_drawn = False
+        self._entered_title = None
+        self._restored = True
+        self._write_terminal(restore_sequences())
+
+    def _restore_before_child(self) -> None:
+        """Hand the terminal over clean (``$EDITOR``, a suspend, a child).
+
+        A child process inherits the window, so the title agt set and the
+        progress bar it started would belong to the child while it runs.
+        """
+        self.restore_terminal()
+
+    def _reclaim_terminal(self) -> None:
+        """Take the terminal back after a child process has finished.
+
+        The counterpart of :meth:`_restore_before_child`: focus reporting and
+        the tab title go back on, so a returned-from editor run leaves the
+        frame exactly as it was found.
+        """
+        self._write_terminal(focus_sequence(True))
+        self._install_title(self.title or "agt")
+
+    def panic(self, *renderables) -> None:  # type: ignore[override]
+        """Show the error on a restored terminal (TERM-20).
+
+        Textual's default panic leaves agt's title and progress indicator
+        behind, so the traceback is read in a tab that still says
+        ``agt · fix the parser``. Restoring first means the user gets their
+        shell back even when agt crashed.
+        """
+        self.restore_terminal()
+        super().panic(*renderables)
 
     def action_redraw(self) -> None:
         """Ctrl+L: clear the screen and repaint from scratch (TERM-12).
@@ -583,16 +629,22 @@ class AgtApp(App):
         """Ctrl+Z: hand the terminal to the shell, repaint when we come back."""
         if not self.can_suspend:
             return
+        # The shell owns the terminal while we are stopped, so nothing agt set
+        # may stay on it (TERM-20), and the signal handlers are off for the same
+        # window so a signal here cannot draw into the shell's screen.
+        self._restore_before_child()
         try:
-            with self.suspend():
+            with self._signal_restorer.suspended(), self.suspend():
                 import signal as _signal
 
                 _signal.raise_signal(_signal.SIGTSTP)
         except Exception:
             self._notify("warning", "this terminal cannot be suspended")
+            self._reclaim_terminal()
             return
         # ``SIGCONT``: Textual resumes application mode and refreshes; a full
         # repaint is what Claude Code does, because the shell may have scrolled.
+        self._reclaim_terminal()
         self.refresh(repaint=True, layout=True)
 
     def watch_work(self, running: bool) -> None:
@@ -992,8 +1044,13 @@ class AgtApp(App):
             handle.write(draft)
             path = handle.name
         try:
-            with self.suspend():
+            # The editor owns the terminal: agt's title and progress indicator
+            # are taken off before the child starts and put back by the
+            # app-mode resume (TERM-20).
+            self._restore_before_child()
+            with self._signal_restorer.suspended(), self.suspend():
                 subprocess.run([*editor.split(), path], check=False)
+            self._reclaim_terminal()
             with open(path, encoding="utf-8") as read:
                 composer.set_text(read.read().rstrip("\n"))
             self._notify("info", "prompt loaded from $EDITOR")
@@ -1058,7 +1115,10 @@ class AgtApp(App):
     async def on_unmount(self) -> None:
         """Closing the TUI never stops the runtime (PRD section 3.4)."""
         # Put the terminal back before the driver tears down: title, focus
-        # reporting and the tab's progress indicator (TERM-20).
+        # reporting and the tab's progress indicator (TERM-20). The signal
+        # handlers go too, so a later SIGTERM in the same process is not this
+        # app's business any more.
+        self._signal_restorer.uninstall()
         self.restore_terminal()
         if self._spin_timer is not None:
             self._spin_timer.stop()

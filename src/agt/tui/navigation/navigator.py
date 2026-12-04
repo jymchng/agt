@@ -22,7 +22,23 @@ class PageNavigator:
         screen = self.builder(page, params)
         self.history.append(page)
         self.app.push_screen(screen)
+        self._apply_size_guard(screen)
         await self._focus_input(screen)
+
+    def _apply_size_guard(self, screen) -> None:
+        """Tell a freshly pushed page whether the terminal is too small (TERM-11).
+
+        A page mounts before its size is final, and its own ``on_mount`` does
+        not have to call ``super()``, so the guard is applied here, once, from
+        the one place that knows a page has just been pushed.
+        """
+        sync = getattr(screen, "sync_size_guard", None)
+        if sync is None:
+            return
+        try:
+            screen.call_after_refresh(sync)
+        except Exception:
+            pass
 
     async def _focus_input(self, screen) -> None:
         """Put the cursor where the user is about to type.

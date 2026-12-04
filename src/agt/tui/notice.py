@@ -25,6 +25,7 @@ from typing import Literal
 from rich.cells import cell_len
 from rich.text import Text
 
+from agt.tui.sanitize import sanitize
 from agt.tui.theme import glyphs, style
 
 __all__ = ["SEVERITIES", "Notice", "Severity", "severity_of"]
@@ -100,19 +101,23 @@ class Notice:
         token = _TOKEN[self.severity]
         marker = self.marker()
         indent = 1 + cell_len(marker) + 1
+        # A notice's title and body are daemon or exception text, so they go
+        # through the sanitiser like every other untrusted string (TERM-25).
+        title = sanitize(self.title)
+        body = sanitize(self.body)
 
         line = Text()
         line.append(" ", style("muted"))
         line.append(marker, style=style(token, bold=True))
         line.append(" ", style("muted"))
-        line.append(self.title, style("text") if self.severity != "info" else style("muted"))
+        line.append(title, style("text") if self.severity != "info" else style("muted"))
         if self.actions:
             line.append("   ")
             line.append("  ".join(self.actions), style("accent"))
-        if self.body:
+        if body:
             line.append("\n")
             line.append(" " * indent, style("muted"))
-            line.append(self.body, style("muted"))
+            line.append(body, style("muted"))
         if not width:
             return line
         return _hang(line, width, indent)

@@ -55,6 +55,7 @@ from rich.text import Text
 from agt.tui.formatters import compact_duration, middle_truncate, short_model, wrap_display_text
 from agt.tui.markdown import markdown_rows
 from agt.tui.notice import Notice, Severity, severity_of
+from agt.tui.sanitize import sanitize
 from agt.tui.theme import glyphs, style
 
 __all__ = [
@@ -489,6 +490,34 @@ class TranscriptEntry:
     #: On a tool: how many thoughts the runtime reported alongside it.
     thoughts: int = 0
 
+    def sanitized(self) -> TranscriptEntry:
+        """A copy with every untrusted string passed through the sanitiser.
+
+        One row (TERM-25) rather than a rule per builder: the answer, the
+        prompt echo, a tool's arguments and output, an agent name, a model
+        label and a notice's body all reach a terminal, and all of them come
+        from the daemon. Tool output is *not* offered SGR colour exception,
+        because the rows carry their own theme styles and a colour the daemon
+        chose would survive a theme change.
+        """
+        return TranscriptEntry(
+            kind=self.kind,
+            text=sanitize(self.text),
+            agent=sanitize(self.agent),
+            model=sanitize(self.model),
+            tool=sanitize(self.tool),
+            args=sanitize(self.args),
+            ok=self.ok,
+            duration_ms=self.duration_ms,
+            output=sanitize(self.output),
+            timestamp=self.timestamp,
+            severity=self.severity,
+            seconds=self.seconds,
+            tokens_out=self.tokens_out,
+            mode=sanitize(self.mode),
+            thoughts=self.thoughts,
+        )
+
 
 class Transcript:
     """An ordered list of :class:`TranscriptEntry`, rendered as styled rows.
@@ -569,6 +598,10 @@ class Transcript:
         )
 
     def _add(self, entry: TranscriptEntry) -> TranscriptEntry:
+        # Sanitised once on the way in so the model never holds an escape
+        # sequence (a copy, search or export of the history must not either);
+        # ``render_entry`` sanitises again for entries a caller built directly.
+        entry = entry.sanitized()
         entry.timestamp = entry.timestamp or time.time()
         self.entries.append(entry)
         return entry
@@ -633,6 +666,11 @@ class Transcript:
     def render_entry(self, entry: TranscriptEntry, width: int) -> list[Text]:
         """One entry's rows at *width*, including an answer's metadata footer."""
         width = max(1, width)
+        # Every string here came from the daemon, so none of it is trusted: the
+        # sanitiser runs on the way in (``_add``) *and* here, because a caller
+        # may build a ``TranscriptEntry`` directly (TERM-25). It is idempotent,
+        # so the second pass on already-clean text costs one search.
+        entry = entry.sanitized()
         kind = entry.kind
         if kind == "user":
             return user_band(entry.text, width)
