@@ -362,12 +362,13 @@ def test_slash_menu_filters_and_completes():
     asyncio.run(run())
 
 
-async def test_help_opens_the_opencode_modal(tui):
-    """Literal parity: ``/help`` is OpenCode's two-line modal, not a page.
+async def test_help_opens_the_claude_code_modal(tui):
+    """Literal parity: ``/help`` points at the keys, it does not list them.
 
-    OpenCode does not list keys in ``/help``; it points at the command palette.
-    The modal is asserted on its exact body text so a future "improvement" that
-    turns it back into a reference page fails here.
+    Claude Code's help dialog is a panel, but the TUI's ``/help`` command is a
+    two-line pointer: the ``/`` menu lists the commands and ``?`` lists the
+    keys. The modal is asserted on its exact body text so a future
+    "improvement" that turns it back into a reference page fails here.
     """
     app, pilot = tui
     await app.navigator.navigate("home")
@@ -380,8 +381,8 @@ async def test_help_opens_the_opencode_modal(tui):
     # because a centered dialog's second body line can fall outside the painted
     # strip while still being rendered content.
     screen = "\n".join(written_text(app.screen))
-    assert "Press ctrl+p to see all available actions and commands" in screen
-    assert "in any context." in screen
+    assert "Use / to see all available commands," in screen
+    assert "or press ? for shortcuts." in screen
     assert "ok enter" in screen
     # It is a modal, not a page.
     assert from_dialog(app)
@@ -418,17 +419,14 @@ def from_dialog(app) -> bool:
     return isinstance(app.screen, HelpDialog)
 
 
-async def test_home_page_draws_the_mascot_above_the_wordmark(tui):
-    """The empty state shows the mascot, centred, with the wordmark under it.
+async def test_home_page_draws_the_claude_code_welcome_header(tui):
+    """The empty state is Claude Code's two-line header: version, then model.
 
-    Asserted on the widget's real rendered content rather than on the theme
-    constant, because the failure worth catching is layout, not data: a mascot
-    that is defined but clipped, mis-centred or overwritten by the wordmark.
+    ``03-welcome-120x40.txt`` is the reference: a version line and a model line,
+    both indented past the logo column, and nothing above them. Asserted on the
+    widget's rendered content, because the failure worth catching is layout (a
+    header that is defined but not drawn), not the string constants.
     """
-    from rich.cells import cell_len
-
-    from agt.tui.theme import glyphs
-
     app, pilot = tui
     await app.navigator.navigate("home")
     for _ in range(8):
@@ -437,35 +435,40 @@ async def test_home_page_draws_the_mascot_above_the_wordmark(tui):
     identity = app.screen.query_one("#home-identity")
     content = getattr(identity, "_Static__content", "")
     text = content.plain if hasattr(content, "plain") else str(content)
-    rows = text.split("\n")
+    rows = [row for row in text.split("\n") if row.strip()]
 
-    mascot = glyphs().mascot
-    stripped = [row.strip() for row in rows]
-    for row in mascot:
-        assert row.strip() in stripped, f"missing mascot row {row.strip()!r}"
-
-    # The mascot sits above the wordmark: every mascot row precedes every
-    # wordmark row, or the banner reads bottom-up.
-    mascot_at = [stripped.index(row.strip()) for row in mascot]
-    wordmark_at = [stripped.index(row.strip()) for row in glyphs().wordmark
-                   if row.strip() in stripped]
-    assert max(mascot_at) < min(wordmark_at)
-
-    # Every mascot row keeps its authored width, so the art is not cropped.
-    for row in mascot:
-        assert cell_len(row.strip()) <= cell_len(row)
+    assert rows, "the welcome header drew nothing"
+    assert rows[0].strip().startswith("agt v"), rows[0]
+    # Claude Code's own captures have no art above the version line, and the
+    # landing screen is not an exception: the version row comes first.
+    assert rows[0].lstrip().startswith("agt"), rows[0]
+    # Every line is indented, as the reference indents its header.
+    assert all(row != row.lstrip() for row in rows), rows
 
 
-async def test_home_page_mascot_centres_and_degrades_to_ascii(tui):
-    """The banner is centred, and the ascii glyph set has no half-blocks."""
+async def test_home_page_header_omits_facts_the_daemon_does_not_report(tui):
+    """A line whose fact is unknown is dropped, never filled with a placeholder."""
     from agt.tui.theme import ASCII_GLYPHS, UNICODE_GLYPHS
 
-    assert ASCII_GLYPHS.mascot, "the ascii glyph set needs a mascot too"
-    for row in ASCII_GLYPHS.mascot:
-        assert not set(row) & set("█▀▄▌▐"), f"ascii mascot row has blocks: {row!r}"
+    app, pilot = tui
+    await app.navigator.navigate("home")
+    await pilot.pause()
+    store = app.screen.store
+    store.runtime_status = {"model": "gpt-6-luna", "effort": "", "provider": ""}
+    app.screen._render_identity()
+    for _ in range(4):
+        await pilot.pause()
 
-    widths = {len(row) for row in UNICODE_GLYPHS.mascot}
-    assert len(widths) == 1, f"mascot rows must agree on width, got {widths}"
+    content = getattr(app.screen.query_one("#home-identity"), "_Static__content", "")
+    text = content.plain if hasattr(content, "plain") else str(content)
+    rows = [row for row in text.split("\n") if row.strip()]
+    assert rows[1].strip() == "gpt-6-luna", rows
+    # No dangling separator and no invented effort.
+    assert " \u00b7 " not in rows[1], rows[1]
+    assert "effort" not in rows[1], rows[1]
+    # The glyph sets no longer carry landing art at all.
+    assert not hasattr(UNICODE_GLYPHS, "mascot")
+    assert not hasattr(ASCII_GLYPHS, "mascot")
 
 
 async def test_question_mark_opens_help(tui):

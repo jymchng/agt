@@ -1,4 +1,6 @@
-"""The ``ctrl+p`` command palette: OpenCode's list dialog, over our commands.
+"""The command palette: Claude Code's `/` menu, drawn as a list dialog.
+
+Reached with `/` at the start of the prompt (Claude Code has no Ctrl+P palette).
 
 The palette is the index of everything the frame can do, so it is the same
 widget as every other OpenCode list (:class:`agt.tui.components.picker.Picker`)

@@ -94,7 +94,7 @@ class CommandActions:
         """Run *command*; unknown names are answered, never forwarded."""
         handler = self._handler(command.name)
         if handler is None:
-            self._say(f"unknown command /{command.name} — ctrl+p lists what exists", "warning")
+            self._say(f"unknown command /{command.name} — type / to see the commands", "warning")
             return
         try:
             await handler(command.argument)

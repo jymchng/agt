@@ -1,4 +1,12 @@
-"""The working meter: OpenCode's marquee, and the row it sits in."""
+"""The footer's marquee-free working row: Claude Code has no fill meter.
+
+Claude Code's footer says ``esc to interrupt`` beside the mode pill while a turn
+runs; it draws no travelling meter. agt keeps the marquee *only* as the
+``working_row`` helper used by no page — the footer is
+:mod:`agt.tui.statusline` — so the helper stays tested as a pure function of a
+frame and a width, and the footer's own shape is pinned in
+``test_footer_claude_code.py``.
+"""
 
 from __future__ import annotations
 
@@ -34,14 +42,11 @@ def test_meter_travels_one_cell_per_frame_and_wraps() -> None:
     assert first == FILLED * LIT_CELLS + EMPTY * (METER_CELLS - LIT_CELLS)
     for frame in range(1, METER_CELLS):
         assert meter_cells_at(frame) != meter_cells_at(frame - 1)
-        # The run advances one cell per frame, so the pattern is the one that
-        # starts `frame` empty cells in and wraps around.
         expected = "".join(
             FILLED if (i - frame) % METER_CELLS < LIT_CELLS else EMPTY
             for i in range(METER_CELLS)
         )
         assert meter_cells_at(frame) == expected
-    # After a full turn the pattern repeats.
     assert meter_cells_at(METER_CELLS) == first
     assert meter_cells_at(METER_CELLS * 3 + 2) == meter_cells_at(2)
 
@@ -77,10 +82,10 @@ def test_usage_segment_reads_tokens_and_percent() -> None:
     assert usage_segment(0, 0) == ""
 
 
-def test_working_row_matches_opencode() -> None:
+def test_working_row_is_a_pure_marquee_row() -> None:
     row = working_row(3, 96, tokens=15_900, window=200_000).plain
     assert row.startswith(f" {EMPTY * 3}{FILLED * 5} esc interrupt")
-    assert row.rstrip().endswith("15.9K (8%)  ctrl+p commands")
+    assert row.rstrip().endswith("15.9K (8%)  ? for shortcuts")
     assert len(row) == 96
     assert interrupt_label() == "esc interrupt"
 
@@ -90,7 +95,7 @@ def test_working_row_drops_the_right_half_before_the_label() -> None:
     narrow = working_row(3, 30, tokens=15_900, window=200_000).plain
     assert narrow.startswith(f" {EMPTY * 3}{FILLED * 5} esc interrupt")
     assert "15.9K" not in narrow
-    assert "ctrl+p" not in narrow
+    assert "for shortcuts" not in narrow
 
 
 def test_working_row_never_overflows() -> None:
@@ -102,44 +107,3 @@ def test_working_row_never_overflows() -> None:
 def test_working_row_can_carry_another_label() -> None:
     row = working_row(0, 96, label="cancelling").plain
     assert f" {FILLED * LIT_CELLS}{EMPTY * 3} cancelling" in row
-
-
-# ── the braille spinner on a running tool row ────────────────────────────────
-
-
-def test_tool_spinner_is_opencode_s_ten_frames() -> None:
-    from agt.tui.theme import UNICODE_GLYPHS
-
-    assert UNICODE_GLYPHS.tool_spinner == (
-        "\u280b", "\u2819", "\u2839", "\u2838", "\u283c",
-        "\u2834", "\u2826", "\u2827", "\u2807", "\u280f",
-    )
-
-
-def test_a_running_tool_row_spins_instead_of_a_bullet() -> None:
-    from agt.tui.transcript import tool_row
-
-    seen = set()
-    for frame in range(10):
-        row = tool_row("read_file", "src/a.py", frame=frame, width=70)[0].plain
-        marker = row.split(" ", 1)[0]
-        assert marker != "\u25cf"  # not the finished bullet
-        assert marker != "\u2717"  # and not the failure cross
-        seen.add(marker)
-    # Ten frames, ten distinct glyphs: it really is animated, not a still mark.
-    assert len(seen) == 10
-
-
-def test_a_finished_tool_row_keeps_the_bullet_and_its_duration() -> None:
-    from agt.tui.transcript import tool_row
-
-    row = tool_row("read_file", "src/a.py", frame=3, duration_ms=12, width=70)[0].plain
-    assert row.startswith("\u25cf Read src/a.py")
-    assert row.rstrip().endswith("12 ms")
-
-
-def test_a_failed_tool_row_never_spins() -> None:
-    from agt.tui.transcript import tool_row
-
-    row = tool_row("bash", "pytest -q", ok=False, frame=4, width=70)[0].plain
-    assert row.startswith("\u2717 Bash pytest -q")

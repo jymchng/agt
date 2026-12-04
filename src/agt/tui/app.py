@@ -89,6 +89,9 @@ GLOBAL_BINDINGS = [
     ("f10", "toggle_theme", "Theme"),
 ]
 
+#: Agent statuses that count as a live sub-agent for the footer's ``← N agents``.
+_LIVE_AGENT_STATUSES = frozenset({"created", "starting", "idle", "running", "waiting", "blocked"})
+
 #: How long a notice stays under the status row.
 NOTICE_SECONDS = 6.0
 #: How long a first Ctrl+C stays armed before it is forgotten.
@@ -180,6 +183,12 @@ class AgtApp(App):
         #: session pages as they attach so the Claude Code keys (Ctrl+T, Shift+
         #: Tab, Esc) always act on what the user is looking at.
         self.current_session_id: str | None = None
+        #: The permission mode the footer's pill names (``default``,
+        #: ``acceptEdits``, …), empty until a page reports the session's mode so
+        #: a page with no session shows no pill rather than a wrong one. Not
+        #: ``current_mode``: Textual's ``App`` already uses that name for the
+        #: screen-mode stack.
+        self.permission_mode: str = ""
 
     # ── chrome ───────────────────────────────────────────────────────────────
 
@@ -286,6 +295,7 @@ class AgtApp(App):
         status = self.state.runtime_status or {}
         connected = self.state.connected
         agents = status.get("agents") or {}
+        background = status.get("background") or {}
         state = StatusState(
             state="idle" if connected else ("connecting" if not self.state.connected else "idle"),
             model=str(status.get("model") or ""),
@@ -294,6 +304,14 @@ class AgtApp(App):
             cwd=self.working_directory,
             version=self.version,
             frame=self.state.frame,
+            # The footer's pill and counts come from what the daemon reports and
+            # from the session the page published; nothing is guessed.
+            mode=self.permission_mode,
+            agents=self.live_agent_count(),
+            shells=int(background.get("shells") or 0),
+            monitors=int(background.get("monitors") or 0),
+            transcript=self.detailed_transcript,
+            flash=self.state.notice.message if (self.state.notice and self.state.notice.severity == "info") else "",
         )
         self._driving = bool(agents.get("active"))
         if not connected:
@@ -326,6 +344,42 @@ class AgtApp(App):
     def redraw_status(self) -> None:
         """Public: repaint every visible status dock."""
         self._redraw_status()
+
+    def _track_mode(self, envelope: dict) -> None:
+        """Keep the footer's pill in step when the mode changes elsewhere.
+
+        Shift+Tab is not the only way in: ``/plan``, the plan-approval dialog
+        and a ``then_mode`` grant all change it, and each emits
+        ``session.mode_changed``. Following the event means the pill is never a
+        stale copy of what the user last pressed.
+        """
+        if envelope.get("event_type") != "session.mode_changed":
+            return
+        payload = envelope.get("payload") or {}
+        if envelope.get("session_id") != self.current_session_id:
+            return
+        self.permission_mode = str(payload.get("mode") or "")
+        self.state.mode = self.permission_mode
+
+    def live_agent_count(self) -> int:
+        """How many agents other than the root are working for this session.
+
+        Claude Code's footer says ``← N agents``: the count of live sub-agents,
+        not every agent row. It reads the store the pages keep fed, so nothing
+        is polled twice.
+        """
+        session_id = self.current_session_id
+        if not session_id:
+            return 0
+        live = 0
+        for agent in self.state.agents.values():
+            if agent.get("session_id") != session_id:
+                continue
+            if agent.get("parent_id") is None:
+                continue
+            if str(agent.get("status") or "").casefold() in _LIVE_AGENT_STATUSES:
+                live += 1
+        return live
 
     def _redraw_status(self) -> None:
         """Repaint the status dock of the visible screen (every page carries one)."""
@@ -411,6 +465,7 @@ class AgtApp(App):
 
         try:
             notify_runtime_event(self, envelope, self.state.notifications_enabled)
+            self._track_mode(envelope)
             screen = self.screen
             if hasattr(screen, "on_runtime_event"):
                 await screen.on_runtime_event(envelope)
@@ -518,7 +573,8 @@ class AgtApp(App):
             except Exception as exc:  # the daemon explains refusals
                 self._notify("error", f"mode: {exc}")
                 return
-            self._notify("info", f"mode: {result['mode']}")
+            self.permission_mode = str(result["mode"])
+            self._redraw_status()
 
         self.run_worker(run(), exclusive=False)
 

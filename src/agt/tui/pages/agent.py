@@ -26,7 +26,7 @@ Layout, top to bottom::
       ┃
       ┃  Safe · opus-4.8
       ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-      /tmp/craft-rewrite             17.0K (8%)  ctrl+p commands
+      /tmp/craft-rewrite             17.0K (8%)  ? for shortcuts
                                                                   0.1.0
 
 The composer is the same OpenCode frame the session page draws (see

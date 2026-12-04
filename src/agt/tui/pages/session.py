@@ -20,7 +20,7 @@ Layout, top to bottom::
       ┃
       ┃  Safe · gpt-6-luna · high
       ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-      /tmp/craft-rewrite                      17.0K (8%)  ctrl+p commands
+      /tmp/craft-rewrite                      17.0K (8%)  ? for shortcuts
 
 The top row is the session's title with the new-session mark, the transcript is
 rendered by :mod:`agt.tui.transcript`, and the composer is the only control
@@ -156,11 +156,27 @@ class SessionPage(PageBase):
 
         self._title = str(session["name"])
         self._status = str(session["status"])
+        # The footer's pill names the mode this session will send with; the
+        # daemon owns it, so it is read rather than remembered.
+        await self._publish_mode()
         self.page_note = ""
         self._redraw_title()
         await self._update_transcript()
         self._update_composer(session, agents)
         self.refresh_status()
+
+    async def _publish_mode(self) -> None:
+        """Read the session's permission mode and hand it to the footer."""
+        if not self.session_id:
+            return
+        try:
+            result = await self.client.request(
+                "session.mode", {"session_id": self.session_id}
+            )
+        except Exception:
+            self.publish_mode("")
+            return
+        self.publish_mode(str(result.get("mode") or ""))
 
     def _redraw_title(self) -> None:
         try:
