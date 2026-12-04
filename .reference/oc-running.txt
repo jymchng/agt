@@ -1,30 +1,34 @@
-   One-line repo explanation       Counting slowly to three      +
-     Two parts make it work:
+ ⠹ New session                   +
 
-     - Base case — a condition that stops the recursion (otherwise it runs forever and overflows
-       the stack).
-     - Recursive case — the function calls itself with a smaller input, moving toward the base
-       case.
+  ┃
+  ┃  Run `sleep 8` in bash, then tell me it is done.
+  ┃
 
-     Example — factorial:
 
-     def factorial(n):
-         if n <= 1:          # base case
-             return 1
-         return n * factorial(n - 1)   # recursive case
 
-     factorial(4) expands to 4 * 3 * 2 * 1 = 24.
 
-     It's a natural fit for nested structures — trees, directory listings, parsing — where the
-     data itself is defined recursively. The trade-off: elegant and concise, but each call adds
-     stack overhead, so deep recursion can be slower or hit limits.
 
-     Build · DeepSeek V4.1 Flash Free · 3.4s · 94.3 tok/s
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
   ┃
   ┃
   ┃
   ┃  Build · DeepSeek V4.1 Flash Free Default / OpenCode · high
-  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-  /tmp                                                                 12.8K (6%)  ctrl+p commands
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+   ■⬝⬝⬝⬝⬝⬝⬝ esc interrupt                                                  shift+tab agents  ctrl+p commands
 

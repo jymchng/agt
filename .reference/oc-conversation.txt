@@ -1,0 +1,34 @@
+   Bash sleep 8 command          +
+
+  ┃
+  ┃  Run `sleep 8` in bash, then tell me it is done.
+  ┃
+
+     + 1 command
+
+     Done — sleep 8 finished successfully.
+
+     Build · DeepSeek V4.1 Flash Free · 13.5s · 162.7 tok/s
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ┃
+  ┃
+  ┃
+  ┃  Build · DeepSeek V4.1 Flash Free Default / OpenCode · high
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  /tmp/agt-ref-0de7/conversation:master                                          12.7K (6%)  ctrl+p commands
+

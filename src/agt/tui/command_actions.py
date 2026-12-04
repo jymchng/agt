@@ -777,20 +777,29 @@ class CommandActions:
             message += f"; restart needed for {', '.join(result['restart_required'])}"
         self._say(message, "success")
 
-    async def _do_restart(self, _argument: str) -> None:
-        """``/restart`` — stop the daemon, and say that it will not come back.
+    async def _do_restart(self, argument: str) -> None:
+        """``/restart [confirm]`` — stop the daemon, on an explicit confirmation.
 
-        agt runs the daemon as a plain process with no supervisor, so a restart
-        is a stop: nothing respawns it. Shutting it down is still the useful half
-        (the next ``agt attach`` reads the current config), but claiming a
-        restart would leave the user waiting on a process that is gone.
+        agt runs the daemon as a plain process with no supervisor, so this is a
+        stop, not a restart: nothing respawns it, and every agent running in it
+        goes down with it. That is why the bare command refuses and only
+        ``/restart confirm`` acts — the same rule as ``/compact``, because a
+        command whose name promises something gentler must never be the single
+        keystroke that ends the user's work.
         """
+        if argument.strip().lower() not in {"confirm", "yes"}:
+            self._say(
+                "/restart stops the runtime and nothing restarts it; "
+                "run /restart confirm to stop it anyway",
+                "warning",
+            )
+            return
         try:
             await self.client.request("runtime.shutdown", {})
         except Exception as exc:
             self._say(f"restart failed: {exc}", "error")
             return
-        self._say("runtime stopping; run `agt attach` to start it again", "warning")
+        self._say("runtime stopped; start it again with `agt daemon`", "warning")
 
     # ── helpers ──────────────────────────────────────────────────────────────
 

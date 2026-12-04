@@ -34,3 +34,6 @@ daemon.out
 
 # Agent worktrees (local only)
 .sxh-worktrees/
+
+# Local research checkout (nested repos)
+claude-code-parity-research/

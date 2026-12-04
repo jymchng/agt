@@ -28,14 +28,14 @@ Legend for **Backing**
 | A3 | Metadata line under prompt: `<mode> · <model> · <effort>` | `oc-conv2.txt` | done | chrome |
 | A4 | Footer: left cwd, right hints (`shift+tab agents  ctrl+p commands`) | all captures | done | chrome |
 | A5 | Version number bottom-right | all captures | done | chrome |
-| A6 | Empty state: centered ASCII wordmark + hint | `oc-models.txt` | done | chrome |
+| A6 | Empty state: centered ASCII wordmark + hint | `oc-home.txt` | done | chrome |
 | A7 | User messages echoed inside the same `┃` bars | `oc-conv2.txt` | done | chrome |
 | A8 | Assistant metadata footer (`Build · model · 22.8s · 123.8 tok/s`) | `oc-conv2.txt` | done | chrome |
 | A9 | Collapsed tool-run summary (`+ 6 commands, 7 thoughts`) | `oc-conv2.txt` | done | chrome |
-| A10 | Running state: spinner, `esc interrupt`, token meter `16.7K (8%)` | `oc-conv.txt` | done | chrome |
+| A10 | Running state: spinner, `esc interrupt`, 8-cell meter | `oc-running.txt` | done | chrome |
 | A11 | Session title bar at top (` Title    +`) | `oc-conv2.txt` | done | chrome |
 | A12 | Slash menu floats above composer in a `┃…┃` box | `oc-slash.txt` | done | chrome |
-| A13 | Command palette: title + right-aligned `esc`, grouped sections | `oc-slash.txt` | done | chrome |
+| A13 | Command palette: title + right-aligned `esc`, grouped sections | `oc-command-palette.txt` | done | chrome |
 
 ## B. Slash commands (all 52)
 
@@ -123,11 +123,11 @@ rebuilt from, so neither truncates it wholesale.
 
 | # | Feature | OpenCode evidence | Status | Owner |
 |---|---------|-------------------|--------|-------|
-| C1 | `ctrl+p` command palette (grouped, searchable) | `oc-slash.txt` | done | chrome |
+| C1 | `ctrl+p` command palette (grouped, searchable) | `oc-command-palette.txt` | done | chrome |
 | C2 | `shift+tab` agent/mode switch | `oc-agents.txt` | todo | — |
 | C3 | `ctrl+x m` switch model | palette listing | todo | — |
 | C4 | `ctrl+x s` status overlay | `oc-status.txt` | todo | — |
-| C5 | `esc` interrupt a running turn | `oc-conv.txt` | done | — |
+| C5 | `esc` interrupt a running turn | `oc-running.txt` | done | — |
 | C6 | `tab` complete in slash menu | observed | done | — |
 | C7 | `?` help page | (agt extension) | done | — |
 

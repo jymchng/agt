@@ -23,8 +23,9 @@ would leave the previous screen's text bleeding through the next shot.
 | `opencode-conversation.png` | Settled transcript: user bars, tool summary, metadata line | `Transcript` |
 
 Each PNG has a `.txt` sidecar containing the same screen as plain text (the raw
-`tmux capture-pane` output). The PNGs are 1124×684: 110×34 cells at 10×20 px plus
-a 12 px matte.
+`tmux capture-pane` output); the same captures are mirrored into
+[`../.reference/`](../.reference/) as `oc-*.txt`. The PNGs are 1124×684: 110×34
+cells at 10×20 px plus a 12 px matte.
 
 ## Regenerate
 

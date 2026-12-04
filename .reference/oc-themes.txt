@@ -1,34 +1,34 @@
-   One-line repo explanation     +
 
-  ┃
-  ┃  explain what this repo does in one line
-  ┃
 
-     + 6 commands, 7 thoughts
 
-     /tmp/craft-rewrite (the craft workspace) is a multi-client, session-oriented AI coding-agent platform —
-     a persistent daemon-                                                            PI clients, with
-     resumable sessions a    Search themes                                    esc
 
-     (Note: /tmp isn't a     mercury                                                 e2, an identical copy,
-     and craft-oc-sandbox    monokai
+
+
+
+
+
+
+                             Search themes                                    esc
+
+                             mercury
+                             monokai
                              nightowl
-     Build · DeepSeek V4.    nord
+                             nord
                              one-dark
-                         ┃ ▪ opencode
-                             opencode-classic
-                             orng
-                             osaka-jade
-                             palenight
-                             rosepine
+                  ┃      ┃ ▪ opencode
+                  ┃  Ask     opencode-classic
+                  ┃          orng
+                  ┃  Buil    osaka-jade
+                  ╹▀▀▀▀▀▀    palenight                                               ▀▀▀▀▀▀▀▀
+                  /tmp/ag    rosepine                                                commands
 
 
 
 
-  ┃
-  ┃
-  ┃
-  ┃  Build · DeepSeek V4.1 Flash Free Default / OpenCode · high
-  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-  /tmp                                                                           17.0K (8%)  ctrl+p commands
+
+
+
+
+
+                                                                                                       2.4.3
 
