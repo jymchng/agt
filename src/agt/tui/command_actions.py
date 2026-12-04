@@ -183,7 +183,8 @@ class CommandActions:
             return True
         try:
             await self.client.request(
-                "turn.submit", {"session_id": session_id, "content": prompt}
+                "turn.submit",
+                {"session_id": session_id, "prompt": prompt, "source": "user"},
             )
         except Exception as exc:
             self._say(f"/{name} failed: {exc}", "error")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from agt.ipc.client import RuntimeClient
+from agt.providers.fake import ScriptStep, scripted_provider
 from tests.fixtures.conftest import wait_for
 
 
@@ -59,7 +60,17 @@ async def _refresh_screen(app, pilot) -> None:
 
 
 async def test_session_page_composer_submit_sends_message(tui_app, runtime):
+    """A typed prompt must reach the agent *and* come back as a visible reply.
+
+    This used to assert on ``session.messages`` — the ``conversations`` table —
+    which the inbox route wrote and the turn engine does not. So the test passed
+    while a user typing ``hi`` saw nothing at all: the answer was never on the
+    page. It now asserts what the user sees, through the route the page reads.
+    """
     app, pilot = tui_app
+    runtime.turn_engine.provider_factory = lambda _config: scripted_provider(
+        [[ScriptStep("text", text="hello from the agent")]]
+    )
     client = RuntimeClient(str(runtime.config.runtime.socket_path))
     await client.connect(client_kind="cli")
     created = await client.request("session.create", {"name": "composer-session"})
@@ -80,10 +91,13 @@ async def test_session_page_composer_submit_sends_message(tui_app, runtime):
     area.text = "@main hello from the tui"
     composer.submit()
     await pilot.pause()
-    # The message flows through the runtime broker to the agent inbox.
+    # The turn runs for real against the scripted model; the reply must then be
+    # reachable the way the page reads it, and land in the page's transcript.
     await wait_for(
-        lambda: _message_recorded(runtime, session_id, "hello from the tui"), timeout=15
+        lambda: _answer_recorded(runtime, session_id, "hello from the agent", root),
+        timeout=25,
     )
+    await wait_for(lambda: _reply_on_screen(app, "hello from the agent"), timeout=15)
 
 
 async def _agent_ready_for(client: RuntimeClient, agent_id: str, statuses) -> bool:
@@ -91,12 +105,22 @@ async def _agent_ready_for(client: RuntimeClient, agent_id: str, statuses) -> bo
     return detail["agent"]["status"] in statuses
 
 
-async def _message_recorded(runtime, session_id: str, needle: str) -> bool:
+async def _answer_recorded(runtime, session_id: str, needle: str, agent_id: str = "") -> bool:
+    """``items.list`` holds the answer — the store the transcript is built from."""
+    _ = agent_id
     client = RuntimeClient(str(runtime.config.runtime.socket_path))
     await client.connect(client_kind="cli")
-    messages = await client.request("session.messages", {"session_id": session_id})
-    await client.close()
-    return any(needle in m["content"] for m in messages["messages"])
+    try:
+        items = await client.request("items.list", {"session_id": session_id})
+    finally:
+        await client.close()
+    return any(needle in str(item.get("content") or "") for item in items["items"])
+
+
+def _reply_on_screen(app, needle: str) -> bool:
+    """The page's transcript renders the answer as text, not just as data."""
+    rows = app.screen._transcript.render(100)
+    return any(needle in row.plain for row in rows)
 
 
 async def test_command_palette_opens_and_closes(tui_app):

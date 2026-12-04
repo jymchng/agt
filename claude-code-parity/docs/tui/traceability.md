@@ -242,7 +242,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | REND-10 | No live tail: a running command does not stream its output into the row, there is no `… +N lines (<elapsed> ·… | gap |
 | REND-11 | `agt.tui.transcript` has no `∴` reasoning rows: `summary_row` counts `thoughts` but the text of a reasoning… | gap |
 | REND-12 | No `Thought for Ns` line and no `reasoning` activity label with an elapsed ticker; the summary row's… | gap |
-| REND-13 | `agt.tui.transcript.turn_summary` builds Claude Code's closing line: `✻ <verb> for <elapsed> · done <clock>`,… — Background counts are inputs to `turn_summary`; the session page does not yet pass live… | partial |
+| REND-13 | `agt.tui.transcript.turn_summary` builds Claude Code's closing line: `✻ <verb> for <elapsed> · done <clock>`,… — Shell and monitor counts are still inputs `turn_summary` accepts but the session page… | partial |
 | REND-14 | The running-turn footer is `agt.tui.statusline.StatusLine`: while a turn runs the mode pill is followed by… — The footer is not Claude Code's activity line: it carries no literal label (`waiting for… | partial |
 | REND-15 | `AgtApp.detailed_transcript` (Ctrl+O) is passed to the pages, which ask for more rows from… — There is no dedicated detailed view: no right-aligned `HH:MM:SS <model>` stamp from… | partial |
 | REND-16 | None of these tool lines exist: no `● Skill(<name>)`/`⎿ Loaded skill` (skills unimplemented), no `● Calling… | gap |
@@ -296,7 +296,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | ID | Feature | Status |
 |---|---|---|
-| SESS-01 | Sessions are daemon rows (`agt.sessions.manager.SessionManager`) with their turns, items, permission… — Replay is a rebuild, not a replay: the page re-reads the current message rows rather than… | partial |
+| SESS-01 | Sessions are daemon rows (`agt.sessions.manager.SessionManager`) with their turns, items, permission… — Replay is a rebuild, not a replay: the page re-reads the current item log rather than… | partial |
 | SESS-02 | Several clients can attach to one session: `agt.ipc.server` accepts many connections, each subscribes to… — There are no roles: any connection may call any route (no editor/observer/approver split,… | partial |
 | SESS-03 | The session list exists: `session.list` returns every session with id, name, status, agent count and… — It is not the `Resume session` picker: no `⌕ Search…` field with focus, no `15 seconds… | partial |
 | SESS-04 | No new-session form. `/new` (`CommandActions._do_new`) only navigates to the landing page… | gap |
@@ -424,7 +424,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | MSG-14 | No received-message line. The session page renders `session.messages` rows as plain user or agent prose… | gap |
 | MSG-15 | No sent-message rows: `agent.message` is issued by the agent page's composer, not as a tool call, so there is… | gap |
 | MSG-16 | Nothing shows waiting messages. A queued broker message is only visible through `broker.inspect`, which the… | gap |
-| MSG-17 | Typing in the session page's composer submits a turn (`SessionPage` → `turn.submit`, `source="user"`); typing… — The relay case is recorded as user text rather than a `client_relay` relation, so nothing… | partial |
+| MSG-17 | Every composer path that a person types into submits a *turn*, not an inbox message: `SessionPage._deliver`,… — The relay case is still recorded as user text rather than a `client_relay` relation, so… | partial |
 | MSG-18 | No hub and no peek: `agt.tui.pages.sessions.SessionsPage` is a flat table and the agents page groups by… | gap |
 | MSG-19 | `SendMessage` accepts `notify_when_idle` and `Messenger.waiting_messages` reports a peer's queued depth. — No notice is ever delivered when the target goes idle: there is no watcher, no stored… | partial |
 | MSG-20 | The broker enforces its own limits on every inbox (`agt.config.models.BrokerSection`): `max_message_size`… — These are transport guards, not messaging guards: there is no per-pair burst limit, no… | partial |

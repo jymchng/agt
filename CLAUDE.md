@@ -28,6 +28,14 @@ Short version:
   Never run Claude Code. Expected text comes from
   `claude-code-parity/docs/cc-parity/captures/`. Kill stale daemons before a
   tmux run.
+- **The first-exchange gate**: with a clean daemon, type `hi` + Enter in `uv
+  run agt` and read the screen back. It must show the echoed prompt, the
+  answer, and `✻ <Verb> for 2s · done 4:18 PM · 13 tokens`. One screen, three
+  failures caught: a prompt queued to the inbox instead of submitted as a
+  turn, a transcript read from `session.messages` instead of `items`, and a
+  closing line missing its duration because the `turn_summary` item had not
+  landed. Cheap form: `tests/tui/test_submit_gate.py`,
+  `tests/tui/test_tui.py::test_session_page_composer_submit_sends_message`.
 - **Tests**: every row lands with tests, and the row's `tests` field names
   them.
 - **Git**: commit straight to `main`, one small commit per passing slice.
