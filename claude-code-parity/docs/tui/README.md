@@ -1,0 +1,187 @@
+# agt
+
+`agt` is the terminal client for `agt-daemon`. It follows Claude Code's screen
+grammar (`❯` prompt between rules, `●` bullets, `⎿` gutters, the spinner row,
+the `╌` permission pane) over the public protocol. The daemon owns all
+session state; the TUI mirrors it.
+
+Decisions, ownership and sequencing are in [plan.md](plan.md). The design
+spec is [research/tui-design.md](research/tui-design.md), and requirement
+coverage is in [traceability.md](traceability.md).
+
+## Install and run
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/jymchng/agt/main/install.sh | sh
+```
+
+installs `agt` and `agt-daemon` into `~/.local/bin` (the root
+[README](../../README.md#install) covers options, upgrading and
+uninstalling). From a checkout, `make build` writes `bin/agt` and
+`bin/agt-daemon`.
+
+```sh
+agt                   # new session in this directory (starts agt-daemon if needed)
+agt "fix the tests"   # ...and submit a first prompt
+agt -c                # continue the newest session for this directory
+agt -r [id|name]      # resume a session (numbered picker without an argument)
+agt -p "prompt"       # headless: print the reply, exit 11 on a pending approval
+agt --linear          # plain append-only output for screen readers and pipes
+agt --help            # the subcommands and these flags
+```
+
+The same binary is the command-line client: when the first argument is
+`daemon`, `session`, `turn`, `events`, `worker`, `permission`, `config`
+or `version`, that subcommand runs instead of the UI. A prompt equal to
+one of those names goes after `--` (`agt -- session`) or after a flag.
+Until 0.1 the UI was a separate `agt-tui` binary and the daemon was
+`agt-daemon`; they are now `agt` and `agt-daemon`.
+
+### First run and the model provider
+
+`agt` finds `agt-daemon` next to its own executable, then on `PATH`, and
+starts it detached with the resolved configuration file (`--config`, else
+`$AGT_CONFIG`, else `~/.config/agt/config.json`) and socket. The daemon's
+log is `<data_dir>/agt-daemon.log`.
+
+The daemon chooses the provider (docs/configuration.md): the configured
+one, else `ANTHROPIC_API_KEY`, else `OPENAI_API_KEY` from its
+environment. When there is none, `model.list` reports the default
+provider with type `unconfigured` and the UI shows this under the welcome
+header instead of running prompts on a fake model:
+
+```
+No model provider is configured, so agt cannot answer prompts yet.
+
+Set an API key, then restart the daemon:
+  export ANTHROPIC_API_KEY=...    (or OPENAI_API_KEY=...)
+  agt daemon stop && agt
+
+Or describe a provider in ~/.config/agt/config.json, for example an
+OpenAI-compatible endpoint:
+  {"providers": {"default": "main", "registry": {"main": {
+    "type": "openai", "model": "your-model",
+    "base_url": "http://localhost:4000/v1",
+    "api_key_env": "OPENAI_API_KEY"}}}}
+```
+
+A prompt sent in that state is refused by the daemon and put back into
+the composer; `agt -p` prints the notice and exits 1. The daemon reads
+its environment when it starts, which is why a running daemon has to be
+stopped (`agt daemon stop`; sessions are kept) to pick up a new key.
+
+Exit codes: 0 ok, 1 error (including agt-daemon unreachable), 2 bad flags,
+5 session not found, 10 turn failed, 11 approval pending (headless),
+129 SIGHUP, 130 interrupted.
+
+The socket comes from the first of these that is set:
+1. `--socket`;
+2. `tui.json`;
+3. the daemon config (`AGT_SOCKET_PATH`, `socket.path`).
+
+If none is set, it is `agt.sock` in the runtime directory (for example `$XDG_RUNTIME_DIR/agt/<id>/`; see [configuration](../configuration.md#runtime-directory)). Client settings live in
+`$XDG_CONFIG_HOME/agt/tui.json` (`theme`, `motion`, `clock`,
+`spinnerVerbs`, `screenReader`, `autostart`, `mouse`, `title`, `socket`, `verbose`,
+`footerStatus`, `statusLine`). `/config`, `/theme` and `/statusline` edit it in place
+(atomic writes, unknown keys kept); `/doctor` reports invalid keys. Custom themes are
+`$XDG_CONFIG_HOME/agt/themes/<name>.json`. `statusLine {type: "command", command, padding,
+refreshInterval}` runs a shell command with the session as JSON on stdin; its first output
+line replaces the right side of the footer. Key overrides go in
+`$XDG_CONFIG_HOME/agt/keybindings.json`.
+
+## Packages
+
+All of them are under `internal/tui/`.
+
+| Package | Role | May import |
+|---|---|---|
+| `term` | capability probe, glyph sets, sanitising untrusted text, cell widths, wrapping | leaf |
+| `theme` | colour tokens and built-in themes, `tui.json` overrides | leaf |
+| `layout` | row allocation, rules, fitting | leaf |
+| `anim` | clock, ticker, spinner, verbs, duration and token formats | leaf |
+| `keymap` | contexts, actions, chords, defaults, `keybindings.json` | leaf |
+| `state` | pure, sequence-idempotent reducer: daemon events to a session mirror | `internal/events` |
+| `daemonlink` | `Link` over `pkg/client`: attach snapshot, stream, backfill, reconnect, capability gates, autostart, `FakeLink` | `state` |
+| `transcript` | item and tool renderers, markdown, diffs, viewport | `state`, leaves |
+| `composer` | multiline editor, history, paste collapse, slash menu | leaves |
+| `dialogs` | the `Dialog` contract and stack, permission pane, help, shortcuts | `state`, leaves |
+| `statusline` | footer segments, warning row, toasts | `state`, leaves |
+| `commands` | slash-command registry | `dialogs`, `state` |
+| `linear` | append-only labelled output | `state`, leaves |
+| `app` | the bubbletea model that wires everything together | everything |
+
+Only `app` and `cmd/agt` import `daemonlink`. Feature packages never
+import each other.
+
+## Extension seams
+
+Each feature registers itself from `init()` in its own file, so features can
+be added in parallel without editing a shared file.
+
+- **Slash command:** `commands.Register(&commands.Command{Name, Aliases, ArgHint, Description, Gate, Run})`
+  in `internal/tui/app/cmd_<name>.go`. `Run(h commands.Host, args)` gets the
+  session, gates, toasts, `Push(dialog)` and `Submit`. Replace the matching
+  placeholder in `cmd_planned.go`.
+- **Dialog:** implement `dialogs.Dialog`: `Placement` (Pane, Panel, Below or
+  Screen), `Contexts()` for key resolution, `HandleAction`, `HandleKey`,
+  `Sync` (return `dialogs.Close(id, toast)` when daemon state ends the
+  dialog) and `View`. Open it with `host.Push(d)`.
+- **Key action:** `keymap.RegisterAction`, `RegisterBinding` (and
+  `RegisterContext` for a new context), then
+  `app.RegisterActionHandler(action, func(m *app.Model, key string) tea.Cmd)`.
+- **Event reducer:** `state.Register(eventType, func(*Session, Event) Change)`.
+  Keep extension data in `Session.SetExt`. Use `state.RegisterLoadHook` to
+  seed it from a snapshot. Unknown event types are ignored.
+- **App message:** `app.RegisterMsgHandler(match)` for messages that a
+  feature's own commands return.
+- **Status segment:** `statusline.RegisterSegment(Segment{Name, Priority, Right, Render})`
+  and `RegisterWarning`. Lower priorities are dropped first when the row is
+  narrow. `statusline.RegisterRightOverride` replaces the whole right side
+  (the status line command).
+- **Session change:** `app.RegisterChangeHook(func(m *Model, ch state.Change) tea.Cmd)`
+  runs after daemon events changed the mirror.
+- **Settings tab:** `app.RegisterConfigTab(name, order, build)` adds a tab to
+  `/config` (the Config tab has order 20); `Model.OpenConfig(tab)` opens one.
+- **Transcript:** `transcript.RegisterItemRenderer(itemType, fn)` and
+  `transcript.RegisterTool(name, ToolRenderer{Title, Arg, Body})`, with one
+  file per tool.
+
+## Feature gates
+
+Features the daemon does not support yet stay hidden or are marked "needs agt-daemon
+<gate> support". A gate opens when `runtime.capabilities` lists its feature
+string, or when the method appears in `runtime.methods`. See
+`daemonlink/caps.go`:
+
+```
+turn_queue/turn.queue.list  turn_steer/turn.steer  session_configure/session.configure
+permission_modes  permission_grants/permission.rules.list  interactions/interaction.answer
+usage/session.usage  model_switch/model.list  compaction/session.compact
+context/session.context  rewind/session.rewind  fork/session.fork  export/session.export
+todos/session.todos  subagents/session.tree  processes/process.list  user_shell/session.shell
+workspace_files/workspace.files  workspace_git/workspace.git_diff  instructions/instructions.list
+memory/memory.list  commands/commands.list  mcp/mcp.list  hooks/hooks.list
+session_snapshot/session.snapshot  tool_output  thinking  schedules/schedule.list
+messaging/session.send_message
+```
+
+## Tests
+
+```sh
+go test ./internal/tui/... ./cmd/agt/...
+go test ./internal/tui/app/ -run TestGolden -update      # rewrite app goldens
+go test ./internal/tui/transcript/ -run TestGolden -update
+```
+
+- Unit tests cover each package. `term` also has a fuzz test:
+  `go test ./internal/tui/term -fuzz FuzzSanitize`.
+- Goldens use a fixed clock, `time.Local = UTC` and four sizes (120x40,
+  80x24, 60x20, 40x12), as plain text and with styles.
+- `app/l2_test.go` runs the real `tea.Program` against an `x/vt` emulator:
+  - submit, stream, tool call, then approval;
+  - resize in the middle of a stream;
+  - Esc interrupt;
+  - double Ctrl+C restoring the terminal.
+- `daemonlink/integration_test.go` runs against an in-process agt-daemon with a
+  scripted provider. It covers approval, a duplicate decision, and reconnect
+  with backfill.
