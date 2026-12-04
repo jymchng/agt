@@ -124,7 +124,7 @@ class Glyphs:
     folder: str
     """A directory row in a file picker."""
     flower: str = "*"
-    """The mark of timed rows (``✾ Worked for 37s``)."""
+    """The mark of timed rows (``✻ Worked for 37s``)."""
     minus: str = "-"
     """The sign in a removed-lines count (``+12 −3``)."""
     ring: tuple[str, ...] = ("|", "/", "-", "\\")
@@ -181,7 +181,7 @@ UNICODE_GLYPHS = Glyphs(
     sep="·",
     approx="≈",
     folder="▸",
-    flower="✾",
+    flower="✻",
     minus="−",
     ring=("◜", "◠", "◝", "◞", "◡", "◟"),
     ring_still="◌",
@@ -415,12 +415,25 @@ def _concrete(token: str) -> str:
     return fallbacks.get(token, "default")
 
 
-def style(token: str, *, bold: bool = False, background: str | None = None) -> Style:
+def style(
+    token: str,
+    *,
+    bold: bool = False,
+    italic: bool = False,
+    strike: bool = False,
+    background: str | None = None,
+) -> Style:
     """The *token* of the active palette as a :class:`Style` (unknown → error)."""
     value = _concrete(token)
     base = Style.parse(value) if value not in ("", "default", "none") else Style.null()
     if bold:
         base = base + Style(bold=True)
+    if italic:
+        # Markdown emphasis has no colour of its own, so it is carried by the
+        # attribute — which is why these two exist (agt.tui.markdown).
+        base = base + Style(italic=True)
+    if strike:
+        base = base + Style(strike=True)
     if background is not None:
         bg = _concrete(background)
         if bg not in ("", "default", "none"):
