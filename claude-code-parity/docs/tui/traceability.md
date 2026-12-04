@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 35 | 186 | 193 | 4 | 21 | 439 |
+| all | 36 | 187 | 191 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -239,7 +239,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | REND-07 | `agt.tui.components.tool_execution._output_lines` caps a preview at six lines and `_detail_line` wraps the… — There is no `… +N lines (ctrl+o to expand)` string, no per-item Enter/click expansion, no… | partial |
 | REND-08 | `agt.tui.diff` is the one diff renderer: `render_diff(text, width) -> list[Text]` parses unified diff text… | done |
 | REND-09 | `agt.tui.transcript.summary_row(commands, thoughts)` collapses a run of tool calls into one muted line, `+ 6… — Only that one form exists: no `● Thinking for 7s, reading 2 files… (ctrl+o to expand)`… | partial |
-| REND-10 | No live tail: a running command does not stream its output into the row, there is no `… +N lines (<elapsed> ·… | gap |
+| REND-10 | `agt.tui.live_tail` is the whole live tail: `live_rows()` draws the block from the buffered lines, the… | done |
 | REND-11 | `agt.tui.transcript` has no `∴` reasoning rows: `summary_row` counts `thoughts` but the text of a reasoning… | gap |
 | REND-12 | No `Thought for Ns` line and no `reasoning` activity label with an elapsed ticker; the summary row's… | gap |
 | REND-13 | `agt.tui.transcript.turn_summary` builds Claude Code's closing line: `✻ <verb> for <elapsed> · done <clock>`,… — Shell and monitor counts are still inputs `turn_summary` accepts but the session page… | partial |
@@ -258,7 +258,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | ID | Feature | Status |
 |---|---|---|
-| PERM-01 | Requests exist: `agt.permissions.manager.PermissionManager.request` parks a future, emits… — There is no permission *prompt* in place of the composer: no title (`Bash command`/`Edit… | gap |
+| PERM-01 | `agt.tui.permission_prompt` builds the whole anatomy as pure rows (`list[rich.text.Text]` at a width, no… — Partial: the prompt is not yet drawn *in place of the composer* on the session page —… | partial |
 | PERM-02 | `ApprovalsPage.action_approve` (`y`) calls `permission.respond` with `approve=True`, which resolves the… — There is no `1. Yes` option list and no digit/Enter approve: the prompt is not a prompt… | partial |
 | PERM-03 | `agt.sessions.parity.GrantService` persists "don't ask again" rules at `session`, `workspace` and `project`… — Nothing offers the scopes at decision time: there is no `Yes, and don't ask again for:… | partial |
 | PERM-04 | `PermissionManager.respond(request_id, approve, note=..., by=...)` records a `note` and… — The UI has no comment field: `ApprovalsPage` sends `approve` only, with no `note`, so… | partial |
