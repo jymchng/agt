@@ -30,11 +30,13 @@ from agt.utils import truncate
 
 __all__ = [
     "BUILTIN_TOOLS",
+    "READ_ONLY_COMMANDS",
     "TOOL_CATEGORIES",
     "ToolContext",
     "ToolResult",
     "ToolSpecEntry",
     "get_tool",
+    "is_read_only_command",
     "tool_specs",
 ]
 
@@ -56,6 +58,8 @@ class ToolContext:
     emit_output: Callable[[str], Awaitable[None]] | None = None
     #: Register a background monitor for a process the tool starts.
     start_monitor: Callable[..., Awaitable[dict]] | None = None
+    #: Ask the human to approve a plan (wired by the engine in plan mode).
+    approve_plan: Callable[[str], Awaitable[bool]] | None = None
 
     def path(self, value: str) -> Path:
         if not self.sandbox_root:
@@ -307,6 +311,69 @@ async def _task(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     return ToolResult(content=record.get("result") or record.get("status", ""), data=record)
 
 
+async def _exit_plan_mode(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
+    """Ask the human to approve the plan; the engine applies the answer.
+
+    The approval itself belongs to the turn engine (it changes the session's
+    permission mode), so the handler only records the plan text and asks
+    through ``ToolContext.approve_plan``, which the engine wires up.
+    """
+    plan = str(args.get("plan") or "").strip()
+    if not plan:
+        raise ProtocolError("ExitPlanMode needs the plan text")
+    if ctx.runtime is None or ctx.approve_plan is None:
+        return ToolResult(content="plan recorded", data={"plan": plan, "approved": False})
+    approved = await ctx.approve_plan(plan)
+    if approved:
+        return ToolResult(
+            content="The user approved the plan. Plan mode is off; carry it out.",
+            data={"plan": plan, "approved": True},
+        )
+    return ToolResult(
+        content=(
+            "The user rejected the plan and asked for changes. Stay in plan mode, "
+            "revise the plan and call ExitPlanMode again."
+        ),
+        data={"plan": plan, "approved": False},
+    )
+
+
+#: Shell commands that are safe to run while planning. Claude Code allows a
+#: read-only allow-list in plan mode; anything not matching is refused.
+READ_ONLY_COMMANDS = (
+    "ls", "cat", "head", "tail", "wc", "grep", "rg", "find", "fd", "file",
+    "stat", "pwd", "echo", "which", "type", "du", "df", "tree", "jq", "sort",
+    "uniq", "cut", "diff", "sed -n", "git status", "git diff", "git log",
+    "git show", "git branch", "git rev-parse", "git blame", "git ls-files",
+    "pytest --collect-only", "python --version", "node --version",
+)
+#: Command fragments that make a shell command unsafe even with a safe verb.
+_UNSAFE_FRAGMENTS = (
+    ">", ">>", "|&", "&&", "||", ";", "`", "$(",
+    " rm ", " mv ", " cp ", " dd ", " tee ", " chmod ", " chown ", " mkdir ",
+    " touch ", " truncate ", " install ", " ln ", " sudo ", " su ", " kill ",
+    " pkill ", " shutdown ", " reboot ", " systemctl ", " service ",
+    " git commit", " git push", " git checkout", " git reset", " git clean",
+    " git merge", " git rebase", " git apply", " git stash", " npm install",
+    " pip install", " apt", " brew",
+)
+
+
+def is_read_only_command(command: str) -> bool:
+    """Whether *command* is safe to run in plan mode.
+
+    Deliberately conservative: one unsafe fragment, or a leading verb outside
+    the allow-list, is enough to refuse. False positives only cost a prompt.
+    """
+    text = " ".join(str(command or "").split())
+    if not text:
+        return False
+    for fragment in _UNSAFE_FRAGMENTS:
+        if fragment in f" {text} ":
+            return False
+    return any(text == allowed or text.startswith(allowed + " ") for allowed in READ_ONLY_COMMANDS)
+
+
 BUILTIN_TOOLS: dict[str, ToolSpecEntry] = {
     "Bash": ToolSpecEntry(
         name="Bash",
@@ -496,6 +563,25 @@ BUILTIN_TOOLS: dict[str, ToolSpecEntry] = {
         },
         category="agent_spawn",
         handler=_task,
+        mutating=False,
+    ),
+    "ExitPlanMode": ToolSpecEntry(
+        name="ExitPlanMode",
+        description=(
+            "Present the plan you have written and ask the user to approve it. "
+            "Call this once the plan is ready; the user's decision decides whether "
+            "the session leaves plan mode."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "plan": {"type": "string", "description": "The plan, in full, as markdown"},
+            },
+            "required": ["plan"],
+        },
+        # Read-only: asking the human to approve a plan changes no files.
+        category=None,
+        handler=_exit_plan_mode,
         mutating=False,
     ),
 }

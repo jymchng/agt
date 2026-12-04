@@ -18,6 +18,7 @@ durable, so reattach and multi-client replay see the same thing (ARCH-02..08).
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
@@ -39,7 +40,14 @@ from agt.providers.base import (
     StreamEvent,
     Usage,
 )
-from agt.turns.tools import ToolContext, ToolResult, get_tool, tool_specs
+from agt.turns.tools import (
+    ToolContext,
+    ToolResult,
+    get_tool,
+    is_read_only_command,
+    tool_specs,
+)
+from agt.utils import iso_now
 
 logger = logging.getLogger(__name__)
 
@@ -455,6 +463,7 @@ class TurnEngine:
                 resolve=self.runtime._validate_tool_path,
                 emit_output=self._output_emitter(session_id, agent, execution_id, call.name),
                 start_monitor=getattr(self.runtime, "start_monitor", None),
+                approve_plan=lambda plan: self._approve_plan(session_id, turn, agent, plan),
             )
             result = await tool.handler(call.input, ctx)
             await self.runtime.dispatcher.emit(
@@ -494,10 +503,22 @@ class TurnEngine:
         if not tool.mutating and tool.category is None:
             return
         if self.runtime.modes.is_plan(mode):
-            # Plan mode: only read-only tools, everything else names exit_plan_mode.
-            if tool.mutating or tool.category in {"file_write", "file_delete", "shell"}:
+            # Plan mode is read-only. Bash is allowed only for commands on the
+            # read-only allow-list (Claude Code behaves the same way); a write
+            # names ExitPlanMode so the model knows the way out.
+            if tool.category in {"file_write", "file_delete", "shell"}:
+                if tool.category == "shell" and is_read_only_command(
+                    str(args.get("command") or "")
+                ):
+                    return
                 raise PermissionDeniedError(
-                    "plan mode is read-only; call exit_plan_mode (or let the user approve the plan) first"
+                    "plan mode is read-only; call ExitPlanMode to get the plan "
+                    "approved before changing anything"
+                )
+            if tool.mutating:
+                raise PermissionDeniedError(
+                    "plan mode is read-only; call ExitPlanMode to get the plan "
+                    "approved before changing anything"
                 )
             return
         if self.runtime.modes.bypasses(mode) and not _is_protected(args):
@@ -526,6 +547,61 @@ class TurnEngine:
         )
         if decision.get("status") not in {"approved", "auto_approved"}:
             raise PermissionDeniedError(f"{tool.name} was not approved")
+
+    async def _approve_plan(self, session_id: str, turn: dict, agent: dict, plan: str) -> bool:
+        """Record the plan, ask the human, and apply the answer.
+
+        Approving leaves plan mode (``acceptEdits``, Claude Code's choice after
+        a plan is accepted); rejecting keeps plan mode so the model revises.
+        """
+        await self.runtime.dispatcher.emit(
+            "session.plan_proposed",
+            session_id=session_id,
+            agent_id=agent["id"],
+            turn_id=turn["id"],
+            plan=plan,
+        )
+        await self.runtime.items.append(
+            session_id,
+            "plan",
+            content=plan,
+            agent_id=agent["id"],
+            turn_id=turn["id"],
+            payload={"awaiting_approval": True},
+        )
+        approved = False
+        try:
+            decision = await self.runtime.permissions.request(
+                agent_id=agent["id"],
+                session_id=session_id,
+                category="plan",
+                operation="ExitPlanMode",
+                args={"plan": plan},
+                reason="The agent finished planning and asks to start work",
+            )
+            approved = decision.get("status") in {"approved", "auto_approved"}
+        except Exception:
+            logger.debug("plan approval failed", exc_info=True)
+            approved = False
+        stored = json.dumps({"content": plan, "approved": approved, "updated_at": iso_now()})
+        await self.runtime.db.execute(
+            "UPDATE sessions SET plan_state = ?, updated_at = ? WHERE id = ?",
+            (stored, iso_now(), session_id),
+        )
+        if approved:
+            await self.runtime.modes.set(session_id, "acceptEdits", by="plan-approval")
+        await self.runtime.items.append(
+            session_id,
+            "plan",
+            content="Plan approved" if approved else "Plan rejected",
+            agent_id=agent["id"],
+            turn_id=turn["id"],
+            payload={"approved": approved},
+        )
+        await self.runtime.dispatcher.emit(
+            "session.plan_decided", session_id=session_id, approved=approved
+        )
+        return approved
 
     async def _snapshot_files(self, session_id: str, turn: dict, tool, args: dict) -> None:
         if not tool.edits_files:

@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 from agt import __version__
+from agt.agents.delegation import DelegationService
 from agt.agents.hierarchy import Hierarchy
 from agt.agents.manager import AgentManager
 from agt.agents.orchestrator import AgentOrchestrator
@@ -106,6 +107,7 @@ class Runtime:
         self.goals: GoalService | None = None
         self.schedules: ScheduleService | None = None
         self.turn_engine: TurnEngine | None = None
+        self.delegation: DelegationService | None = None
         self._schedule_tick: asyncio.Task | None = None
         self._event_pump: asyncio.Task | None = None
         self._running = False
@@ -200,6 +202,7 @@ class Runtime:
         self.goals = GoalService(self)
         self.schedules = ScheduleService(self)
         self.turn_engine = TurnEngine(self, self._provider_for)
+        self.delegation = DelegationService(self)
 
         self.api = ApiRouter(self)
         self.ipc = IPCServer(
@@ -309,6 +312,14 @@ class Runtime:
         from agt.providers.registry import provider_for
 
         return provider_for(config)
+
+    #: ``/context`` counts the tools the model is offered; the daemon owns that
+    #: list, so the report asks the runtime rather than importing the registry
+    #: itself (ARCH-01/02: one source of truth).
+    def tool_specs(self):
+        from agt.turns.tools import tool_specs as _tool_specs
+
+        return _tool_specs()
 
     async def _schedule_loop(self) -> None:
         """Tick scheduled prompts once a minute, aligned to the minute."""
