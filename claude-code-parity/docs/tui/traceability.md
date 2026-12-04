@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 14 | 188 | 212 | 4 | 21 | 439 |
+| all | 18 | 188 | 208 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -108,15 +108,15 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 |---|---|---|
 | COMP-01 | `agt.tui.components.composer._PromptArea._on_key` takes ``enter`` and ``ctrl+j`` before Textual's `TextArea`… — The row asks for the *opposite* of what agt does: Claude Code submits on Enter and… | partial |
 | COMP-02 | The prompt is a Textual `TextArea` (`#composer-input`), so editing comes from Textual's own bindings:… — This is Textual's editor, not Claude Code's Emacs layer: Alt+B/Alt+F/Alt+D are unbound,… | partial |
-| COMP-03 | No kill ring and no ``ctrl+y`` yank: ``ctrl+y`` is bound by Textual to *redo* (`TextArea.BINDINGS`), and… | gap |
+| COMP-03 | `agt/tui/composer_text.py::KillRing` keeps every kill (bounded at 60, repeats coalesced); `Composer.edit_key`… | done |
 | COMP-04 | `Composer.DEFAULT_CSS` and `_redraw_frame` draw the OpenCode frame: a heavy ``┃`` gutter column, blank gutter… — The row describes Claude Code's two full-width rules around a ``❯ `` prompt; agt draws… | partial |
 | COMP-05 | `Composer.history_up`/`history_down` (also bound to ``ctrl+p``/``ctrl+n`` on the Composer and… — History is per composer instance and lives only in memory: `Composer.history` is a plain… | partial |
 | COMP-06 | `Composer.open_history_search` pushes `agt.tui.components.history_search.HistorySearch`, a modal with an… — It is a modal, not Claude Code's inline ``search prompts: <query>`` footer with the match… | partial |
-| COMP-07 | No stash. ``ctrl+s`` is bound on `Composer` to *submit* (`BINDINGS`), not to a stash toggle, and there is no… | gap |
+| COMP-07 | `Composer.stash_or_restore` (bound to `ctrl+s` in `_PromptArea._on_key`; `ctrl+s` no longer submits) holds… | done |
 | COMP-08 | `AgtApp.composer_interrupt` implements the Ctrl+C half: with text in the prompt it clears… — Esc on text does nothing (Claude Code shows ``esc again to clear`` with a 0.8 s window) —… | partial |
-| COMP-09 | Paste collapse is not implemented: there is no ``[Pasted text #N +L lines]`` token, no threshold and no… | gap |
+| COMP-09 | `agt/tui/composer_text.py::collapse_pasted` applies Claude Code's threshold (more than 800 characters or more… | done |
 | COMP-10 | No image input at all: no ``[Image #N]`` chip, no attachment keys, no image bytes in a turn payload… | gap |
-| COMP-11 | Pasted text is not sanitised: no stripping of zero-width, bidi-override or tag characters and no one-line… | gap |
+| COMP-11 | `agt/tui/composer_text.py::sanitize_pasted` strips zero-width characters, bidi embeddings/overrides/isolates,… | done |
 | COMP-12 | `Composer.menu_row` draws Claude Code's shape: name, one space, description, padded to the frame — no box, no… — Still missing: the `↓ N more` footer for rows that do not fit (`#composer-menu` is capped… | partial |
 | COMP-13 | Every command agt cannot back still exists and answers honestly rather than disappearing:… — The answers are notices, not dimmed rows in the ``/`` menu: `suggestions()` returns every… | partial |
 | COMP-14 | A leading slash is always resolved by `agt.tui.commands.resolve_command` and never reaches the agent; an… — That wording is not Claude Code's ``No commands match "/x"`` and there is no ``did you… | partial |

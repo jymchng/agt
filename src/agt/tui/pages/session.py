@@ -163,6 +163,9 @@ class SessionPage(PageBase):
 
         self._title = str(session["name"])
         self._status = str(session["status"])
+        # The tab names the session, so a row of terminals says which is which
+        # (TERM-14).
+        self.publish_window_title(self._title)
         # The footer's pill names the mode this session will send with; the
         # daemon owns it, so it is read rather than remembered.
         await self._publish_mode()

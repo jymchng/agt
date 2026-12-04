@@ -27,10 +27,15 @@ command, with the name padded to a fixed column::
 
 Every colour is a theme token and every character a theme glyph.
 
-Keystrokes: Enter (or the newline key, Ctrl+J) submits, Ctrl+Enter and Ctrl+S
-submit too, and Ctrl+↑/Ctrl+↓ walk the history. ``ctrl+p`` walks history like Claude Code's
-command palette, not to the prompt. Submissions are allowed while agents run;
-the runtime defines the queuing semantics.
+Keystrokes: Enter (or the newline key, Ctrl+J) submits, Ctrl+Enter submits too,
+Ctrl+↑/Ctrl+↓ walk the history. ``ctrl+p`` walks history like Claude Code's
+command palette, not to the prompt. Ctrl+S stashes the draft and Ctrl+S again
+restores it; Ctrl+K/Ctrl+U/Ctrl+W/Alt+D kill into a ring and Ctrl+Y/Alt+Y yank
+and yank-pop; a large paste collapses to one ``[Pasted text …]`` token. All of
+these are Claude Code's own bindings (``tui-design.md`` §5.2), and all of them
+are decided in :mod:`agt.tui.composer_text` and drawn on the footer, never in
+the composer itself. Submissions are allowed while agents run; the runtime
+defines the queuing semantics.
 """
 
 from __future__ import annotations
@@ -46,6 +51,15 @@ from textual.widget import Widget
 from textual.widgets import Static, TextArea
 
 from agt.tui.commands import suggestions
+from agt.tui.composer_text import (
+    KillRing,
+    PasteCache,
+    Stash,
+    StashedDraft,
+    collapse_pasted,
+    sanitize_pasted,
+    stripped_note,
+)
 from agt.tui.mentions import (
     Mention,
     agents_mention,
@@ -56,6 +70,17 @@ from agt.tui.mentions import (
 from agt.tui.theme import glyphs, style
 
 __all__ = ["Composer", "ComposerBar"]
+
+#: How long the kill-ring hint stays up, in seconds (Claude Code: 5 s).
+KILL_HINT_SECONDS = 5.0
+#: The hint ``Ctrl+U`` shows, verbatim from Claude Code (``tui-design.md`` §2.1).
+KILL_HINT = "ctrl+y to paste deleted text"
+#: How long a notice about paste hygiene stays up, in seconds.
+TOAST_SECONDS = 5.0
+#: The hint a collapsed paste shows, verbatim (``ux-research.md`` §11.6).
+PASTE_HINT = "paste again to expand"
+#: The hint ``Ctrl+S`` shows, verbatim (``ux-research.md`` §11.3).
+STASH_HINT = "draft stashed"
 
 #: The placeholder, as the reference draws it.
 PLACEHOLDER = 'Ask anything… "Fix broken tests"'
@@ -100,9 +125,42 @@ class _PromptArea(TextArea):
         super().__init__(*args, **kwargs)
         self.cursor_blink = False
 
+    async def _on_paste(self, event) -> None:
+        """Paste: clean, collapse, or expand a placeholder.
+
+        Claude Code's rule (``ux-research.md`` §11.6, COMP-09/COMP-11): pasted
+        text is stripped of invisible characters, a large paste becomes one
+        atomic ``[Pasted text #N +L lines]`` token with the hint ``paste again
+        to expand``, and pasting again while the whole draft is that token
+        expands it in place. A small paste goes in verbatim, newlines included.
+        """
+        composer = self._composer()
+        if composer is None:
+            await super()._on_paste(event)
+            return
+        event.stop()
+        event.prevent_default()
+        composer.paste(event.text)
+
     async def _on_key(self, event) -> None:
         key = getattr(event, "key", None)
         composer = self._composer()
+        if composer is not None:
+            # The kill ring, the yank and the stash are Claude Code's own
+            # bindings (``tui-design.md`` §5.2). They are intercepted here
+            # because TextArea binds Ctrl+U/Ctrl+K/Ctrl+W itself and would
+            # otherwise perform an unnamed edit that the ring never sees.
+            if key in ("ctrl+k", "ctrl+u", "ctrl+w", "alt+d", "ctrl+y", "alt+y"):
+                event.stop()
+                event.prevent_default()
+                composer.edit_key(key)
+                return
+            if key == "ctrl+s":
+                event.stop()
+                event.prevent_default()
+                composer.stash_or_restore()
+                return
+            composer.clear_toast_on_key(key)
         if composer is not None and composer.menu_open:
             # The menu only owns the keys it advertises; everything else edits
             # the prompt and refreshes the list.
@@ -235,7 +293,6 @@ class Composer(Widget):
 
     BINDINGS: ClassVar[list] = [
         ("ctrl+enter", "submit", "Send"),
-        ("ctrl+s", "submit", "Send"),
         ("ctrl+p", "history_up", "Older prompt"),
         ("ctrl+n", "history_down", "Newer prompt"),
     ]
@@ -277,6 +334,14 @@ class Composer(Widget):
         #: Where the popup's token starts, and which popup it is.
         self._menu_start = 0
         self._menu_kind = "command"
+        #: The collapsed pastes the draft's ``[Pasted text …]`` tokens stand for.
+        self.pastes = PasteCache()
+        #: Every kill, so ``Ctrl+Y``/``Alt+Y`` can yank and yank-pop.
+        self.kill_ring = KillRing()
+        #: The one draft ``Ctrl+S`` is holding.
+        self.stash = Stash()
+        #: ``True`` between ``Ctrl+S`` and the next key: the stash hint is up.
+        self._stash_pending = False
 
     # ── layout ───────────────────────────────────────────────────────────────
 
@@ -614,11 +679,194 @@ class Composer(Widget):
         text = self.text.strip()
         if not text:
             return
-        self.history.append(text)
+        # A collapsed paste is a chip in the draft and its text here: what the
+        # turn receives is the pasted words, not ``[Pasted text #1 +30 lines]``
+        # (COMP-09, "tokens expand to the full text on submit").
+        expanded = self.pastes.expand_all(self.text).strip()
+        self.history.append(expanded)
         self.history_index = None
         self.close_menu()
+        self.pastes.clear()
         self._area.text = ""
-        self.post_message(self.Submitted(text))
+        self.post_message(self.Submitted(expanded or text))
+
+    # ── paste, kill ring and stash ───────────────────────────────────────────
+
+    def _notify_toast(self, text: str, seconds: float | None = None) -> None:
+        """Put *text* on the footer; silently a no-op in a bare widget."""
+        shower = getattr(self.app, "show_toast", None)
+        if shower is not None:
+            include = {} if seconds is None else {"seconds": seconds}
+            shower(text, **include)
+
+    def clear_toast_on_key(self, key: str | None) -> None:
+        """Retire "until the next key" hints (``draft stashed``, the paste hint)."""
+        if key in (None, "ctrl+s"):
+            return
+        clearer = getattr(self.app, "clear_toast", None)
+        if clearer is not None and (self._stash_pending or self._toast_is_paste()):
+            self._stash_pending = False
+            self._paste_hint = False
+            clearer()
+
+    #: Whether the current toast is the paste hint (retired on the next key).
+    _paste_hint = False
+
+    def _toast_is_paste(self) -> bool:
+        return self._paste_hint
+
+    def paste(self, text: str) -> None:
+        """Insert a paste, cleaning it and collapsing it when it is large.
+
+        Three rules, in this order (COMP-09/COMP-11): invisible and bidi
+        characters are removed with a one-line notice; a paste over the
+        threshold becomes one ``[Pasted text #N +L lines]`` token with the hint
+        ``paste again to expand``; and a paste that *is* the whole draft while a
+        token already stands there expands that token in place.
+        """
+        clean, removed = sanitize_pasted(text)
+        if not clean:
+            if removed:
+                self._notify_toast(stripped_note(removed), seconds=TOAST_SECONDS)
+            return
+        if removed:
+            self._notify_toast(stripped_note(removed), seconds=TOAST_SECONDS)
+        whole_draft = self.text.strip()
+        if (
+            len(self.pastes)
+            and whole_draft in self.pastes.entries
+            and self.pastes.entries[whole_draft].text == clean.rstrip("\n")
+        ):
+            # "Paste again to expand": the same text pasted while its own token
+            # is the draft means the user wants to see it.
+            expanded = self.pastes.expand(whole_draft)
+            self._area.text = expanded
+            self._area.move_cursor(self._location_of(len(expanded)))
+            self._paste_hint = False
+            return
+        collapsed = collapse_pasted(clean, self.pastes.next_number())
+        if collapsed is None:
+            self._area.insert(clean)
+            self._area.move_cursor(self._location_of(len(self.text)))
+            self.refresh_menu()
+            return
+        token = self.pastes.add(collapsed)
+        self._area.insert(token + " ")
+        self._area.move_cursor(self._location_of(len(self.text)))
+        self._paste_hint = True
+        self._notify_toast(PASTE_HINT)
+        self.refresh_menu()
+
+    def expand_pastes(self) -> str:
+        """The draft with every paste token replaced by its text."""
+        return self.pastes.expand_all(self.text)
+
+    def edit_key(self, key: str) -> None:
+        """The kill ring's own keys: kill, yank, yank-pop.
+
+        Claude Code (``tui-design.md`` §5.2): ``Ctrl+K`` kills to the end of the
+        line, ``Ctrl+U`` to the start, ``Ctrl+W``/``Alt+Backspace`` the previous
+        word, ``Alt+D`` the next one, ``Ctrl+Y`` yanks and ``Alt+Y`` walks back
+        through older kills. A ``[Pasted text …]`` token is killed whole.
+        """
+        area = self._area
+        if key in ("ctrl+y", "alt+y"):
+            text = self.kill_ring.yank() if key == "ctrl+y" else self.kill_ring.yank_pop()
+            if not text:
+                return
+            area.insert(text)
+            area.move_cursor(self._location_of(len(self.text)))
+            self.refresh_menu()
+            return
+        start, end = self._kill_range(key)
+        if start is None or end is None or start == end:
+            self.kill_ring.end_yank()
+            return
+        killed = area.get_text_range(start, end)
+        area.delete(start, end)
+        area.move_cursor(start)
+        self.kill_ring.push(killed)
+        if key == "ctrl+u" and killed:
+            # Claude Code's own hint: the killed text is on the ring.
+            self._notify_toast(KILL_HINT, seconds=KILL_HINT_SECONDS)
+        self.refresh_menu()
+
+    def _kill_range(self, key: str) -> tuple[tuple[int, int] | None, tuple[int, int] | None]:
+        """The ``(start, end)`` a kill key removes, in TextArea locations."""
+        area = self._area
+        row, column = area.cursor_location
+        line = area.document.get_line(row)
+        if key == "ctrl+k":
+            # A paste token dies whole, which keeps the draft from carrying
+            # half a chip that no longer resolves to anything.
+            for token in self.pastes.entries:
+                found = line.find(token)
+                if found != -1 and found <= column < found + len(token):
+                    return (row, found), (row, found + len(token))
+            return (row, column), (row, len(line))
+        if key == "ctrl+u":
+            return (row, 0), (row, column)
+        if key in ("ctrl+w", "alt+backspace"):
+            text = self.text
+            index = self._cursor()
+            start = index
+            while start > 0 and text[start - 1].isspace():
+                start -= 1
+            while start > 0 and not text[start - 1].isspace():
+                start -= 1
+            return self._location_of(start), (row, column)
+        if key == "alt+d":
+            text = self.text
+            index = self._cursor()
+            end = index
+            while end < len(text) and text[end].isspace():
+                end += 1
+            while end < len(text) and not text[end].isspace():
+                end += 1
+            return (row, column), self._location_of(end)
+        return None, None
+
+    def stash_or_restore(self) -> None:
+        """``Ctrl+S``: put the draft aside, or bring the stashed one back.
+
+        Claude Code's stash keeps the draft *with its cursor* and its pastes
+        (COMP-07). Pressing again restores it; a second stash while the first
+        is held swaps the two, which is what ``draft stashed · stash restored``
+        in the reference notes describes.
+        """
+        held = self.stash.take()
+        if held is None:
+            self.stash.put(
+                StashedDraft(
+                    text=self.text,
+                    cursor=self._area.cursor_location,
+                    pastes=dict(self.pastes.entries),
+                )
+            )
+            self._area.text = ""
+            self.pastes.clear()
+            self._stash_pending = True
+            self._notify_toast(STASH_HINT)
+            return
+        current = StashedDraft(
+            text=self.text,
+            cursor=self._area.cursor_location,
+            pastes=dict(self.pastes.entries),
+        )
+        self._area.text = held.text
+        self.pastes.entries = dict(held.pastes)
+        try:
+            self._area.move_cursor(held.cursor)
+        except Exception:  # a shorter draft than the old cursor assumed
+            self._area.move_cursor(self._location_of(len(held.text)))
+        if current.text.strip():
+            # New text was typed before the restore: keep it, so a second
+            # Ctrl+S swaps the two drafts rather than throwing work away
+            # (``draft stashed · stash restored`` in the reference notes).
+            self.stash.put(current)
+        self._notify_toast(f"{STASH_HINT} {glyphs().sep} stash restored")
+        self._stash_pending = True
+        self.refresh_menu()
 
     def action_submit(self) -> None:
         self.submit()
@@ -665,9 +913,6 @@ class Composer(Widget):
             self.history_down()
 
     def key_ctrl_enter(self) -> None:
-        self.submit()
-
-    def key_ctrl_s(self) -> None:
         self.submit()
 
     def key_ctrl_up(self) -> None:
