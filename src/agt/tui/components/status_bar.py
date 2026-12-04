@@ -1,10 +1,15 @@
-"""The app's single status row: a thin Textual wrapper around :class:`StatusLine`.
+"""The app's footer rows: one status line and the version under it.
 
-Every screen draws the same one-row status line under its content, so the
-runtime's state, the model, the context fill and anything that needs the user
-are always in the same place. The row itself is rendered by
-:class:`agt.tui.statusline.StatusLine`, which owns the segment priorities: a
-narrow terminal drops segments instead of cutting them.
+Every screen draws the same two rows at the bottom, so the working directory,
+the context meter and the keys never move::
+
+      /tmp/craft-rewrite                                 17.0K (8%)  ctrl+p commands
+
+                                                                         2.4.3
+
+Both rows are rendered by :class:`agt.tui.statusline.StatusLine`, which owns
+the layout: the version is a row of its own in the reference, right-aligned
+and otherwise alone, and it keeps that position here.
 """
 
 from __future__ import annotations
@@ -20,15 +25,16 @@ __all__ = ["StatusBar"]
 
 
 class StatusBar(Widget):
-    """Bottom status line: state, model, context, counts and the key hint."""
+    """The footer: cwd and keys, with the version right-aligned beneath."""
 
     DEFAULT_CSS = """
     StatusBar {
-        height: 1;
+        height: 2;
         padding: 0;
         background: ansi_default;
     }
     StatusBar #status-text { height: 1; background: ansi_default; }
+    StatusBar #status-version { height: 1; background: ansi_default; }
     """
 
     def __init__(self, state: StatusState | None = None, **kwargs) -> None:
@@ -37,6 +43,7 @@ class StatusBar(Widget):
 
     def compose(self):
         yield Static("", id="status-text")
+        yield Static("", id="status-version")
 
     def on_mount(self) -> None:
         self.redraw()
@@ -54,16 +61,26 @@ class StatusBar(Widget):
         self.redraw()
 
     def update_status(self, connected: bool, summary: str = "") -> None:
-        """The legacy two-argument update: connection state and a summary."""
+        """The legacy two-argument update: connection state and a summary.
+
+        *summary* is kept as the working directory when nothing else has set
+        one, so a caller written against the old status bar still says
+        something true.
+        """
         self.model.state = "idle" if connected else "offline"
-        if summary:
-            self.model.detail = summary
+        if summary and not self.model.cwd:
+            self.model.cwd = summary
         self.redraw()
 
     def redraw(self) -> None:
-        """Re-render the row at the width it has now."""
+        """Re-render both rows at the width they have now."""
         width = self.size.width or (self.app.size.width if self.is_attached else 80)
+        line = StatusLine(self.model)
         try:
-            self.query_one("#status-text", Static).update(StatusLine(self.model).render(width))
+            self.query_one("#status-text", Static).update(line.render(width))
         except Exception:  # not mounted yet, or tearing down
+            return
+        try:
+            self.query_one("#status-version", Static).update(line.render_version(width))
+        except Exception:
             return

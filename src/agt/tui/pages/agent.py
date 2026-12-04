@@ -21,10 +21,17 @@ Layout, top to bottom::
     ── children ──────────────────────────────────────────── 1 total ──
      ● worker   child    running
 
-    ╭─ this agent ──────────────────────────────────────────────── Safe ─╮
-    │ ❯ ask, or type / for commands, @ for agents                          │
-    ╰─────────────────────────────────────────────────────────────────────╯
-     ● Idle · opus-4.8 · ctx 12% ▰▱▱▱▱ · 2 sessions · main*        ? shortcuts
+      ┃
+      ┃  Ask anything… "Fix broken tests"
+      ┃
+      ┃  Safe · opus-4.8
+      ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+      /tmp/craft-rewrite             17.0K (8%)  ctrl+p commands
+                                                                  0.1.0
+
+The composer is the same OpenCode frame the session page draws (see
+:mod:`agt.tui.components.composer`), and the footer the same two rows
+(:mod:`agt.tui.statusline`).
 
 The metadata block is :func:`agt.tui.widgets.kv_rows`; the conversation is a
 :class:`agt.tui.transcript.Transcript` rendered into a scrolling :class:`Static`,
@@ -123,7 +130,7 @@ class AgentPage(PageBase):
     }
     AgentPage #agent-children:focus { text-style: reverse; }
     AgentPage #agent-error { height: auto; padding: 0 1; background: ansi_default; }
-    AgentPage #agent-composer { padding: 0 1; }
+    AgentPage #agent-composer { padding: 0 0 0 2; }
     """
 
     def __init__(self, app_ref, params: dict | None = None, **kwargs) -> None:

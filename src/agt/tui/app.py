@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import logging
 import time
+from pathlib import Path
 
 from rich.text import Text
 from textual.app import App, ComposeResult
@@ -90,7 +91,7 @@ AGT_CSS = """
 App, Screen { background: ansi_default; }
 #status-dock { height: auto; dock: bottom; background: ansi_default; }
 .page-title { height: 1; background: ansi_default; }
-#notice-row { height: auto; max-height: 4; padding: 0 1; background: ansi_default; }
+#notice-row { height: 0; max-height: 4; padding: 0 1; background: ansi_default; }
 #palette-box { width: 60%; margin: 4 10; height: auto; max-height: 16; border: round $accent; background: ansi_default; }
 DataTable > .datatable--even-row, DataTable > .datatable--odd-row { background: ansi_default; }
 DataTable > .datatable--hover { text-style: reverse; }
@@ -103,6 +104,13 @@ class AgtApp(App):
     TITLE = "agt"
     CSS = AGT_CSS
     BINDINGS = GLOBAL_BINDINGS
+    #: Textual binds ``ctrl+p`` to its own command palette with *priority*,
+    #: which shadowed ours no matter what :data:`GLOBAL_BINDINGS` said: the key
+    #: opened Textual's palette (``Keys``, ``Maximize``, ``Screenshot``…) and
+    #: never reached ``action_palette``. OpenCode's palette is the index of this
+    #: app's commands, so Textual's built-in one is switched off rather than
+    #: rebound.
+    ENABLE_COMMAND_PALETTE = False
 
     def __init__(
         self,
@@ -152,6 +160,8 @@ class AgtApp(App):
         self._quit_armed_until = 0.0
         #: True while the runtime reports an agent at work (the spinner then turns).
         self._driving = False
+        #: The directory the footer names; the process's own by default.
+        self.working_directory = str(Path.cwd())
 
     # ── chrome ───────────────────────────────────────────────────────────────
 
@@ -254,24 +264,17 @@ class AgtApp(App):
         return self._status()
 
     def _status(self) -> StatusState:
-        """The status line's state, folded from the store and the connection."""
+        """The footer's state, folded from the store and the connection."""
         status = self.state.runtime_status or {}
         connected = self.state.connected
-        sessions = status.get("sessions") or {}
         agents = status.get("agents") or {}
         state = StatusState(
             state="idle" if connected else ("connecting" if not self.state.connected else "idle"),
             model=str(status.get("model") or ""),
-            sessions=int(sessions.get("active") or self.state.active_sessions() or 0),
-            agents=int(agents.get("active") or self.state.running_agents() or 0),
-            approvals=int(status.get("pending_permissions") or len(self.state.approvals)),
             context_tokens=int(status.get("context_tokens") or 0),
             context_window=int(status.get("context_window") or 0),
-            tokens_in=int(status.get("tokens_in") or 0),
-            tokens_out=int(status.get("tokens_out") or 0),
-            cost_usd=float(status.get("cost_usd") or 0.0),
-            cost_status=status.get("cost_status") or "unavailable",
-            usage_status=status.get("usage_status") or "unavailable",
+            cwd=self.working_directory,
+            version=self.version,
             frame=self.state.frame,
         )
         self._driving = bool(agents.get("active"))
@@ -324,9 +327,13 @@ class AgtApp(App):
                     notice = self.state.notice
                     if notice is None:
                         row.update(Text(""))
+                        # Collapse the row: the reference has nothing between
+                        # the composer's bottom edge and the footer.
+                        row.styles.height = 0
                     else:
                         from agt.tui.notice import Notice as NoticeLine
 
+                        row.styles.height = "auto"
                         row.update(
                             NoticeLine(notice.severity, notice.message).render(self.size.width)
                         )
@@ -368,13 +375,16 @@ class AgtApp(App):
             logger.debug("notice skipped during teardown", exc_info=True)
 
     def _on_connection_change(self, connected: bool) -> None:
-        self.state.connected = connected
-        self._notify(
-            "info" if connected else "warning",
-            f"runtime {'connected' if connected else 'disconnected'}",
-        )
-        self._redraw_status()
+        """Track the connection; say nothing about a *successful* connect.
 
+        OpenCode's frame carries no "connected" chip, so a healthy start is
+        silent. Losing the runtime is another matter: the transcript stops
+        moving and the user needs to know why, so that one still reports.
+        """
+        self.state.connected = connected
+        if not connected:
+            self._notify("warning", "runtime disconnected")
+        self._redraw_status()
     async def _on_runtime_event(self, envelope: dict) -> None:
         self.call_next(self._dispatch_event, envelope)
 
@@ -413,7 +423,7 @@ class AgtApp(App):
         await actions.run(CommandInfo("action", name, argument=argument_of(command)))
 
     def action_help(self) -> None:
-        """``?`` opens the help modal the status line advertises."""
+        """``?`` opens the help modal the footer advertises."""
         self.show_help()
 
     def show_help(self) -> None:

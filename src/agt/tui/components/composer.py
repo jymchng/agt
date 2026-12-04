@@ -1,28 +1,36 @@
-"""The composer: the prompt under a titled rule (TUX-02, PRD section 15).
+"""The composer: an OpenCode-shaped prompt delimited by heavy bars.
 
-The composer is a rule whose right end carries the session title and the mode
-badge, with the prompt below it::
+There is no box and no right border. A heavy ``┃`` gutter runs down the left of
+every composer row, the prompt sits between two blank gutter rows, the mode and
+the model are named on the row under it, and the frame closes with ``╹`` and a
+run of ``▀`` that spans the full width::
 
-    ── fix flaky scheduler test ────────────────────────────── Safe ─
-     ❯ ask, or type / for commands, @ for agents
-     enter send · ctrl+enter newline · ctrl+p commands
+    ┃
+    ┃  Ask anything… "Fix broken tests"
+    ┃
+    ┃  Safe · gpt-6-luna · high
+    ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
 
-There is no box. Rounded corners and side walls cost two columns of every
-prompt row and add nothing the rule does not already say, so the frame is a
-single rule above the prompt and nothing below it.
+The rows are drawn as text in the composer's own statics rather than as a
+Textual border: the bottom edge has to be one continuous run of ``▀`` starting
+in the gutter column and reaching the right edge, which a border's corner cell
+cannot express. Drawing them ourselves also keeps every character inside the
+theme's glyph set, so ``glyphs = "ascii"`` swaps them too.
 
-Below 50 columns the title is dropped before the badge is, so the mode is
-always visible::
+The slash menu opens above the prompt as a floating ``┃ … ┃`` box, one row per
+command, with the name padded to a fixed column::
 
-    ──────────────────────────────────────────────────────────── Safe ─
-     ❯ ask anything
+    ┃ /btw          One-shot answer without adding to the conversation  ┃
+    ┃ /clear        Clear session                                       ┃
+    ┃
+    ┃  /
 
-Every colour is a :mod:`agt.tui.theme` token (the frame is the brand yellow) and
-every non-ASCII character a theme glyph, so a theme switch restyles the frame.
+Every colour is a theme token and every character a theme glyph.
 
-Keystrokes: Enter submits, Ctrl+Enter inserts a newline and Ctrl+S submits,
-Ctrl+P/Ctrl+N (and Ctrl+↑/Ctrl+↓) walk the history. Submissions are allowed
-while agents run; the runtime defines the queuing semantics.
+Keystrokes: Enter (or the newline key, Ctrl+J) submits, Ctrl+Enter and Ctrl+S
+submit too, and Ctrl+↑/Ctrl+↓ walk the history. ``ctrl+p`` belongs to the app's
+command palette, not to the prompt. Submissions are allowed while agents run;
+the runtime defines the queuing semantics.
 """
 
 from __future__ import annotations
@@ -40,21 +48,19 @@ from textual.widgets import Static, TextArea
 from agt.tui.commands import suggestions
 from agt.tui.theme import glyphs, style
 
-__all__ = ["Composer", "ComposerBar"]
+__all__ = ["MENU_NAME_COLUMN", "Composer", "ComposerBar"]
 
-#: The placeholder forms, longest first: the widest one that fits is shown.
-PLACEHOLDER = (
-    "ask, or type / for commands, @ for agents",
-    "ask, or type / for commands",
-    "ask anything",
-)
-#: The keys the composer row advertises (muted, under the frame).
-HINT = "enter send · ctrl+enter newline · ctrl+p commands"
-_MODE_TOKENS = {"safe": "success", "plan": "info", "yolo": "danger"}
+#: The placeholder, as the reference draws it.
+PLACEHOLDER = 'Ask anything… "Fix broken tests"'
+#: The width the command names are padded to in the slash menu (``/automation``
+#: is the longest of the reference's names, and the descriptions start there).
+MENU_NAME_COLUMN = 14
+#: The columns between a bar and the text it fences.
+BAR_GAP = 2
 
 
 def _cut(text: str, width: int) -> str:
-    """*text* cut to *width* cells, without an ellipsis (a title being shortened)."""
+    """*text* cut to *width* cells, without an ellipsis (a description being cropped)."""
     if width <= 0:
         return ""
     out: list[str] = []
@@ -106,17 +112,21 @@ class _PromptArea(TextArea):
                 event.prevent_default()
                 composer.close_menu()
                 return
-        if key == "enter":
+        if key in ("enter", "ctrl+j"):
+            # ``ctrl+j`` *is* a newline byte (``\n``), and a terminal or
+            # multiplexer that sends ``\n`` for Enter would otherwise leave the
+            # prompt looking submitted but unchanged. Both keys submit; the
+            # newline key the composer advertises is ``ctrl+enter``.
             event.stop()
             event.prevent_default()
             if composer is not None:
                 composer.submit()
             return
         if key == "question_mark" and not self.text:
-            # The status line advertises "? shortcuts", but a focused TextArea
+            # The footer advertises "ctrl+p commands", but a focused TextArea
             # consumes printable keys before app bindings are consulted, so the
             # app-level binding never fires here. Only an *empty* prompt opens
-            # the reference: mid-sentence, "?" is punctuation the user meant.
+            # the help modal: mid-sentence, "?" is punctuation the user meant.
             event.stop()
             event.prevent_default()
             show_help = getattr(self.app, "show_help", None)
@@ -147,31 +157,6 @@ class Composer(Widget):
         background: ansi_default;
         padding: 0;
     }
-    Composer #composer-body {
-        height: auto;
-        background: ansi_default;
-    }
-    Composer #composer-row {
-        height: auto;
-        min-height: 1;
-        background: ansi_default;
-    }
-    Composer #composer-prompt {
-        width: 2;
-        height: auto;
-        background: ansi_default;
-    }
-    Composer #composer-input {
-        height: 1;
-        max-height: 8;
-        border: none;
-        background: ansi_default;
-        padding: 0;
-    }
-    Composer #composer-top {
-        height: 1;
-        background: ansi_default;
-    }
     Composer #composer-menu {
         height: auto;
         max-height: 8;
@@ -179,10 +164,33 @@ class Composer(Widget):
         display: none;
     }
     Composer #composer-menu.visible { display: block; }
-    Composer #composer-hint {
+    Composer #composer-top, Composer #composer-gap, Composer #composer-meta,
+    Composer #composer-foot {
         height: 1;
         background: ansi_default;
     }
+    Composer #composer-row {
+        height: auto;
+        background: ansi_default;
+    }
+    Composer #composer-line {
+        height: auto;
+        background: ansi_default;
+    }
+    Composer #composer-lead {
+        width: 1;
+        height: 1;
+        background: ansi_default;
+    }
+    Composer #composer-input {
+        width: 1fr;
+        height: 1;
+        max-height: 8;
+        border: none;
+        background: ansi_default;
+        padding: 0 0 0 2;
+    }
+    Composer #composer-input .text-area--cursor { background: ansi_default; }
     """
 
     BINDINGS: ClassVar[list] = [
@@ -196,21 +204,23 @@ class Composer(Widget):
         """Posted when the user submits input."""
 
         def __init__(self, text: str) -> None:
-            self.text = text
             super().__init__()
+            self.text = text
 
     def __init__(
         self,
         target_label: str = "session",
         *,
-        title: str = "agt",
         mode: str = "Safe",
+        model: str = "",
+        effort: str = "",
         **kwargs,
     ) -> None:
         super().__init__(**kwargs)
         self.target_label = target_label
-        self.title = title
         self.mode = mode
+        self.model = model
+        self.effort = effort
         self.history: list[str] = []
         self.history_index: int | None = None
         #: The command rows the menu is currently showing (empty = hidden).
@@ -220,18 +230,20 @@ class Composer(Widget):
     # ── layout ───────────────────────────────────────────────────────────────
 
     def compose(self) -> ComposeResult:
-        yield Static("", id="composer-top")
-        with Vertical(id="composer-body"):
-            with Horizontal(id="composer-row"):
-                yield Static(self._prompt_text(), id="composer-prompt")
+        yield Static(Text(""), id="composer-menu", markup=False)
+        yield Static(self._top_row(), id="composer-top")
+        with Vertical(id="composer-row"):
+            with Horizontal(id="composer-line"):
+                yield Static(self._bar(), id="composer-lead")
                 yield _PromptArea(
                     id="composer-input",
-                    placeholder=PLACEHOLDER[0],
+                    placeholder=PLACEHOLDER,
                     show_line_numbers=False,
                     compact=True,
                 )
-        yield Static(Text(""), id="composer-menu", markup=False)
-        yield Static(Text(HINT, style=style("subtle")), id="composer-hint")
+        yield Static(self._blank_row(), id="composer-gap")
+        yield Static(self._meta_row(), id="composer-meta")
+        yield Static(self._foot_row(), id="composer-foot")
 
     def on_mount(self) -> None:
         self._redraw_frame()
@@ -239,83 +251,82 @@ class Composer(Widget):
     def on_resize(self) -> None:
         self._redraw_frame()
 
-    def _badge(self) -> tuple[Text, int]:
-        """The mode badge (``Safe``) in its mode token, bold."""
-        token = _MODE_TOKENS.get(self.mode.casefold(), "muted")
-        text = Text(self.mode, style=style(token, bold=True))
-        return text, text.cell_len
+    # ── the frame ────────────────────────────────────────────────────────────
 
-    def _title_room(self, cols: int, badge_width: int) -> int:
-        # fill (3) + " " + title + " · " + badge + " " + rule (1)
-        return cols - 3 - 1 - 3 - badge_width - 1 - 1
+    @property
+    def _cols(self) -> int:
+        return max(8, self.size.width or self.app.size.width)
 
-    def _fitted_title(self, cols: int, badge_width: int) -> str:
-        room = self._title_room(cols, badge_width)
-        ellipsis = glyphs().ellipsis
-        if room < cell_len(ellipsis) + 1:
-            return ""
-        if cell_len(self.title) > room:
-            return _cut(self.title, room - cell_len(ellipsis)) + ellipsis
-        return self.title
+    def _bar(self) -> Text:
+        """One heavy bar, in the frame token."""
+        return Text(glyphs().bar_heavy, style=style("frame"))
 
-    def top_border(self, cols: int) -> Text:
-        """The header rule above the prompt: ``── session-1 ──────── Safe ─``.
+    def _blank_row(self) -> Text:
+        """A gutter row with nothing beside the bar (the reference's spacer)."""
+        return Text(glyphs().bar_heavy, style=style("frame"), no_wrap=True, overflow="crop")
 
-        A rule rather than a box: the frame's corners and side walls were
-        decoration that cost two columns of every prompt row, and the rule
-        carries exactly the same title and mode badge.
+    def _top_row(self) -> Text:
+        """The blank bar row above the prompt (where a hint would sit)."""
+        return self._blank_row()
+
+    def meta_text(self) -> Text:
+        """``Safe · gpt-6-luna · high``: the mode, the model and its effort.
+
+        Each part is dropped when the runtime does not know it, so the row
+        never shows a placeholder the user would read as a real value.
         """
-        cols = max(1, cols)
         g = glyphs()
-        badge, badge_width = self._badge()
-        title = self._fitted_title(cols, badge_width)
-
-        label_width = (cell_len(title) + 3 + badge_width) if title else badge_width
-        fill = max(0, cols - label_width - 3)
-        line = Text(no_wrap=True, overflow="crop")
-        line.append(g.rule * fill, style=style("frame"))
-        if title:
-            line.append(" ")
-            line.append(title, style=style("muted"))
-            line.append(f" {g.sep} ", style=style("muted"))
-        else:
-            line.append(" ")
-        line.append_text(badge)
-        line.append(" ")
-        line.append(g.rule, style=style("frame"))
+        parts = [part for part in (self.mode, self.model, self.effort) if part]
+        line = Text()
+        for index, part in enumerate(parts):
+            if index:
+                line.append(f" {g.sep} ", style=style("subtle"))
+            line.append(part, style=style("muted"))
         return line
 
-    def _prompt_text(self) -> Text:
+    def _meta_row(self) -> Text:
+        """``┃  Safe · model · high``: the gutter, then the facts, then the edge."""
+        line = Text(no_wrap=True, overflow="crop")
+        line.append(glyphs().bar_heavy, style=style("frame"))
+        line.append(" " * BAR_GAP)
+        line.append_text(self.meta_text())
+        return line
+
+    def _foot_row(self) -> Text:
+        """``╹▀▀▀▀…``: the bottom edge, one run of blocks from the gutter to the edge."""
         g = glyphs()
-        return Text(f"{g.prompt} ", style=style("frame", bold=True))
-
-    def on_text_area_changed(self, _event: TextArea.Changed) -> None:
-        """Grow the input with its content, up to ``max-height``."""
-        area = self._area
-        lines = max(1, area.document.line_count)
-        area.styles.height = min(8, lines)
-
-    # ── redraw ───────────────────────────────────────────────────────────────
+        cols = self._cols
+        line = Text(no_wrap=True, overflow="crop")
+        line.append(g.foot_left, style=style("frame"))
+        line.append(g.foot_fill * max(0, cols - 1), style=style("frame"))
+        return line
 
     def _redraw_frame(self) -> None:
-        cols = self.size.width or self.app.size.width
+        """Repaint every row that depends on the width or on the metadata."""
         try:
-            self.query_one("#composer-top", Static).update(self.top_border(cols))
+            self.query_one("#composer-top", Static).update(self._top_row())
+            self.query_one("#composer-gap", Static).update(self._blank_row())
+            self.query_one("#composer-meta", Static).update(self._meta_row())
+            self.query_one("#composer-foot", Static).update(self._foot_row())
+            self.query_one("#composer-lead", Static).update(self._bar())
         except Exception:  # not mounted yet, or tearing down
             return
+        if self._menu_rows:
+            self._paint_menu()
 
     def set_mode(self, mode: str) -> None:
-        """Set the mode badge (``Safe``, ``Plan``, ``Yolo``)."""
+        """Set the mode the metadata row names (``Safe``, ``Plan``, ``Yolo``)."""
         self.mode = mode
         self._redraw_frame()
 
-    def set_title(self, title: str) -> None:
-        """Set the title the top border carries (the session's title)."""
-        self.title = title
+    def set_model(self, model: str, effort: str = "") -> None:
+        """Set the model and its effort level, as the metadata row shows them."""
+        self.model = model
+        self.effort = effort
         self._redraw_frame()
 
     def set_target(self, label: str) -> None:
-        """Keep the addressing label; the frame's title is what the user sees."""
+        """Keep the addressing label; the metadata row is what the user sees."""
         self.target_label = label
 
     # ── the slash menu ───────────────────────────────────────────────────────
@@ -354,7 +365,7 @@ class Composer(Widget):
             menu.update(Text(""))
             menu.remove_class("visible")
         except Exception:
-            pass
+            return
 
     def move_menu(self, delta: int) -> None:
         """Move the menu's highlight by *delta*, wrapping at both ends."""
@@ -372,29 +383,42 @@ class Composer(Widget):
         self._area.move_cursor(self._area.document.end)
         self.close_menu()
 
+    def menu_row(self, syntax: str, description: str, *, selected: bool = False) -> Text:
+        """One menu row: ``┃ /name        description                     ┃``.
+
+        The menu is the one place the frame closes on the right: it floats over
+        the transcript as a box of its own. The name column is fixed so the
+        descriptions line up down the list; the description is cropped rather
+        than wrapped, because a wrapped row would break that column.
+        """
+        g = glyphs()
+        cols = self._cols
+        room = max(4, cols - 2 - 1 - MENU_NAME_COLUMN - 1)
+        line = Text(no_wrap=True, overflow="crop")
+        line.append(g.bar_heavy, style=style("frame"))
+        line.append(" ")
+        line.append(
+            f"{syntax:<{MENU_NAME_COLUMN}}",
+            style=style("accent", bold=True) if selected else style("text"),
+        )
+        line.append(_cut(description, room), style=style("muted"))
+        pad = cols - 1 - cell_len(line.plain) - 1
+        line.append(" " * max(1, pad))
+        line.append(g.bar_heavy, style=style("frame"))
+        return line
+
     def _paint_menu(self) -> None:
-        """Draw the rows: syntax in the accent token, description muted."""
+        """Draw the rows above the prompt, the highlighted one in the accent."""
         try:
             menu = self.query_one("#composer-menu", Static)
         except Exception:
             return
-        width = max(20, (self.size.width or 60) - 4)
-        room = max(12, width - 2 - max(cell_len(r.syntax) for r in self._menu_rows) - 3)
         body = Text()
         for index, row in enumerate(self._menu_rows):
-            selected = index == self._menu_index
             if index:
                 body.append("\n")
-            marker = glyphs().right if selected else " "
-            body.append(f" {marker} ", style=style("accent" if selected else "subtle"))
-            body.append(
-                row.syntax,
-                style=style("accent", bold=True) if selected else style("text"),
-            )
-            body.append("  ")
-            body.append(
-                _cut(row.description, room),
-                style=style("muted"),
+            body.append_text(
+                self.menu_row(row.syntax, row.description, selected=index == self._menu_index)
             )
         menu.update(body)
         menu.add_class("visible")
@@ -457,7 +481,7 @@ class Composer(Widget):
     # ── keys ─────────────────────────────────────────────────────────────────
 
     def on_key(self, event) -> None:
-        """Enter submits (Shift+Enter opens a new line): the composer is one prompt, not a file."""
+        """Enter submits: the composer is one prompt, not a file."""
         if event.key == "enter":
             event.stop()
             self.submit()

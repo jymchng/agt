@@ -1,46 +1,40 @@
-"""The transcript: the conversation as a narrative, one quiet row at a time (TUX-06).
+"""The transcript: the conversation, drawn the way OpenCode draws it.
 
-The transcript is not a log. Each event costs one row, the user's words get a
-band of their own, and detail only appears where it earns its place::
+A turn is four things, and nothing else::
 
-    ❯ refactor the scheduler
-      and add tests
+    ┃
+    ┃  explain what this repo does in one line
+    ┃
 
-    ◆ reviewer · sonnet-4.6 · 14:02
-    The scheduler now takes a clock, so the tests can drive time.
+     + 6 commands, 7 thoughts
 
-    ● Read src/agt/broker/queue.py                    12 ms
-      └ 84 lines
-    ● Bash pytest -q                                  1.2s
-      └ 29 passed
-    ✗ Bash pytest -q                                  0.8s
-      └ E   ImportError: no module named foo
+     /tmp/craft-rewrite (the craft workspace) is a multi-client, session-oriented AI coding-agent platform —
+     a persistent daemon-hosted agent runtime controlled by TUI, web, CLI, IDE, and API clients, with
+     resumable sessions and local/remote execution.
 
-     ✗ No runtime connection.
-       Start it with `agt daemon`.
-    ✾ Worked for 37s
+     main · gpt-6-luna · 22.8s · 123.8 tok/s
 
 Visual contract
 ---------------
-* **User message** — a band whose background is the ``user_bg`` token, spanning
-  the full width, with a hanging indent under ``❯ ``. A message longer than
-  twelve lines is condensed to four lines plus ``[+N more lines]`` in ``muted``.
-* **Agent header** — ``◆ name · model · HH:MM``: the diamond in ``agent``, the
-  name bold ``agent``, the model (short, see :func:`agt.tui.formatters.short_model`)
-  and the time ``muted``. It prints only when the agent or its model changes,
-  so a plain conversation has no headers at all.
-* **Assistant answer** — plain text at the left margin, no band, wrapped (never
-  cut) to the width.
-* **Tool call** — one row: ``● Verb target ……… duration``. The marker is ``●``
-  in ``muted`` for success and ``✗`` in ``danger`` for a failure; the verb is
-  bold ``text``; the target is ``muted`` and, when it has to be shortened, keeps
-  its filename (``src/…/queue.py``); the duration is right-aligned in ``muted``.
-  A result expands to at most six rows under a ``└ `` elbow in ``muted``, the
-  last row of a failure (the error itself) in ``danger``.
+* **User message** — echoed inside the composer's heavy ``┃`` bars, with a blank
+  bar row above and below. No tint, no box: the reference repeats the prompt in
+  exactly the shape it was typed in. A message longer than
+  :data:`USER_BAND_LINES` keeps the first four lines and ends with
+  ``[+N more lines]`` in ``muted``.
+* **Collapsed tool run** — a run of tool calls is *not* expanded into one row
+  per call. It becomes a single summary line, ``+ 6 commands, 7 thoughts``, in
+  ``muted`` at the answer's indent; the count is what a reader wants and the
+  individual rows are noise. ``thoughts`` is omitted when the runtime reports
+  none, and the whole line is omitted when there were no tool calls at all.
+* **Assistant answer** — plain wrapped text at :data:`INDENT` columns, never
+  cut, with no header above it.
+* **Assistant metadata footer** — one dim row under an answer:
+  ``Build · model · 22.8s · 123.8 tok/s``. The first field names who answered
+  (the mode, then the agent name), then the model, the elapsed time and the
+  generation rate. Any field the runtime does not know is left out rather than
+  shown as a placeholder.
 * **Notice** — always an :class:`agt.tui.notice.Notice`, so errors, warnings,
   info and success read the same everywhere in the TUI.
-* **Timing** — ``✾ Worked for 37s``: the flower in ``accent``, the words in
-  ``muted``, once per completed turn.
 
 Every colour is a theme token and every non-ASCII character a
 :func:`agt.tui.theme.glyphs` glyph, resolved at render time, so a theme change
@@ -51,7 +45,7 @@ lists of :class:`rich.text.Text` and can be unit-tested or embedded anywhere.
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from rich.cells import cell_len
 from rich.console import Console
@@ -62,10 +56,11 @@ from agt.tui.notice import Notice, Severity, severity_of
 from agt.tui.theme import glyphs, style
 
 __all__ = [
+    "INDENT",
     "Transcript",
     "TranscriptEntry",
-    "agent_header",
-    "timing_row",
+    "assistant_metadata",
+    "summary_row",
     "tool_row",
     "user_band",
 ]
@@ -76,6 +71,12 @@ USER_BAND_LINES = 12
 _USER_KEEP_LINES = 4
 #: The most result rows one tool call expands to.
 OUTPUT_ROWS = 6
+#: The columns between a heavy bar and the text it fences.
+BAR_GAP = 2
+#: How far the answer, the tool summary and the metadata footer are indented
+#: from the pane's left edge: the reference puts them at column 5, two in from
+#: the composer's gutter (which sits in column 3).
+INDENT = 3
 
 #: Tool names whose verb reads better than a title-cased identifier.
 _VERBS: dict[str, str] = {
@@ -189,24 +190,36 @@ def _target(args: str, room: int) -> str:
     return _cut(args, room)
 
 
+def _indent(width: int) -> int:
+    """The gutter an answer starts at, never wider than the row itself."""
+    return min(INDENT, max(0, width - 8))
+
+
 # ── user message ──────────────────────────────────────────────────────────────
 
 
-def user_band(text: str, width: int) -> list[Text]:
-    """The user's message as a ``user_bg`` band with a hanging indent.
+def _bar_row(width: int) -> Text:
+    """A gutter row: the heavy bar alone, as the reference's spacers are."""
+    return Text(glyphs().bar_heavy, style=style("frame"), no_wrap=True, overflow="crop")
 
-    The band spans the full *width*: every row carries the ``user_bg``
-    background, so the message reads as one block rather than as prose. The
-    opening ``❯ `` is bold ``accent``, later rows and wrapped continuations
-    indent to the same column. More than :data:`USER_BAND_LINES` lines keep the
-    first four and end with ``[+N more lines]`` in ``muted``.
+
+def user_band(text: str, width: int) -> list[Text]:
+    """The user's message echoed inside the composer's heavy gutter.
+
+    The reference does not tint or box a user message; it repeats it in exactly
+    the shape the composer had while it was typed — a gutter bar, the text at
+    two columns of inset, and a bare gutter row above and below::
+
+        ┃
+        ┃  explain what this repo does in one line
+        ┃
+
+    A message longer than :data:`USER_BAND_LINES` keeps the first four lines and
+    ends with ``[+N more lines]`` in ``muted``.
     """
-    width = max(1, width)
+    width = max(4, width)
     g = glyphs()
-    base = style("text", background="user_bg")
-    body = style("text", background="user_bg")
-    prompt = f"{g.prompt} "
-    gutter = cell_len(prompt)
+    gutter = BAR_GAP
     room = max(1, width - gutter)
 
     lines = (text or "").splitlines() or [""]
@@ -215,47 +228,97 @@ def user_band(text: str, width: int) -> list[Text]:
         hidden = len(lines) - _USER_KEEP_LINES
         lines = [*lines[:_USER_KEEP_LINES], f"[+{hidden} more lines]"]
 
-    rows: list[Text] = []
+    rows: list[Text] = [_bar_row(width)]
     for index, line in enumerate(lines):
         marker = condensed and index == len(lines) - 1
-        for position, piece in enumerate(wrap_display_text(line, room)):
-            row = Text(style=base)
-            if index == 0 and position == 0:
-                row.append(prompt, style=style("accent", bold=True))
-            else:
-                row.append(" " * gutter)
-            row.append(piece, style=style("muted") if marker else body)
-            if row.cell_len < width:
-                row.pad_right(width)
+        for piece in wrap_display_text(line, room):
+            row = Text(no_wrap=True, overflow="crop")
+            row.append(g.bar_heavy, style=style("frame"))
+            row.append(" " * gutter)
+            row.append(piece, style=style("muted") if marker else style("text"))
             rows.append(row)
+    rows.append(_bar_row(width))
     return rows
 
 
-# ── agent header & answer ────────────────────────────────────────────────────
+# ── the collapsed tool run & the metadata footer ─────────────────────────────
 
 
-def agent_header(agent: str, model: str = "", timestamp: float = 0.0) -> Text:
-    """``◆ reviewer · sonnet-4.6 · 14:02``, or an empty row when the agent is unnamed.
+def summary_row(commands: int, thoughts: int = 0, *, width: int = 0) -> Text:
+    """``+ 6 commands, 7 thoughts``: one dim line for a whole run of tool calls.
 
-    The diamond is ``agent``, the name bold ``agent``; the model and the clock
-    time are ``muted`` after the theme's ``sep`` glyph.
+    Both counts are pluralised on their own and each part is dropped when it is
+    zero, so a run of three tool calls and no thoughts reads ``+ 3 commands``.
+    *width*, when given, indents the line to the answer's column.
     """
     g = glyphs()
-    name = (agent or "").strip()
-    if not name:
-        return Text("")
+    parts: list[str] = []
+    if commands:
+        parts.append(f"{commands} command" + ("" if commands == 1 else "s"))
+    if thoughts:
+        parts.append(f"{thoughts} thought" + ("" if thoughts == 1 else "s"))
     row = Text()
-    row.append(f"{g.diamond} ", style=style("agent"))
-    row.append(name, style=style("agent", bold=True))
-    for part in (short_model(model) if model else "", _clock(timestamp)):
-        if part:
-            row.append(f" {g.sep} {part}", style=style("muted"))
+    if width:
+        row.append(" " * _indent(width))
+    row.append(f"{g.plus} ", style=style("muted"))
+    row.append(", ".join(parts), style=style("muted"))
+    return row
+
+
+def assistant_metadata(
+    *,
+    mode: str = "",
+    agent: str = "",
+    model: str = "",
+    seconds: float | None = None,
+    tokens_out: int = 0,
+    width: int = 0,
+) -> Text:
+    """``Build · DeepSeek V4.1 Flash Free · 22.8s · 123.8 tok/s``, in ``subtle``.
+
+    The first field names who answered — the mode, or the agent's name when the
+    mode is unknown, as the reference's ``Build`` does — and every field the
+    caller does not know is left out, so the row never claims a number the
+    runtime did not report. The generation rate is only shown when both a
+    duration and a token count exist: it is derived, not guessed.
+
+    *width*, when given, indents the row to the answer's column so the footer
+    lines up under the prose it closes.
+    """
+    g = glyphs()
+    fields: list[str] = []
+    if mode:
+        fields.append(mode)
+    elif agent:
+        fields.append(agent)
+    if model:
+        fields.append(short_model(model, ""))
+    if seconds is not None and seconds > 0:
+        elapsed = compact_duration(seconds) if seconds >= 60 else f"{seconds:.1f}s"
+        fields.append(elapsed)
+        if tokens_out > 0:
+            fields.append(f"{tokens_out / seconds:.1f} tok/s")
+    row = Text()
+    if width:
+        row.append(" " * _indent(width))
+    for index, field in enumerate(fields):
+        if index:
+            row.append(f" {g.sep} ", style=style("subtle"))
+        row.append(field, style=style("subtle"))
     return row
 
 
 def _answer_rows(text: str, width: int) -> list[Text]:
-    """The assistant's answer at the left margin, wrapped to *width*."""
-    return [row for line in _wrap_plain(text or "", width) for row in _wrap_rich(line, width)]
+    """The assistant's answer at :data:`INDENT` columns, wrapped to *width*."""
+    gutter = _indent(width)
+    room = max(1, width - gutter)
+    rows: list[Text] = []
+    for line in _wrap_plain(text or "", room):
+        for piece in _wrap_rich(line, room):
+            row = Text(" " * gutter)
+            row.append_text(piece)
+            rows.append(row)
+    return rows
 
 
 # ── tool rows ────────────────────────────────────────────────────────────────
@@ -271,14 +334,17 @@ def tool_row(
     output: str = "",
     frame: int | None = None,
 ) -> list[Text]:
-    """One quiet tool row plus, when there is any, its result under a ``└ `` elbow.
+    """One expanded tool row plus, when there is any, its result under ``└ ``.
 
-    The row is ``● Verb target ……… duration``: the marker ``●`` in ``muted``
-    (``✗`` bold ``danger`` for a failure), the verb bold ``text``, the target
-    ``muted`` and shortened only when it cannot fit, the duration right-aligned
-    in ``muted``. Result rows are wrapped and prefixed with ``└ `` in ``muted``;
-    a failure shows its last :data:`OUTPUT_ROWS` lines and paints its final row
-    — the error itself — in ``danger``.
+    The transcript collapses a run of these into :func:`summary_row`; the agent
+    page expands them, so this stays the detailed form: ``● Verb target ………
+    duration`` with the marker ``●`` in ``muted`` (``✗`` bold ``danger`` for a
+    failure), the verb bold ``text``, the target ``muted`` and shortened only
+    when it cannot fit, and the duration right-aligned in ``muted``.
+
+    *frame*, while the tool is still running, turns the marker into OpenCode's
+    braille spinner and leaves the duration off: there is no finished span to
+    report yet, and a still ``●`` would claim there is.
     """
     width = max(8, width)
     g = glyphs()
@@ -331,22 +397,6 @@ def _output_rows(output: str, *, width: int, ok: bool) -> list[Text]:
     return rows
 
 
-# ── timing row ───────────────────────────────────────────────────────────────
-
-
-def timing_row(seconds: float) -> Text:
-    """``✾ Worked for 37s``: the flower in ``accent``, the words in ``muted``."""
-    g = glyphs()
-    try:
-        elapsed = max(0.0, float(seconds))
-    except (TypeError, ValueError):
-        elapsed = 0.0
-    row = Text()
-    row.append(f"{g.flower} ", style=style("accent"))
-    row.append(f"Worked for {compact_duration(elapsed)}", style=style("muted"))
-    return row
-
-
 # ── notices ──────────────────────────────────────────────────────────────────
 
 
@@ -378,6 +428,13 @@ class TranscriptEntry:
     output: str = ""
     timestamp: float = 0.0
     severity: str = "info"
+    #: On an answer: how long the turn took, and what it generated (0 = unknown).
+    seconds: float | None = None
+    tokens_out: int = 0
+    #: On an answer: the mode that was in force when it was produced.
+    mode: str = ""
+    #: On a tool: how many thoughts the runtime reported alongside it.
+    thoughts: int = 0
 
 
 class Transcript:
@@ -392,16 +449,38 @@ class Transcript:
 
     def __init__(self) -> None:
         self.entries: list[TranscriptEntry] = []
+        #: Whether a run of tool calls is summarised into one line (the default)
+        #: or expanded into a row each (the agent page, where detail is the point).
+        self.collapse_tools = True
 
     # ── building ─────────────────────────────────────────────────────────────
 
     def add_user(self, text: str) -> TranscriptEntry:
-        """Append a user message (drawn as a ``user_bg`` band)."""
+        """Append a user message (echoed inside the composer's bars)."""
         return self._add(TranscriptEntry(kind="user", text=text))
 
-    def add_agent(self, text: str, agent: str = "", model: str = "") -> TranscriptEntry:
-        """Append an assistant answer; a change of *agent* or *model* prints a header."""
-        return self._add(TranscriptEntry(kind="agent", text=text, agent=agent, model=model))
+    def add_agent(
+        self,
+        text: str,
+        agent: str = "",
+        model: str = "",
+        *,
+        mode: str = "",
+        seconds: float | None = None,
+        tokens_out: int = 0,
+    ) -> TranscriptEntry:
+        """Append an assistant answer and the metadata footer that closes it."""
+        return self._add(
+            TranscriptEntry(
+                kind="agent",
+                text=text,
+                agent=agent,
+                model=model,
+                mode=mode,
+                seconds=seconds,
+                tokens_out=tokens_out,
+            )
+        )
 
     def add_tool(
         self,
@@ -411,8 +490,9 @@ class Transcript:
         duration_ms: float | None = None,
         output: str = "",
         agent: str = "",
+        thoughts: int = 0,
     ) -> TranscriptEntry:
-        """Append one tool call: a single row plus its result rows."""
+        """Append one tool call: a row of its own, or part of a collapsed run."""
         return self._add(
             TranscriptEntry(
                 kind="tool",
@@ -422,6 +502,7 @@ class Transcript:
                 duration_ms=duration_ms,
                 output=output,
                 agent=agent,
+                thoughts=thoughts,
             )
         )
 
@@ -445,38 +526,47 @@ class Transcript:
     def render(self, width: int) -> list[Text]:
         """Every entry as styled rows at *width*, blank rows between distinct blocks.
 
-        Consecutive tool calls, and a continuing answer, form one block: no
-        blank row separates them. An agent header is printed only when the agent
-        or its model changes, so replayed history reads as one voice at a time.
+        A run of tool calls becomes one :func:`summary_row`; an answer is
+        followed by its :func:`assistant_metadata` footer. Blank rows separate
+        one block from the next, which is what makes a long conversation
+        scannable.
         """
         width = max(1, width)
         rows: list[Text] = []
         previous_kind = ""
-        announced: tuple[str, str] | None = None
+        commands = 0
+        thoughts = 0
+
+        def flush_tools() -> None:
+            nonlocal commands, thoughts
+            if commands or thoughts:
+                if rows and _needs_gap(previous_kind, "summary"):
+                    rows.append(Text(""))
+                rows.append(summary_row(commands, thoughts, width=width))
+            commands = 0
+            thoughts = 0
+
         for entry in self.entries:
+            if entry.kind == "tool" and self.collapse_tools:
+                commands += 1
+                thoughts += entry.thoughts
+                continue
+            flush_tools()
             if rows and _needs_gap(previous_kind, entry.kind):
                 rows.append(Text(""))
-            body = entry
-            if entry.kind == "agent":
-                name = entry.agent.strip()
-                identity = (name, entry.model.strip())
-                if name and identity != announced:
-                    rows.append(agent_header(name, entry.model, entry.timestamp))
-                    announced = identity
-                body = replace(entry, agent="")
-            rows.extend(self.render_entry(body, width))
+            rows.extend(self.render_entry(entry, width))
             previous_kind = entry.kind
+        flush_tools()
         return rows
 
     def render_entry(self, entry: TranscriptEntry, width: int) -> list[Text]:
-        """One entry's rows at *width*; an agent entry prints its own header first."""
+        """One entry's rows at *width*, including an answer's metadata footer."""
         width = max(1, width)
         kind = entry.kind
         if kind == "user":
             return user_band(entry.text, width)
         if kind == "header":
-            header = agent_header(entry.agent or entry.text, entry.model, entry.timestamp)
-            return [header] if header.plain else []
+            return [agent_metadata_or_blank(entry, width)]
         if kind == "tool":
             return tool_row(
                 entry.tool,
@@ -488,13 +578,31 @@ class Transcript:
             )
         if kind == "notice":
             return _notice_rows(entry.text, entry.output, severity_of(entry.severity), width)
-        rows: list[Text] = []
-        if kind == "agent" and entry.agent.strip():
-            header = agent_header(entry.agent, entry.model, entry.timestamp)
-            if header.plain:
-                rows.append(header)
-        rows.extend(_answer_rows(entry.text, width))
+        rows = _answer_rows(entry.text, width)
+        footer = assistant_metadata(
+            mode=entry.mode,
+            agent=entry.agent,
+            model=entry.model,
+            seconds=entry.seconds,
+            tokens_out=entry.tokens_out,
+            width=width,
+        )
+        if footer.plain:
+            rows.append(Text(""))
+            rows.append(footer)
         return rows
+
+
+def agent_metadata_or_blank(entry: TranscriptEntry, width: int = 0) -> Text:
+    """A ``header`` entry is rendered as a bare metadata footer."""
+    return assistant_metadata(
+        mode=entry.mode,
+        agent=entry.agent or entry.text,
+        model=entry.model,
+        seconds=entry.seconds,
+        tokens_out=entry.tokens_out,
+        width=width,
+    )
 
 
 def _needs_gap(previous: str, current: str) -> bool:
@@ -502,6 +610,6 @@ def _needs_gap(previous: str, current: str) -> bool:
     if not previous or previous == "header":
         return False
     if previous == current:
-        # One block: a streamed answer, a run of tool calls, a pile of notices.
+        # One block: a streamed answer, a pile of notices.
         return current in {"user", "header"}
     return True
