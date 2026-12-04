@@ -328,7 +328,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | ID | Feature | Status |
 |---|---|---|
-| BG-01 | The Bash tool takes `run_in_background` (`agt.turns.tools.BUILTIN_TOOLS['Bash']`, boolean, documented in the… — The tool row and the footer pill are wired and drawn; the turn summary's `· 1 shell still… | partial |
+| BG-01 | The Bash tool takes `run_in_background` (`agt.turns.tools.BUILTIN_TOOLS['Bash']`, boolean, documented in the… — The tool row is drawn (the daemon's result text is the row) and the footer pill is… | partial |
 | BG-02 | The footer draws background counts from real daemon state: `StatusState.shells`/`monitors` come from… — No combined `N background tasks` pill: shells and monitors are counted separately and… | partial |
 | BG-03 | `agt.tui.pages.tasks.TasksPage` lists the daemon's tasks (`task.list`) in a `DataTable` with `enter` to… — It is agt's task table, not Claude Code's `Background` dialog: no `N background tasks`… | partial |
 | BG-04 | `agt.tui.pages.task.TaskPage` shows one task's fields from `task.get` and can cancel it (`task.cancel`),… — There is no live output box: `ProcessSupervisor` has `output_tail(agent_id, limit)` but… | partial |
