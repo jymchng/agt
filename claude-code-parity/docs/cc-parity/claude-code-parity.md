@@ -10,16 +10,15 @@
 
 **Evidence**: `T-…` = observed in a hands-on trial; `UX §n` / `Anim §n` = /; `Doc(slug)` = official page `https://code.claude.com/docs/en/<slug>` (digests in ); `Help` = `claude --help`; `Claim(S#)` = blog or issue only, unverified.
 
-**agt today** is judged against `main` (code,, ):
+**Status** records whether agt has each feature:
 
 | Value | Meaning |
 |---|---|
-| `has` | exists on `main` and is wired |
-| `partial` | exists with a stated limit, or the TUI half exists without the daemon half |
-| `missing` | not on `main`. `(in flight)` = the wave plan lists an implementation agent working on it; it may merge before this matrix is read |
-| `n.a.` | does not apply to agt's architecture or depends on Anthropic accounts or services |
-
-**Needs**: `TUI` = client-only work; `Daemon: <capability>` = a named daemon or protocol capability (several clients share it); `CLI` = `agt-cli`.
+| `done` | implemented and tested |
+| `partial` | implemented with a stated limit |
+| `gap` | not implemented |
+| `n.a.` | not applicable to agt's architecture |
+| `planned` | not yet started |
 
 **Priority**: P0 core interaction every user hits daily · P1 expected by Claude Code users, without which parity is visibly missing · P2 nice to have · P3 skip or later. The reason is in the last column of each row (short).
 
@@ -29,355 +28,355 @@ agt architecture facts that shape many rows: sessions, turns, approvals, process
 
 ### 2.1 Launch, trust, renderer
 
-| Feature | Evidence | | | Pri · reason |
-|---|---|---|---|---|
-| Start in a conversation straight away (no home screen) | UX §1, Doc(agent-view) | | | P0 · core |
-| Continue most recent / resume by id or name at launch (`-c`, `-r`) | Help, Doc(sessions) | | | P0 · daily use |
-| Name a session at launch; `/rename` | Help, T-MISC-01 | | | P1 · common |
-| Fork on resume (`--fork-session`), `/branch` | Help, T-EDIT-01 | | | P1 · common |
-| Workspace trust dialog before loading project config | T-LAUNCH-01, UX §10.2 | | | P1 · security |
-| Trust dialog enumerates pre-approved rules, hooks, MCP servers | T-LAUNCH-01 | | | P1 · security |
-| Project MCP server approval dialog | T-MCP-01 | | | P2 · with MCP |
-| Start in a permission mode (`--permission-mode`) | Help, Doc(permission-modes) | | | P1 · common |
-| Safe mode / bare mode / restricted mode | Help, Doc(headless) | | | P2 · after extensions |
-| Worktree session (`--worktree`) | Help, Doc(worktrees) | | | P2 · ties to subagent isolation |
-| Background start (`--bg`) | Help, Doc(agent-view) | | | P2 · small |
-| Exit prints the resume command | T-EXIT-01, UX §13.1 | | | P2 · convenience |
-| Exit guard when background work runs ("stop tasks / move to background / stay") | T-MON-06 | | | P3 · design already safer |
-| Continue notice for lost background work | T-MON-06 | | | P3 |
-| Alternate-screen (fullscreen) renderer: fixed composer, virtual transcript | T-FS-01, Doc(fullscreen) | | | P0 · core |
-| Classic inline renderer (scrollback-based) | UX §2 | | | P3 · design choice |
-| `/tui` switch command | T-FS-01 | | | P3 |
-| In-app scrolling (PgUp/PgDn, Ctrl+Home/End), auto-follow, jump to bottom | T-FS-01 | | | P0 · core |
-| Mouse: wheel scroll | T-FS-01 | | | P0 |
-| Mouse: click to expand a collapsed item, click to place cursor, select and copy | T-FS-01, Doc(fullscreen) | | | P1 · parity with fullscreen |
-| Clipboard: OSC 52, native tool, tmux buffer; copy on select | Doc(fullscreen) | | | P1 · needed because the alt screen blocks native selection |
-| Transcript mode with search (`/`, `n/N`), `{ }` prompt jumps, write to scrollback, open in `$EDITOR` | T-FS-01, Doc(fullscreen) | | | P1 · long sessions |
-| Sticky header with the last prompt | Doc(fullscreen) | | | P2 |
-| Focus view (`/focus`) | T-FS-01 | | | P2 |
-| Side diff panel with per-turn sources (`/diff`) | T-EDIT-01, Doc(interactive-mode) | | | P1 · review loop |
-| Resize handling, minimum size | UX §8.3, Anim §4.9 | | | P0 |
-| Force redraw (Ctrl+L) | Doc(interactive-mode) | | | P2 |
-| Synchronized output / flicker control | Claim(S15, S18) | | | P2 |
-| Reduced motion, ASCII fallback | Anim §6 | | | P1 |
-| Screen-reader mode (`--ax-screen-reader`) | Doc(accessibility) | | | P2 · accessibility |
-| Terminal title, progress bar, notifications (bell, OSC) | Doc(terminal-config) | | | P2 |
-| Colour themes: dark, light, colourblind, ANSI-only, custom files | T-THEME-01 | | | P1 · customisation is unreachable |
+| Feature | Status |
+|---|---|
+| Start in a conversation straight away (no home screen) |  |
+| Continue most recent / resume by id or name at launch (`-c`, `-r`) |  |
+| Name a session at launch; `/rename` |  |
+| Fork on resume (`--fork-session`), `/branch` |  |
+| Workspace trust dialog before loading project config |  |
+| Trust dialog enumerates pre-approved rules, hooks, MCP servers |  |
+| Project MCP server approval dialog |  |
+| Start in a permission mode (`--permission-mode`) |  |
+| Safe mode / bare mode / restricted mode |  |
+| Worktree session (`--worktree`) |  |
+| Background start (`--bg`) |  |
+| Exit prints the resume command |  |
+| Exit guard when background work runs ("stop tasks / move to background / stay") |  |
+| Continue notice for lost background work |  |
+| Alternate-screen (fullscreen) renderer: fixed composer, virtual transcript |  |
+| Classic inline renderer (scrollback-based) |  |
+| `/tui` switch command |  |
+| In-app scrolling (PgUp/PgDn, Ctrl+Home/End), auto-follow, jump to bottom |  |
+| Mouse: wheel scroll |  |
+| Mouse: click to expand a collapsed item, click to place cursor, select and copy |  |
+| Clipboard: OSC 52, native tool, tmux buffer; copy on select |  |
+| Transcript mode with search (`/`, `n/N`), `{ }` prompt jumps, write to scrollback, open in `$EDITOR` |  |
+| Sticky header with the last prompt |  |
+| Focus view (`/focus`) |  |
+| Side diff panel with per-turn sources (`/diff`) |  |
+| Resize handling, minimum size |  |
+| Force redraw (Ctrl+L) |  |
+| Synchronized output / flicker control |  |
+| Reduced motion, ASCII fallback |  |
+| Screen-reader mode (`--ax-screen-reader`) |  |
+| Terminal title, progress bar, notifications (bell, OSC) |  |
+| Colour themes: dark, light, colourblind, ANSI-only, custom files |  |
 
 ### 2.2 Composer
 
-| Feature | Evidence | | | Pri · reason |
-|---|---|---|---|---|
-| Enter submits; Ctrl+J, Alt+Enter, `\`+Enter, Shift+Enter newline | UX §11.2 | | | P0 |
-| Emacs editing keys, kill ring, undo | UX §7 | | | P0 |
-| Kill and yank (Ctrl+K/U/W/Y); kill-ring cycle (Alt+Y) | Doc(interactive-mode) | | | P3 |
-| Bounded composer height with internal scroll | UX §11.1 | | | P0 |
-| History per workspace, Up/Down | UX §11.3 | | | P0 |
-| Reverse history search (Ctrl+R) with scope cycling | T-COMPOSER-01 | | | P1 |
-| Stash and restore draft (Ctrl+S) | T-COMPOSER-01 | | | P2 |
-| Recover a cleared draft | Doc(interactive-mode) | | | P1 |
-| Paste collapse to a placeholder; expand | T-COMPOSER-01 | | | P1 |
-| Image paste as chips | Doc(interactive-mode) | | | P2 |
-| Invisible-character stripping on paste | Doc(interactive-mode) | | | P2 |
-| `/` command completion, two columns, descriptions | UX §11.5 | | | P0 |
-| Unavailable commands shown with the reason | (agt design) | | | P0 |
-| "Did you mean" for unknown commands | UX §11.5 | | | P1 |
-| Mid-prompt `/` completion | Doc(interactive-mode) | | | P3 |
-| Argument hint after Tab | T-MCP-02 | | | P3 |
-| `@` file mention | T-COMPOSER-01 | | | P0 · daily use |
-| `@` agent mention, `@` MCP resource | T-MCP-04 | | | P2 |
-| `!` shell mode | T-BANG-01 | | | P1 · common |
-| `#` memory shortcut | Claim(S50) | | | P3 |
-| Emoji shortcodes | Doc(interactive-mode) | | | P3 |
-| `?` shortcut panel | UX §7 | | | P1 |
-| External editor (Ctrl+G, Ctrl+X Ctrl+E) | Doc(interactive-mode) | | | P1 · long prompts |
-| Prompt suggestions | Doc(interactive-mode) | | | P3 |
-| Spell check | Doc(interactive-mode) | | | P3 |
-| Voice dictation | Doc(voice-dictation) | | | P3 |
-| Vim editing mode | T-CFG-01 | | | P2 · loyal users |
-| Queue while busy; list of queued input | UX §11.4 | | | P0 |
-| Take back queued input | UX §11.4 | | | P1 |
-| Send now / steer the running turn | Doc(interactive-mode) | | | P1 |
-| Queue-only submit; mid-turn injection | Doc(keybindings) | | | P2 |
-| Interrupt (Esc) | UX §7 | | | P0 |
-| Double-press Ctrl+C to leave | UX §7 | | | P0 |
-| Per-session prompt colour and name on the rule | T-MISC-01 | | | P3 |
-| Footer hints that change with state | UX §12.1 | | | P1 |
+| Feature | Status |
+|---|---|
+| Enter submits; Ctrl+J, Alt+Enter, `\`+Enter, Shift+Enter newline |  |
+| Emacs editing keys, kill ring, undo |  |
+| Kill and yank (Ctrl+K/U/W/Y); kill-ring cycle (Alt+Y) |  |
+| Bounded composer height with internal scroll |  |
+| History per workspace, Up/Down |  |
+| Reverse history search (Ctrl+R) with scope cycling |  |
+| Stash and restore draft (Ctrl+S) |  |
+| Recover a cleared draft |  |
+| Paste collapse to a placeholder; expand |  |
+| Image paste as chips |  |
+| Invisible-character stripping on paste |  |
+| `/` command completion, two columns, descriptions |  |
+| Unavailable commands shown with the reason |  |
+| "Did you mean" for unknown commands |  |
+| Mid-prompt `/` completion |  |
+| Argument hint after Tab |  |
+| `@` file mention |  |
+| `@` agent mention, `@` MCP resource |  |
+| `!` shell mode |  |
+| `#` memory shortcut |  |
+| Emoji shortcodes |  |
+| `?` shortcut panel |  |
+| External editor (Ctrl+G, Ctrl+X Ctrl+E) |  |
+| Prompt suggestions |  |
+| Spell check |  |
+| Voice dictation |  |
+| Vim editing mode |  |
+| Queue while busy; list of queued input |  |
+| Take back queued input |  |
+| Send now / steer the running turn |  |
+| Queue-only submit; mid-turn injection |  |
+| Interrupt (Esc) |  |
+| Double-press Ctrl+C to leave |  |
+| Per-session prompt colour and name on the rule |  |
+| Footer hints that change with state |  |
 
 ### 2.3 Slash commands
 
 agt's commands on `main` (design §7): `/help /sessions /resume /approvals /tasks /agents /new /clear /back /interrupt /cancel /steer /archive /fork /mode /background /foreground /attach /detach /history /unqueue /theme /status /config /refresh /stop /retry /exit`; `/permissions /plan` are registered but unavailable with the missing capability named; `/model /compact /context /usage /cost /diff` work when the server lists their methods. Rows below give Claude Code's command first.
 
-| Command | Evidence | | | Pri · reason |
-|---|---|---|---|---|
-| `/help` | T-MISC-01 | | | P0 |
-| `/clear` (`/new`, `/reset`) | UX §13.1 | | | P0 |
-| `/exit` (`/quit`) | T-EXIT-01 | | | P0 |
-| `/resume [session]` | UX §13.1 | | | P0 |
-| `/status` | T-MISC-01 | | | P0 |
-| `/model [name]` | T-MISC-01 | | | P0 · model choice is basic |
-| `/effort [level]` | T-MISC-01 | | | P1 |
-| `/fast` | Doc(fast-mode) | | | P3 |
-| `/permissions` | T-PERM-01 | | | P1 |
-| `/plan [text]` | T-PLAN-01 | | | P0 · core workflow |
-| `/compact [focus]` | UX §1.6 | | | P1 |
-| `/autocompact` | Doc(commands) | | | P2 |
-| `/context [all]` | T-MEM-01 | | | P1 |
-| `/usage` (`/cost`, `/stats`) | T-MISC-01 | | | P1 · cost visibility |
-| `/rewind` (`/checkpoint`, `/undo`) | T-EDIT-01 | | | P1 |
-| `/branch [name]` | T-EDIT-01 | | | P1 |
-| `/fork [prompt]` (copy to a background session) | Doc(agent-view) | | | P2 |
-| `/background` (`/bg`) | T-BG-01 | | | P1 |
-| `/rename [name]` | T-MISC-01 | | | P1 |
-| `/export [file]` | T-EDIT-01 | | | P2 |
-| `/copy [N]` | Doc(commands) | | | P1 |
-| `/diff` | T-EDIT-01 | | | P1 |
-| `/tasks` (`/bashes`) | T-MON-02, T-MON-08 | | | P0 |
-| `/agents`, `/list-agents` (`/peers`) | UX §9.4 | | | P1 |
-| `/subtask <task>` | Doc(commands) | | | P2 |
-| `/btw [question]` | T-EDIT-01 | | | P2 |
-| `/goal [condition]` | T-GOAL-01 | | | P2 · see §3 |
-| `/loop [interval] [prompt]` | T-LOOP-01 | | | P2 |
-| `/recap` | Doc(interactive-mode) | | | P3 |
-| `/config [key=value]` | T-CFG-01 | | | P1 |
-| `/theme` | T-THEME-01 | | | P1 |
-| `/keybindings` | T-KEY-01 | | | P1 |
-| `/statusline` | T-STATUS-01 | | | P2 |
-| `/output-style [style]` | T-STYLE-01 | | | P2 |
-| `/memory`, `/init` | T-MEM-01 | | | P1 |
-| `/hooks` | T-HOOK-02 | | | P2 |
-| `/skills`, `/reload-skills` | T-MEM-01 | | | P1 |
-| `/plugin`, `/reload-plugins` | T-PLUG-06 | | | P2 |
-| `/mcp` | T-MCP-05 | | | P1 |
-| `/sandbox` | T-MISC-01 | | | P2 |
-| `/add-dir`, `/cd` | Doc(commands) | | | P2 |
-| `/focus`, `/scroll-speed`, `/color`, `/terminal-setup`, `/tui` | T-FS-01, T-MISC-01 | | | P2–P3 |
-| `/doctor`, `/debug`, `/feedback`, `/bug`, `/release-notes`, `/heapdump` | T-MISC-01 | | | P2 |
-| `/code-review`, `/review`, `/security-review`, `/simplify`, `/batch`, `/run`, `/verify`, `/deep-research`, `/insights`, `/team-onboarding`, `/update-config`, `/fewer-permission-prompts`, `/workflows`, `/dataviz`, `/loop`-style bundled skills | T-CMD-01 | | | P3 · content, not UI |
-| `/login`, `/logout`, `/upgrade`, `/usage-credits`, `/passes`, `/privacy-settings`, `/rate-limit-options`, `/mobile`, `/desktop`, `/remote-control`, `/teleport`, `/remote-env`, `/web-setup`, `/schedule`, `/autofix-pr`, `/ultrareview`, `/ship`, `/steward`, `/install-github-app`, `/install-slack-app`, `/chrome`, `/voice`, `/advisor`, `/artifacts`, `/design*`, `/slides`, `/motion`, `/whiteboard`, `/stickers`, `/radio`, `/powerup`, `/import`, `/setup-bedrock`, `/setup-vertex`, `/restart`, `/stop`, `/skill-doctor`, `/auto-mode-setup`, `/claude-*` | Doc(commands), T-MISC-01 | | | P3 |
-| Custom command files with `$ARGUMENTS` | T-CMD-02 | | | P1 |
-| MCP prompts as commands | T-MCP-02 | | | P3 |
-| Skill stacking `/a /b text` | Doc(commands) | | | P3 |
-| Unknown command handled locally | UX §11.5 | | | P0 |
-| Command palette over all commands | (agt design) | | | P1 |
-| Commands run while a turn is busy (`/status`, `/tasks`, `/usage`, `/model`) | Doc(interactive-mode) | | | P1 |
-| Dialog dismissal leaves a transcript line | T-HOOK-02 | | | P3 |
+| Feature | Status |
+|---|---|
+| `/help` |  |
+| `/clear` (`/new`, `/reset`) |  |
+| `/exit` (`/quit`) |  |
+| `/resume [session]` |  |
+| `/status` |  |
+| `/model [name]` |  |
+| `/effort [level]` |  |
+| `/fast` |  |
+| `/permissions` |  |
+| `/plan [text]` |  |
+| `/compact [focus]` |  |
+| `/autocompact` |  |
+| `/context [all]` |  |
+| `/usage` (`/cost`, `/stats`) |  |
+| `/rewind` (`/checkpoint`, `/undo`) |  |
+| `/branch [name]` |  |
+| `/fork [prompt]` (copy to a background session) |  |
+| `/background` (`/bg`) |  |
+| `/rename [name]` |  |
+| `/export [file]` |  |
+| `/copy [N]` |  |
+| `/diff` |  |
+| `/tasks` (`/bashes`) |  |
+| `/agents`, `/list-agents` (`/peers`) |  |
+| `/subtask <task>` |  |
+| `/btw [question]` |  |
+| `/goal [condition]` |  |
+| `/loop [interval] [prompt]` |  |
+| `/recap` |  |
+| `/config [key=value]` |  |
+| `/theme` |  |
+| `/keybindings` |  |
+| `/statusline` |  |
+| `/output-style [style]` |  |
+| `/memory`, `/init` |  |
+| `/hooks` |  |
+| `/skills`, `/reload-skills` |  |
+| `/plugin`, `/reload-plugins` |  |
+| `/mcp` |  |
+| `/sandbox` |  |
+| `/add-dir`, `/cd` |  |
+| `/focus`, `/scroll-speed`, `/color`, `/terminal-setup`, `/tui` |  |
+| `/doctor`, `/debug`, `/feedback`, `/bug`, `/release-notes`, `/heapdump` |  |
+| `/code-review`, `/review`, `/security-review`, `/simplify`, `/batch`, `/run`, `/verify`, `/deep-research`, `/insights`, `/team-onboarding`, `/update-config`, `/fewer-permission-prompts`, `/workflows`, `/dataviz`, `/loop`-style bundled skills |  |
+| `/login`, `/logout`, `/upgrade`, `/usage-credits`, `/passes`, `/privacy-settings`, `/rate-limit-options`, `/mobile`, `/desktop`, `/remote-control`, `/teleport`, `/remote-env`, `/web-setup`, `/schedule`, `/autofix-pr`, `/ultrareview`, `/ship`, `/steward`, `/install-github-app`, `/install-slack-app`, `/chrome`, `/voice`, `/advisor`, `/artifacts`, `/design*`, `/slides`, `/motion`, `/whiteboard`, `/stickers`, `/radio`, `/powerup`, `/import`, `/setup-bedrock`, `/setup-vertex`, `/restart`, `/stop`, `/skill-doctor`, `/auto-mode-setup`, `/claude-*` |  |
+| Custom command files with `$ARGUMENTS` |  |
+| MCP prompts as commands |  |
+| Skill stacking `/a /b text` |  |
+| Unknown command handled locally |  |
+| Command palette over all commands |  |
+| Commands run while a turn is busy (`/status`, `/tasks`, `/usage`, `/model`) |  |
+| Dialog dismissal leaves a transcript line |  |
 
 ### 2.4 Keybindings
 
-| Feature | Evidence | | | Pri · reason |
-|---|---|---|---|---|
-| Submit / newline / editing / history / interrupt / quit defaults | UX §7 | | | P0 |
-| Mode cycle (Shift+Tab) and footer indicator | T-MODE-02 | | | P0 · tied to modes |
-| Detail view toggle (Ctrl+O) | UX §7 | | | P0 |
-| Task list (Ctrl+T) | UX §7 | | | P1 |
-| Model picker key (Alt+P), thinking toggle (Alt+T), fast (Alt+O) | Doc(keybindings) | | | P2 |
-| Background the running command (Ctrl+B) | T-BG-02 | | | P1 |
-| Stop all agents (Ctrl+X Ctrl+K ×2) | Doc(keybindings) | | | P2 |
-| Footer navigation (Down to focus counters, Enter, `x` stop) | T-MON-02 | | | P1 |
-| User keybindings file, hot reload, `null` unbind | T-KEY-01 | | | P1 |
-| Named contexts (27) and `namespace:action` ids | Doc(keybindings) | | | P1 |
-| Chords with a prefix | T-KEY-01 | | | P2 |
-| Bind a key to a slash command (`command:<name>`) | T-KEY-01 | | | P2 |
-| Reserved and invalid bindings are reported | T-KEY-01 | | | P2 |
-| Dialog keys: tabs, list paging, `j/k`, number picks | UX §10.4 | | | P1 |
-| Transcript-mode keys (search, jump prompts, page) | T-FS-01 | | | P1 |
-| Selection and copy keys | Doc(keybindings) | | | P1 |
-| Ctrl+Z suspend | Doc(interactive-mode) | | | P3 |
-| Single help overlay generated from the registry | UX §7 | | | P1 |
+| Feature | Status |
+|---|---|
+| Submit / newline / editing / history / interrupt / quit defaults |  |
+| Mode cycle (Shift+Tab) and footer indicator |  |
+| Detail view toggle (Ctrl+O) |  |
+| Task list (Ctrl+T) |  |
+| Model picker key (Alt+P), thinking toggle (Alt+T), fast (Alt+O) |  |
+| Background the running command (Ctrl+B) |  |
+| Stop all agents (Ctrl+X Ctrl+K ×2) |  |
+| Footer navigation (Down to focus counters, Enter, `x` stop) |  |
+| User keybindings file, hot reload, `null` unbind |  |
+| Named contexts (27) and `namespace:action` ids |  |
+| Chords with a prefix |  |
+| Bind a key to a slash command (`command:<name>`) |  |
+| Reserved and invalid bindings are reported |  |
+| Dialog keys: tabs, list paging, `j/k`, number picks |  |
+| Transcript-mode keys (search, jump prompts, page) |  |
+| Selection and copy keys |  |
+| Ctrl+Z suspend |  |
+| Single help overlay generated from the registry |  |
 
 ### 2.5 Conversation rendering, tools, thinking
 
-| Feature | Evidence | | | Pri · reason |
-|---|---|---|---|---|
-| Markdown: headings, lists, tables, quotes, links, code | UX §8.2 | | | P0 |
-| Syntax highlighting in code and diffs | UX §8.2 | | | P1 |
-| Streaming text with caret | Anim §4.6 | | | P0 |
-| Tool call row: glyph, name, argument, state, duration | UX §9.1 | | | P0 |
-| Three-line preview with `… +N lines` and expand | UX §9.1 | | | P0 |
-| Numbered diffs with word-level emphasis | UX §9.1 | | | P0 |
-| Grouping of reads and searches into one line | UX §9.2 | | | P1 |
-| Live tail of a running command | UX §9.3 | | | P0 · long commands look hung |
-| Reasoning summary line | UX §8.1 | | | P1 |
-| Thinking time escalation wording | Anim §4.3 | | | P2 |
-| Turn summary (duration, tokens, cost) | UX §8.1 | | | P1 |
-| Detailed transcript with time and model stamps | UX §9.2 | | | P1 |
-| Task checklist (todo list) | Doc(interactive-mode) | | | P1 · visible progress |
-| AskUserQuestion dialog (options, free text, "chat about this") | T-PLAN-01 | | | P1 · plan mode depends on it |
-| Skill load line, MCP call line, scheduled-task line | T-SKILL-01, T-MCP-03, T-LOOP-01 | | | P2 |
-| Subagent line, backgrounded agent line, finished line | T-AGENT-01 | | | P1 |
-| Agent list in the footer with "waiting on N shells" | T-BG-04 | | | P2 |
-| `Loaded <rule file>` line when a rule applies | T-PLAN-01 | | | P3 |
-| Hyperlinks (OSC 8), issue and PR links, PR badge | UX §8.2 | | | P3 |
-| Session recap after absence | Doc(interactive-mode) | | | P3 |
-| Animations: spinner, shimmer, blink, flash | Anim §2–§5 | | | P1 |
-| Turn duration setting, tips setting, verbose output | T-CFG-01 | | | P3 |
+| Feature | Status |
+|---|---|
+| Markdown: headings, lists, tables, quotes, links, code |  |
+| Syntax highlighting in code and diffs |  |
+| Streaming text with caret |  |
+| Tool call row: glyph, name, argument, state, duration |  |
+| Three-line preview with `… +N lines` and expand |  |
+| Numbered diffs with word-level emphasis |  |
+| Grouping of reads and searches into one line |  |
+| Live tail of a running command |  |
+| Reasoning summary line |  |
+| Thinking time escalation wording |  |
+| Turn summary (duration, tokens, cost) |  |
+| Detailed transcript with time and model stamps |  |
+| Task checklist (todo list) |  |
+| AskUserQuestion dialog (options, free text, "chat about this") |  |
+| Skill load line, MCP call line, scheduled-task line |  |
+| Subagent line, backgrounded agent line, finished line |  |
+| Agent list in the footer with "waiting on N shells" |  |
+| `Loaded <rule file>` line when a rule applies |  |
+| Hyperlinks (OSC 8), issue and PR links, PR badge |  |
+| Session recap after absence |  |
+| Animations: spinner, shimmer, blink, flash |  |
+| Turn duration setting, tips setting, verbose output |  |
 
 ### 2.6 Permissions, modes, plan
 
-| Feature | Evidence | | | Pri · reason |
-|---|---|---|---|---|
-| Approval prompt: title, requester, subject, options, comment | UX §10, T-EDIT-01 | | | P0 |
-| Approve once | UX §10 | | | P0 |
-| Approve for session / workspace / project ("don't ask again") | T-BG-01 | | | P0 · prompt fatigue |
-| Edit-before-approve, amend with Tab | UX §10.3 | | | P2 |
-| Approval decided by another client | (agt design) | | | P0 |
-| Permission modes: manual, accept edits, plan, auto, dontAsk, bypass | T-MODE-02 | | | P0 · core |
-| Mode cycle key and footer indicator | T-MODE-02 | | | P0 |
-| "Approve and switch mode" option in prompts | T-BG-01, T-EDIT-01 | | | P1 |
-| Plan mode: read-only exploration, plan file, approval dialog | T-PLAN-01, UX §10.4 | | | P0 · core workflow |
-| Plan stored as a file, editable in `$EDITOR` | T-PLAN-01 | | | P1 |
-| Auto mode with a classifier | Doc(permission-modes) | | | P3 · gateway-hostile, risky |
-| Rules allow / ask / deny, shell-aware matching, project scope | T-PERM-01 | | | P1 |
-| "Don't ask again" writes a rule to project local settings | T-BG-01 | | | P1 |
-| `/permissions` dialog with tabs and search | T-PERM-01 | | | P1 |
-| Recently blocked list with retry | Doc(permission-modes) | | | P3 |
-| Hook-based deny with message | T-HOOK-02 | | | P2 |
-| Protected paths and critical-path removal prompts | Doc(permission-modes) | | | P1 · safety |
-| Working directories (`--add-dir`, `additionalDirectories`) | Doc(permissions) | | | P2 |
-| Sandbox: OS-level confinement, `/sandbox` | T-MISC-01 | | | P2 |
-| Workspace trust record | T-LAUNCH-01 | | | P1 |
-| Subagent attribution in prompts | T-BG-04 | | | P1 |
-| Notification when approval is waiting | T-HOOK-01 | | | P1 |
+| Feature | Status |
+|---|---|
+| Approval prompt: title, requester, subject, options, comment |  |
+| Approve once |  |
+| Approve for session / workspace / project ("don't ask again") |  |
+| Edit-before-approve, amend with Tab |  |
+| Approval decided by another client |  |
+| Permission modes: manual, accept edits, plan, auto, dontAsk, bypass |  |
+| Mode cycle key and footer indicator |  |
+| "Approve and switch mode" option in prompts |  |
+| Plan mode: read-only exploration, plan file, approval dialog |  |
+| Plan stored as a file, editable in `$EDITOR` |  |
+| Auto mode with a classifier |  |
+| Rules allow / ask / deny, shell-aware matching, project scope |  |
+| "Don't ask again" writes a rule to project local settings |  |
+| `/permissions` dialog with tabs and search |  |
+| Recently blocked list with retry |  |
+| Hook-based deny with message |  |
+| Protected paths and critical-path removal prompts |  |
+| Working directories (`--add-dir`, `additionalDirectories`) |  |
+| Sandbox: OS-level confinement, `/sandbox` |  |
+| Workspace trust record |  |
+| Subagent attribution in prompts |  |
+| Notification when approval is waiting |  |
 
 ### 2.7 Sessions, context, rewind
 
-| Feature | Evidence | | | Pri · reason |
-|---|---|---|---|---|
-| Durable sessions that survive client exit; reattach | (agt design) | | | P0 |
-| Multiple clients on one session | Doc(sessions) | | | P0 |
-| Session picker: search, preview, rename, filters by branch/worktree/all projects | UX §13.1 | | | P0 |
-| New-session form | (agt design) | | | P1 |
-| Fork / branch | T-EDIT-01 | | | P1 |
-| Rewind conversation to a prompt | T-EDIT-01 | | | P1 |
-| Rewind file changes | T-EDIT-01 | | | P1 |
-| Rewind menu actions incl. "summarize from/up to here" | T-EDIT-01 | | | P2 |
-| Esc Esc opens the rewind menu | UX §13.1 | | | P1 |
-| Automatic compaction, never deletes history | UX §14.10 | | | P1 |
-| Manual compaction with focus text | UX §1.6 | | | P1 |
-| Context usage grid and breakdown | T-MEM-01 | | | P1 |
-| Usage dialog: cost, time, tokens, cache hit rate | T-MISC-01 | | | P1 |
-| Rate-limit and plan-limit display | Doc(costs) | | | P3 |
-| Usage-limit wait and auto-continue | Doc(interactive-mode) | | | P3 |
-| Overview of all sessions grouped by state; peek and reply without attaching | Doc(agent-view) | | | P1 |
-| Worktree isolation for background sessions | Doc(agent-view) | | | P2 |
-| Resume dialog showing usage estimate for long sessions | Doc(sessions) | | | P3 |
-| Remote Control, cloud sessions, teleport, desktop, mobile | Doc(remote-control) | | | P3 |
-| Session export to text | T-EDIT-01 | | | P2 |
-| Prompt cache indicator (warm/cold, TTL) | T-MISC-01 | | | P3 |
-| Session name and colour in the prompt rule | T-MISC-01 | | | P3 |
+| Feature | Status |
+|---|---|
+| Durable sessions that survive client exit; reattach |  |
+| Multiple clients on one session |  |
+| Session picker: search, preview, rename, filters by branch/worktree/all projects |  |
+| New-session form |  |
+| Fork / branch |  |
+| Rewind conversation to a prompt |  |
+| Rewind file changes |  |
+| Rewind menu actions incl. "summarize from/up to here" |  |
+| Esc Esc opens the rewind menu |  |
+| Automatic compaction, never deletes history |  |
+| Manual compaction with focus text |  |
+| Context usage grid and breakdown |  |
+| Usage dialog: cost, time, tokens, cache hit rate |  |
+| Rate-limit and plan-limit display |  |
+| Usage-limit wait and auto-continue |  |
+| Overview of all sessions grouped by state; peek and reply without attaching |  |
+| Worktree isolation for background sessions |  |
+| Resume dialog showing usage estimate for long sessions |  |
+| Remote Control, cloud sessions, teleport, desktop, mobile |  |
+| Session export to text |  |
+| Prompt cache indicator (warm/cold, TTL) |  |
+| Session name and colour in the prompt rule |  |
 
 ### 2.8 Background work, Monitor, scheduling
 
-| Feature | Evidence | | | Pri · reason |
-|---|---|---|---|---|
-| Model starts a background shell (`run_in_background`) | T-BG-01 | | | P0 |
-| Footer counter of running shells/monitors; focus with Down | T-BG-01, T-MON-02 | | | P1 |
-| List and detail view with live output; stop with `x` | T-MON-02 | | | P0 |
-| Completion notice becomes an agent turn | T-BG-01 | | | P1 · long-task workflow |
-| Move a running foreground command to the background (Ctrl+B) | T-BG-02 | | | P1 |
-| Auto-background on timeout | Doc(interactive-mode) | | | P2 |
-| Output cap and memory-pressure reaping | Doc(interactive-mode) | | | P2 |
-| Background process survives the turn and the client | T-BG-03 | | | P0 |
-| **Monitor**: each output line (batched) wakes the agent | T-MON-01, T-MON-04 | | | P1 · push instead of poll |
-| Monitor deadline with expiry notice | T-MON-03 | | | P1 |
-| Monitor record is durable (owner session, process, description, deadline, state) | T-MON-06 | | | P1 |
-| Monitor end states: stream ended / script failed (exit N) / stopped by user / expired | T-MON-01, T-MON-05 | | | P1 |
-| Monitor stdout only; stderr not delivered | T-MON-05 | | | P2 |
-| Monitor permission follows shell rules (deny `Bash` removes Monitor) | T-MON-01, Doc(tools-reference) | | | P1 |
-| Monitor events do not spam the model when told to stay silent | T-MON-02 | | | P2 · improvement over Claude Code |
-| Monitor row in task list, footer count, turn summary "still running" | T-MON-01, T-MON-02 | | | P1 |
-| Stop a monitor by user (`x`) or by the agent (`TaskStop`) | T-MON-02 | | | P1 |
-| Monitor over WebSocket | Doc(tools-reference) | | | P3 |
-| Plugin-declared monitors | T-PLUG-05 | | | P3 |
-| Events fire a "prompt submitted" hook | T-MON-07 | | | P3 |
-| Scheduled and recurring prompts (`/loop`, `CronCreate`) | T-LOOP-01 | | | P2 |
-| Self-paced loop (`ScheduleWakeup`) | Doc(tools-reference) | | | P3 |
-| Cloud scheduled tasks | Doc(scheduled-tasks) | | | P3 |
-| `/goal`: evaluator checks a condition after every turn | T-GOAL-01 | | | P2 |
-| Subagents: foreground and background, switcher, child transcript | T-AGENT-01 | | | P1 · owner requirement |
-| Subagent file definitions (*.md`) | T-AGENT-01 | | | P1 |
-| Subagent outlives its turn while it waits on a shell | T-BG-04 | | | P2 |
-| Agent teams | Doc(agent-teams) | | | P3 |
-| Workflows (`/workflows`, `/batch`, `/deep-research`) | Doc(workflows) | | | P3 |
+| Feature | Status |
+|---|---|
+| Model starts a background shell (`run_in_background`) |  |
+| Footer counter of running shells/monitors; focus with Down |  |
+| List and detail view with live output; stop with `x` |  |
+| Completion notice becomes an agent turn |  |
+| Move a running foreground command to the background (Ctrl+B) |  |
+| Auto-background on timeout |  |
+| Output cap and memory-pressure reaping |  |
+| Background process survives the turn and the client |  |
+| **Monitor**: each output line (batched) wakes the agent |  |
+| Monitor deadline with expiry notice |  |
+| Monitor record is durable (owner session, process, description, deadline, state) |  |
+| Monitor end states: stream ended / script failed (exit N) / stopped by user / expired |  |
+| Monitor stdout only; stderr not delivered |  |
+| Monitor permission follows shell rules (deny `Bash` removes Monitor) |  |
+| Monitor events do not spam the model when told to stay silent |  |
+| Monitor row in task list, footer count, turn summary "still running" |  |
+| Stop a monitor by user (`x`) or by the agent (`TaskStop`) |  |
+| Monitor over WebSocket |  |
+| Plugin-declared monitors |  |
+| Events fire a "prompt submitted" hook |  |
+| Scheduled and recurring prompts (`/loop`, `CronCreate`) |  |
+| Self-paced loop (`ScheduleWakeup`) |  |
+| Cloud scheduled tasks |  |
+| `/goal`: evaluator checks a condition after every turn |  |
+| Subagents: foreground and background, switcher, child transcript |  |
+| Subagent file definitions (*.md`) |  |
+| Subagent outlives its turn while it waits on a shell |  |
+| Agent teams |  |
+| Workflows (`/workflows`, `/batch`, `/deep-research`) |  |
 
 ### 2.9 Customisation and extension mechanisms
 
-| Feature | Evidence | | | Pri · reason |
-|---|---|---|---|---|
-| Instruction files: `CLAUDE.md` chain, rules with `paths:`, `@` imports, `AGENTS.md` fallback | T-PLAN-01, Doc(memory) | | | P1 · project context |
-| Auto memory (Claude-written notes) | T-MEM-01 | | | P2 |
-| User-level instructions | Doc(memory) | | | P1 |
-| Hooks: lifecycle events with command handlers that can block or add context | T-HOOK-01, T-HOOK-02 | | | P2 · power users, security surface |
-| Hook handler types `http`, `prompt`, `agent`, `mcp_tool` | Doc(hooks) | | | P3 |
-| Skills: `SKILL.md`, model-loaded by description, `/name` | T-SKILL-01 | | | P1 |
-| Custom slash commands / prompt templates with `$ARGUMENTS` | T-CMD-02 | | | P1 |
-| Custom subagents (frontmatter files) | T-AGENT-01 | | | P1 |
-| MCP servers: tools, prompts, resources, approval, scopes, OAuth | T-MCP-01…05 | | | P1 · ecosystem |
-| MCP elicitation, channels, `list_changed`, tool search | Doc(mcp) | | | P3 |
-| Output styles | T-STYLE-01 | | | P2 |
-| Status line command fed JSON | T-STATUS-01 | | | P2 |
-| Themes as files (`base` + token overrides) | Doc(terminal-config) | | | P1 |
-| Keybindings file | T-KEY-01 | | | P1 |
-| Plugins: a directory bundling commands, skills, agents, hooks, MCP/LSP servers, monitors, output styles, themes | T-PLUG-04…07 | | | P2 · after skills, commands, hooks, MCP exist |
-| Plugin install scopes user / project / local; marketplace file; add/remove | T-PLUG-04 | | | P3 |
-| `/reload-plugins` without restart; plugin monitors start on reload | T-PLUG-05 | | | P3 |
-| Plugin validator listing provided components and undeclared hosts | T-PLUG-01 | | | P3 |
-| Session-only plugin (`--plugin-dir`) | Help | | | P3 |
-| Mods: UI extensions (band above prompt, panes) with built-in guard | Doc | | | P3 |
-| Plugin supply-chain controls (trust prompt, no auto-approve, allow-list) | Claim(S12–S14) | | | P1 when plugins land |
-| Bundled skills (`/code-review`, `/simplify`, `/run`, …) | T-CMD-01 | | | P3 |
-| Custom status line fields: model, context, cost, vim mode | T-STATUS-01 | | | P2 |
-| IDE integration (`/ide`, selection context, diagnostics) | Doc(vs-code) | | | P3 |
-| Chrome integration | Doc(chrome) | | | P3 |
-| LSP code intelligence | Doc(tools-reference) | | | P3 |
+| Feature | Status |
+|---|---|
+| Instruction files: `CLAUDE.md` chain, rules with `paths:`, `@` imports, `AGENTS.md` fallback |  |
+| Auto memory (Claude-written notes) |  |
+| User-level instructions |  |
+| Hooks: lifecycle events with command handlers that can block or add context |  |
+| Hook handler types `http`, `prompt`, `agent`, `mcp_tool` |  |
+| Skills: `SKILL.md`, model-loaded by description, `/name` |  |
+| Custom slash commands / prompt templates with `$ARGUMENTS` |  |
+| Custom subagents (frontmatter files) |  |
+| MCP servers: tools, prompts, resources, approval, scopes, OAuth |  |
+| MCP elicitation, channels, `list_changed`, tool search |  |
+| Output styles |  |
+| Status line command fed JSON |  |
+| Themes as files (`base` + token overrides) |  |
+| Keybindings file |  |
+| Plugins: a directory bundling commands, skills, agents, hooks, MCP/LSP servers, monitors, output styles, themes |  |
+| Plugin install scopes user / project / local; marketplace file; add/remove |  |
+| `/reload-plugins` without restart; plugin monitors start on reload |  |
+| Plugin validator listing provided components and undeclared hosts |  |
+| Session-only plugin (`--plugin-dir`) |  |
+| Mods: UI extensions (band above prompt, panes) with built-in guard |  |
+| Plugin supply-chain controls (trust prompt, no auto-approve, allow-list) |  |
+| Bundled skills (`/code-review`, `/simplify`, `/run`, …) |  |
+| Custom status line fields: model, context, cost, vim mode |  |
+| IDE integration (`/ide`, selection context, diagnostics) |  |
+| Chrome integration |  |
+| LSP code intelligence |  |
 
 ### 2.10 Headless, SDK, platform surfaces
 
-| Feature | Evidence | | | Pri · reason |
-|---|---|---|---|---|
-| One-shot prompt `claude -p "…"` with text / json / stream-json output | T-HEAD-01 | | | P0 · scripting and CI |
-| Resume or continue in headless runs | Doc(headless) | | | P1 |
-| Structured output (`--json-schema`), budget cap, tool allow-list flags | Doc(headless) | | | P2 |
-| Stream events: init, status, hook, partial deltas, result with denials | T-HEAD-01 | | | P1 |
-| Permission prompt tool for unattended runs | Doc(headless) | | | P2 |
-| Print mode waits for background work at exit | Doc(headless) | | | P2 |
-| SDK for external clients | Doc(headless) | | | P0 |
-| Doctor (`claude doctor`) | Help | | | P2 |
-| Update / install / auth / purge subcommands | Help | | | P3 |
-| Shell completions | Help | | | P3 |
-| Debug log, `--debug` flags | Help | | | P3 |
-| Multiple model providers / gateway | T-MISC-01 | | | P0 |
-| Model aliases, `opusplan`, fallback model | Doc(model-config) | | | P2 |
-| Effort levels and `ultrathink` keyword | Doc(model-config) | | | P1 |
-| Fast mode | Doc(fast-mode) | | | P3 |
-| Advisor second model | Doc(advisor) | | | P3 |
-| Git worktree creation per session | Doc(worktrees) | | | P2 |
-| PR and CI integration (`/autofix-pr`, GitHub app) | Doc(github-actions) | | | P3 |
-| Remote and cloud execution of tools | Doc(claude-code-on-the-web) | | | P3 |
-| Telemetry opt-out, privacy | Doc(data-usage) | | | P3 |
+| Feature | Status |
+|---|---|
+| One-shot prompt `claude -p "…"` with text / json / stream-json output |  |
+| Resume or continue in headless runs |  |
+| Structured output (`--json-schema`), budget cap, tool allow-list flags |  |
+| Stream events: init, status, hook, partial deltas, result with denials |  |
+| Permission prompt tool for unattended runs |  |
+| Print mode waits for background work at exit |  |
+| SDK for external clients |  |
+| Doctor (`claude doctor`) |  |
+| Update / install / auth / purge subcommands |  |
+| Shell completions |  |
+| Debug log, `--debug` flags |  |
+| Multiple model providers / gateway |  |
+| Model aliases, `opusplan`, fallback model |  |
+| Effort levels and `ultrathink` keyword |  |
+| Fast mode |  |
+| Advisor second model |  |
+| Git worktree creation per session |  |
+| PR and CI integration (`/autofix-pr`, GitHub app) |  |
+| Remote and cloud execution of tools |  |
+| Telemetry opt-out, privacy |  |
 
 ## 3. Where agt is ahead of, or should differ from, Claude Code
 
 These come from the trials and should not be copied.
 
-| Claude Code behaviour | Evidence | |
-|---|---|---|
-| Background work dies with the session; `--continue` cannot re-arm a monitor | T-MON-06 | |
-| Exit asks whether to stop tasks | T-MON-06 | |
-| One session in two terminals corrupts the transcript | Doc(sessions) | |
-| Every Monitor batch costs a model turn even when told to stay silent | T-MON-02 | |
-| Monitor bursts collapse to the first line in the collapsed row and truncate near 200 lines | T-MON-04 | |
-| Reserved or invalid key bindings fail silently | T-KEY-01 | |
-| Unavailable commands are invisible or error out | T-CMD-01 | |
-| `/diff` shows nothing for untracked files | T-EDIT-01 | |
-| `/plugin` detail omits some component kinds; uninstall leaves a cache copy | T-PLUG-06, T-PLUG-07 | |
-| `MCP` prompt label differs from the accepted command name | T-MCP-02 | |
-| Plan mode needs a server-side classifier for subagent calls | T-PLAN-01 | |
-| Auto mode depends on a server-side classifier | T-MODE-01 | |
-| Rewind list includes slash commands as rows | T-EDIT-01 | |
-| Vim NORMAL mode shows no indicator | T-CFG-01 | |
-| Classic renderer duplicates scrollback on resize (Claude Code's reason for fullscreen) | Claim(S16, S17) | |
+| Feature | Status |
+|---|---|
+| Background work dies with the session; `--continue` cannot re-arm a monitor |  |
+| Exit asks whether to stop tasks |  |
+| One session in two terminals corrupts the transcript |  |
+| Every Monitor batch costs a model turn even when told to stay silent |  |
+| Monitor bursts collapse to the first line in the collapsed row and truncate near 200 lines |  |
+| Reserved or invalid key bindings fail silently |  |
+| Unavailable commands are invisible or error out |  |
+| `/diff` shows nothing for untracked files |  |
+| `/plugin` detail omits some component kinds; uninstall leaves a cache copy |  |
+| `MCP` prompt label differs from the accepted command name |  |
+| Plan mode needs a server-side classifier for subagent calls |  |
+| Auto mode depends on a server-side classifier |  |
+| Rewind list includes slash commands as rows |  |
+| Vim NORMAL mode shows no indicator |  |
+| Classic renderer duplicates scrollback on resize (Claude Code's reason for fullscreen) |  |
 
 ## 4. Summary
 
@@ -385,13 +384,13 @@ These come from the trials and should not be copied.
 
 Rows in §2 (a row may stand for several commands or keys; the bundled-skill and account-command rows stand for about 80 commands):
 
-| | Rows | of which P0 | P1 | P2 | P3 |
+| Status | Rows | of which P0 | P1 | P2 | P3 |
 |---|---|---|---|---|---|
-| | 86 | 39 | 37 | 8 | 2 |
-| | 73 | 7 | 40 | 19 | 7 |
-| | 101 | 4 | 26 | 39 | 32 |
-| | 18 | 0 | 0 | 0 | 18 |
-| | **278** | **50** | **103** | **66** | **59** |
+| `has` | 86 | 39 | 37 | 8 | 2 |
+| `partial` | 73 | 7 | 40 | 19 | 7 |
+| `missing` | 101 | 4 | 26 | 39 | 32 |
+| `n.a.` | 18 | 0 | 0 | 0 | 18 |
+| **all** | **278** | **50** | **103** | **66** | **59** |
 
 The counts are recomputed from §2 after WP8 (`agt -p` and the launch flags), WP4 (the rewind rows of ADR 0021) and the WP2/WP3 TUI wiring (2026-12-02), which flipped `@`, `/model`, `/compact`, `/diff`, busy-time commands and the compaction rows to `has` and several others to `partial`; the one P2–P3 row is counted under P2. Reading: of 50 P0 rows agt has 39, and 11 are open (7 partial, 4 missing). Of 103 P1 rows agt has 37 and 66 are open. The strongest areas are transcript rendering, approval prompt, queue and steer, palette, themes, animation and durable detach and reattach. The weakest are approval modes and plan mode, context and model control, Monitor-style triggers, customisation (nothing reaches the TUI from a config file) and the whole extension family.
 
