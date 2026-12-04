@@ -117,7 +117,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | COMP-09 | Paste collapse is not implemented: there is no ``[Pasted text #N +L lines]`` token, no threshold and no… | gap |
 | COMP-10 | No image input at all: no ``[Image #N]`` chip, no attachment keys, no image bytes in a turn payload… | gap |
 | COMP-11 | Pasted text is not sanitised: no stripping of zero-width, bidi-override or tag characters and no one-line… | gap |
-| COMP-12 | `Composer.refresh_menu`/`_paint_menu`/`menu_row` draw a two-column popup above the prompt for a single… — Claude Code's menu, not OpenCode's box: there is no ``❯`` marker, no ``↓ N more`` footer… | partial |
+| COMP-12 | `Composer.refresh_menu`/`_paint_menu`/`menu_row` draw a one-line-per-command popup above the prompt for a… — Claude Code's menu, not OpenCode's box: there is no ``❯`` marker, no ``↓ N more`` footer… | partial |
 | COMP-13 | Every command agt cannot back still exists and answers honestly rather than disappearing:… — The answers are notices, not dimmed rows in the ``/`` menu: `suggestions()` returns every… | partial |
 | COMP-14 | A leading slash is always resolved by `agt.tui.commands.resolve_command` and never reaches the agent; an… — That wording is not Claude Code's ``No commands match "/x"`` and there is no ``did you… | partial |
 | COMP-15 | ``/`` completion only fires while the prompt is a single token: `Composer.refresh_menu` returns early when… | gap |
@@ -200,7 +200,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | CMD-50 | What exists is the `/` menu: `agt.tui.commands.suggestions` feeds both the composer's inline menu and… — None of the row's requirements hold. There is no *key* to open it: `GLOBAL_BINDINGS` has… | gap |
 | CMD-51 | Command availability is not gated by turn state: `CommandActions.run` has no busy check, so every command… | gap |
 | CMD-52 | Not applicable: agt's dialogs leave no transcript line. `HelpDialog`, `CommandPalette` and the pickers are… | n.a. |
-| CMD-53 | There is one registry-shaped table pair, `agt.tui.commands.NAVIGATION` (11 keys) and `ACTIONS` (52 keys) with… — The table holds only name and one-line description: there are no per-command aliases… | partial |
+| CMD-53 | There is one registry-shaped table pair, `agt.tui.commands.NAVIGATION` (8 listed page navigations) and… — The table holds name, one-line description and a resolve-only alias map. What is still… | partial |
 | CMD-54 | `/back` (`CommandActions._do_back`) and `/approvals` (navigation to `agt.tui.pages.approvals.ApprovalsPage`)… — `/steer`, `/interrupt` and `/archive` are absent from `agt.tui.commands.ACTIONS`. `/back`… | partial |
 | CMD-55 | No slider and no levels: `/effort` (`CommandActions._do_effort`) calls `commands_data.switch_effort`, which… | gap |
 | CMD-56 | Not applicable: ultracode orchestrates dynamic workflows (a multi-agent script the model writes and runs),… | n.a. |
@@ -265,7 +265,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | PERM-05 | There is no amend-and-approve: a request carries `args` and the decision is a bare `approve`/`reject`, with… | gap |
 | PERM-06 | Decisions are single-shot and durable enough for a second client: `PermissionManager.respond` rejects a… — There is no expiry by default: `PermissionManager` accepts a `request_timeout`, and when… | partial |
 | PERM-07 | Modes are daemon session state: `agt.sessions.parity.ModeService` stores… — Mode changes are durable and broadcast, and policy is enforced in the daemon; what is… | partial |
-| PERM-08 | `ModeService.cycle` advances `MODE_CYCLE = ("default", "acceptEdits", "plan", "bypassPermissions")` and… — The cycle order and the exclusion of `dontAsk` match. What is missing: the `(shift+tab to… | partial |
+| PERM-08 | `ModeService.cycle` advances `MODE_CYCLE = ("default", "acceptEdits", "plan", "bypassPermissions")` and… — The cycle order and the exclusion of `dontAsk` match. What is missing: a refusal only… | partial |
 | PERM-09 | No approve-and-switch-mode option: the decision is a boolean, so a permission prompt cannot offer `Yes, and… | gap |
 | PERM-10 | Not applicable: there is no classifier and therefore no auto mode to degrade.… | n.a. |
 | PERM-11 | `PermissionManager` supports a three-valued policy table per category (`ALLOW`/`DENY`/`ASK` from… — There is no rule language: no `Tool(specifier)` parsing, no shell wildcards, no compound… | gap |
