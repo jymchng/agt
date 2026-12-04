@@ -1,0 +1,865 @@
+"""The turn engine: the daemon's model-facing agent loop.
+
+One :meth:`TurnEngine.run` drives one turn:
+
+1. build the model context from the session's visible items (system prompt +
+   instructions + memory + history),
+2. call the provider, streaming text/thinking/tool events to clients as typed
+   items,
+3. for each tool call, consult the session's permission mode and grants, ask a
+   human when needed, snapshot files, execute, and append the result,
+4. loop again while the model requests tools, up to a round limit,
+5. record usage, write the turn summary, and fire the goal evaluator.
+
+Everything the engine writes is an item or a turn row; every event it raises is
+durable, so reattach and multi-client replay see the same thing (ARCH-02..08).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import uuid
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from agt.events.models import (
+    TOOL_COMPLETED,
+    TOOL_FAILED,
+    TOOL_OUTPUT,
+    TOOL_STARTED,
+)
+from agt.exceptions import PermissionDeniedError, ProtocolError
+from agt.providers.base import (
+    ContentBlock,
+    ModelConfig,
+    Provider,
+    ProviderError,
+    Request,
+    StreamEvent,
+    Usage,
+)
+from agt.turns.tools import ToolContext, ToolResult, get_tool, tool_specs
+
+logger = logging.getLogger(__name__)
+
+Emitter = Callable[..., Awaitable[None]]
+
+#: Hard ceiling on model→tool rounds in one turn, so a looping model cannot run
+#: forever. Claude Code behaves the same way (it stops and reports).
+MAX_TOOL_ROUNDS = 64
+#: How many times one failing model call is retried when the error is retryable.
+MAX_PROVIDER_RETRIES = 3
+#: Approximate characters per token for the streaming output estimate (D19).
+CHARS_PER_TOKEN = 4
+
+
+class TurnEngine:
+    """Runs turns against one provider, one session at a time."""
+
+    def __init__(
+        self,
+        runtime: Any,
+        provider_factory: Callable[[ModelConfig | None], Provider],
+    ) -> None:
+        self.runtime = runtime
+        self.provider_factory = provider_factory
+        #: ``session_id → asyncio.Task`` for the turn currently running.
+        self._running: dict[str, asyncio.Task] = {}
+        self._cancel: dict[str, asyncio.Event] = {}
+        self._locks: dict[str, asyncio.Lock] = {}
+
+    # ── public API ──────────────────────────────────────────────────────────
+    def is_running(self, session_id: str) -> bool:
+        task = self._running.get(session_id)
+        return task is not None and not task.done()
+
+    def current_turn(self, session_id: str) -> str | None:
+        lock = self._locks.get(session_id)
+        return getattr(lock, "_turn_id", None) if lock is not None else None
+
+    async def submit(
+        self,
+        session_id: str,
+        prompt: str,
+        *,
+        source: str = "user",
+        agent_id: str | None = None,
+        queue: bool = False,
+        model: str | None = None,
+        effort: str | None = None,
+        payload: dict[str, Any] | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Accept a prompt: run it now, or queue it if the session is busy.
+
+        Returns the turn row plus ``{"queued": bool}`` so the caller can tell the
+        user what happened. ``queue=False`` still queues when a turn is running
+        unless the caller asked for steering.
+        """
+        if idempotency_key:
+            existing = await self.runtime.db.fetch_one(
+                "SELECT * FROM turns WHERE id = ?", (_idem_id(session_id, idempotency_key),)
+            )
+            if existing is not None:
+                return {**existing, "queued": existing["status"] == "queued", "replayed": True}
+
+        turn_id = _idem_id(session_id, idempotency_key) if idempotency_key else None
+        busy = self.is_running(session_id)
+        row = await self.runtime.turn_store.enqueue(
+            session_id=session_id,
+            prompt=prompt,
+            source=source,
+            agent_id=agent_id,
+            model=model,
+            effort=effort,
+            turn_id=turn_id,
+            payload=payload,
+        )
+        await self.runtime.dispatcher.emit(
+            "turn.submitted",
+            session_id=session_id,
+            turn_id=row["id"],
+            source=source,
+            prompt=prompt,
+            queued=busy or queue,
+        )
+        if busy or queue:
+            return {**row, "queued": True}
+        self._start(session_id, row["id"])
+        return {**row, "queued": False}
+
+    async def steer(self, session_id: str, prompt: str, *, idempotency_key: str | None = None) -> dict:
+        """Inject *prompt* into the running turn at the next tool-round boundary."""
+        source = "steer"
+        row = await self.runtime.turn_store.enqueue(
+            session_id=session_id,
+            prompt=prompt,
+            source=source,
+            payload={"steer": True},
+        )
+        await self.runtime.db.execute(
+            "INSERT INTO pending_inputs (id, session_id, turn_id, kind, content, payload, created_at)"
+            " VALUES (?, ?, ?, 'text', ?, '{}', datetime('now'))",
+            (f"pi_{uuid.uuid4().hex[:12]}", session_id, self.current_turn(session_id), prompt),
+        )
+        await self.runtime.dispatcher.emit(
+            "turn.steer_accepted", session_id=session_id, turn_id=row["id"], prompt=prompt
+        )
+        if not self.is_running(session_id):
+            self._start(session_id, row["id"])
+            return {**row, "steered": False, "started": True}
+        return {**row, "steered": True}
+
+    async def cancel(self, session_id: str, *, reason: str = "interrupted by user") -> bool:
+        event = self._cancel.get(session_id)
+        task = self._running.get(session_id)
+        if event is not None:
+            event.set()
+        if task is not None and not task.done():
+            task.cancel()
+            return True
+        running = await self.runtime.turn_store.running(session_id)
+        if running is not None:
+            await self.runtime.turn_store.finish(
+                running["id"], status="cancelled", error=reason
+            )
+            await self.runtime.dispatcher.emit(
+                "turn.cancelled", session_id=session_id, turn_id=running["id"], reason=reason
+            )
+            return True
+        return False
+
+    async def drain_queue(self, session_id: str) -> dict | None:
+        """Start the next queued turn for *session_id*, if any and if idle."""
+        if self.is_running(session_id):
+            return None
+        row = await self.runtime.turn_store.next_queued(session_id)
+        if row is None:
+            return None
+        self._start(session_id, row["id"])
+        return row
+
+    async def take_back(self, session_id: str) -> dict | None:
+        """Remove the newest queued turn and return it (COMP-29)."""
+        row = await self.runtime.db.fetch_one(
+            "SELECT * FROM turns WHERE session_id = ? AND status = 'queued'"
+            " ORDER BY queued_at DESC, rowid DESC LIMIT 1",
+            (session_id,),
+        )
+        if row is None:
+            return None
+        removed = await self.runtime.turn_store.remove(row["id"])
+        if removed is not None:
+            await self.runtime.dispatcher.emit(
+                "turn.queue_removed", session_id=session_id, turn_id=row["id"]
+            )
+        return removed
+
+    async def wait_idle(self, session_id: str) -> None:
+        task = self._running.get(session_id)
+        if task is not None:
+            try:
+                await task
+            except (asyncio.CancelledError, Exception):
+                pass
+
+    # ── scheduling ──────────────────────────────────────────────────────────
+    def _start(self, session_id: str, turn_id: str) -> None:
+        task = asyncio.create_task(self._run_turn(session_id, turn_id), name=f"turn-{turn_id}")
+        self._running[session_id] = task
+        task.add_done_callback(lambda _t: self._running.pop(session_id, None))
+
+    # ── one turn ────────────────────────────────────────────────────────────
+    async def _run_turn(self, session_id: str, turn_id: str) -> None:
+        cancel = asyncio.Event()
+        self._cancel[session_id] = cancel
+        lock = self._locks.setdefault(session_id, asyncio.Lock())
+        lock._turn_id = turn_id
+        turn = await self.runtime.turn_store.get(turn_id)
+        if turn is None:
+            return
+        await self.runtime.turn_store.mark_running(turn_id)
+        await self.runtime.dispatcher.emit(
+            "turn.started", session_id=session_id, turn_id=turn_id, source=turn["source"]
+        )
+        usage = Usage()
+        started = asyncio.get_running_loop().time()
+        try:
+            agent = await self._agent_for(session_id, turn.get("agent_id"))
+            if turn["source"] == "user":
+                await self._append_user_item(session_id, turn, agent["id"])
+            await self._checkpoint(session_id, turn)
+            stop_reason = await self._loop(session_id, turn, agent, usage, cancel)
+            await self._record_usage(session_id, turn, agent, usage)
+            await self._finish_summary(session_id, turn, agent, usage, stop_reason, started)
+            cost = self._cost(turn.get("model") or agent.get("model"), usage)
+            await self.runtime.turn_store.finish(
+                turn_id,
+                status="completed",
+                stop_reason=stop_reason,
+                usage={**_usage_fields(usage), "cost_micro_usd": cost},
+            )
+            await self.runtime.dispatcher.emit(
+                "turn.completed",
+                session_id=session_id,
+                turn_id=turn_id,
+                stop_reason=stop_reason,
+                **_usage_fields(usage),
+            )
+        except asyncio.CancelledError:
+            await self._handle_cancel(session_id, turn_id, turn, agent=None)
+            raise
+        except PermissionDeniedError as exc:
+            await self.runtime.turn_store.finish(turn_id, status="failed", error=str(exc))
+            await self.runtime.dispatcher.emit(
+                "turn.failed", session_id=session_id, turn_id=turn_id, error=str(exc)
+            )
+        except Exception as exc:
+            logger.exception("turn %s failed", turn_id)
+            await self.runtime.turn_store.finish(turn_id, status="failed", error=str(exc))
+            await self.runtime.dispatcher.emit(
+                "turn.failed", session_id=session_id, turn_id=turn_id, error=str(exc)
+            )
+        finally:
+            self._cancel.pop(session_id, None)
+            if hasattr(lock, "_turn_id"):
+                delattr(lock, "_turn_id")
+            # Fire the goal evaluator and drain the queue for this session.
+            await self._after_turn(session_id)
+
+    async def _handle_cancel(self, session_id: str, turn_id: str, turn: dict, *, agent) -> None:
+        await self.runtime.turn_store.finish(turn_id, status="cancelled", error="interrupted")
+        await self.runtime.dispatcher.emit(
+            "turn.cancelled", session_id=session_id, turn_id=turn_id, reason="interrupted"
+        )
+        await self.runtime.items.append(
+            session_id,
+            "notice",
+            content="Interrupted · What should the agent do instead?",
+            payload={"interrupted": True},
+            turn_id=turn_id,
+        )
+
+    async def _after_turn(self, session_id: str) -> None:
+        try:
+            result = await self.runtime.goals.evaluate(session_id, engine=self)
+            if result.get("attempted"):
+                return  # a goal turn was queued; do not also drain an older one yet
+        except Exception:
+            logger.debug("goal evaluation skipped", exc_info=True)
+        try:
+            await self.drain_queue(session_id)
+        except Exception:
+            logger.debug("queue drain skipped", exc_info=True)
+
+    # ── model loop ──────────────────────────────────────────────────────────
+    async def _loop(
+        self,
+        session_id: str,
+        turn: dict,
+        agent: dict,
+        usage: Usage,
+        cancel: asyncio.Event,
+    ) -> str:
+        provider = self.provider_factory(self._model_config(turn, agent))
+        tools = self._tools_for(session_id, agent)
+        stop_reason = "end_turn"
+        for _round_index in range(MAX_TOOL_ROUNDS):
+            if cancel.is_set():
+                raise asyncio.CancelledError
+            request = await self._build_request(session_id, turn, agent, tools)
+            await self.runtime.dispatcher.emit(
+                "turn.activity",
+                session_id=session_id,
+                turn_id=turn["id"],
+                label="waiting for model",
+            )
+            events = await self._stream(provider, request)
+            text_parts: list[str] = []
+            thinking_parts: list[str] = []
+            tool_calls: list[StreamEvent] = []
+            round_usage = Usage()
+            round_stop = "end_turn"
+            for event in events:
+                if event.kind == "text":
+                    text_parts.append(event.text)
+                    await self._stream_delta(session_id, turn, agent, "text", event.text)
+                elif event.kind == "thinking":
+                    thinking_parts.append(event.text)
+                    await self.runtime.dispatcher.emit(
+                        "turn.delta",
+                        session_id=session_id,
+                        turn_id=turn["id"],
+                        kind="thinking",
+                        text=event.text,
+                    )
+                elif event.kind == "tool_use":
+                    tool_calls.append(event)
+                elif event.kind == "usage" and event.usage is not None:
+                    round_usage.add(event.usage)
+                elif event.kind == "done":
+                    round_stop = event.stop_reason or round_stop
+            usage.add(round_usage)
+            text = "".join(text_parts)
+            if thinking_parts:
+                await self.runtime.items.append(
+                    session_id,
+                    "thinking",
+                    content="".join(thinking_parts),
+                    agent_id=agent["id"],
+                    turn_id=turn["id"],
+                )
+            if text.strip():
+                await self.runtime.items.append(
+                    session_id,
+                    "assistant",
+                    content=text,
+                    role="assistant",
+                    agent_id=agent["id"],
+                    turn_id=turn["id"],
+                    payload={"model": turn.get("model") or agent.get("model"), "usage": _usage_fields(round_usage)},
+                )
+            if not tool_calls:
+                stop_reason = round_stop
+                break
+            stop_reason = "tool_use"
+            await self._run_tool_calls(session_id, turn, agent, tool_calls)
+            # Mid-turn delivery of queued prompts: inject after the tool batch.
+            await self._inject_queued(session_id, turn, agent)
+        else:
+            stop_reason = "max_rounds"
+            await self.runtime.items.append(
+                session_id,
+                "notice",
+                content=f"Stopped after {MAX_TOOL_ROUNDS} tool rounds.",
+                turn_id=turn["id"],
+            )
+        return stop_reason
+
+    async def _stream(self, provider: Provider, request: Request) -> list[StreamEvent]:
+        last_error: ProviderError | None = None
+        for attempt in range(MAX_PROVIDER_RETRIES):
+            collected: list[StreamEvent] = []
+            try:
+                async for event in provider.stream(request):
+                    collected.append(event)
+                return collected
+            except ProviderError as exc:
+                last_error = exc
+                if not exc.retryable or attempt == MAX_PROVIDER_RETRIES - 1:
+                    raise
+                delay = 0.5 * (2**attempt)
+                await asyncio.sleep(delay)
+        raise last_error or ProviderError("provider produced no events")
+
+    async def _stream_delta(
+        self, session_id: str, turn: dict, agent: dict, kind: str, text: str
+    ) -> None:
+        await self.runtime.dispatcher.emit(
+            "turn.delta", session_id=session_id, turn_id=turn["id"], kind=kind, text=text
+        )
+
+    # ── tool execution ──────────────────────────────────────────────────────
+    async def _run_tool_calls(
+        self, session_id: str, turn: dict, agent: dict, tool_calls: list[StreamEvent]
+    ) -> None:
+        mode = await self.runtime.modes.get(session_id)
+        for call in tool_calls:
+            await self.runtime.items.append(
+                session_id,
+                "tool_use",
+                content=call.name,
+                agent_id=agent["id"],
+                turn_id=turn["id"],
+                payload={"tool": call.name, "input": call.input, "tool_use_id": call.id},
+            )
+        for call in tool_calls:
+            result = await self._execute_tool(session_id, turn, agent, call, mode)
+            await self.runtime.items.append(
+                session_id,
+                "tool_result",
+                content=result.content,
+                agent_id=agent["id"],
+                turn_id=turn["id"],
+                payload={
+                    "tool": call.name,
+                    "tool_use_id": call.id,
+                    "is_error": result.is_error,
+                    "data": _trim_data(result.data),
+                },
+            )
+
+    async def _execute_tool(
+        self, session_id: str, turn: dict, agent: dict, call: StreamEvent, mode: str
+    ) -> ToolResult:
+        execution_id = f"tool_{uuid.uuid4().hex[:12]}"
+        tool = get_tool(call.name)
+        await self.runtime.dispatcher.emit(
+            TOOL_STARTED,
+            session_id=session_id,
+            agent_id=agent["id"],
+            execution_id=execution_id,
+            tool=call.name,
+            args=call.input,
+        )
+        try:
+            await self._authorize(session_id, agent, tool, call.input, mode)
+            await self._snapshot_files(session_id, turn, tool, call.input)
+            ctx = ToolContext(
+                sandbox_root=await self.runtime._resolve_session_workspace(session_id),
+                session_id=session_id,
+                agent_id=agent["id"],
+                runtime=self.runtime,
+                permissions=self.runtime.permissions,
+                resolve=self.runtime._validate_tool_path,
+                emit_output=self._output_emitter(session_id, agent, execution_id, call.name),
+                start_monitor=getattr(self.runtime, "start_monitor", None),
+            )
+            result = await tool.handler(call.input, ctx)
+            await self.runtime.dispatcher.emit(
+                TOOL_COMPLETED,
+                session_id=session_id,
+                agent_id=agent["id"],
+                execution_id=execution_id,
+                tool=call.name,
+                duration_ms=0,
+                output_lines=_head_lines(result.content),
+                thoughts=0,
+            )
+            return result
+        except PermissionDeniedError as exc:
+            await self.runtime.dispatcher.emit(
+                TOOL_FAILED,
+                session_id=session_id,
+                agent_id=agent["id"],
+                execution_id=execution_id,
+                tool=call.name,
+                error=str(exc),
+            )
+            return ToolResult(content=f"Error: {exc}", is_error=True)
+        except Exception as exc:
+            await self.runtime.dispatcher.emit(
+                TOOL_FAILED,
+                session_id=session_id,
+                agent_id=agent["id"],
+                execution_id=execution_id,
+                tool=call.name,
+                error=str(exc),
+            )
+            return ToolResult(content=f"Error: {exc}", is_error=True)
+
+    async def _authorize(self, session_id: str, agent: dict, tool, args: dict, mode: str) -> None:
+        """Enforce the permission mode, then grants, then ask a human."""
+        if not tool.mutating and tool.category is None:
+            return
+        if self.runtime.modes.is_plan(mode):
+            # Plan mode: only read-only tools, everything else names exit_plan_mode.
+            if tool.mutating or tool.category in {"file_write", "file_delete", "shell"}:
+                raise PermissionDeniedError(
+                    "plan mode is read-only; call exit_plan_mode (or let the user approve the plan) first"
+                )
+            return
+        if self.runtime.modes.bypasses(mode) and not _is_protected(args):
+            return
+        if self.runtime.modes.allows_edits(mode) and tool.category == "file_write":
+            return
+        if tool.category is None:
+            return
+        subject = _subject_for(tool.name, args)
+        grant = await self.runtime.grants.matches(
+            session_id=session_id, kind=tool.category, subject=subject
+        )
+        if grant is not None and grant["decision"] == "allow":
+            return
+        if self.runtime.modes.denies_asks(mode):
+            raise PermissionDeniedError(
+                f"{tool.name} needs approval but the session is in dontAsk mode"
+            )
+        decision = await self.runtime.permissions.request(
+            agent_id=agent["id"],
+            session_id=session_id,
+            category=tool.category,
+            operation=tool.name,
+            args=args,
+            reason=f"{tool.name} requested by {agent['name']}",
+        )
+        if decision.get("status") not in {"approved", "auto_approved"}:
+            raise PermissionDeniedError(f"{tool.name} was not approved")
+
+    async def _snapshot_files(self, session_id: str, turn: dict, tool, args: dict) -> None:
+        if not tool.edits_files:
+            return
+        path = args.get("file_path") or args.get("path")
+        if not path:
+            return
+        root = await self.runtime._resolve_session_workspace(session_id)
+        if not root:
+            return
+        from pathlib import Path
+
+        await self.runtime.checkpoints.create(
+            session_id=session_id,
+            prompt=turn["prompt"],
+            item_id=turn["id"],
+            turn_id=turn["id"],
+            files=[str(Path(root) / path) if not str(path).startswith("/") else str(path)],
+        )
+
+    def _output_emitter(self, session_id: str, agent: dict, execution_id: str, tool: str):
+        async def emit(line: str) -> None:
+            await self.runtime.dispatcher.emit(
+                TOOL_OUTPUT,
+                session_id=session_id,
+                agent_id=agent["id"],
+                execution_id=execution_id,
+                tool=tool,
+                output=line,
+            )
+
+        return emit
+
+    # ── context building ────────────────────────────────────────────────────
+    async def _build_request(
+        self, session_id: str, turn: dict, agent: dict, tools: list
+    ) -> Request:
+        system = await self.runtime.instructions.system_prompt(
+            session_id=session_id, agent=agent, session=turn
+        )
+        messages = await self._messages(session_id, agent["id"])
+        config = self._model_config(turn, agent)
+        return Request(
+            system=system,
+            messages=messages,
+            tools=[spec.to_provider() for spec in tools],
+            max_tokens=config.max_tokens,
+            temperature=config.temperature,
+            thinking_budget=config.thinking_budget,
+        )
+
+    async def _messages(self, session_id: str, agent_id: str) -> list[dict[str, Any]]:
+        items = await self.runtime.items.list(session_id, include_hidden=False)
+        messages: list[dict[str, Any]] = []
+        pending_tool_results: list[ContentBlock] = []
+
+        def flush_tool_results() -> None:
+            nonlocal pending_tool_results
+            if pending_tool_results:
+                messages.append({"role": "user", "content": list(pending_tool_results)})
+                pending_tool_results = []
+
+        for item in items:
+            if item.get("compacted_at"):
+                continue
+            kind = item["kind"]
+            if kind == "user" or kind == "inbound_message":
+                flush_tool_results()
+                messages.append({"role": "user", "content": item["content"]})
+            elif kind == "assistant":
+                flush_tool_results()
+                messages.append({"role": "assistant", "content": item["content"]})
+            elif kind == "tool_use":
+                payload = item["payload"]
+                messages.append(
+                    {
+                        "role": "assistant",
+                        "content": [
+                            ContentBlock(
+                                type="tool_use",
+                                id=payload.get("tool_use_id", item["id"]),
+                                name=payload.get("tool", item["content"]),
+                                input=payload.get("input", {}),
+                            )
+                        ],
+                    }
+                )
+            elif kind == "tool_result":
+                payload = item["payload"]
+                pending_tool_results.append(
+                    ContentBlock(
+                        type="tool_result",
+                        id=payload.get("tool_use_id", ""),
+                        content=item["content"],
+                        is_error=bool(payload.get("is_error")),
+                    )
+                )
+        flush_tool_results()
+        # Merge consecutive same-role text messages, which some APIs reject.
+        return _merge_roles(messages)
+
+    def _tools_for(self, session_id: str, agent: dict) -> list:
+        names = agent.get("tools") or None
+        if isinstance(names, str):
+            import json
+
+            try:
+                names = json.loads(names)
+            except ValueError:
+                names = None
+        return tool_specs(names)
+
+    def _model_config(self, turn: dict, agent: dict) -> ModelConfig:
+        cfg = self.runtime.config.model
+
+        def _num(value):
+            return float(value) if value is not None else None
+
+        return ModelConfig(
+            name=str(turn.get("model") or agent.get("model") or cfg.name),
+            base_url=cfg.base_url,
+            api_key=cfg.api_key,
+            timeout=cfg.timeout,
+            temperature=cfg.temperature,
+            max_tokens=cfg.max_tokens,
+            context_window=cfg.context_window,
+            protocol=cfg.protocol,
+            thinking_budget=(cfg.thinking_budget or None),
+            input_price=_num(cfg.input_price),
+            output_price=_num(cfg.output_price),
+            cache_read_price=_num(cfg.cache_read_price),
+            cache_write_price=_num(cfg.cache_write_price),
+        )
+
+    # ── persistence helpers ─────────────────────────────────────────────────
+    async def _agent_for(self, session_id: str, agent_id: str | None) -> dict:
+        if agent_id:
+            row = await self.runtime.agents.get(agent_id)
+            if row is not None:
+                return row
+        session = await self.runtime.sessions.get(session_id)
+        root = session.get("root_agent_id")
+        if root:
+            row = await self.runtime.agents.get(root)
+            if row is not None:
+                return row
+        row = await self.runtime.db.fetch_one(
+            "SELECT * FROM agents WHERE session_id = ? ORDER BY created_at LIMIT 1", (session_id,)
+        )
+        if row is None:
+            raise ProtocolError(f"session {session_id!r} has no agent to run a turn")
+        return row
+
+    async def _append_user_item(self, session_id: str, turn: dict, agent_id: str) -> None:
+        await self.runtime.items.append(
+            session_id,
+            "user",
+            content=turn["prompt"],
+            role="user",
+            agent_id=agent_id,
+            turn_id=turn["id"],
+            payload={"source": turn["source"]},
+        )
+
+    async def _checkpoint(self, session_id: str, turn: dict) -> None:
+        try:
+            await self.runtime.checkpoints.create(
+                session_id=session_id,
+                prompt=turn["prompt"],
+                turn_id=turn["id"],
+                files=[],
+            )
+        except Exception:
+            logger.debug("checkpoint creation skipped", exc_info=True)
+
+    async def _inject_queued(self, session_id: str, turn: dict, agent: dict) -> None:
+        row = await self.runtime.db.fetch_one(
+            "SELECT * FROM pending_inputs WHERE session_id = ? AND delivered_at IS NULL"
+            " ORDER BY created_at LIMIT 1",
+            (session_id,),
+        )
+        if row is None:
+            return
+        await self.runtime.db.execute(
+            "UPDATE pending_inputs SET delivered_at = datetime('now') WHERE id = ?", (row["id"],)
+        )
+        await self.runtime.items.append(
+            session_id,
+            "user",
+            content=row["content"],
+            role="user",
+            agent_id=agent["id"],
+            payload={"queued_command": True},
+        )
+        await self.runtime.dispatcher.emit(
+            "turn.queued_delivered", session_id=session_id, turn_id=turn["id"], text=row["content"]
+        )
+
+    async def _record_usage(self, session_id: str, turn: dict, agent: dict, usage: Usage) -> None:
+        model = turn.get("model") or agent.get("model") or self.runtime.config.model.name
+        cost = self._cost(model, usage)
+        await self.runtime.db.execute(
+            "INSERT INTO usage_records (id, session_id, agent_id, turn_id, model, input_tokens,"
+            " output_tokens, cache_read_tokens, cache_write_tokens, cost_micro_usd, priced, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))",
+            (
+                f"use_{uuid.uuid4().hex[:12]}",
+                session_id,
+                agent["id"],
+                turn["id"],
+                model,
+                usage.input_tokens,
+                usage.output_tokens,
+                usage.cache_read_tokens,
+                usage.cache_write_tokens,
+                cost,
+                int(cost is not None),
+            ),
+        )
+        await self.runtime.dispatcher.emit(
+            "usage.recorded",
+            session_id=session_id,
+            agent_id=agent["id"],
+            turn_id=turn["id"],
+            model=model,
+            priced=cost is not None,
+            cost_micro_usd=cost,
+            **_usage_fields(usage),
+        )
+
+    def _cost(self, model: str | None, usage: Usage) -> int | None:
+        cfg = self.runtime.config.model
+        if cfg.input_price is None or cfg.output_price is None:
+            return None
+        total = (
+            usage.input_tokens * cfg.input_price
+            + usage.output_tokens * cfg.output_price
+            + usage.cache_read_tokens * (cfg.cache_read_price or 0.0)
+            + usage.cache_write_tokens * (cfg.cache_write_price or 0.0)
+        )
+        return int(total)  # USD per million tokens * tokens == micro-USD
+
+    async def _finish_summary(
+        self,
+        session_id: str,
+        turn: dict,
+        agent: dict,
+        usage: Usage,
+        stop_reason: str,
+        started: float,
+    ) -> None:
+        elapsed = asyncio.get_running_loop().time() - started
+        background = await self.runtime.db.fetch_one(
+            "SELECT COUNT(*) AS n FROM monitors WHERE session_id = ? AND state = 'running'",
+            (session_id,),
+        )
+        still = int(background["n"]) if background else 0
+        await self.runtime.items.append(
+            session_id,
+            "turn_summary",
+            content="",
+            agent_id=agent["id"],
+            turn_id=turn["id"],
+            payload={
+                "duration_ms": int(elapsed * 1000),
+                "stop_reason": stop_reason,
+                **_usage_fields(usage),
+                "still_running": still,
+            },
+        )
+
+
+# ── helpers ──────────────────────────────────────────────────────────────────
+
+
+def _idem_id(session_id: str, key: str) -> str:
+    digest = uuid.uuid5(uuid.NAMESPACE_URL, f"agt:{session_id}:{key}")
+    return f"turn_{digest.hex[:20]}"
+
+
+def _usage_fields(usage: Usage) -> dict[str, int]:
+    return {
+        "input_tokens": usage.input_tokens,
+        "output_tokens": usage.output_tokens,
+        "cache_read_tokens": usage.cache_read_tokens,
+        "cache_write_tokens": usage.cache_write_tokens,
+    }
+
+
+def _head_lines(text: str, count: int = 3) -> list[str]:
+    return text.splitlines()[:count]
+
+
+def _trim_data(data: dict[str, Any]) -> dict[str, Any]:
+    """Keep tool payloads small enough for the item log (diffs truncated)."""
+    out: dict[str, Any] = {}
+    for key, value in data.items():
+        if isinstance(value, str) and len(value) > 8000:
+            out[key] = value[:8000] + "…"
+        else:
+            out[key] = value
+    return out
+
+
+def _subject_for(tool_name: str, args: dict) -> str:
+    if tool_name == "Bash":
+        return str(args.get("command", "")).strip()
+    return str(args.get("file_path") or args.get("path") or args.get("pattern") or "").strip()
+
+
+_PROTECTED = ("/etc/", "/usr/", "/bin/", "/sbin/", "/boot/", "/dev/", "/sys/")
+
+
+def _is_protected(args: dict) -> bool:
+    command = str(args.get("command") or "")
+    path = str(args.get("file_path") or args.get("path") or "")
+    for probe in (command, path):
+        if any(marker in probe for marker in _PROTECTED):
+            return True
+        if "rm -rf /" in probe or "rm -rf ~" in probe:
+            return True
+    return False
+
+
+def _merge_roles(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    merged: list[dict[str, Any]] = []
+    for message in messages:
+        if (
+            merged
+            and merged[-1]["role"] == message["role"]
+            and isinstance(merged[-1]["content"], str)
+            and isinstance(message["content"], str)
+        ):
+            merged[-1] = {"role": message["role"], "content": merged[-1]["content"] + "\n\n" + message["content"]}
+        else:
+            merged.append(message)
+    return merged

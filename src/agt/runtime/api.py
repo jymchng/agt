@@ -6,6 +6,7 @@ backdoor into runtime business logic or the database.
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 
@@ -14,6 +15,7 @@ from agt.agents.orchestrator import inbox_queue
 from agt.exceptions import (
     AuthenticationError,
     AuthorizationError,
+    NotFoundError,
     ProtocolError,
 )
 from agt.ipc.authentication import AuthManager
@@ -22,6 +24,9 @@ from agt.ipc.protocol import KIND_AGENT, Frame
 from agt.runtime.registry import ClientRegistry
 from agt.runtime.reload import reload_config
 from agt.runtime.usage import stats_report, usage_report
+from agt.sessions.parity import PERMISSION_MODES
+from agt.turns.usage import context_report, session_usage_report
+from agt.utils import iso_now
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +108,44 @@ class ApiRouter:
             "config.reload": self._config_reload,
             "runtime.usage": self._runtime_usage,
             "runtime.stats": self._runtime_stats,
+            # ── Claude Code parity (see AGENTS.md) ───────────────────────────
+            "turn.submit": self._turn_submit,
+            "turn.list": self._turn_list,
+            "turn.get": self._turn_get,
+            "turn.cancel": self._turn_cancel,
+            "turn.take_back": self._turn_take_back,
+            "turn.queue": self._turn_queue,
+            "items.list": self._items_list,
+            "items.hide": self._items_hide,
+            "session.mode": self._session_mode_get,
+            "session.mode.set": self._session_mode_set,
+            "session.mode.cycle": self._session_mode_cycle,
+            "session.plan": self._session_plan_get,
+            "session.plan.set": self._session_plan_set,
+            "session.rewind": self._session_rewind,
+            "session.checkpoints": self._session_checkpoints,
+            "session.usage": self._session_usage,
+            "grant.list": self._grant_list,
+            "grant.add": self._grant_add,
+            "grant.remove": self._grant_remove,
+            "todos.get": self._todos_get,
+            "todos.replace": self._todos_replace,
+            "todos.update": self._todos_update,
+            "question.pending": self._questions_pending,
+            "question.answer": self._questions_answer,
+            "monitor.start": self._monitor_start,
+            "monitor.list": self._monitor_list,
+            "monitor.stop": self._monitor_stop,
+            "goal.get": self._goal_get,
+            "goal.set": self._goal_set,
+            "goal.clear": self._goal_clear,
+            "schedule.create": self._schedule_create,
+            "schedule.list": self._schedule_list,
+            "schedule.delete": self._schedule_delete,
+            "schedule.pause": self._schedule_pause,
+            "trust.status": self._trust_status,
+            "trust.set": self._trust_set,
+            "instructions.list": self._instructions_list,
         }
 
     # ------------------------------------------------------------- dispatch
@@ -669,6 +712,400 @@ class ApiRouter:
     async def _runtime_stats(self, conn: Connection, frame: Frame) -> dict:
         _ = conn, frame
         return await stats_report(self.runtime)
+
+    # ------------------------------------------------------------ turns
+    async def _turn_submit(self, conn: Connection, frame: Frame) -> dict:
+        """Accept a prompt for a session (``turn.submit``).
+
+        ``queue`` false still queues when the session is busy; ``steer`` true
+        delivers the prompt into the running turn at its next tool boundary.
+        """
+        _ = conn
+        payload = frame.payload
+        engine = self.runtime.turn_engine
+        if engine is None:  # pragma: no cover - wired in lifecycle.start
+            raise ProtocolError("the turn engine is not available")
+        turn = await engine.submit(
+            self._require(payload, "session_id"),
+            self._require(payload, "prompt"),
+            source=payload.get("source") or "user",
+            agent_id=payload.get("agent_id"),
+            queue=bool(payload.get("queue", False)),
+            model=payload.get("model"),
+            effort=payload.get("effort"),
+            payload=payload.get("payload"),
+            idempotency_key=payload.get("idempotency_key"),
+        )
+        return {"turn": turn}
+
+    async def _turn_list(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        return {
+            "turns": await self.runtime.turn_store.list(
+                self._require(frame.payload, "session_id"),
+                status=frame.payload.get("status"),
+                limit=min(int(frame.payload.get("limit", 100)), 1000),
+            )
+        }
+
+    async def _turn_get(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        row = await self.runtime.turn_store.get(self._require(frame.payload, "turn_id"))
+        if row is None:
+            raise NotFoundError(f"turn {frame.payload['turn_id']!r} not found")
+        return {"turn": row}
+
+    async def _turn_cancel(self, conn: Connection, frame: Frame) -> dict:
+        """Interrupt the running turn (Esc), or one specific turn."""
+        _ = conn
+        payload = frame.payload
+        session_id = self._require(payload, "session_id")
+        reason = payload.get("reason", "interrupted by user")
+        if payload.get("turn_id"):
+            removed = await self.runtime.turn_store.remove(str(payload["turn_id"]))
+            if removed is not None:
+                return {"cancelled": True, "removed": True, "turn_id": payload["turn_id"]}
+        cancelled = await self.runtime.turn_engine.cancel(session_id, reason=reason)
+        return {"cancelled": cancelled}
+
+    async def _turn_take_back(self, conn: Connection, frame: Frame) -> dict:
+        """Remove the newest queued prompt and give it back to the caller."""
+        _ = conn
+        removed = await self.runtime.turn_engine.take_back(
+            self._require(frame.payload, "session_id")
+        )
+        return {"turn": removed, "prompt": (removed or {}).get("prompt")}
+
+    async def _turn_queue(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        session_id = self._require(frame.payload, "session_id")
+        return {
+            "queued_count": await self.runtime.turn_store.queued_count(session_id),
+            "running": await self.runtime.turn_store.running(session_id),
+            "busy": self.runtime.turn_engine.is_running(session_id),
+        }
+
+    # ------------------------------------------------------------ items
+    async def _items_list(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        payload = frame.payload
+        return {
+            "items": await self.runtime.items.list(
+                self._require(payload, "session_id"),
+                after_seq=int(payload.get("after_seq", 0)),
+                limit=min(int(payload.get("limit", 500)), 2000),
+                include_hidden=bool(payload.get("include_hidden", False)),
+            )
+        }
+
+    async def _items_hide(self, conn: Connection, frame: Frame) -> dict:
+        """Hide transcript items from *after_seq* onwards (rewind)."""
+        _ = conn
+        payload = frame.payload
+        hidden = await self.runtime.items.hide_after(
+            self._require(payload, "session_id"), int(payload.get("after_seq", 0))
+        )
+        return {"hidden": hidden}
+
+    # ------------------------------------------------------------ modes
+    async def _session_mode_get(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        session_id = self._require(frame.payload, "session_id")
+        return {
+            "mode": await self.runtime.modes.get(session_id),
+            "modes": list(PERMISSION_MODES),
+        }
+
+    async def _session_mode_set(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        mode = await self.runtime.modes.set(
+            self._require(frame.payload, "session_id"),
+            self._require(frame.payload, "mode"),
+        )
+        return {"mode": mode}
+
+    async def _session_mode_cycle(self, conn: Connection, frame: Frame) -> dict:
+        """Shift+Tab: advance to the next mode and report the new one."""
+        _ = conn
+        mode = await self.runtime.modes.cycle(
+            self._require(frame.payload, "session_id"),
+            allow_bypass=bool(frame.payload.get("allow_bypass", True)),
+        )
+        return {"mode": mode}
+
+    # ------------------------------------------------------------ plan
+    async def _session_plan_get(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        session_id = self._require(frame.payload, "session_id")
+        row = await self.runtime.db.fetch_one(
+            "SELECT plan_state FROM sessions WHERE id = ?", (session_id,)
+        )
+        if row is None:
+            raise NotFoundError(f"session {session_id!r} not found")
+        state = json.loads(row["plan_state"]) if row["plan_state"] else None
+        return {"plan": state, "mode": await self.runtime.modes.get(session_id)}
+
+    async def _session_plan_set(self, conn: Connection, frame: Frame) -> dict:
+        """Record the plan the model wrote, and whether the user approved it."""
+        _ = conn
+        payload = frame.payload
+        session_id = self._require(payload, "session_id")
+        stored = json.dumps(
+            {
+                "content": payload.get("content") or "",
+                "approved": bool(payload.get("approved", False)),
+                "updated_at": iso_now(),
+            }
+        )
+        await self.runtime.db.execute(
+            "UPDATE sessions SET plan_state = ?, updated_at = ? WHERE id = ?",
+            (stored, iso_now(), session_id),
+        )
+        await self.runtime.dispatcher.emit(
+            "session.plan_updated",
+            session_id=session_id,
+            approved=bool(payload.get("approved", False)),
+        )
+        return {"plan": json.loads(stored)}
+
+    # ------------------------------------------------------------ grants
+    async def _grant_list(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        return {"grants": await self.runtime.grants.list(frame.payload.get("session_id"))}
+
+    async def _grant_add(self, conn: Connection, frame: Frame) -> dict:
+        """Remember a "don't ask again" decision."""
+        _ = conn
+        payload = frame.payload
+        record = await self.runtime.grants.add(
+            session_id=payload.get("session_id"),
+            scope=payload.get("scope") or "session",
+            kind=self._require(payload, "kind"),
+            pattern=self._require(payload, "pattern"),
+            decision=payload.get("decision") or "allow",
+            expires_at=payload.get("expires_at"),
+        )
+        return {"grant": record}
+
+    async def _grant_remove(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        payload = frame.payload
+        removed = await self.runtime.grants.clear(
+            session_id=payload.get("session_id"), scope=payload.get("scope")
+        )
+        return {"removed": removed}
+
+    # ------------------------------------------------------------ todos
+    async def _todos_get(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        return {"todos": await self.runtime.todos.list(self._require(frame.payload, "session_id"))}
+
+    async def _todos_replace(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        payload = frame.payload
+        rows = await self.runtime.todos.replace(
+            self._require(payload, "session_id"), payload.get("todos") or []
+        )
+        return {"todos": rows}
+
+    async def _todos_update(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        payload = frame.payload
+        return {
+            "todo": await self.runtime.todos.update_status(
+                self._require(payload, "item_id"), self._require(payload, "status")
+            )
+        }
+
+    # ------------------------------------------------------------ questions
+    async def _questions_pending(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        return {
+            "questions": await self.runtime.questions.pending(frame.payload.get("session_id"))
+        }
+
+    async def _questions_answer(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        payload = frame.payload
+        answered = await self.runtime.questions.answer(
+            self._require(payload, "question_id"),
+            payload.get("answers") or [],
+            by=payload.get("by") or "user",
+        )
+        return {"question": answered}
+
+    # ------------------------------------------------------------ monitors
+    async def _monitor_start(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        payload = frame.payload
+        monitor = await self.runtime.monitors.start(
+            session_id=self._require(payload, "session_id"),
+            agent_id=payload.get("agent_id"),
+            description=self._require(payload, "description"),
+            process_id=payload.get("process_id"),
+            command=payload.get("command"),
+            deadline=(float(payload["deadline"]) if payload.get("deadline") else None),
+            source=payload.get("source") or "process",
+            max_events=payload.get("max_events"),
+        )
+        return {"monitor": monitor}
+
+    async def _monitor_list(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        return {
+            "monitors": await self.runtime.monitors.list(
+                frame.payload.get("session_id"),
+                running_only=bool(frame.payload.get("running_only", False)),
+            )
+        }
+
+    async def _monitor_stop(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        payload = frame.payload
+        return {
+            "monitor": await self.runtime.monitors.stop(
+                self._require(payload, "monitor_id"), reason=payload.get("reason") or "stopped by user"
+            )
+        }
+
+    # ------------------------------------------------------------ goals
+    async def _goal_get(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        return {"goal": await self.runtime.goals.get(self._require(frame.payload, "session_id"))}
+
+    async def _goal_set(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        payload = frame.payload
+        return {
+            "goal": await self.runtime.goals.set(
+                self._require(payload, "session_id"), self._require(payload, "condition")
+            )
+        }
+
+    async def _goal_clear(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        return {"cleared": await self.runtime.goals.clear(self._require(frame.payload, "session_id"))}
+
+    # ------------------------------------------------------------ schedules
+    async def _schedule_create(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        payload = frame.payload
+        return {
+            "schedule": await self.runtime.schedules.create(
+                self._require(payload, "session_id"),
+                self._require(payload, "prompt"),
+                cron=payload.get("cron"),
+                every=payload.get("every"),
+                at=payload.get("at"),
+                expires_at=payload.get("expires_at"),
+            )
+        }
+
+    async def _schedule_list(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        return {"schedules": await self.runtime.schedules.list(frame.payload.get("session_id"))}
+
+    async def _schedule_delete(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        return {"deleted": await self.runtime.schedules.delete(self._require(frame.payload, "schedule_id"))}
+
+    async def _schedule_pause(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        payload = frame.payload
+        return {
+            "schedule": await self.runtime.schedules.set_paused(
+                self._require(payload, "schedule_id"), bool(payload.get("paused", True))
+            )
+        }
+
+    # ------------------------------------------------------------ trust
+    async def _trust_status(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        path = self._require(frame.payload, "workspace_path")
+        return {
+            "workspace_path": path,
+            "trusted": await self.runtime.trust.is_trusted(path),
+            "pending": await self.runtime.trust.pending_records(),
+        }
+
+    async def _trust_set(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        payload = frame.payload
+        path = self._require(payload, "workspace_path")
+        if payload.get("trusted", True):
+            return await self.runtime.trust.trust(path, by=payload.get("by") or "user")
+        await self.runtime.trust.revoke(path)
+        return {"workspace_path": path, "trusted": False}
+
+    # ------------------------------------------------------------ rewind
+    async def _session_rewind(self, conn: Connection, frame: Frame) -> dict:
+        """Restore files from a checkpoint and hide the newer transcript.
+
+        ``dry_run`` defaults to **true**: restoring overwrites the user's files,
+        so the caller has to ask for it explicitly.
+        """
+        _ = conn
+        payload = frame.payload
+        session_id = self._require(payload, "session_id")
+        checkpoint_id = self._require(payload, "checkpoint_id")
+        checkpoint = await self.runtime.db.fetch_one(
+            "SELECT * FROM checkpoints WHERE id = ? AND session_id = ?",
+            (checkpoint_id, session_id),
+        )
+        if checkpoint is None:
+            raise NotFoundError(f"checkpoint {checkpoint_id!r} not found in this session")
+        if bool(payload.get("dry_run", True)):
+            files = json.loads(checkpoint["files"] or "[]")
+            return {"dry_run": True, "checkpoint": checkpoint, "files": files, "restored": 0}
+        result = await self.runtime.checkpoints.restore(checkpoint_id)
+        hidden = await self.runtime.items.hide_after(
+            session_id, int(payload.get("after_seq", 0))
+        ) if payload.get("after_seq") is not None else 0
+        await self.runtime.dispatcher.emit(
+            "session.rewound",
+            session_id=session_id,
+            checkpoint_id=checkpoint_id,
+            files_restored=result["files_restored"],
+        )
+        return {**result, "dry_run": False, "hidden": hidden}
+
+    async def _session_checkpoints(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        return {
+            "checkpoints": await self.runtime.checkpoints.list(
+                self._require(frame.payload, "session_id")
+            )
+        }
+
+    # ------------------------------------------------------------ instructions
+    async def _instructions_list(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        session_id = frame.payload.get("session_id")
+        workspace = frame.payload.get("workspace")
+        if workspace is None and session_id:
+            workspace = await self.runtime._resolve_session_workspace(session_id)
+        files = self.runtime.instructions.discover(workspace)
+        self.runtime.instructions.loaded = files
+        memories = self.runtime.instructions.memory_files(workspace)
+        self.runtime.instructions.memory = memories
+        return {
+            "instructions": self.runtime.instructions.listing(),
+            "system_prompt": await self.runtime.instructions.system_prompt(
+                session_id=session_id,
+                workspace=workspace,
+                runtime=self.runtime,
+            ),
+            "diagnostics": list(self.runtime.instructions.diagnostics),
+        }
+
+    # ------------------------------------------------------------ usage
+    async def _session_usage(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        session_id = self._require(frame.payload, "session_id")
+        return {
+            "usage": await session_usage_report(self.runtime, session_id),
+            "context": await context_report(self.runtime, session_id),
+        }
 
     # ------------------------------------------------------------- helpers
     @staticmethod

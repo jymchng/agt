@@ -1,0 +1,542 @@
+"""Session-scoped parity services: modes, grants, todos, questions, trust.
+
+These are the daemon-owned pieces that Claude Code keeps per session or per
+workspace. Each one is small and independent; the runtime wires them into
+:class:`agt.runtime.lifecycle.Runtime` and the API routes expose them.
+
+* :class:`ModeService` — permission mode per session (``default``,
+  ``acceptEdits``, ``plan``, ``dontAsk``, ``bypassPermissions``), validated and
+  durable, with the tool-level policy that each mode implies.
+* :class:`GrantService` — "don't ask again" rules at ``session``, ``workspace``
+  or ``project`` scope, matched shell-awarely, with the reason a grant was
+  refused.
+* :class:`TodoService` — the todo checklist (PLAN-08).
+* :class:`QuestionService` — ``AskUserQuestion`` requests and answers.
+* :class:`TrustService` — workspace trust and project MCP-server approvals.
+* :class:`CheckpointService` — pre-image file snapshots for rewind.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from agt.exceptions import NotFoundError, ProtocolError
+from agt.utils import iso_now, new_id
+
+__all__ = [
+    "MODE_CYCLE",
+    "PERMISSION_MODES",
+    "CheckpointService",
+    "GrantService",
+    "ModeService",
+    "QuestionService",
+    "TodoService",
+    "TrustService",
+    "normalize_mode",
+]
+
+Emitter = Callable[..., Awaitable[None]]
+
+#: The modes Claude Code offers, in the order it accepts from ``--permission-mode``.
+PERMISSION_MODES = ("default", "acceptEdits", "plan", "dontAsk", "bypassPermissions")
+
+#: Shift+Tab order (bypass is always in the cycle; the daemon may refuse it).
+MODE_CYCLE = ("default", "acceptEdits", "plan", "bypassPermissions")
+
+_ALIASES = {
+    "": "default",
+    "manual": "default",
+    "accept_edits": "acceptEdits",
+    "acceptedits": "acceptEdits",
+    "accept-edits": "acceptEdits",
+    "plan": "plan",
+    "dontask": "dontAsk",
+    "dont_ask": "dontAsk",
+    "bypass": "bypassPermissions",
+    "bypasspermissions": "bypassPermissions",
+    "yolo": "bypassPermissions",
+}
+
+
+def normalize_mode(value: str | None) -> str:
+    """Map a user spelling to a canonical mode name; raise on an unknown one."""
+    key = (value or "").strip()
+    if key in PERMISSION_MODES:
+        return key
+    alias = _ALIASES.get(key.lower())
+    if alias is None:
+        raise ProtocolError(
+            f"unknown permission mode {value!r}; expected one of {', '.join(PERMISSION_MODES)}"
+        )
+    return alias
+
+
+class ModeService:
+    """Durable per-session permission mode."""
+
+    def __init__(self, db, emitter: Emitter | None = None) -> None:
+        self.db = db
+        self.emitter = emitter
+
+    async def get(self, session_id: str) -> str:
+        row = await self.db.fetch_one(
+            "SELECT permission_mode FROM sessions WHERE id = ?", (session_id,)
+        )
+        if row is None:
+            raise NotFoundError(f"session {session_id!r} not found")
+        return normalize_mode(row["permission_mode"] or "default")
+
+    async def set(self, session_id: str, mode: str, *, by: str = "user") -> str:
+        canonical = normalize_mode(mode)
+        await self.db.execute(
+            "UPDATE sessions SET permission_mode = ?, updated_at = ? WHERE id = ?",
+            (canonical, iso_now(), session_id),
+        )
+        if self.emitter is not None:
+            await self.emitter(
+                "session.mode_changed",
+                session_id=session_id,
+                mode=canonical,
+                by=by,
+            )
+        return canonical
+
+    async def cycle(self, session_id: str, *, allow_bypass: bool = True) -> str:
+        """Advance to the next mode in Shift+Tab order."""
+        current = await self.get(session_id)
+        order = [mode for mode in MODE_CYCLE if allow_bypass or mode != "bypassPermissions"]
+        try:
+            index = order.index(current)
+        except ValueError:
+            index = -1
+        return await self.set(session_id, order[(index + 1) % len(order)])
+
+    @staticmethod
+    def allows_edits(mode: str) -> bool:
+        return mode in {"acceptEdits", "bypassPermissions"}
+
+    @staticmethod
+    def denies_asks(mode: str) -> bool:
+        return mode == "dontAsk"
+
+    @staticmethod
+    def is_plan(mode: str) -> bool:
+        return mode == "plan"
+
+    @staticmethod
+    def bypasses(mode: str) -> bool:
+        return mode == "bypassPermissions"
+
+
+class GrantService:
+    """Allow rules written by "don't ask again", at three scopes."""
+
+    def __init__(self, db, emitter: Emitter | None = None) -> None:
+        self.db = db
+        self.emitter = emitter
+
+    async def add(
+        self,
+        *,
+        session_id: str | None,
+        scope: str,
+        kind: str,
+        pattern: str,
+        decision: str = "allow",
+        expires_at: str | None = None,
+    ) -> dict:
+        if scope not in {"session", "workspace", "project"}:
+            raise ProtocolError(f"unknown grant scope {scope!r}")
+        row = {
+            "id": new_id("grant"),
+            "session_id": session_id,
+            "scope": scope,
+            "kind": kind,
+            "pattern": pattern,
+            "decision": decision,
+            "created_at": iso_now(),
+            "expires_at": expires_at,
+        }
+        await self.db.execute(
+            "INSERT INTO session_grants (id, session_id, scope, kind, pattern, decision,"
+            " created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                row["id"],
+                session_id,
+                scope,
+                kind,
+                pattern,
+                decision,
+                row["created_at"],
+                expires_at,
+            ),
+        )
+        if self.emitter is not None:
+            await self.emitter(
+                "permission.grant_recorded",
+                grant_id=row["id"],
+                session_id=session_id,
+                scope=scope,
+                kind=kind,
+                pattern=pattern,
+                decision=decision,
+            )
+        return row
+
+    async def list(self, session_id: str | None = None) -> list[dict]:
+        if session_id is None:
+            rows = await self.db.fetch_all("SELECT * FROM session_grants ORDER BY created_at")
+        else:
+            rows = await self.db.fetch_all(
+                "SELECT * FROM session_grants WHERE session_id = ? OR scope IN ('workspace', 'project')"
+                " ORDER BY created_at",
+                (session_id,),
+            )
+        return rows
+
+    async def matches(self, *, session_id: str, kind: str, subject: str) -> dict | None:
+        """The first grant that covers *subject*, or ``None``."""
+        rows = await self.list(session_id)
+        for row in rows:
+            if row["kind"] not in (kind, "any"):
+                continue
+            if _subject_matches(row["pattern"], subject):
+                return row
+        return None
+
+    async def clear(self, *, session_id: str | None = None, scope: str | None = None) -> int:
+        clauses, params = [], []
+        if session_id is not None:
+            clauses.append("session_id = ?")
+            params.append(session_id)
+        if scope is not None:
+            clauses.append("scope = ?")
+            params.append(scope)
+        where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+        rows = await self.db.fetch_all(f"SELECT COUNT(*) AS n FROM session_grants{where}", tuple(params))
+        count = int(rows[0]["n"]) if rows else 0
+        await self.db.execute(f"DELETE FROM session_grants{where}", tuple(params))
+        return count
+
+
+def _subject_matches(pattern: str, subject: str) -> bool:
+    """Shell-aware match: ``make test *`` covers ``make test -q``; exact otherwise."""
+    pattern = (pattern or "").strip()
+    subject = (subject or "").strip()
+    if pattern in ("", "*"):
+        return True
+    if pattern == subject:
+        return True
+    if pattern.endswith(" *"):
+        prefix = pattern[:-2]
+        return subject == prefix or subject.startswith(prefix + " ")
+    if pattern.endswith("*"):
+        return subject.startswith(pattern[:-1])
+    return False
+
+
+class TodoService:
+    """The session's todo checklist (PLAN-08)."""
+
+    def __init__(self, db, emitter: Emitter | None = None) -> None:
+        self.db = db
+        self.emitter = emitter
+
+    async def replace(self, session_id: str, items: list[dict], *, owner_agent_id: str | None = None) -> list[dict]:
+        await self.db.execute("DELETE FROM todo_items WHERE session_id = ?", (session_id,))
+        now = iso_now()
+        rows: list[dict] = []
+        for position, item in enumerate(items):
+            status = str(item.get("status") or "pending")
+            if status not in {"pending", "in_progress", "completed"}:
+                status = "pending"
+            row = {
+                "id": new_id("todo"),
+                "session_id": session_id,
+                "subject": str(item.get("subject") or item.get("content") or ""),
+                "active_form": item.get("activeForm") or item.get("active_form"),
+                "status": status,
+                "position": position,
+                "owner_agent_id": owner_agent_id,
+                "created_at": now,
+                "updated_at": now,
+            }
+            await self.db.execute(
+                "INSERT INTO todo_items (id, session_id, subject, active_form, status, position,"
+                " owner_agent_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    row["id"],
+                    session_id,
+                    row["subject"],
+                    row["active_form"],
+                    status,
+                    position,
+                    owner_agent_id,
+                    now,
+                    now,
+                ),
+            )
+            rows.append(row)
+        if self.emitter is not None:
+            await self.emitter("todos.updated", session_id=session_id, todos=rows)
+        return rows
+
+    async def list(self, session_id: str) -> list[dict]:
+        return await self.db.fetch_all(
+            "SELECT * FROM todo_items WHERE session_id = ? ORDER BY position", (session_id,)
+        )
+
+    async def update_status(self, item_id: str, status: str) -> dict:
+        await self.db.execute(
+            "UPDATE todo_items SET status = ?, updated_at = ? WHERE id = ?",
+            (status, iso_now(), item_id),
+        )
+        row = await self.db.fetch_one("SELECT * FROM todo_items WHERE id = ?", (item_id,))
+        if row is None:
+            raise NotFoundError(f"todo item {item_id!r} not found")
+        if self.emitter is not None:
+            await self.emitter("todos.updated", session_id=row["session_id"])
+        return row
+
+
+class QuestionService:
+    """``AskUserQuestion`` requests, durable across clients."""
+
+    def __init__(self, db, emitter: Emitter | None = None, timeout: float | None = 600.0) -> None:
+        self.db = db
+        self.emitter = emitter
+        self.timeout = timeout
+        self._waiters: dict[str, Any] = {}
+
+    async def ask(
+        self,
+        *,
+        session_id: str,
+        agent_id: str | None,
+        questions: list[dict],
+        turn_id: str | None = None,
+    ) -> dict:
+        import asyncio
+
+        question_id = new_id("q")
+        await self.db.execute(
+            "INSERT INTO questions (id, session_id, agent_id, turn_id, payload, status, created_at)"
+            " VALUES (?, ?, ?, ?, ?, 'pending', ?)",
+            (question_id, session_id, agent_id, turn_id, json.dumps(questions), iso_now()),
+        )
+        if self.emitter is not None:
+            await self.emitter(
+                "question.requested",
+                session_id=session_id,
+                agent_id=agent_id,
+                question_id=question_id,
+                questions=questions,
+            )
+        loop = asyncio.get_running_loop()
+        future: asyncio.Future = loop.create_future()
+        self._waiters[question_id] = future
+        try:
+            if self.timeout is not None:
+                return await asyncio.wait_for(future, timeout=self.timeout)
+            return await future
+        except TimeoutError:
+            self._waiters.pop(question_id, None)
+            await self.db.execute(
+                "UPDATE questions SET status = 'expired', answered_at = ? WHERE id = ?",
+                (iso_now(), question_id),
+            )
+            if self.emitter is not None:
+                await self.emitter(
+                    "question.expired", session_id=session_id, question_id=question_id
+                )
+            return {"question_id": question_id, "answers": [], "expired": True}
+
+    async def answer(
+        self, question_id: str, answers: list[dict], *, by: str = "user"
+    ) -> dict:
+        row = await self.db.fetch_one("SELECT * FROM questions WHERE id = ?", (question_id,))
+        if row is None:
+            raise NotFoundError(f"question {question_id!r} not found")
+        if row["status"] != "pending":
+            raise ProtocolError(f"question {question_id!r} is already {row['status']}")
+        payload = {"question_id": question_id, "answers": answers}
+        await self.db.execute(
+            "UPDATE questions SET status = 'answered', answer = ?, answered_at = ?, answered_by = ?"
+            " WHERE id = ?",
+            (json.dumps(payload), iso_now(), by, question_id),
+        )
+        future = self._waiters.pop(question_id, None)
+        if future is not None and not future.done():
+            future.set_result(payload)
+        if self.emitter is not None:
+            await self.emitter(
+                "question.answered",
+                session_id=row["session_id"],
+                agent_id=row["agent_id"],
+                question_id=question_id,
+                answers=answers,
+            )
+        return payload
+
+    async def pending(self, session_id: str | None = None) -> list[dict]:
+        if session_id:
+            rows = await self.db.fetch_all(
+                "SELECT * FROM questions WHERE status = 'pending' AND session_id = ?", (session_id,)
+            )
+        else:
+            rows = await self.db.fetch_all("SELECT * FROM questions WHERE status = 'pending'")
+        for row in rows:
+            row["questions"] = json.loads(row["payload"])
+        return rows
+
+
+class TrustService:
+    """Workspace trust and project MCP-server approvals."""
+
+    def __init__(self, db, emitter: Emitter | None = None) -> None:
+        self.db = db
+        self.emitter = emitter
+
+    async def is_trusted(self, workspace_path: str) -> bool:
+        row = await self.db.fetch_one(
+            "SELECT trusted FROM workspace_trust WHERE workspace_path = ?", (workspace_path,)
+        )
+        return bool(row and row["trusted"])
+
+    async def trust(self, workspace_path: str, *, by: str = "user") -> dict:
+        await self.db.execute(
+            "INSERT INTO workspace_trust (workspace_path, trusted, recorded_at, recorded_by)"
+            " VALUES (?, 1, ?, ?) ON CONFLICT(workspace_path) DO UPDATE SET"
+            " trusted = 1, recorded_at = excluded.recorded_at, recorded_by = excluded.recorded_by",
+            (workspace_path, iso_now(), by),
+        )
+        if self.emitter is not None:
+            await self.emitter("workspace.trusted", workspace_path=workspace_path)
+        return {"workspace_path": workspace_path, "trusted": True}
+
+    async def revoke(self, workspace_path: str) -> bool:
+        await self.db.execute(
+            "DELETE FROM workspace_trust WHERE workspace_path = ?", (workspace_path,)
+        )
+        return True
+
+    async def pending_records(self, kind: str | None = None) -> list[dict]:
+        if kind:
+            return await self.db.fetch_all(
+                "SELECT * FROM trust_records WHERE decision = 'pending' AND kind = ?", (kind,)
+            )
+        return await self.db.fetch_all("SELECT * FROM trust_records WHERE decision = 'pending'")
+
+    async def record(self, *, kind: str, name: str, payload: dict, decision: str = "pending") -> dict:
+        row = {
+            "id": new_id("trust"),
+            "kind": kind,
+            "name": name,
+            "payload": json.dumps(payload),
+            "decision": decision,
+            "recorded_at": iso_now(),
+        }
+        await self.db.execute(
+            "INSERT INTO trust_records (id, kind, name, payload, decision, recorded_at)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (row["id"], kind, name, row["payload"], decision, row["recorded_at"]),
+        )
+        return row
+
+    async def decide(self, record_id: str, decision: str) -> dict:
+        await self.db.execute(
+            "UPDATE trust_records SET decision = ? WHERE id = ?", (decision, record_id)
+        )
+        row = await self.db.fetch_one("SELECT * FROM trust_records WHERE id = ?", (record_id,))
+        if row is None:
+            raise NotFoundError(f"trust record {record_id!r} not found")
+        return row
+
+
+class CheckpointService:
+    """Pre-image file snapshots for rewind (WP4)."""
+
+    def __init__(self, db, emitter: Emitter | None = None) -> None:
+        self.db = db
+        self.emitter = emitter
+
+    async def create(
+        self,
+        *,
+        session_id: str,
+        prompt: str,
+        item_id: str | None = None,
+        turn_id: str | None = None,
+        files: list[str] | None = None,
+    ) -> dict:
+        checkpoint_id = new_id("ckpt")
+        await self.db.execute(
+            "INSERT INTO checkpoints (id, session_id, turn_id, item_id, prompt, prompt_at, created_at, files)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, '[]')",
+            (checkpoint_id, session_id, turn_id, item_id, prompt, iso_now(), iso_now()),
+        )
+        captured: list[str] = []
+        for path in files or []:
+            snapshot = await self._snapshot(checkpoint_id, path)
+            if snapshot is not None:
+                captured.append(path)
+        if captured:
+            await self.db.execute(
+                "UPDATE checkpoints SET files = ? WHERE id = ?", (json.dumps(captured), checkpoint_id)
+            )
+        return {
+            "id": checkpoint_id,
+            "session_id": session_id,
+            "prompt": prompt,
+            "files": captured,
+        }
+
+    async def _snapshot(self, checkpoint_id: str, path: str) -> dict | None:
+        from pathlib import Path
+
+        resolved = Path(path)
+        existed = resolved.is_file()
+        content = resolved.read_text(errors="replace") if existed else None
+        await self.db.execute(
+            "INSERT INTO file_snapshots (id, checkpoint_id, path, existed, content, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (new_id("snap"), checkpoint_id, str(resolved), int(existed), content, iso_now()),
+        )
+        return {"path": str(resolved), "existed": existed}
+
+    async def list(self, session_id: str) -> list[dict]:
+        rows = await self.db.fetch_all(
+            "SELECT * FROM checkpoints WHERE session_id = ? ORDER BY created_at", (session_id,)
+        )
+        for row in rows:
+            row["files"] = json.loads(row["files"] or "[]")
+        return rows
+
+    async def restore(self, checkpoint_id: str, *, files_only: bool = False) -> dict:
+        from pathlib import Path
+
+        rows = await self.db.fetch_all(
+            "SELECT * FROM file_snapshots WHERE checkpoint_id = ?", (checkpoint_id,)
+        )
+        restored = 0
+        for row in rows:
+            target = Path(row["path"])
+            if row["existed"]:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(row["content"] or "")
+            elif target.exists():
+                target.unlink()
+            restored += 1
+        checkpoint = await self.db.fetch_one(
+            "SELECT * FROM checkpoints WHERE id = ?", (checkpoint_id,)
+        )
+        if checkpoint is None:
+            raise NotFoundError(f"checkpoint {checkpoint_id!r} not found")
+        return {"checkpoint": checkpoint, "files_restored": restored}
+
+
+def now_monotonic() -> float:  # pragma: no cover - convenience for callers
+    return time.monotonic()

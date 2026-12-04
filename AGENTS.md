@@ -1,0 +1,65 @@
+# agt — working agreement
+
+`agt` is a Python agent runtime and Textual TUI. `claude-code-parity/` is the
+research snapshot (copied from an earlier Go project, 2026-12-02). The current
+work uses that research as the **specification** for parity in this repo.
+
+## Current directive (owner decisions, 2026-12-04)
+
+The user asked for **100% parity with Claude Code according to the docs in
+`claude-code-parity/`, applied to this Python agt TUI**, with these rulings:
+
+1. **Claude Code wins, port wholesale.** Claude Code beats the older
+   OpenCode-literal directive. Delete OpenCode-specific chrome (the 52-command
+   OC set and its verbatim descriptions, the OC picker/footer, the mascot
+   landing screen) and replace it with the Claude Code equivalents.
+2. **Clone Claude Code visually too.** Copy the salmon-style identity grammar
+   literally *including* the `✻` marks, `❯`/`●`/`⎿` glyphs, footer wording and
+   the Claude-flavoured strings. Only the binary name stays `agt`.
+   (This overrides decision A1 in the docs, which kept agt branding.)
+3. **Literally every traceability row** in
+   `claude-code-parity/docs/tui/traceability.json` (~439 rows) is in scope,
+   including P3 and the `n.a.` rows (which must carry a concrete justification).
+4. **Implement the daemon too.** Rows that need new daemon methods get real
+   implementations (`turn.submit`, permission modes, plan mode, monitors,
+   hooks, MCP, skills, plugins, image input, …). No "unavailable" stub is a
+   finished row.
+5. **Real provider + tool loop.** Build a provider layer in the daemon:
+   Anthropic-compatible HTTP (configurable base URL), streaming deltas, tool
+   calls, usage reporting, and an in-daemon agent tool loop. Keep the existing
+   SDK/process agent path working.
+6. **Claude Code default keybindings, exactly.** Esc interrupts, Ctrl+C clears
+   the draft then double-press exits, Ctrl+D double-press exits, Shift+Tab
+   cycles permission modes, Ctrl+O detailed transcript, Ctrl+T todos,
+   Ctrl+R history search, Ctrl+G `$EDITOR`, Alt+P model picker. Ctrl+P is
+   history-previous, *not* a palette; there is no separate command palette
+   (the `/` menu is the palette) except where CMD-50 requires one.
+7. **No tmux, no running Claude Code.** Verification drives *agt's own* TUI:
+   Textual `run_test()` for interaction and a pty harness (see the
+   `tui-real-verification` notes) for real-runtime screens. Captures under
+   `claude-code-parity/docs/cc-parity/captures/` are the expected text.
+8. **Test every row as it lands** — unit, `run_test` and pty tests — and name
+   the tests in the matrix row's `tests` field.
+9. **Branching: commit straight to `main`,** small commits, one per passing
+   slice.
+10. **Parallel subagents in git worktrees** on disjoint file sets; merge back
+    to `main`. Serialise full test-suite runs (concurrent runs cause a
+    fake spawn-timeout failure in `test_session_page_composer_submit_sends_message`).
+11. **Sequencing: daemon first**, then the TUI rows it unblocks (the doc's
+    WP order is the guide: WP1 modes/plan/grants → WP8 `-p` headless → WP2/3 →
+    WP5 background/Monitor → the rest).
+12. **The living parity matrix** is
+    `claude-code-parity/docs/tui/traceability.json` (and its `.md` mirror).
+    Rewrite statuses/impl/test columns for *this* Python repo and keep it
+    current as work lands. The rest of `claude-code-parity/` is read-only
+    research.
+
+## Ground rules for this repo
+
+- The daemon is the only source of truth (ARCH-01..05). The TUI never reads
+  the database; it speaks the IPC protocol.
+- No fabricated state: missing metrics are omitted, not shown as zero;
+  unimplemented features are listed dimmed with the capability named.
+- Python 3.12+, Textual, Rich, pytest. `uvx ruff check src/ tests/` with the
+  configured glyph allow-list. Suite takes ~9 minutes: pass generous timeouts.
+- Keep `docs/` prose in sync when behaviour changes.
