@@ -123,7 +123,7 @@ class _PromptArea(TextArea):
                 composer.submit()
             return
         if key == "question_mark" and not self.text:
-            # The footer advertises "ctrl+p commands", but a focused TextArea
+            # The footer advertises "? for shortcuts", but a focused TextArea
             # consumes printable keys before app bindings are consulted, so the
             # app-level binding never fires here. Only an *empty* prompt opens
             # the help modal: mid-sentence, "?" is punctuation the user meant.
@@ -133,6 +133,34 @@ class _PromptArea(TextArea):
             if show_help is not None:
                 show_help()
             return
+        if key in ("escape", "ctrl+c"):
+            # Claude Code: Esc interrupts the running turn; Ctrl+C clears the
+            # draft first and only exits on a second press. Both reach the app,
+            # which owns the arm-then-quit state.
+            event.stop()
+            event.prevent_default()
+            handler = getattr(self.app, "composer_interrupt", None)
+            if handler is not None:
+                handler("escape" if key == "escape" else "ctrl+c")
+                return
+        if key == "shift+tab":
+            # Claude Code: Shift+Tab cycles permission modes from the composer.
+            event.stop()
+            event.prevent_default()
+            handler = getattr(self.app, "cycle_permission_mode", None)
+            if handler is not None:
+                handler()
+                return
+        if key in ("ctrl+o", "ctrl+t", "ctrl+r", "ctrl+g", "alt+p"):
+            # Claude Code's global keys must work while the prompt has focus,
+            # so the composer forwards them to the app rather than swallowing
+            # them. The app ignores any it has no action for.
+            event.stop()
+            event.prevent_default()
+            forward = getattr(self.app, "handle_global_key", None)
+            if forward is not None:
+                forward(key)
+                return
         await super()._on_key(event)
         if composer is not None:
             composer.refresh_menu()
@@ -196,8 +224,8 @@ class Composer(Widget):
     BINDINGS: ClassVar[list] = [
         ("ctrl+enter", "submit", "Send"),
         ("ctrl+s", "submit", "Send"),
-        ("ctrl+up", "history_up", "Older prompt"),
-        ("ctrl+down", "history_down", "Newer prompt"),
+        ("ctrl+p", "history_up", "Older prompt"),
+        ("ctrl+n", "history_down", "Newer prompt"),
     ]
 
     class Submitted(Message):
@@ -436,6 +464,33 @@ class Composer(Widget):
     @property
     def text(self) -> str:
         return self._area.text
+
+    def set_text(self, value: str) -> None:
+        """Replace the prompt text and put the cursor at the end."""
+        self._area.text = value
+        try:
+            self._area.move_cursor((0, len(value.split("\n")[-1])))
+        except Exception:  # pragma: no cover - cursor position is best effort
+            pass
+
+    def open_history_search(self) -> None:
+        """Ctrl+R: search this session's prompt history.
+
+        Claude Code's history search is a reverse incremental search over the
+        prompts already used. The composer keeps that history locally, so the
+        search opens as a small overlay listing matching prompts; picking one
+        replaces the draft.
+        """
+        if not self.history:
+            return
+        search = getattr(self, "_history_search", None)
+        if search is None:
+            from agt.tui.components.history_search import HistorySearch
+
+            self._history_search = HistorySearch(self, list(self.history))
+            self.app.push_screen(self._history_search)
+            return
+        self.app.push_screen(search)
 
     def submit(self) -> None:
         """Post the current text and clear the buffer (empty input is a no-op)."""

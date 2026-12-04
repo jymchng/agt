@@ -169,6 +169,22 @@ class PageBase(Screen):
         inherits a no-op so navigation can call it unconditionally.
         """
 
+    @property
+    def composer(self):
+        """This page's composer, when it has one (the Claude Code keys use it)."""
+        return None
+
+    def publish_session(self, session_id: str | None) -> None:
+        """Tell the app which session this page shows.
+
+        The Claude Code keys (Esc, Ctrl+T, Shift+Tab) act on "what the user is
+        looking at", and only the page knows that. Publishing it here means the
+        app never has to guess or keep a second copy in sync.
+        """
+        app = self.agt_app
+        if app is not None:
+            app.current_session_id = session_id or None
+
     def title_row(self) -> Text:
         """The page header: a centred title rule.
 

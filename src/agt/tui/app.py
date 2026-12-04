@@ -65,10 +65,19 @@ from agt.tui.theme import (
 logger = logging.getLogger(__name__)
 
 GLOBAL_BINDINGS = [
-    ("ctrl+q", "quit", "Quit"),
-    ("ctrl+c", "quit_confirm", "Quit (twice)"),
-    ("ctrl+p", "palette", "Commands"),
+    # Claude Code's global keys, exactly (AGENTS.md ruling 6).
+    ("escape", "interrupt", "Interrupt"),
+    ("ctrl+c", "quit_confirm", "Clear · exit"),
+    ("ctrl+d", "quit_confirm", "Exit (twice)"),
+    ("shift+tab", "cycle_mode", "Permission mode"),
+    ("ctrl+o", "toggle_transcript", "Transcript"),
+    ("ctrl+t", "toggle_todos", "Todos"),
+    ("ctrl+r", "history_search", "History"),
+    ("ctrl+g", "edit_prompt", "Editor"),
+    ("alt+p", "model_picker", "Model"),
     ("question_mark", "help", "Shortcuts"),  # printable "?"
+    # Page jumps stay on F-keys: Claude Code has no equivalent and the palette
+    # is the `/` menu, so there is nothing for Ctrl+P to open.
     ("f2", "goto('home')", "Home"),
     ("f3", "goto('sessions')", "Sessions"),
     ("f4", "goto('agents')", "Agents"),
@@ -165,6 +174,12 @@ class AgtApp(App):
         #: State a slash command keeps between invocations (the ``/goal`` note).
         #: It lives on the app rather than a page so navigating does not lose it.
         self.command_state: dict = {}
+        #: Ctrl+O: show every tool call and result rather than a summary.
+        self.detailed_transcript = False
+        #: The session the current page is showing, when it has one. Set by the
+        #: session pages as they attach so the Claude Code keys (Ctrl+T, Shift+
+        #: Tab, Esc) always act on what the user is looking at.
+        self.current_session_id: str | None = None
 
     # ── chrome ───────────────────────────────────────────────────────────────
 
@@ -453,8 +468,199 @@ class AgtApp(App):
         self._quit_armed_until = now + QUIT_CONFIRM_SECONDS
         self._notify("warning", "press ctrl+c again to exit (agents keep running)")
 
+    def action_interrupt(self) -> None:
+        """Esc: interrupt the running turn."""
+        self.composer_interrupt("escape")
+
+    def action_cycle_mode(self) -> None:
+        self.cycle_permission_mode()
+
     def action_goto(self, page: str) -> None:
         self.run_worker(self.navigator.navigate(page), exclusive=False)
+
+    # ── Claude Code keys ─────────────────────────────────────────────────────
+    def composer_interrupt(self, key: str) -> None:
+        """Esc interrupts the turn; Ctrl+C clears the draft, then exits.
+
+        Claude Code's ladder, in order: while a turn runs, both keys stop it;
+        with an idle composer, Esc does nothing to the draft and Ctrl+C clears
+        it, and a second Ctrl+C exits. The runtime itself keeps running either
+        way, so nothing on the daemon side is affected (PRD 8.2).
+        """
+        composer = self._focused_composer()
+        running = self._turn_is_running()
+        if running:
+            self.request_interrupt(self.current_session_id)
+            return
+        if key == "escape":
+            return
+        # Ctrl+C on an idle session: clear the draft, then arm the exit.
+        if composer is not None and composer.text.strip():
+            composer.set_text("")
+            self._quit_armed = False
+            self._notify("info", "draft cleared · press ctrl+c again to exit")
+            return
+        self.action_quit_confirm()
+
+    def cycle_permission_mode(self) -> None:
+        """Shift+Tab: advance the session's permission mode."""
+        session_id = self.current_session_id
+        if not session_id:
+            self._notify("warning", "no session to change mode for")
+            return
+
+        async def run() -> None:
+            try:
+                result = await self.runtime.request(
+                    "session.mode.cycle",
+                    {"session_id": session_id, "allow_bypass": True},
+                )
+            except Exception as exc:  # the daemon explains refusals
+                self._notify("error", f"mode: {exc}")
+                return
+            self._notify("info", f"mode: {result['mode']}")
+
+        self.run_worker(run(), exclusive=False)
+
+    def handle_global_key(self, key: str) -> None:
+        """Route a global key the composer forwarded to the right action."""
+        if key == "ctrl+o":
+            self.action_toggle_transcript()
+        elif key == "ctrl+t":
+            self.action_toggle_todos()
+        elif key == "ctrl+r":
+            self.action_history_search()
+        elif key == "ctrl+g":
+            self.action_edit_prompt()
+        elif key == "alt+p":
+            self.action_model_picker()
+        else:  # pragma: no cover - the composer only forwards the five above
+            return
+
+    def action_toggle_transcript(self) -> None:
+        """Ctrl+O: detailed transcript (every tool call and result)."""
+        self.detailed_transcript = not self.detailed_transcript
+        self._notify(
+            "info",
+            "transcript: detailed" if self.detailed_transcript else "transcript: compact",
+        )
+        refresh = getattr(self.screen, "refresh_transcript", None)
+        if refresh is not None:
+            refresh()
+
+    def action_toggle_todos(self) -> None:
+        """Ctrl+T: show the session's todo checklist."""
+        session_id = self.current_session_id
+        if not session_id:
+            self._notify("warning", "no session to show todos for")
+            return
+
+        async def run() -> None:
+            try:
+                result = await self.runtime.request("todos.get", {"session_id": session_id})
+            except Exception as exc:
+                self._notify("error", f"todos: {exc}")
+                return
+            todos = result.get("todos") or []
+            if not todos:
+                self._notify("info", "No todos yet")
+                return
+            done = sum(1 for item in todos if item.get("status") == "completed")
+            active = next(
+                (item for item in todos if item.get("status") == "in_progress"), None
+            )
+            if active is not None:
+                label = active.get("active_form") or active.get("subject") or ""
+                self._notify("info", f"Todos {done}/{len(todos)} · {label}")
+            else:
+                self._notify("info", f"Todos {done}/{len(todos)}")
+
+        self.run_worker(run(), exclusive=False)
+
+    def action_history_search(self) -> None:
+        """Ctrl+R: search prompt history."""
+        composer = self._focused_composer()
+        if composer is None:
+            return
+        search = getattr(composer, "open_history_search", None)
+        if search is None:  # pragma: no cover - composer always has it
+            self._notify("info", "history search is unavailable here")
+            return
+        search()
+
+    def action_edit_prompt(self) -> None:
+        """Ctrl+G: edit the draft in ``$EDITOR``."""
+        composer = self._focused_composer()
+        if composer is None:
+            return
+        self.run_worker(self._edit_in_editor(composer), exclusive=False)
+
+    async def _edit_in_editor(self, composer) -> None:
+        import os
+        import subprocess
+        import tempfile
+
+        editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
+        draft = composer.text
+        if not editor:
+            self._notify("error", "set $EDITOR to edit the prompt externally")
+            return
+        with tempfile.NamedTemporaryFile(
+            "w", suffix=".md", prefix="agt-prompt-", delete=False, encoding="utf-8"
+        ) as handle:
+            handle.write(draft)
+            path = handle.name
+        try:
+            with self.suspend():
+                subprocess.run([*editor.split(), path], check=False)
+            with open(path, encoding="utf-8") as read:
+                composer.set_text(read.read().rstrip("\n"))
+            self._notify("info", "prompt loaded from $EDITOR")
+        except OSError as exc:
+            self._notify("error", f"editor failed: {exc}")
+        finally:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+    def action_model_picker(self) -> None:
+        """Alt+P: the model picker."""
+        picker = getattr(self, "open_model_picker", None)
+        if picker is not None:
+            picker()
+            return
+        self.run_worker(self._open_models_page(), exclusive=False)
+
+    async def _open_models_page(self) -> None:
+        from agt.tui.command_actions import CommandActions
+
+        actions = CommandActions(self)
+        result = await actions.run("models", "")
+        message = getattr(result, "message", None)
+        if message:
+            self._notify("info", str(message))
+
+    def _focused_composer(self):
+        """The composer of the current page, when it has one."""
+        return getattr(self.screen, "composer", None)
+
+    def _turn_is_running(self) -> bool:
+        return bool(getattr(self, "turn_running", False))
+
+    def request_interrupt(self, session_id: str | None) -> None:
+        """Ask the daemon to interrupt the running turn (Esc)."""
+        if not session_id:
+            return
+
+        async def run() -> None:
+            try:
+                await self.runtime.request("turn.cancel", {"session_id": session_id})
+                self._notify("info", "Interrupted · What should the agent do instead?")
+            except Exception as exc:  # pragma: no cover - daemon refusal
+                self._notify("error", f"interrupt failed: {exc}")
+
+        self.run_worker(run(), exclusive=False)
 
     def action_toggle_theme(self) -> None:
         """Switch between the dark and the light built-in themes (f10)."""

@@ -124,11 +124,17 @@ class SessionPage(PageBase):
         return row
 
     async def on_mount(self) -> None:
+        self.publish_session(self.session_id)
         await self.refresh_data()
+
+    @property
+    def composer(self):
+        """The page's composer (the Claude Code keys act on it)."""
+        return self.query_one("#session-composer", Composer)
 
     async def focus_composer(self) -> None:
         """The session page opens with the cursor in the composer."""
-        self.query_one("#session-composer", Composer).focus_input()
+        self.composer.focus_input()
 
     def on_resize(self) -> None:
         super().on_resize()
