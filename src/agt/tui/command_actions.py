@@ -5,32 +5,31 @@ prompt resolves into one. This module owns the *behaviour*: one handler per
 command, called by :meth:`agt.tui.app.AgtApp.run_slash_command`, so a command is
 settled here and can never fall through to an agent as chat.
 
-The rule for every handler is the same: do the real thing when the runtime
-supports it, and otherwise say plainly what is true. agt's runtime can list and
-rename sessions, fork them, undo and compact their conversations, resume them,
-review a workspace's changes, switch a theme, estimate token usage and copy a
-message; it cannot change a live session's workspace, swap the model of a
-running runtime, or hold a side conversation that is not recorded. Those
-commands still exist — OpenCode lists them — and they answer with the state of
-the world rather than pretending to act, because a silently successful no-op is
-worse than an honest refusal.
+The command set is Claude Code's, so some of its commands map onto something
+agt's runtime really has — sessions, forks, checkpoints, goals, schedules,
+grants, instructions, plan mode, usage — and those do the real thing. The rest
+are commands Claude Code has and agt has no backend for at all (plugins, MCP,
+skills, a cloud account, a mobile app, a sandbox policy UI…). Those still exist,
+because the menu has to match, and they answer through :data:`UNAVAILABLE` with
+the capability they are missing, because a silently successful no-op is worse
+than an honest refusal.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 
 from agt import __version__
 from agt.tui.clipboard import copy_to_clipboard
-from agt.tui.commands import CommandInfo
+from agt.tui.commands import CommandInfo, resolve_alias
 from agt.tui.commands_data import (
     list_models,
     list_themes,
     rename_session,
     resume_session,
-    switch_effort,
     switch_model,
     switch_theme,
 )
@@ -38,14 +37,63 @@ from agt.tui.formatters import compact_token_count, context_percent
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["CommandActions", "argument_of", "current_session_id"]
+__all__ = ["UNAVAILABLE", "CommandActions", "argument_of", "current_session_id"]
 
-#: OpenCode's Status overlay reads ``No MCP servers``; agt has no MCP support at
-#: all, so the same one line is the whole, honest answer.
+#: agt has no MCP support at all, so this one line is the whole, honest answer.
 NO_MCP = "No MCP servers"
-#: Integrations, plugins and skills do not exist in agt; OpenCode names them in
-#: its own menus, so the answer keeps its wording: nothing is configured.
-NO_INTEGRATIONS = "No integrations configured"
+#: agt holds no account: it talks to the provider endpoint in ``config.toml``.
+NO_ACCOUNT = "no account needed: agt talks to the endpoint in config.toml"
+
+#: Commands Claude Code lists that agt has no backend for. The value is the
+#: reason, and :meth:`CommandActions._handler` turns it into the answer
+#: ``/name is unavailable: <reason>`` — the same shape every other refusal in
+#: this module uses, so a reader cannot mistake it for a success.
+UNAVAILABLE: dict[str, str] = {
+    "auto-mode-setup": "agt has no auto mode; shift+tab cycles one permission mode per session",
+    "background": "agt runs every session inside the daemon already; there is no terminal to detach from",
+    "bug": "agt has no report endpoint to send a bug to",
+    "color": "agt has no per-session prompt-bar colour; the theme sets every colour",
+    "fast": "agt has no fast mode: speed is a property of the endpoint it is pointed at",
+    "feedback": "agt has no feedback endpoint",
+    "focus": "agt has no focus view",
+    "hooks": "agt has no hook configuration",
+    "ide": "agt has no IDE integration",
+    "insights": "agt has no report generator over past sessions",
+    "keybindings": "agt's keybindings are compiled in, not a file to open; '?' lists them",
+    "mobile": "agt has no mobile app",
+    "output-style": "agt has no output styles",
+    "plugin": "agt has no plugin system",
+    "plugin-authoring": "agt has no plugin system to write a mod for",
+    "powerup": "agt has no lessons feature",
+    "radio": "agt has no radio",
+    "recap": "agt has no summariser, so it cannot recap the session",
+    "reload-plugins": "agt has no plugin system",
+    "reload-skills": "agt has no skill system",
+    "sandbox": "agt confines tool calls to the workspace root but has no sandbox policy to configure",
+    "security-review": "agt has no security-review pass: that needs a model turn agt does not run",
+    "simplify": "agt has no simplify pass: that needs a model turn agt does not run",
+    "statusline": "agt's footer is fixed; there is no status line to configure",
+    "stickers": "agt has no stickers",
+    "subtask": "agt cannot hand this conversation to a background subagent from the TUI",
+    "team-onboarding": "agt has no onboarding guide generator",
+    "terminal-setup": "agt needs no terminal setup: it reads keys through the terminal's own protocol",
+    "tui": "agt has one renderer (Textual fullscreen); there is nothing to switch",
+    "update-config": "agt's settings live in ~/.config/agt/config.toml; /config shows the live values",
+    "verify": "agt cannot launch and verify a project's app",
+    "run": "agt cannot launch a project's app",
+    "run-skill-generator": "agt has no skill system",
+    "workflow-authoring": "agt has no workflows to author",
+    "workflows": "agt has no workflow engine beyond scheduled prompts (/loop)",
+    "batch": "agt has no cloud batch runner",
+    "claude-api": "agt bundles no Claude API reference skill",
+    "dataviz": "agt bundles no design skills",
+    "deep-research": "agt bundles no research workflow",
+    "fewer-permission-prompts": "agt does not mine transcripts for an allowlist; /permissions lists what is granted",
+    "login": NO_ACCOUNT,
+    "logout": NO_ACCOUNT,
+    "mcp": NO_MCP,
+    "skills": "agt has no skill system",
+}
 
 
 def argument_of(command: str) -> str:
@@ -71,6 +119,10 @@ def current_session_id(app) -> str:
     return str(session_id or "")
 
 
+#: ``10m``, ``2h``, ``30s``, ``1d`` — what ``/loop`` takes as its interval.
+_INTERVAL = re.compile(r"^\d+\s*[smhd]$", re.IGNORECASE)
+
+
 class CommandActions:
     """Dispatch one resolved ``/command`` to real behaviour or an honest answer."""
 
@@ -92,7 +144,10 @@ class CommandActions:
 
     async def run(self, command: CommandInfo) -> None:
         """Run *command*; unknown names are answered, never forwarded."""
-        handler = self._handler(command.name)
+        name = resolve_alias(command.name)
+        if name != command.name:
+            command = CommandInfo(command.kind, name, target=command.target, argument=command.argument)
+        handler = self._handler(name)
         if handler is None:
             self._say(f"unknown command /{command.name} — ctrl+p lists what exists", "warning")
             return
@@ -103,12 +158,22 @@ class CommandActions:
             self._say(f"/{command.name}: {exc}", "error")
 
     def _handler(self, name: str):
-        """``"/cd"`` → :meth:`_do_cd`; ``None`` when the command has no handler."""
-        return getattr(self, f"_do_{name.replace('-', '_')}", None)
+        """``"/cd"`` → :meth:`_do_cd`; a refusal closure for an unsupported one."""
+        handler = getattr(self, f"_do_{name.replace('-', '_')}", None)
+        if handler is not None:
+            return handler
+        reason = UNAVAILABLE.get(name)
+        if reason is None:
+            return None
+
+        async def _refuse(_argument: str, *, _name: str = name, _reason: str = reason) -> None:
+            self._say(f"/{_name} is unavailable: {_reason}", "warning")
+
+        return _refuse
 
     def handles(self, name: str) -> bool:
         """Whether *name* is backed by a handler here (it wins over navigation)."""
-        return self._handler(name) is not None
+        return self._handler(resolve_alias(name)) is not None
 
     # ── help and navigation ──────────────────────────────────────────────────
 
@@ -125,12 +190,15 @@ class CommandActions:
             return
         await self.app.navigator.navigate("help")
 
-    async def _do_agents(self, argument: str) -> None:
-        """``/agents`` — switch agent: the agents page, scoped to this session.
+    async def _do_config(self, _argument: str) -> None:
+        """``/config`` — the settings page, which is where agt's settings are read."""
+        await self.app.navigator.navigate("settings")
 
-        OpenCode's ``/agents`` changes who answers the next message; agt's page
-        is where an agent is inspected and addressed, so the command opens it
-        with the session it was typed in as its filter.
+    async def _do_agents(self, argument: str) -> None:
+        """``/agents`` — the agents page, scoped to this session.
+
+        Claude Code has no ``/agents`` command any more; agt keeps the page and
+        this name as its own navigation.
         """
         session_id = current_session_id(self.app)
         if argument:
@@ -158,21 +226,7 @@ class CommandActions:
         if refresh is not None:
             await refresh()
 
-    async def _do_new(self, _argument: str) -> None:
-        page, params = await self.app._landing_page()
-        await self.app.navigator.navigate(page, **params)
-
-    async def _do_worktrees(self, _argument: str) -> None:
-        """``/worktrees`` — manage workspaces: the page that lists and diffs them."""
-        await self.app.navigator.navigate("workspace")
-
     async def _do_exit(self, _argument: str) -> None:
-        self.app.exit()
-
-    async def _do_q(self, _argument: str) -> None:
-        self.app.exit()
-
-    async def _do_quit(self, _argument: str) -> None:
         self.app.exit()
 
     # ── session ──────────────────────────────────────────────────────────────
@@ -200,20 +254,22 @@ class CommandActions:
             self._say("no session open to rename", "warning")
             return
         if not argument:
-            session = (await self.client.request("session.get", {"session_id": session_id}))["session"]
+            session = (await self.client.request("session.get", {"session_id": session_id}))[
+                "session"
+            ]
             self._say(f"session name: {session['name']}")
             return
         result = await rename_session(self.client, session_id, argument)
         self._say(result["message"], "success" if result["ok"] else "warning")
         await self._refresh_screen()
 
-    async def _do_continue(self, argument: str) -> None:
-        """``/continue`` — switch session: the picker, or a named session.
+    async def _do_resume(self, argument: str) -> None:
+        """``/resume [session]`` — the picker, or a named session.
 
-        The picker itself is chrome; without an argument this opens the sessions
-        page, which is agt's list of sessions. With an argument (an id, an id
-        prefix or a name) it resumes that session and opens its page, which is
-        the part of "switch session" that has a real backend.
+        Without an argument this opens the sessions page, which is agt's list of
+        sessions; with an argument (an id, an id prefix or a name) it resumes
+        that session and opens its page, which is the part of "resume" that has
+        a real backend.
         """
         if not argument:
             await self.app.navigator.navigate("sessions")
@@ -225,18 +281,6 @@ class CommandActions:
         result = await resume_session(self.client, row["id"])
         self._say(result["message"], "success")
         await self.app.navigator.navigate("session", session_id=row["id"])
-
-    async def _do_resume(self, argument: str) -> None:
-        await self._do_continue(argument)
-
-    async def _do_open(self, argument: str) -> None:
-        await self._do_continue(argument)
-
-    async def _do_project(self, argument: str) -> None:
-        await self._do_continue(argument)
-
-    async def _do_projects(self, argument: str) -> None:
-        await self._do_continue(argument)
 
     async def _find_session(self, wanted: str) -> dict | None:
         """Resolve an id, an id prefix or a session name to a ``session.list`` row."""
@@ -284,7 +328,10 @@ class CommandActions:
         # with no helper installed, OSC 52 is the one route left.
         if not ok:
             self.app.copy_to_clipboard(str(last["content"]))
-        self._say("copied the last assistant message" if ok else message, "success" if ok else "warning")
+        self._say(
+            "copied the last assistant message" if ok else message,
+            "success" if ok else "warning",
+        )
 
     async def _do_export(self, argument: str) -> None:
         """``/export`` — write this session's transcript to a markdown file.
@@ -302,7 +349,11 @@ class CommandActions:
             await self.client.request("session.messages", {"session_id": session_id}) or {}
         ).get("messages") or []
         stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
-        target = Path(argument).expanduser() if argument else Path.cwd() / f"agt-{session['name']}-{stamp}.md"
+        target = (
+            Path(argument).expanduser()
+            if argument
+            else Path.cwd() / f"agt-{session['name']}-{stamp}.md"
+        )
         target.parent.mkdir(parents=True, exist_ok=True)
         lines = [f"# {session['name']}", ""]
         for message in messages:
@@ -311,27 +362,62 @@ class CommandActions:
         target.write_text("\n".join(lines), encoding="utf-8")
         self._say(f"exported to {target}", "success")
 
-    async def _do_undo(self, _argument: str) -> None:
-        """``/undo`` — delete the session's most recent message, for real."""
+    async def _do_rewind(self, argument: str) -> None:
+        """``/rewind [checkpoint [confirm]]`` — restore files, hide newer turns.
+
+        The runtime keeps checkpoints and can restore one, but restoring
+        overwrites the user's files, so the runtime's own ``session.rewind``
+        defaults to a dry run: naming the checkpoint previews what would come
+        back and ``confirm`` is what actually restores it. The bare command
+        lists the checkpoints, because "restore earlier code or conversation"
+        with no argument is a picker.
+        """
         session_id = current_session_id(self.app)
         if not session_id:
-            self._say("no session open to undo", "warning")
+            self._say("no session open to rewind", "warning")
             return
-        result = await self.client.request("session.undo", {"session_id": session_id})
-        if not result.get("deleted"):
-            self._say("nothing to undo", "warning")
+        parts = argument.split()
+        checkpoint_id = parts[0] if parts else ""
+        confirm = any(part.lower() in {"confirm", "yes"} for part in parts[1:])
+        if not checkpoint_id:
+            try:
+                rows = (
+                    await self.client.request("session.checkpoints", {"session_id": session_id})
+                )["checkpoints"]
+            except Exception as exc:
+                self._say(f"rewind failed: {exc}", "error")
+                return
+            if not rows:
+                self._say("no checkpoints to rewind to")
+                return
+            listed = ", ".join(str(row.get("id")) for row in rows[:3])
+            self._say(f"{len(rows)} checkpoint(s); /rewind <id> restores one: {listed}")
             return
-        preview = " ".join(str(result.get("content") or "").split())
-        if len(preview) > 60:
-            preview = preview[:59].rstrip() + "…"
-        whom = "your" if result.get("role") == "user" else "the agent's"
-        self._say(f"undid {whom} last message{': ' + preview if preview else ''}")
+        try:
+            result = await self.client.request(
+                "session.rewind",
+                {"session_id": session_id, "checkpoint_id": checkpoint_id, "dry_run": not confirm},
+            )
+        except Exception as exc:
+            self._say(f"rewind failed: {exc}", "error")
+            return
+        if result.get("dry_run"):
+            self._say(
+                f"rewind would restore {len(result.get('files') or [])} file(s);"
+                f" run /rewind {checkpoint_id} confirm to do it",
+                "warning",
+            )
+            return
+        self._say(
+            f"restored {result.get('files_restored', 0)} file(s)", "success"
+        )
+        await self._refresh_screen()
 
     async def _do_compact(self, argument: str) -> None:
         """``/compact [keep]`` — drop older turns, but only on an explicit count.
 
         agt has no model-side summariser, so "compaction" here is truncation and
-        the older turns are gone for good. OpenCode's ``/compact`` means
+        the older turns are gone for good. Claude Code's ``/compact`` means
         "summarise and reduce", which is not destructive, so the bare command
         must never delete anything: it reports what would be removed and how to
         go ahead. Naming the count is the confirmation, which is why the preview
@@ -369,34 +455,6 @@ class CommandActions:
         )
         await self._refresh_screen()
 
-    async def _do_timeline(self, _argument: str) -> None:
-        """``/timeline`` — the prompts in this session, as jump-target-ish facts.
-
-        agt's transcript is one scrolling pane and not an index of messages, so
-        there is no row to jump *to*. What is real is the list of prompts, so
-        the answer gives their count and the last one — which is what a "jump to
-        message" is usually reaching for.
-        """
-        session_id = current_session_id(self.app)
-        if not session_id:
-            self._say("no session open", "warning")
-            return
-        try:
-            messages = (
-                await self.client.request(
-                    "session.messages", {"session_id": session_id, "limit": 1000}
-                )
-            ).get("messages") or []
-        except Exception as exc:
-            self._say(f"timeline failed: {exc}", "error")
-            return
-        prompts = [row for row in messages if row.get("role") == "user"]
-        if not prompts:
-            self._say("no messages yet")
-            return
-        last = str(prompts[-1].get("content") or "").splitlines()[0][:40]
-        self._say(f"{len(prompts)} prompts; the last one: {last}")
-
     async def _do_fork(self, argument: str) -> None:
         """``/fork [name]`` — copy the session, transcript included, and open it.
 
@@ -420,49 +478,50 @@ class CommandActions:
         self._say(f"forked to {session['name']}", "success")
         await self.app.navigator.navigate("session", session_id=session["id"])
 
-    async def _do_goal(self, argument: str) -> None:
-        """``/goal [pause|resume|clear]`` — record a standing objective here.
+    async def _do_branch(self, argument: str) -> None:
+        """``/branch [name]`` — a fork of this conversation, opened here.
 
-        agt's runtime has no autonomous "keep working until done" loop, so the
-        loop is the part that cannot be real. The *bookkeeping* can: the
-        objective and its paused flag are kept on the app so ``pause``,
-        ``resume`` and ``clear`` behave as they read, and the reply says the
-        objective is recorded rather than enforced.
+        Claude Code branches and switches into the branch; agt's
+        ``session.fork`` copies the conversation into a new session, which is
+        the same thing on this runtime, so the two share one implementation.
         """
-        goals: dict[str, str] = self.app.command_state.setdefault("goals", {})
-        paused: set[str] = self.app.command_state.setdefault("paused_goals", set())
-        key = current_session_id(self.app) or "default"
+        await self._do_fork(argument)
+
+    async def _do_goal(self, argument: str) -> None:
+        """``/goal [condition|clear]`` — the runtime's own goal, not a local note.
+
+        ``goal.set``/``goal.get``/``goal.clear`` are real routes and the turn
+        engine evaluates the condition after every turn (bounded by
+        ``MAX_ATTEMPTS``), so this is a live loop rather than bookkeeping.
+        """
+        session_id = current_session_id(self.app)
+        if not session_id:
+            self._say("no session open to set a goal on", "warning")
+            return
         typed = argument.strip()
-        action = typed.split(" ", 1)[0].lower() if typed else ""
-        if action in ("pause", "resume"):
-            if key not in goals:
-                self._say(f"no goal to {action}", "warning")
+        try:
+            if not typed:
+                goal = (await self.client.request("goal.get", {"session_id": session_id}))["goal"]
+                if not goal:
+                    self._say("no goal set; /goal <condition>")
+                    return
+                self._say(f"goal ({goal.get('state') or 'active'}): {goal.get('condition')}")
                 return
-            if action == "pause":
-                paused.add(key)
-                self._say(f"goal paused: {goals[key]}")
-            else:
-                paused.discard(key)
-                self._say(f"goal resumed: {goals[key]}")
+            if typed.lower() == "clear":
+                cleared = (
+                    await self.client.request("goal.clear", {"session_id": session_id})
+                )["cleared"]
+                self._say("goal cleared" if cleared else "no goal to clear")
+                return
+            goal = (
+                await self.client.request(
+                    "goal.set", {"session_id": session_id, "condition": typed}
+                )
+            )["goal"]
+        except Exception as exc:
+            self._say(f"goal failed: {exc}", "error")
             return
-        if action == "clear":
-            removed = goals.pop(key, None)
-            paused.discard(key)
-            if removed:
-                self._say(f"goal cleared: {removed}")
-            else:
-                self._say("no goal to clear", "warning")
-            return
-        if typed:
-            goals[key] = typed
-            paused.discard(key)
-            self._say(f"goal recorded: {typed}", "success")
-            return
-        current = goals.get(key)
-        if not current:
-            self._say("no goal set; /goal <objective>")
-            return
-        self._say(f"goal ({'paused' if key in paused else 'active'}): {current}")
+        self._say(f"goal: {goal.get('condition')}", "success")
 
     # ── working directory, diff, review ──────────────────────────────────────
 
@@ -492,12 +551,45 @@ class CommandActions:
             "warning",
         )
 
+    async def _do_add_dir(self, argument: str) -> None:
+        """``/add-dir [path]`` — the roots agt already has, and the one limit.
+
+        agt binds a session to a single workspace at creation and confines tool
+        calls to it; ``workspace.list`` is the real list of registered roots, so
+        the command reports those. Adding an extra directory *to a session*
+        would need a route the runtime does not have, and it says so rather than
+        implying the path is now reachable.
+        """
+        try:
+            workspaces = (await self.client.request("workspace.list", {}))["workspaces"]
+        except Exception as exc:
+            self._say(f"add-dir failed: {exc}", "error")
+            return
+        paths = [str(row.get("path") or "") for row in workspaces]
+        if argument.strip():
+            wanted = str(Path(argument.strip()).expanduser().resolve())
+            if wanted in paths:
+                self._say(f"{wanted} is already a workspace root")
+                return
+            self._say(
+                f"adding {wanted} to this session is unavailable: agt confines a session"
+                " to the workspace it was created in",
+                "warning",
+            )
+            return
+        if not paths:
+            self._say("no workspace roots registered")
+            return
+        self._say(f"workspace roots: {', '.join(paths[:3])}")
+
     async def _session_workspace_path(self, session_id: str) -> str:
         """The path of the workspace *session_id* was created in, or ``""``."""
         if not session_id:
             return ""
         try:
-            session = (await self.client.request("session.get", {"session_id": session_id}))["session"]
+            session = (await self.client.request("session.get", {"session_id": session_id}))[
+                "session"
+            ]
             workspace_id = session.get("workspace_id")
             if not workspace_id:
                 return ""
@@ -532,8 +624,8 @@ class CommandActions:
             return
         await self.app.navigator.navigate("workspace", workspace_id=workspace_id)
 
-    async def _do_review(self, argument: str) -> None:
-        """``/review [commit|branch|pr]`` — the changes, from real git.
+    async def _do_code_review(self, argument: str) -> None:
+        """``/code-review [commit|branch|pr]`` — the changes, from real git.
 
         ``uncommitted``, ``commit`` and ``branch`` all have a backend
         (``workspace.review`` runs the matching ``git diff``), so the answer is a
@@ -546,7 +638,7 @@ class CommandActions:
             self._say("no forge integration: agt cannot fetch a pull request", "warning")
             return
         if mode not in ("uncommitted", "commit", "branch"):
-            self._say("usage: /review [commit|branch|pr]", "warning")
+            self._say("usage: /code-review [commit|branch|pr]", "warning")
             return
         path = await self._session_workspace_path(current_session_id(self.app))
         if not path:
@@ -560,12 +652,14 @@ class CommandActions:
         if result.get("empty"):
             self._say(f"{result['label']}: no changes")
             return
-        self._say(f"{result['label']}: {len(result['files'])} file(s) changed; /diff opens the viewer")
+        self._say(
+            f"{result['label']}: {len(result['files'])} file(s) changed; /diff opens the viewer"
+        )
 
-    # ── model ────────────────────────────────────────────────────────────────
+    # ── model, effort, theme ─────────────────────────────────────────────────
 
-    async def _do_models(self, argument: str) -> None:
-        """``/models`` — list the models in play, or report a switch attempt."""
+    async def _do_model(self, argument: str) -> None:
+        """``/model`` — list the models in play, or report a switch attempt."""
         if argument:
             result = await switch_model(self.client, argument)
             self._say(result["message"], "success" if result["ok"] else "warning")
@@ -579,25 +673,57 @@ class CommandActions:
         self._say(f"{current or '—'} · {names}" if len(entries) > 1 else f"{current}")
 
     async def _do_effort(self, argument: str) -> None:
-        self._say(switch_effort(argument)["message"], "warning")
+        """``/effort [level]`` — the level in force, and why it cannot be set here.
 
-    async def _do_thinking(self, argument: str) -> None:
-        self._say(switch_effort(argument)["message"], "warning")
+        ``[model] effort`` is sent to the endpoint with every request, and the
+        runtime reads ``config.toml`` once at startup, so the live value is real
+        information while a switch is a file edit plus a restart. Saying which
+        line to change is honest; claiming a change is not.
+        """
+        try:
+            config = (await self.client.request("config.get", {}))["config"]
+        except Exception as exc:
+            self._say(f"effort failed: {exc}", "error")
+            return
+        configured = str((config.get("model") or {}).get("effort") or "")
+        typed = argument.strip()
+        if not typed:
+            self._say(f"effort: {configured or 'the endpoint default'}")
+            return
+        self._say(
+            f"effort is set by [model] effort in ~/.config/agt/config.toml"
+            f" (now {configured or 'unset'}); agt cannot change it live",
+            "warning",
+        )
 
-    async def _do_variants(self, argument: str) -> None:
-        self._say(switch_effort(argument)["message"], "warning")
-
-    # ── themes ───────────────────────────────────────────────────────────────
+    async def _do_autocompact(self, argument: str) -> None:
+        """``/autocompact [threshold]`` — when the runtime compacts, and where it is set."""
+        try:
+            config = (await self.client.request("config.get", {}))["config"]
+        except Exception as exc:
+            self._say(f"autocompact failed: {exc}", "error")
+            return
+        model = config.get("model") or {}
+        threshold = float(model.get("autocompact_threshold") or 0.0)
+        window = int(model.get("context_window") or 0)
+        share = f"{round(threshold * 100)}% of {compact_token_count(window)}" if window else (
+            f"{round(threshold * 100)}% of the context window"
+        )
+        if argument.strip():
+            self._say(
+                f"set [model] autocompact_threshold in ~/.config/agt/config.toml"
+                f" (now {share}); agt cannot change it live",
+                "warning",
+            )
+            return
+        self._say(f"auto-compact at {share}")
 
     async def _do_theme(self, argument: str) -> None:
-        """``/theme`` — agt's key-bound toggle (f10)."""
-        self.app.action_toggle_theme()
-
-    async def _do_themes(self, argument: str) -> None:
-        """``/themes`` — switch theme by name, or name the active one."""
+        """``/theme [name]`` — switch theme by name, or name the active one."""
         if not argument:
-            active = next((row["name"] for row in list_themes() if row["active"]), "")
-            self._say(f"theme: {active}")
+            rows = list_themes()
+            active = next((row["name"] for row in rows if row["active"]), "")
+            self._say(f"theme: {active} · {', '.join(row['name'] for row in rows)}")
             return
         result = switch_theme(argument)
         self._say(result["message"], "success" if result["ok"] else "warning")
@@ -609,87 +735,302 @@ class CommandActions:
             except Exception:
                 logger.debug("could not apply the new theme to the app", exc_info=True)
 
-    # ── side question and integrations ───────────────────────────────────────
+    # ── context, plan, permissions, memory ───────────────────────────────────
 
-    async def _do_btw(self, argument: str) -> None:
-        """``/btw`` — a side answer that must not enter the conversation.
+    async def _do_context(self, _argument: str) -> None:
+        """``/context`` — what fills the window, from the runtime's own accounting.
 
-        agt has one channel to an agent and it persists every message into the
-        session's conversation store, so there is no side conversation to have.
-        The honest answer is to say what would happen and not send it.
+        ``session.usage`` returns ``context_report``: an estimate per category
+        (system prompt, tools, messages), the window and the room left. The
+        numbers are estimates because no endpoint reports token counts for a
+        request, so they are rendered with ``≈``.
         """
-        if not argument.strip():
-            self._say("btw needs a question", "warning")
+        session_id = current_session_id(self.app)
+        if not session_id:
+            self._say("no session open", "warning")
             return
-        self._say("btw is unavailable: agt records every message it sends to an agent")
-
-    async def _do_connect(self, _argument: str) -> None:
-        self._say(NO_INTEGRATIONS)
-
-    async def _do_auth(self, _argument: str) -> None:
-        self._say(NO_INTEGRATIONS)
-
-    async def _do_login(self, _argument: str) -> None:
-        self._say(NO_INTEGRATIONS)
-
-    async def _do_mcps(self, _argument: str) -> None:
-        self._say(NO_MCP)
-
-    async def _do_plugins(self, _argument: str) -> None:
-        self._say("No plugins")
-
-    async def _do_skills(self, _argument: str) -> None:
-        self._say("No skills")
-
-    async def _do_automation(self, _argument: str) -> None:
-        self._say("No automations")
-
-    async def _do_pair(self, _argument: str) -> None:
-        self._say("pairing is unavailable: agt has no device pairing")
-
-    async def _do_web(self, _argument: str) -> None:
-        self._say("pairing is unavailable: agt has no device pairing")
-
-    async def _do_editor(self, _argument: str) -> None:
-        self._say("editor is unavailable: agt does not launch an external editor")
-
-    async def _do_terminal(self, _argument: str) -> None:
-        self._say("terminal is unavailable: agt does not open one")
-
-    async def _do_init(self, _argument: str) -> None:
-        """``/init`` — report whether the project already has its AGENTS.md."""
-        target = Path.cwd() / "AGENTS.md"
-        if target.exists():
-            self._say(f"AGENTS.md found at {target}")
+        try:
+            report = (
+                await self.client.request("session.usage", {"session_id": session_id})
+            )["context"]
+        except Exception as exc:
+            self._say(f"context failed: {exc}", "error")
             return
-        self._say("no AGENTS.md here; guided setup is unavailable")
+        window = int(report.get("window") or 0)
+        used = int(report.get("used") or 0)
+        parts = [
+            f"{name} ≈{compact_token_count(value)}"
+            for name, value in (report.get("categories") or {}).items()
+            if value
+        ]
+        head = (
+            f"≈{compact_token_count(used)} of {compact_token_count(window)}"
+            f" ({report.get('pct', 0)}%)"
+            if window
+            else f"≈{compact_token_count(used)} used"
+        )
+        self._say(f"{head} · {' · '.join(parts)}" if parts else head)
 
-    async def _do_highlights(self, _argument: str) -> None:
-        self._say("No release highlights")
+    async def _do_plan(self, argument: str) -> None:
+        """``/plan [description]`` — turn plan mode on, and show the plan.
 
-    # ── state ────────────────────────────────────────────────────────────────
+        Plan mode is a runtime permission mode (``session.mode.set``), so this
+        really switches the session into it; the plan text, when there is one,
+        comes from ``session.plan``. A description is recorded as the plan the
+        user asked for, which is exactly what a plan-mode entry means.
+        """
+        session_id = current_session_id(self.app)
+        if not session_id:
+            self._say("no session open for plan mode", "warning")
+            return
+        typed = argument.strip()
+        try:
+            if typed:
+                await self.client.request(
+                    "session.plan.set",
+                    {"session_id": session_id, "content": typed, "approved": False},
+                )
+            await self.client.request(
+                "session.mode.set", {"session_id": session_id, "mode": "plan"}
+            )
+            state = (
+                await self.client.request("session.plan", {"session_id": session_id})
+            )["plan"]
+        except Exception as exc:
+            self._say(f"plan failed: {exc}", "error")
+            return
+        content = str((state or {}).get("content") or "").splitlines()
+        if content and content[0]:
+            self._say(f"plan mode on · {content[0][:60]}", "success")
+            return
+        self._say("plan mode on; no plan yet", "success")
 
-    async def _do_status(self, _argument: str) -> None:
-        """``/status`` — OpenCode's Status overlay: the MCP servers agt has."""
-        self._say(NO_MCP)
+    async def _do_permissions(self, _argument: str) -> None:
+        """``/permissions`` — the session's mode and its standing grants.
 
-    async def _do_stats(self, _argument: str) -> None:
-        """``/stats`` — the runtime's own counts, from the SQLite store.
+        ``grant.list`` is the runtime's own record of "don't ask again"
+        decisions, and the permission mode comes from ``session.mode``; together
+        they are the real allow list. Editing a rule has its own routes on the
+        approvals page, which takes a key press rather than a command argument.
+        """
+        session_id = current_session_id(self.app)
+        try:
+            grants = (
+                await self.client.request("grant.list", {"session_id": session_id or None})
+            )["grants"]
+        except Exception as exc:
+            self._say(f"permissions failed: {exc}", "error")
+            return
+        mode = ""
+        if session_id:
+            try:
+                mode = (await self.client.request("session.mode", {"session_id": session_id}))[
+                    "mode"
+                ]
+            except Exception:
+                mode = ""
+        head = f"mode {mode}" if mode else "no session open"
+        if not grants:
+            self._say(f"{head} · no grants")
+            return
+        patterns = ", ".join(
+            f"{row.get('kind')}:{row.get('pattern')}" for row in grants[:4]
+        )
+        self._say(f"{head} · {len(grants)} grant(s): {patterns}")
 
-        ``runtime.stats`` counts sessions, agents, tasks, messages and events
-        directly, so this is real even though the token figures beside it are
-        estimates; the usage line is added by ``/usage`` rather than repeated.
+    async def _do_memory(self, _argument: str) -> None:
+        """``/memory`` — the instruction files the runtime actually loaded.
+
+        ``instructions.list`` discovers CLAUDE.md/AGENTS.md (and their local and
+        rule-directory variants) up the workspace chain plus the user-level
+        files, and it is the same list that feeds the system prompt, so this is
+        the file set in force rather than a guess at where they might live.
+        """
+        session_id = current_session_id(self.app)
+        try:
+            listing = (
+                await self.client.request(
+                    "instructions.list", {"session_id": session_id or None}
+                )
+            )["instructions"]
+        except Exception as exc:
+            self._say(f"memory failed: {exc}", "error")
+            return
+        if not listing:
+            self._say("no CLAUDE.md or AGENTS.md files loaded")
+            return
+        paths = [str(row.get("path") or "") for row in listing]
+        self._say(f"{len(paths)} memory file(s): {', '.join(paths[:3])}")
+
+    async def _do_list_agents(self, _argument: str) -> None:
+        """``/list-agents`` — the agents in this session, with their state."""
+        session_id = current_session_id(self.app)
+        try:
+            rows = (
+                await self.client.request("agent.list", {"session_id": session_id or None})
+            )["agents"]
+        except Exception as exc:
+            self._say(f"list-agents failed: {exc}", "error")
+            return
+        if not rows:
+            self._say("no agents in this session")
+            return
+        listed = ", ".join(f"{row.get('name')} ({row.get('status')})" for row in rows[:4])
+        self._say(f"{len(rows)} agent(s): {listed}")
+
+    # ── loops and health ─────────────────────────────────────────────────────
+
+    async def _do_loop(self, argument: str) -> None:
+        """``/loop [interval] [prompt]`` — a real schedule, fired by the daemon.
+
+        ``schedule.create`` stores the prompt with ``every`` and the daemon's
+        one-minute tick submits it as an ordinary turn, so the loop is real and
+        survives this TUI. The interval defaults to ten minutes, which is what
+        ``/loop /foo`` means when no interval is typed.
+        """
+        session_id = current_session_id(self.app)
+        if not session_id:
+            self._say("no session open to loop in", "warning")
+            return
+        typed = argument.strip()
+        if not typed:
+            self._say("usage: /loop [interval] <prompt>", "warning")
+            return
+        head, _, rest = typed.partition(" ")
+        if _INTERVAL.match(head) and rest.strip():
+            interval, prompt = head, rest.strip()
+        else:
+            interval, prompt = "10m", typed
+        try:
+            schedule = (
+                await self.client.request(
+                    "schedule.create",
+                    {"session_id": session_id, "prompt": prompt, "every": interval},
+                )
+            )["schedule"]
+        except Exception as exc:
+            self._say(f"loop failed: {exc}", "error")
+            return
+        self._say(f"every {interval}: {prompt} ({schedule.get('id')})", "success")
+
+    async def _do_doctor(self, _argument: str) -> None:
+        """``/doctor`` — a real checkup: the runtime, the model, the files.
+
+        Every field here is read from the daemon (``config.get``,
+        ``session.get``, ``instructions.list``), so the answer names what is
+        actually wired up. The one thing it cannot check is the endpoint
+        itself — no probe of the provider is run — and it says so.
         """
         try:
-            stats = await self.client.request("runtime.stats", {})
+            config = (await self.client.request("config.get", {}))["config"]
         except Exception as exc:
-            self._say(f"stats failed: {exc}", "error")
+            self._say(f"doctor failed: {exc}", "error")
+            return
+        model = config.get("model") or {}
+        session_id = current_session_id(self.app)
+        checks = [f"agt {__version__}"]
+        if self.app.state.connected:
+            checks.append("daemon: connected")
+        else:
+            checks.append("daemon: NOT connected")
+        checks.append(f"model: {model.get('name') or 'unset'}")
+        if session_id:
+            try:
+                (
+                    await self.client.request("session.get", {"session_id": session_id})
+                )["session"]
+                checks.append("session: ok")
+            except Exception:
+                checks.append("session: MISSING")
+        try:
+            files = (
+                await self.client.request(
+                    "instructions.list", {"session_id": session_id or None}
+                )
+            )["instructions"]
+            checks.append(f"memory files: {len(files)}")
+        except Exception:
+            checks.append("memory files: unreadable")
+        self._say(" · ".join(checks))
+
+    async def _do_recap(self, argument: str) -> None:
+        """``/recap`` — no summariser, so agt says so rather than inventing one."""
+        _ = argument
+        self._say(f"/recap is unavailable: {UNAVAILABLE['recap']}", "warning")
+
+    async def _do_release_notes(self, _argument: str) -> None:
+        """``/release-notes`` — the running version, and the changelog if installed."""
+        candidates = [Path.cwd() / "CHANGELOG.md", Path(__file__).resolve().parents[3] / "CHANGELOG.md"]
+        changelog = next((path for path in candidates if path.exists()), None)
+        if changelog is None:
+            self._say(f"agt {__version__} — no CHANGELOG.md found")
+            return
+        self._say(f"agt {__version__} — release notes: {changelog}")
+
+    async def _do_init(self, _argument: str) -> None:
+        """``/init`` — report whether the project already has its memory file."""
+        for name in ("CLAUDE.md", "AGENTS.md"):
+            target = Path.cwd() / name
+            if target.exists():
+                self._say(f"{name} found at {target}")
+                return
+        self._say("no CLAUDE.md or AGENTS.md here; guided setup is unavailable")
+
+    async def _do_debug(self, argument: str) -> None:
+        """``/debug`` — the facts needed to diagnose a session, in one line.
+
+        Claude Code turns on debug logging; the notice row is agt's one channel,
+        so the same facts are packed into one readable line. An argument narrows
+        it to a single field (``version``, ``socket``, ``db``, ``model``,
+        ``mode``, ``uptime``), which is also what makes the output testable.
+        """
+        status = self.app.state.runtime_status or {}
+        try:
+            config = (await self.client.request("config.get", {}))["config"]
+        except Exception:
+            config = {}
+        runtime = config.get("runtime") or {}
+        model = (config.get("model") or {}).get("name") or ""
+        uptime = int(status.get("uptime_seconds") or 0)
+        fields = {
+            "version": f"agt {__version__}",
+            "socket": str(runtime.get("socket_path") or self.app.socket_path),
+            "db": str(runtime.get("database_path") or ""),
+            "model": model or "—",
+            "mode": str(self.app.state.mode),
+            "uptime": f"up {_duration(uptime)}",
+        }
+        wanted = argument.strip().lower()
+        if wanted:
+            if wanted not in fields:
+                self._say(f"debug: {' · '.join(fields)}")
+                return
+            self._say(fields[wanted])
             return
         self._say(
-            f"{stats['sessions']} sessions · {stats['agents']} agents"
-            f" · {stats['tasks']} tasks · {stats['messages']} messages"
-            f" · {stats['events']} events"
+            " · ".join(
+                fields[key] for key in ("version", "mode", "model", "socket", "db", "uptime")
+            )
         )
+
+    async def _do_status(self, _argument: str) -> None:
+        """``/status`` — version, model, permission mode and MCP in one line."""
+        try:
+            config = (await self.client.request("config.get", {}))["config"]
+        except Exception as exc:
+            self._say(f"status failed: {exc}", "error")
+            return
+        model = (config.get("model") or {}).get("name") or "unset"
+        mode = str(self.app.state.mode)
+        session_id = current_session_id(self.app)
+        if session_id:
+            try:
+                mode = (await self.client.request("session.mode", {"session_id": session_id}))[
+                    "mode"
+                ]
+            except Exception:
+                pass
+        self._say(f"agt {__version__} · model {model} · mode {mode} · {NO_MCP}")
 
     async def _do_usage(self, _argument: str) -> None:
         """``/usage`` — tokens against the configured context window.
@@ -719,63 +1060,17 @@ class CommandActions:
             f" · context {compact_token_count(usage['context_tokens'])}{share}"
         )
 
-    async def _do_debug(self, argument: str) -> None:
-        """``/debug`` — the facts needed to diagnose a session, in one line.
+    async def _do_btw(self, argument: str) -> None:
+        """``/btw`` — a side answer that must not enter the conversation.
 
-        OpenCode opens a debug modal; the notice row is agt's one channel, so
-        the same facts are packed into one readable line. An argument narrows it
-        to a single field (``version``, ``socket``, ``db``, ``model``, ``mode``,
-        ``uptime``), which is also what makes the output testable.
+        agt has one channel to an agent and it persists every message into the
+        session's conversation store, so there is no side conversation to have.
+        The honest answer is to say what would happen and not send it.
         """
-        status = self.app.state.runtime_status or {}
-        try:
-            config = (await self.client.request("config.get", {}))["config"]
-        except Exception:
-            config = {}
-        runtime = config.get("runtime") or {}
-        model = (config.get("model") or {}).get("name") or ""
-        uptime = int(status.get("uptime_seconds") or 0)
-        fields = {
-            "version": f"agt {__version__}",
-            "socket": str(runtime.get("socket_path") or self.app.socket_path),
-            "db": str(runtime.get("database_path") or ""),
-            "model": model or "—",
-            "mode": str(self.app.state.mode),
-            "uptime": f"up {_duration(uptime)}",
-        }
-        wanted = argument.strip().lower()
-        if wanted:
-            if wanted not in fields:
-                self._say(f"debug: {' · '.join(fields)}")
-                return
-            self._say(fields[wanted])
+        if not argument.strip():
+            self._say("btw needs a question", "warning")
             return
-        self._say(" · ".join(fields[key] for key in ("version", "mode", "model", "socket", "db", "uptime")))
-
-    async def _do_update(self, _argument: str) -> None:
-        """``/update`` — the running version; installing one is out of scope."""
-        self._say(f"agt {__version__} — updating is not available")
-
-    async def _do_reload(self, _argument: str) -> None:
-        """``/reload`` — re-read config.toml and report what actually changed.
-
-        Only the sections whose consumers read them per use can be applied under
-        a live daemon; the socket, database and log paths were bound at startup.
-        The runtime reports both lists, so the answer names what took effect
-        instead of implying the whole file did.
-        """
-        try:
-            result = await self.client.request("config.reload", {})
-        except Exception as exc:
-            self._say(f"reload failed: {exc}", "error")
-            return
-        if not result.get("reloaded"):
-            self._say(result["message"], "warning")
-            return
-        message = result["message"]
-        if result.get("restart_required"):
-            message += f"; restart needed for {', '.join(result['restart_required'])}"
-        self._say(message, "success")
+        self._say("btw is unavailable: agt records every message it sends to an agent")
 
     async def _do_restart(self, argument: str) -> None:
         """``/restart [confirm]`` — stop the daemon, on an explicit confirmation.
