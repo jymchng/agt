@@ -398,7 +398,7 @@ stateDiagram-v2
 
 ### 10.2 Where agt is structurally ahead, and where it is not yet
 
-| Aspect | Reference interface | agt |
+| Aspect | Reference interface | |
 |---|---|---|
 | Where sessions live | Interactive sessions are tied to the terminal until handed to a supervisor; the hand-off creates a **new session id** and can lose the in-flight turn or its monitors | |
 | Environment split | The supervisor has its own environment; a gateway exported in the launching shell may or may not reach it (the failure that blocked this study) | |

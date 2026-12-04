@@ -41,5 +41,5 @@
   ┃
   ┃
   ┃  show inactive ctrl+a  tabs ←/→
-  ┃                                                                                                 /tmp/craft-oc-sandbox:main
+  ┃                                                                                                 /tmp/agt-oc-sandbox:main
 

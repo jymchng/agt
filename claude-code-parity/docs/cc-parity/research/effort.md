@@ -196,7 +196,7 @@ confirmation was not captured.
 
 ## 10. Mapping to agt
 
-| Claude Code behaviour | agt row | agt today |
+| Claude Code behaviour | | |
 |---|---|---|
 | `/effort [level\|auto]`, its messages and usage text | | |
 | Slider layout and keys; Esc keeps the level | | |

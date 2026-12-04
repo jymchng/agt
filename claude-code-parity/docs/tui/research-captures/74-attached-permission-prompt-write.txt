@@ -9,7 +9,7 @@
 ● Creating worktree
   ⎿  Switched to worktree on branch
      worktree-refactored-churning-pearl
-     /root/.cache/craft-ux-research/sandbox/.claude/worktree
+     /root/.cache/agt-ux-research/sandbox/.claude/worktree
      s/refactored-churning-pearl
 
 ● Write(perm-test.txt)

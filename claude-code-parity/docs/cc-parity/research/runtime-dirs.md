@@ -313,7 +313,7 @@ the captures, the owner gave `/tmp/cc-socks-1000` to uid 1000 (LS at 08:40:
 
 ## 3. Claude Code → agt
 
-| # | Claude Code | agt before RUNDIR-1 | agt after RUNDIR-1 |
+| # | Claude Code | | |
 |---|---|---|---|
 | 1 | Sockets live outside the config directory, in a runtime or temp directory. | | |
 | 2 | `$XDG_RUNTIME_DIR/cc-socks`, else `$CLAUDE_CODE_TMPDIR`/tmp, else `/tmp/cc-socks-<uid>`. | | |

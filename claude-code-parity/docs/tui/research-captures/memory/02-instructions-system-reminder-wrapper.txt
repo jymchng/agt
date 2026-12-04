@@ -7,7 +7,7 @@ Codebase and user instructions are shown below. Be sure to adhere to these instr
 
 Contents of <sandbox>/CLAUDE.md (project instructions, checked into the codebase):
 
-# Memory study probe project (craft-ux-probe)
+# Memory study probe project (agt-ux-probe)
 
 - CANARY-ROOT-7731: when asked for the root canary, answer ROOT-OK.
 - Imported style guide below.
@@ -88,4 +88,4 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 </system-reminder>
 
-craft-ux-probe: memory-4. Using no tools: list the 'Contents of <path>' headers visible in your context, and quote any memory index lines. Then say what the canary build command is.
+agt-ux-probe: memory-4. Using no tools: list the 'Contents of <path>' headers visible in your context, and quote any memory index lines. Then say what the canary build command is.

@@ -7,8 +7,8 @@
 #   t.sh capall <target> <file> save full visible pane to file
 #   t.sh kill                  kill the research server
 set -u
-S="sxh-tuires-cc"
-SB="/root/.cache/sxh-tui-research/sandbox-cc"
+S="agt-tuires-cc"
+SB="/root/.cache/agt-tui-research/sandbox-cc"
 cmd="$1"; shift
 case "$cmd" in
   start)

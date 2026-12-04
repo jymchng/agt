@@ -1,6 +1,6 @@
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:20Z. HEAD build: prompt shown; next the user types 'thanks, also say hi' + Enter, meant for the composer
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:20Z. HEAD build: prompt shown; next the user types 'thanks, also say hi' + Enter, meant for the composer
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     sxh v0.1.0-580e7d4 · sxhd v0.1.0-580e7d4
+▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-580e7d4 · agtd v0.1.0-580e7d4
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 
@@ -37,12 +37,12 @@
  Do you want to proceed?
  ❯ 1. Yes
    2. Yes, and don't ask again this session for this exact command
-   3. No, and tell sxh what to do differently (esc)
+   3. No, and tell agt what to do differently (esc)
 
  Esc to cancel · Tab to amend
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T06:20Z. 3 s after typing 'thanks, also say hi' + Enter
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:20Z. 3 s after typing 'thanks, also say hi' + Enter
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     sxh v0.1.0-580e7d4 · sxhd v0.1.0-580e7d4
+▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-580e7d4 · agtd v0.1.0-580e7d4
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 

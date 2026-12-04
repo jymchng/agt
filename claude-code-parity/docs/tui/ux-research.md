@@ -748,7 +748,7 @@ exists on `main` at the time of writing. The TUI stays a pure protocol client: i
 
 Rendering is driven by items and events, never by parsing text.
 
-| Agt source | Presentation |
+| | Presentation |
 |---|---|
 | | Prefix glyph plus a subtle background band; show `author_id` when it is not the local user, since another client may have sent it |
 | | Bullet plus markdown; apply deltas through the protocol's `TextAccumulator`; re-parse only the open block |
@@ -794,7 +794,7 @@ Approval prompt, driven by `ApprovalRequest`:
 
 ### 14.3 Composer behaviour and keymap
 
-| Behaviour | Agt design |
+| Behaviour | |
 |---|---|
 | Height | |
 | Submit / newline | |

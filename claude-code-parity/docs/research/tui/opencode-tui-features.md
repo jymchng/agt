@@ -2359,7 +2359,7 @@ agents, processes, execution mode, capability negotiation, `stream.notify` delta
 compaction, durable model switching, workspace file listing, policy listing and undo/revert of file changes
 (`prds/02-wave-plan.md`, "Capability backlog").
 
-| OpenCode feature | Agt needs | Notes |
+| OpenCode feature | | Notes |
 |---|---|---|
 | Leader key, layered modes, rebindable command ids, palette with bindings, slash names from one command table | | Single command registry feeding palette, slash popup and keymap |
 | Config file watched and applied live; palette toggles that write it | | |

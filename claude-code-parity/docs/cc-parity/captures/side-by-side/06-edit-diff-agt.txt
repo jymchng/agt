@@ -1,4 +1,4 @@
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:38Z. Edit permission prompt for calc.py
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:38Z. Edit permission prompt for calc.py
 # ---- screen ----
 ● Bash(python3 -m unittest)
   ⎿  Error: Exit code 1
@@ -37,10 +37,10 @@
    2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)
    3. Yes, allow all edit_file calls during this session
    4. Yes, and always allow edit_file on calc.py in this workspace
-   5. No, and tell sxh what to do differently (esc)
+   5. No, and tell agt what to do differently (esc)
 
  Esc to cancel · Tab to amend
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:42Z. After approving the edit
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:42Z. After approving the edit
 # ---- screen ----
 
 ● Bash(python3 -m unittest)

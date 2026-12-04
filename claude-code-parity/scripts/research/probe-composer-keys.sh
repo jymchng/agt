@@ -11,7 +11,7 @@
 #     of the calling harness leaks in;
 #   - Bash is pre-approved only for `sleep ...` inside the sandbox config, so a
 #     permission prompt never hides the composer;
-#   - prompts are prefixed `craft-ux-probe:`; nothing outside $BASE is written
+#   - prompts are prefixed `agt-ux-probe:`; nothing outside $BASE is written
 #     except the captures under docs/tui/research-captures/composer-keys/.
 #
 # Usage:
@@ -34,7 +34,7 @@
 set -euo pipefail
 
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
-BASE=${BASE:-$HOME/.cache/craft-ux-composer-keys}
+BASE=${BASE:-$HOME/.cache/agt-ux-composer-keys}
 CFG=$BASE/claude-config
 SANDBOX=$BASE/sandbox
 SOCK=$BASE/tmux.sock
@@ -115,9 +115,9 @@ key() { t send-keys -t probe "$@"; sleep 0.4; }
 typ() { t send-keys -t probe -l "$*"; sleep 0.3; }
 submit() { typ "$*"; key Enter; }
 # Types a probe prompt and waits for the reply to finish.
-send_prompt() { submit "craft-ux-probe: reply with only the word $1."; wait_for "● *$1" 120; wait_idle; }
+send_prompt() { submit "agt-ux-probe: reply with only the word $1."; wait_for "● *$1" 120; wait_idle; }
 # A turn that stays busy for ~40 s without a permission prompt.
-busy_turn() { submit "craft-ux-probe: run the shell command sleep 40 and then reply with only the word FINISHED."; wait_for 'esc to interrupt' 60; sleep 3; }
+busy_turn() { submit "agt-ux-probe: run the shell command sleep 40 and then reply with only the word FINISHED."; wait_for 'esc to interrupt' 60; sleep 3; }
 
 snap() { # probe-id label
   { printf '### %s   cursor(x,y)=%s\n' "$2" "$(cursor)"; pane; printf '\n'; } >>"$OUT/$1.txt"
@@ -348,7 +348,7 @@ stage_search() {
   start normal
   send_prompt ALPHA; send_prompt BRAVO; send_prompt CHARLIE
   begin S1-search-keys 'inline search: Ctrl+R older, Tab/Esc accept, Enter executes, Ctrl+C restores the original; what Up and Down do'
-  typ 'draft'; key C-r; typ 'craft-ux-probe'; snap S1-search-keys 'Ctrl+R + query'
+  typ 'draft'; key C-r; typ 'agt-ux-probe'; snap S1-search-keys 'Ctrl+R + query'
   key Up; snap S1-search-keys 'Up inside the search'
   key Down; snap S1-search-keys 'Down inside the search'
   key C-r; snap S1-search-keys 'Ctrl+R again: next older match'

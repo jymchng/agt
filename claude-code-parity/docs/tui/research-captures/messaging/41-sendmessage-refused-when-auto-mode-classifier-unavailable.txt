@@ -2,7 +2,7 @@
 # SendMessage is reviewed by the auto-mode classifier before delivery (documented: agent-teams#messages-between-agents); with no classifier
 # available the call is refused and the model stops retrying. Switching the footer to manual afterwards did not change the model's decision
 # (its context held the earlier error). The session's hub row went to "Needs input" with the activity "switch to another permission mode".
-# This probe session was created by mistake by typing into the hub dispatch input without the craft-ux-probe: prefix (hub name "ord message
+# This probe session was created by mistake by typing into the hub dispatch input without the agt-ux-probe: prefix (hub name "ord message
 # sequence"); it was sandbox-only and has been removed. Observed.
 
 ● [tool execution error] Auto mode is unavailable: its safety check does not run for this session, so SendMessage was

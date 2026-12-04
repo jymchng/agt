@@ -119,7 +119,7 @@ The main turn then ends with `✻ Waiting for 3 background agents to finish`.
 
 ## 6. Differences in agt today (main at `053d11b`)
 
-| # | Claude Code | agt | Row |
+| # | Claude Code | | Row |
 |---|---|---|---|
 | 1 | The panel stays while viewing an agent: `◯ main` plus siblings, the viewed row `●` and bold | | AGENT-08 |
 | 2 | Enter on a row keeps focus in the panel, with `❯` on the opened row | | AGENT-07 |

@@ -20,7 +20,7 @@
 ✻ Worked for 18s · done 7:48 AM
 ※ recap: The current probe task was to reply to gamma with `pong2` and quote its message wrapper; both are complete.
   Next, wait for your next instruction.
-────────────────────────────────────────────────────────────────────────────────────────────────── craft-ux-probe beta ─
+────────────────────────────────────────────────────────────────────────────────────────────────── agt-ux-probe beta ─
 ❯ 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   ⏸ manual mode on · ? for shortcuts

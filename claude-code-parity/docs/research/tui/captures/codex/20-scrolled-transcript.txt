@@ -36,5 +36,5 @@
 
 › Ask Codex to do anything
 
-  GPT-6-Luna default fast · ~/.cache/craft-tui-research/sandbox-codex · say hello
+  GPT-6-Luna default fast · ~/.cache/agt-tui-research/sandbox-codex · say hello
   enter/esc latest · ? shortcuts

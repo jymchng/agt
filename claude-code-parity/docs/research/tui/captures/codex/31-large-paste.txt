@@ -35,4 +35,4 @@
 
 › [Pasted Content 1492 chars]
 
-  GPT-6-Luna medium fast · ~/.cache/craft-tui-research/sandbox-codex · say hello
+  GPT-6-Luna medium fast · ~/.cache/agt-tui-research/sandbox-codex · say hello

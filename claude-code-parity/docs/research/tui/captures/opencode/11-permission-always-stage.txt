@@ -41,5 +41,5 @@
   ┃
   ┃  Build · gpt-6-luna Local Gateway
   ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-   ■■⬝⬝⬝⬝⬝⬝ esc interrupt                                             5.9K (3%)  ctrl+p commands    /tmp/craft-oc-sandbox:main
+   ■■⬝⬝⬝⬝⬝⬝ esc interrupt                                             5.9K (3%)  ctrl+p commands    /tmp/agt-oc-sandbox:main
 

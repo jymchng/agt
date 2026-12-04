@@ -4,7 +4,7 @@ Claude Code 2.1.333, tmux 3.6. Empty state: the hub scoped to an empty directory
 
 === empty state, 120x40
  ▐▛███▛█   Claude Code v2.1.333
-▝▜██████▀  New sessions: gpt-6-luna · xhigh effort · ~/.cache/craft-ux-research/sandbox-empty
+▝▜██████▀  New sessions: gpt-6-luna · xhigh effort · ~/.cache/agt-ux-research/sandbox-empty
  ▝▝   ▝▝   nothing running
 
   Needs input
@@ -26,7 +26,7 @@ Claude Code 2.1.333, tmux 3.6. Empty state: the hub scoped to an empty directory
 
 === empty state, 160x50
  ▐▛███▛█   Claude Code v2.1.333
-▝▜██████▀  New sessions: gpt-6-luna · xhigh effort · ~/.cache/craft-ux-research/sandbox-empty
+▝▜██████▀  New sessions: gpt-6-luna · xhigh effort · ~/.cache/agt-ux-research/sandbox-empty
  ▝▝   ▝▝   nothing running
 
   Needs input
@@ -49,7 +49,7 @@ Claude Code 2.1.333, tmux 3.6. Empty state: the hub scoped to an empty directory
 === empty state, 80x24
  ▐▛███▛█   Claude Code v2.1.333
 ▝▜██████▀  New sessions: gpt-6-luna · xhigh effort
- ▝▝   ▝▝   ~/.cache/craft-ux-research/sandbox-empty
+ ▝▝   ▝▝   ~/.cache/agt-ux-research/sandbox-empty
            nothing running
 
   Needs input
@@ -73,7 +73,7 @@ Claude Code 2.1.333, tmux 3.6. Empty state: the hub scoped to an empty directory
 === empty state, 60x20
 Claude Code v2.1.333
 New sessions: gpt-6-luna · xhigh effort
-~/.cache/craft-ux-research/sandbox-empty
+~/.cache/agt-ux-research/sandbox-empty
 nothing running
 
   Needs input

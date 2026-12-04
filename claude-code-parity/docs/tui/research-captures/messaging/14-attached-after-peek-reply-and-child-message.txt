@@ -28,7 +28,7 @@
 ※ recap: The goal is to test background-agent messaging and notifications; the latest agent completed and reported
   probe-hubtest-from-child and long-done2. Next, wait for your next instruction. (turn off recaps in /config)
 
-───────────────────────────────────────────────────────────────────────────────────────────────── craft-ux-probe-alpha ─
+───────────────────────────────────────────────────────────────────────────────────────────────── agt-ux-probe-alpha ─
 ❯ 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   ⏸ manual mode on · ? for shortcuts

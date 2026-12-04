@@ -4,7 +4,7 @@ When scrolled up in the attached main view (`PgUp`) the last transcript row carr
 
   <last visible transcript line>                                          Jump to bottom (ctrl+End) ↓
                                                                           ✘ Auto-update failed · Run claude doctor
-─────────────────────────────────────────────────────────────────────────────────────── craft ─
+─────────────────────────────────────────────────────────────────────────────────────── agt ─
 ❯ <prompt text>
 ───────────────────────────────────────────────────────────────────────────────────────────────
 

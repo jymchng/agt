@@ -16,7 +16,7 @@
      ├ docs/memprobe-depth4.md: 30 tokens
      ├ .claude/rules/always-memprobe.md: 34 tokens
      ├ CLAUDE.local.md: 27 tokens
-     └ ~/.cache/craft-ux-research/claude-config/projects/-root--cache-craft-ux-research-sandbox/memory/MEMORY.md: 36
+     └ ~/.cache/agt-ux-research/claude-config/projects/-root--cache-agt-ux-research-sandbox/memory/MEMORY.md: 36
        tokens
 
      Skills · /skills

@@ -3,7 +3,7 @@
 # Waits until the Claude Code pane no longer shows a running turn ("esc to interrupt"),
 # i.e. it is idle or showing a dialog, then prints the last lines.
 T="$1"; MAX="${2:-60}"; N="${3:-30}"; W="${4:-150}"
-S=sxh-tuires-cc
+S=agt-tuires-cc
 end=$(( $(date +%s) + MAX ))
 sleep 2
 while [ "$(date +%s)" -lt "$end" ]; do

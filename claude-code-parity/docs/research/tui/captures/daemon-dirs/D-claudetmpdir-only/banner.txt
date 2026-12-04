@@ -1,7 +1,7 @@
  ▐▛███▛█   Claude Code v2.1.335
 ▝▜██████▀  Sonnet 5 · API Usage Billing
- ▝▝   ▝▝   /home/ai-slave/.cache/craft-ux-daemondir/sandbox-repo
-▎ Debug mode enabled · logging to /home/ai-slave/.cache/craft-ux-daemondir/captures/D-claudetmpdir-only/debug.log
+ ▝▝   ▝▝   /home/ai-slave/.cache/agt-ux-daemondir/sandbox-repo
+▎ Debug mode enabled · logging to /home/ai-slave/.cache/agt-ux-daemondir/captures/D-claudetmpdir-only/debug.log
                                                                                                                                                                                       ● high · /effort
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ❯ 

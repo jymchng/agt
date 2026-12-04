@@ -66,7 +66,7 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
   - Footer at start-up: two rows of tmux hints (focus-events, then extended-keys). After the first key, the footer becomes `? for shortcuts` with `gpt-6-luna` right-aligned.
   - The `?` panel has three columns: `! for shell mode`, `/ for commands`, `@ for file paths`, `pgup/pgdn to scroll`, `ctrl+r to search prompts`, `ctrl+end to jump to bottom`, `esc esc to clear input`, `ctrl+o …`, `ctrl+t …`, `\ then enter for newline`, `ctrl+s …`, `ctrl+shift+_ …`, `ctrl+z …`, `alt+p …`, `ctrl+g …`, `/keybindings …`.
 
-| # | Claude Code | agt | Severity | Req | Suggested fix |
+| # | Claude Code | | Severity | Req | Suggested fix |
 |---|---|---|---|---|---|
 | 1.1 | Header row 2: `<model> with <effort> effort · <billing>` | | missing | LAUNCH-17 | Add `<model> with <effort> effort · <provider>` from `session.get` (effort is advertised: capability `effort`) |
 | 1.2 | `?` panel lists `shift+tab to cycle modes` | | missing | COMP-22 | Give the binding `Help: "to cycle modes"` so the registry emits the hint |
@@ -88,7 +88,7 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
   - Ctrl+S stashes (`draft stashed`). A second Ctrl+S with new text swaps the two drafts (`draft stashed · stash restored`).
   - Esc Esc clears the draft, but only when the presses come quickly (see 2.2).
 
-| # | Claude Code | agt | Severity | Req | Suggested fix |
+| # | Claude Code | | Severity | Req | Suggested fix |
 |---|---|---|---|---|---|
 | 2.1 | Up walks this working directory's prompts | | bug | COMP-05 | Filter Up/Down by workspace exactly like Ctrl+R (the `workspace` field is already stored) |
 | 2.2 | Esc on text shows `esc again to clear`; a second Esc within 0.8 s clears. Ctrl+C/Ctrl+D double press: same window | | bug | COMP-08, COMP-33 | Find what shortens the toast and the window. Add a test that drives real key timing through `Update` (see bug B6) |
@@ -112,7 +112,7 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
   - 40 commands: 18 rows, then `↓ 22 more`.
   - 17 of the 40 are listed as unavailable: `(not yet in agt-tui)`, `(coming soon)`, or for `/subtask` `(needs an agt-daemon method to start subagents)`.
 
-| # | Claude Code | agt | Severity | Req | Suggested fix |
+| # | Claude Code | | Severity | Req | Suggested fix |
 |---|---|---|---|---|---|
 | 3.1 | `/model` opens a picker with prices and effort arrows | | missing | CMD-06 | Build the picker on `model.list`/session configure |
 | 3.2 | `/effort` slider and `/effort <level>` | | missing | CMD-07, CMD-55 | Add `/effort` (EF §2–§3); list it dimmed at least (ARCH-05) |
@@ -147,7 +147,7 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
   - Ctrl+O shows the full output and stamps `06:36:55 AM · gpt-6-luna`. Its footer: `Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all · v to open in vi · ? for shortcuts`.
   - A running command: `Running… (5s)` with a live tail. Ctrl+B Ctrl+B gives `Moved to the background (↓ to manage)`.
 
-| # | Claude Code | agt | Severity | Req | Suggested fix |
+| # | Claude Code | | Severity | Req | Suggested fix |
 |---|---|---|---|---|---|
 | 4.1 | `Running… (9s · timeout 30s)` and, after about 15 s, `(ctrl+b ctrl+b (twice) to run in background)` | | missing | REND-10 | Show the timeout from the tool input; add the hint after 15 s |
 | 4.2 | Tool calls carry a one-line description (`Run project tests`). It is used in the prompt, the background-task title and the completion notice | | missing | PERM-01, BG-04, BG-05 | Daemon: add a `description` to the shell tool schema and to the approval; TUI: render it (new row PERM-21) |
@@ -178,7 +178,7 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
   - Deny with comment: `⎿  Not run · rejected · pytest is not installed; use python3 -m unittest`, and the model switched to `python3 -m unittest`.
   - Esc: `⎿  Not run · rejected · cancelled by user`, then `⎿  Interrupted · What should the agent do instead?`.
 
-| # | Claude Code | agt | Severity | Req | Suggested fix |
+| # | Claude Code | | Severity | Req | Suggested fix |
 |---|---|---|---|---|---|
 | 5.1 | Dialogs have an input grace after they appear (`armInputGrace`, binary). Exact window is unverified (§6) | | bug | PERM-01, new PERM-20 | Ignore keys for ~500 ms after the prompt paints; ignore Enter and `j`/`k` unless an arrow key or digit was pressed in the prompt; keep printable keys typed before the prompt in the composer draft. See B1 |
 | 5.2 | Reason `This command requires approval` | | different | PERM-01 | Daemon: send a human reason per rule; keep the rule id for Ctrl+O/details |
@@ -203,7 +203,7 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
   - Green 22 and red 52 backgrounds; no syntax colour; no context.
   - Result: `⎿  Added 3 lines, removed 1 line`, then `1 -` before `1 +`.
 
-| # | Claude Code | agt | Severity | Req | Suggested fix |
+| # | Claude Code | | Severity | Req | Suggested fix |
 |---|---|---|---|---|---|
 | 6.1 | Removed lines before added lines | | bug | REND-08 | Prefer `-` on ties (emit deletions first), or reuse the transcript's diff function; add a golden test for a replaced line |
 | 6.2 | File line numbers and 3 context lines | | missing | REND-08 | Daemon: return hunks with file offsets and context for `edit_file` approvals and results (from the pre-image it already snapshots); TUI renders them |
@@ -222,7 +222,7 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
   - Plan approval dialog: `Ready to code?`, `Here is agt's plan:`, options `1. Yes, and auto-accept edits / 2. Yes, manually approve edits / 3. Tell agt what to change` + `shift+tab to approve with this feedback`, and `ctrl+g to edit in $EDITOR · <plan file>`.
   - After approval: the plan in a rounded box and `⎿  Plan approved · accept edits on`.
 
-| # | Claude Code | agt | Severity | Req | Suggested fix |
+| # | Claude Code | | Severity | Req | Suggested fix |
 |---|---|---|---|---|---|
 | 7.1 | `--allow-dangerously-skip-permissions`: bypass joins the cycle, the session starts in its normal mode | | missing | new LAUNCH-20 (PERM-08) | Add the flag; daemon already gates bypass with `allow_bypass` |
 | 7.2 | After approval the transcript shows the plan and the approval | | bug | PLAN-04, new REND-24 | Render the plan tool result as `⎿ User approved the plan` (the box follows); keep the prose for the model only |
@@ -244,7 +244,7 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
   - Same queue display and placeholder.
   - After the turn, `queued message one` and `queued message two` ran as **two separate turns**, each with its own reply and summary.
 
-| # | Claude Code | agt | Severity | Req | Suggested fix |
+| # | Claude Code | | Severity | Req | Suggested fix |
 |---|---|---|---|---|---|
 | 8.1 | Queued messages delivered together as one prompt | | different | COMP-28, new COMP-36 | Deliver the queue as one user message (newline-joined) at turn end and after an interrupt |
 
@@ -256,7 +256,7 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
   - The row shows `⎿  Error: context canceled`, then `⎿  Interrupted · What should the agent do instead?`.
   - The queued `after the interrupt, say hello` was sent next (`● Hello.`).
 
-| # | Claude Code | agt | Severity | Req | Suggested fix |
+| # | Claude Code | | Severity | Req | Suggested fix |
 |---|---|---|---|---|---|
 | 9.1 | Only `Interrupted · …` | | bug | COMP-32, new REND-25 | Daemon: finish an interrupted tool with an `interrupted` status (not an error result); TUI: never print `context canceled` |
 
@@ -272,7 +272,7 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
   - On exit: `● Background command "sleep 45 && echo bg-done" completed (exit code 0)` and a new model turn.
   - `/tasks` when idle: `No tasks currently running · ❯ Earlier in this session (1)`.
 
-| # | Claude Code | agt | Severity | Req | Suggested fix |
+| # | Claude Code | | Severity | Req | Suggested fix |
 |---|---|---|---|---|---|
 | 10.1 | `✻ Worked for 10s · done 12:58 PM · 1 shell still running` on one line | | cosmetic | REND-13 | Append to the summary line when it fits |
 | 10.2 | Task title and notice use the tool description (`Run slow Make target in background`) | | missing | BG-04, BG-05 | Same fix as 4.2 |
@@ -298,7 +298,7 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
     - Enter opens the child view: header reprinted; first row `❯ <delegated prompt>`; `› Viewing general-purpose · Count calc functions · subagent of ws-… · esc to return`; composer `Message @general-purpose…`.
     - `/hub` opens the hub (checked on d405a57).
 
-| # | Claude Code | agt | Severity | Req | Suggested fix |
+| # | Claude Code | | Severity | Req | Suggested fix |
 |---|---|---|---|---|---|
 | 11.1 | Child results reach the parent model as an automated notification; the user sees only `● Agent "…" finished` | | bug | AGENT-05, new REND-24 | Daemon marks these queue entries as system/notification kind; TUI renders them as notice rows (`● Scheduled wake-up · …` already exists for the turn itself) |
 | 11.2 | Switching to a child and back keeps the connection | | bug | ARCH-07, new ARCH-12 | See B3: closing the old session's stream is treated as a transport failure |
@@ -322,7 +322,7 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
   - `/clear` opens a new session and reprints the header.
   - `agt-tui -r` prints a numbered list on the plain terminal before the TUI starts: `Resume a session: 1. ws-1203-0711  ses_… · idle · 7:12 AM … Number (1-6, Enter for 1):`.
 
-| # | Claude Code | agt | Severity | Req | Suggested fix |
+| # | Claude Code | | Severity | Req | Suggested fix |
 |---|---|---|---|---|---|
 | 12.1 | `/resume` and `-r` open an in-TUI picker: search, rows of first prompt + `15 seconds ago · main · 23.1KB`, Space preview, Ctrl+A/Ctrl+B | | missing | SESS-03, CMD-04 | Build the picker on `session.list`; hide child sessions (show them under their parent) and never-used sessions |
 | 12.2 | `/status` has tabs `Status · Config · Usage · Stats` and `←/→ to switch` | | different | CMD-05 | Add the tab strip; move the capability list to a `Daemon` tab |
@@ -341,7 +341,7 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
   - A long shell command: the tool header is cut to two lines with `…`; the prompt subject wraps with a `│` gutter.
   - Esc on the prompt: `Not run · rejected · cancelled by user` + `Interrupted · …`.
 
-| # | Claude Code | agt | Severity | Req | Suggested fix |
+| # | Claude Code | | Severity | Req | Suggested fix |
 |---|---|---|---|---|---|
 | 13.1 | — | | — | — | — |
 
@@ -357,7 +357,7 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
   - Enter again: same. Esc then Enter: the menu reopens.
   - Exit: Ctrl+D Ctrl+D prints `Resume this session with: agt-tui --resume ses_…`.
 
-| # | Claude Code | agt | Severity | Req | Suggested fix |
+| # | Claude Code | | Severity | Req | Suggested fix |
 |---|---|---|---|---|---|
 | 14.1 | `● Unknown command: /x` on submit | | bug | CMD-49 | Print a local notice row (or show the message in the suggestion row while the text is unchanged); a menu row must not hide a toast |
 

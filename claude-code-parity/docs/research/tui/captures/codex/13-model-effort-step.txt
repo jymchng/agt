@@ -1,6 +1,6 @@
 
   >_ OpenAI Codex (v0.172.0)
-     ~/.cache/craft-tui-research/sandbox-codex
+     ~/.cache/agt-tui-research/sandbox-codex
 
   Select Reasoning Level for GPT-6-Luna
 

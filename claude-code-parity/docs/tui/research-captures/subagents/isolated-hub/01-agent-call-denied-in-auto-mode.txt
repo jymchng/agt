@@ -1,7 +1,7 @@
 
  ▐▛███▛█   Claude Code v2.1.333
 ▝▜██████▀  gpt-6-luna · API Usage Billing
- ▝▝   ▝▝   @claude · ~/.cache/craft-ux-research/sandbox
+ ▝▝   ▝▝   @claude · ~/.cache/agt-ux-research/sandbox
 
 ⚠ Cross-session messaging is off: its socket directory could not
   be set up: '/tmp' is not owned by you or root (owner 1000:1000,
@@ -9,7 +9,7 @@
   CLAUDE_CODE_TMPDIR), or pass --messaging-socket-path · restart
   with --debug-file <path> to write a debug log explaining why
 
-❯ craft-ux-probe: use two parallel subagents (Agent tool), one
+❯ agt-ux-probe: use two parallel subagents (Agent tool), one
   to list the docs directory and one to list the .claude
   directory, then summarise both in two lines
 

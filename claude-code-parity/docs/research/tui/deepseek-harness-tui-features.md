@@ -1371,7 +1371,7 @@ Selected from all three subjects (Codewhale = primary, dsh-TUI and the official 
 subject). Ordered by value for Agt's daemon-plus-clients model. "Why" states the reason for
 inclusion, not a commitment.
 
-| # | Feature | Seen in | Why it matters for Agt |
+| # | Feature | Seen in | |
 |---|---|---|---|
 | 1 | Three explicit delivery paths while a turn runs: steer into the turn, queue for after, interrupt and send; a **held queue** after `Esc` that is never auto-resent and is editable | dsh-TUI (`Enter` / `Tab` / `Ctrl+Enter`, held queue); Codewhale (`Ctrl-Enter` steer, `Enter` queue, `/queue`, 500 ms double-tap); harness Web (double-`Esc` stop keeps the queue) | |
 | 2 | One permission dial that includes Plan, live mid-turn, applied at the next step, with one transcript line per change | Codewhale (cycle order confirmed in source); dsh-TUI (default → plan → full-access) | |
@@ -1441,7 +1441,7 @@ capability. Agt shows only safe reasoning summaries by design, and currently lac
 manual compaction, durable model switching, workspace file listing, policy listing and
 undo / rollback.
 
-| Feature | What Agt would need |
+| Feature | |
 |---|---|
 | Steer / queue / interrupt delivery paths | |
 | Held queue with exactly-once resend | |

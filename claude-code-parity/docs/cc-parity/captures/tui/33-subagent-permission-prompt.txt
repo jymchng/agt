@@ -16,8 +16,8 @@
 ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
  │ grep -nE '^[[:space:]]*(async[[:space:]]+)?def[[:space:]]+[A-Za-z_][A-Za-z0-9_]*|^[[:space:]]*(async[[:space:]]+)?fu
  │ nction[[:space:]]+[A-Za-z_$][A-Za-z0-9_$]*|^[[:space:]]*(const|let|var)[[:space:]]+[A-Za-z_$][A-Za-z0-9_$]*[[:space:
- │ ]]*=[[:space:]]*(async[[:space:]]*)?\([^)]*\)[[:space:]]*=>' /root/.cache/craft-ux-research/sandbox/calc.py
- │ /root/.cache/craft-ux-research/sandbox/greet.js
+ │ ]]*=[[:space:]]*(async[[:space:]]*)?\([^)]*\)[[:space:]]*=>' /root/.cache/agt-ux-research/sandbox/calc.py
+ │ /root/.cache/agt-ux-research/sandbox/greet.js
 ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
  This command requires approval
 

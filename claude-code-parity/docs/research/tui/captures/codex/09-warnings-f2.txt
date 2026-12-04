@@ -1,6 +1,6 @@
 
   >_ OpenAI Codex (v0.172.0)
-     ~/.cache/craft-tui-research/sandbox-codex
+     ~/.cache/agt-tui-research/sandbox-codex
 
   Warnings · 1 of 1 · Startup
 

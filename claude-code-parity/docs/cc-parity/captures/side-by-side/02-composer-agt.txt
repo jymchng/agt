@@ -1,6 +1,6 @@
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:18Z. Multi-line: "line one\"+Enter, C-j, M-Enter
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:18Z. Multi-line: "line one\"+Enter, C-j, M-Enter
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     sxh v0.1.0-d405a57 · sxhd v0.1.0-d405a57
+▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 
@@ -40,9 +40,9 @@
   line four
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:26Z. Up on empty composer (history)
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:26Z. Up on empty composer (history)
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     sxh v0.1.0-d405a57 · sxhd v0.1.0-d405a57
+▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 
@@ -82,9 +82,9 @@
 ❯ five
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
                                                                                                             gpt-6-luna
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:26Z. Ctrl+R then typing two
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:26Z. Ctrl+R then typing two
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     sxh v0.1.0-d405a57 · sxhd v0.1.0-d405a57
+▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 
@@ -124,9 +124,9 @@
   line four
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   search prompts (this workspace): two
-# sxh-tui 120x40, tmux capture-pane -p, 2026-12-03T05:28Z. Typed "stash me please" then Ctrl+S
+# agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:28Z. Typed "stash me please" then Ctrl+S
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     sxh v0.1.0-d405a57 · sxhd v0.1.0-d405a57
+▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 
@@ -166,9 +166,9 @@
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   ? for shortcuts                                                                                        draft stashed
-# sxh-tui 80x24, tmux capture-pane -p, 2026-12-03T06:12Z. ! shell mode: git log --oneline at 80x24
+# agt-tui 80x24, tmux capture-pane -p, 2026-12-03T06:12Z. ! shell mode: git log --oneline at 80x24
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     sxh v0.1.0-d405a57 · sxhd v0.1.0-d405a57
+▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀
 
@@ -192,7 +192,7 @@
 ❯
 ────────────────────────────────────────────────────────────────────────────────
   ? for shortcuts                                                   gpt-6-luna
-# sxh-tui 80x24, tmux capture-pane -p, 2026-12-03T06:12Z. @calc file mention list
+# agt-tui 80x24, tmux capture-pane -p, 2026-12-03T06:12Z. @calc file mention list
 # ---- screen ----
  ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
 ▀▀▀  ▄▀ ▀▄ ▀  ▀

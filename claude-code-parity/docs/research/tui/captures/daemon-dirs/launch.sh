@@ -2,7 +2,7 @@
 # Isolated Claude Code launch for the daemon-directory study.
 # usage: launch.sh <tmux-session> [KEY=VAL ...] -- [claude args...]
 # Everything lives under $R: own config dir, own HOME, own tmux socket, env -i.
-R=$HOME/.cache/craft-ux-daemondir
+R=$HOME/.cache/agt-ux-daemondir
 name=$1; shift
 envs=()
 while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do envs+=("$1"); shift; done

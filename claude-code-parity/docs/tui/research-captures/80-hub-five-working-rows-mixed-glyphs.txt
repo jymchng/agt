@@ -1,15 +1,15 @@
 
 Claude Code v2.1.333
 New sessions: gpt-6-luna · high effort
-~/.cache/craft-ux-research/sandbox
+~/.cache/agt-ux-research/sandbox
 5 working · 6 completed
 
   Working
-  ✻ craft-ux-probe: read lon…                                  1m
+  ✻ agt-ux-probe: read lon…                                  1m
   ✶ long.txt chunk summaries          Reading long.txt         2m
-  ✶ craft-ux-probe: read lon…         Reading long.txt         1m
-❯ ✻ craft-ux-probe: read lon…         starting…                1m
-  ✶ craft-ux-probe: read lon…         starting…                1m
+  ✶ agt-ux-probe: read lon…         Reading long.txt         1m
+❯ ✻ agt-ux-probe: read lon…         starting…                1m
+  ✶ agt-ux-probe: read lon…         starting…                1m
 
   Completed
   ✻ docs .claude inventory            The agent’s results c…   1m
@@ -17,7 +17,7 @@ New sessions: gpt-6-luna · high effort
   ∙ example.com page title            `perm-test.txt` is re…   1m
   ∙ bash sleep output                 Command output was `d…   3m
   ∙ note.txt text file                `note.txt` is ready o…   1m
-  ∙ craft-ux-probe directory listing  6                       58s
+  ∙ agt-ux-probe directory listing  6                       58s
 
 
 

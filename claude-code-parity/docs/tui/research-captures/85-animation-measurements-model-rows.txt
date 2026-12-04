@@ -17,7 +17,7 @@ Glyph cycle of one model row (t 250.0-254.8 s): ✽ ✻ * ✢ · ✢ ✶ ✻ ✽
   period between successive entries into "·": median 1492 ms (n=37, p10 1200, p90 2923; shell jobs: 1402 ms)
   the glyph is the row's own colour (selected row 38;5;153, others grey)
 
-Row age while working, row "craft-ux-probe: create a…", values seen at (s): 0@2.0, 6@8.4, 15@17.6, 25@26.9, 29@32.6, 36@38.2, 39@41.5, 45@47.7, 52@54.8, 56@58.5, 1m@70.8
+Row age while working, row "agt-ux-probe: create a…", values seen at (s): 0@2.0, 6@8.4, 15@17.6, 25@26.9, 29@32.6, 36@38.2, 39@41.5, 45@47.7, 52@54.8, 56@58.5, 1m@70.8
   update interval median 5.6 s (3-9 s); not a fixed 2 s ticker (shell jobs: 2 s); changes arrive together with activity-text updates
 
 Group change (Working -> Needs input), recording p5-question, t=24.003:

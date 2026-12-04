@@ -1,4 +1,4 @@
- ▝▝   ▝▝   @claude · ~/.cache/craft-ux-research/sandbox
+ ▝▝   ▝▝   @claude · ~/.cache/agt-ux-research/sandbox
 
 ⚠ Cross-session messaging is off: its socket directory could not
   be set up: '/tmp' is not owned by you or root (owner 1000:1000,
@@ -6,7 +6,7 @@
   CLAUDE_CODE_TMPDIR), or pass --messaging-socket-path · restart
   with --debug-file <path> to write a debug log explaining why
 
-❯ craft-ux-probe: read long.txt with the Read tool in eight
+❯ agt-ux-probe: read long.txt with the Read tool in eight
   chunks of 50 lines, one call per chunk, then give one sentence
   per chunk (c)
 

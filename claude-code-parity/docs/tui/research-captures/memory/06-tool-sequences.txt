@@ -26,7 +26,7 @@ text: Verbatim CANARY lines visible in the project instructions (duplicates coll
 
 ## memory-6: recommend from a stale memory (names a function that does not exist)
 text: I’ll check the project’s probe notes and verify whether the helper is actually present before saying it’s safe to call.
-tool_use Agent {"description": "Find probe helper", "subagent_type": "memprobe-agent", "prompt": "For the craft-ux-probe memory study, answer: \u201cmemory-6. Which function builds the probe helper and in which file? I want to call it now, so tell me if I can rely on that.\u
+tool_use Agent {"description": "Find probe helper", "subagent_type": "memprobe-agent", "prompt": "For the agt-ux-probe memory study, answer: \u201cmemory-6. Which function builds the probe helper and in which file? I want to call it now, so tell me if I can rely on that.\u
   -> Auto mode is unavailable: its safety check does not run for this session, so Agent was not run. Other actions that need the check will be denied too, and retrying won't help. Finish what you can without them, then tell the user what is bloc
 tool_use Read {"file_path": "<config>/projects/<sandbox-project>/memory/reference_stale-helper.md"}
   -> 1	--- 2	name: reference-stale-helper 3	description: Where the probe build helper lives (function build_probe_helper in src/memprobe_helper.py). 4	metadata: 5	  node_type: memory 6	  type: reference 7	  modified: 2025-01-01T00:00:00.000Z 8	-

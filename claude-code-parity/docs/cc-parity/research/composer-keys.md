@@ -177,7 +177,7 @@ text colour `w?"suggestion":x?"inactive":"text"`.
 
 ## 7. Mapping to agt
 
-| Rows | agt requirement | agt behaviour |
+| Rows | | |
 |---|---|---|
 | U1, U2, U8, D1, D2, D4 | | |
 | U3 | | |

@@ -12,7 +12,7 @@
     .claude/rules/always-memprobe.md
     CLAUDE.local.md
     User instructions
-    Saved in ~/.cache/craft-ux-research/claude-config/CLAUDE.md
+    Saved in ~/.cache/agt-ux-research/claude-config/CLAUDE.md
     Open auto-memory folder
 
   Learn more: https://code.claude.com/docs/en/memory
