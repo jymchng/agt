@@ -28,6 +28,7 @@ from textual.screen import Screen
 from textual.widgets import Static
 
 from agt.tui.components.status_bar import StatusBar
+from agt.tui.minimum_size import too_small_text
 from agt.tui.theme import glyphs, style
 
 __all__ = ["PageBase", "fit_width", "rule"]
@@ -110,6 +111,23 @@ class PageBase(Screen):
     #: What the title row says after the page's name (``3 total``).
     page_note = ""
 
+    DEFAULT_CSS = """
+    /* Two layers so the guard below the minimum size (TERM-11) can be painted
+       *over* the frame instead of pushed below it: `guard` renders after
+       `base`, and only while the terminal is too small to lay it out. */
+    PageBase { layers: base guard; }
+    /* The guard below the minimum size (TERM-11): painted over the frame, in
+       the frame's own background, while the terminal is too small to lay out. */
+    #too-small-notice {
+        display: none;
+        layer: guard;
+        width: 100%;
+        height: 100%;
+        padding: 1 0;
+        background: ansi_default;
+    }
+    """
+
     def __init__(self, app_ref, params: dict[str, Any] | None = None, **kwargs) -> None:
         super().__init__(**kwargs)
         self.agt_app = app_ref
@@ -138,6 +156,8 @@ class PageBase(Screen):
             dock.styles.height = "auto"
             yield Static("", id="notice-row")
             yield StatusBar(self.agt_app.status_state() if self.agt_app else None)
+        # Last, so it paints over the frame when it has to (TERM-11).
+        yield Static("", id="too-small-notice")
 
     async def focus_composer(self) -> None:
         """Put the cursor in this page's composer, if it has one.
@@ -212,6 +232,33 @@ class PageBase(Screen):
             self.query_one("#page-title", Static).update(self.title_row())
         except Exception:
             pass
+        self.sync_size_guard()
+
+    def sync_size_guard(self) -> None:
+        """Show or hide the ``Terminal too small`` notice (TERM-11).
+
+        Below the minimum size the frame cannot be drawn honestly, so it is
+        covered by the notice rather than cropped. Nothing is re-laid-out and
+        the daemon is untouched: the conversation is current when the window
+        grows back, and Ctrl+C twice still exits because the *app* owns those
+        keys, not a widget that may now be hidden.
+        """
+        try:
+            notice = self.query_one("#too-small-notice", Static)
+        except Exception:
+            return
+        try:
+            width, height = self.size.width, self.size.height
+        except Exception:
+            return
+        text = too_small_text(width, height)
+        if not text:
+            if notice.display:
+                notice.display = False
+            return
+        notice.update(Text(text, style=style("muted")))
+        if not notice.display:
+            notice.display = True
 
     # ── accessors ────────────────────────────────────────────────────────────
 

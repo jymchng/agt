@@ -76,9 +76,11 @@ ignore = ["E501", "SIM105", "SIM117", "B008"]
 # Glyphs the TUI renders deliberately (see agt.tui.theme). They appear in the
 # Glyphs literals and in docstrings that quote real screen output, so they must
 # not be normalised to ASCII: `❯` is the composer prompt, `−` (U+2212) is the
-# removed-lines sign, kept distinct from the hyphen in `+12 −3`, and `–` is an
-# en dash in prose. Everything else stays checked.
-allowed-confusables = ["❯", "−", "–"]
+# removed-lines sign, kept distinct from the hyphen in `+12 −3`, `–` is an
+# en dash in prose, and `×` is the dimension separator in the size notice
+# (`Terminal too small: 36×9`), which is Claude Code's own wording. Everything
+# else stays checked.
+allowed-confusables = ["❯", "−", "–", "×"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["B011"]

@@ -24,6 +24,13 @@ from agt.tui.notice import Notice
 - Tokens: `text muted subtle frame accent user_bg success warning danger info
   agent diff_add diff_del`. Mode tokens: Safe→`success`, Plan→`info`,
   Yolo→`danger`.
+- `sanitize(text)` → the one sanitiser for daemon text (`agt.tui.sanitize`):
+  it strips ESC/C1 sequences, bidi and zero-width characters, shows other
+  control cells as `^G`, simulates `\r` and expands tabs. Every transcript
+  entry, notice and footer fragment already passes through it, so **never**
+  interpolate raw model, tool, process or hook text into a `Text` yourself —
+  build a `Text` and let `Transcript`/`Notice` render it, or call `sanitize`
+  for a new surface.
 
 ## Page contract
 
