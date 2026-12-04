@@ -27,9 +27,10 @@ command, with the name padded to a fixed column::
 
 Every colour is a theme token and every character a theme glyph.
 
-Keystrokes: Enter (or the newline key, Ctrl+J) submits, Ctrl+Enter submits too,
-Ctrl+↑/Ctrl+↓ walk the history. ``ctrl+p`` walks history like Claude Code's
-command palette, not to the prompt. Ctrl+S stashes the draft and Ctrl+S again
+Keystrokes: Enter submits. Shift+Enter, Alt+Enter, Ctrl+J and backslash+Enter
+insert a line break instead (COMP-01, TERM-19), so a multi-line prompt is
+possible without leaving the composer. Ctrl+↑/Ctrl+↓ walk the history, and
+``ctrl+p``/``ctrl+n`` do the same. Ctrl+S stashes the draft and Ctrl+S again
 restores it; Ctrl+K/Ctrl+U/Ctrl+W/Alt+D kill into a ring and Ctrl+Y/Alt+Y yank
 and yank-pop; a large paste collapses to one ``[Pasted text …]`` token. All of
 these are Claude Code's own bindings (``tui-design.md`` §5.2), and all of them
@@ -81,6 +82,10 @@ TOAST_SECONDS = 5.0
 PASTE_HINT = "paste again to expand"
 #: The hint ``Ctrl+S`` shows, verbatim (``ux-research.md`` §11.3).
 STASH_HINT = "draft stashed"
+
+#: Claude Code's newline keys (COMP-01, TERM-19). Enter submits; these four
+#: insert a line break instead. ``enter`` is excluded on purpose.
+NEWLINE_KEYS = ("shift+enter", "alt+enter", "ctrl+j")
 
 #: The placeholder, as the reference draws it.
 PLACEHOLDER = 'Ask anything… "Fix broken tests"'
@@ -187,15 +192,28 @@ class _PromptArea(TextArea):
             event.prevent_default()
             composer.complete_from_menu()
             return
-        if key in ("enter", "ctrl+j"):
-            # ``ctrl+j`` *is* a newline byte (``\n``), and a terminal or
-            # multiplexer that sends ``\n`` for Enter would otherwise leave the
-            # prompt looking submitted but unchanged. Both keys submit; the
-            # newline key the composer advertises is ``ctrl+enter``.
+        if key in NEWLINE_KEYS:
+            # Claude Code's newline keys (COMP-01, TERM-19): Shift+Enter,
+            # Alt+Enter and Ctrl+J insert a line break instead of submitting.
+            # ``ctrl+j`` is the newline byte ``\n``, so a terminal or
+            # multiplexer that sends ``\n`` for Enter reaches this branch too —
+            # and a user who *meant* to submit presses Enter again.
             event.stop()
             event.prevent_default()
             if composer is not None:
-                composer.submit()
+                composer.newline()
+            return
+        if key == "enter":
+            # Enter submits, unless the line ends in an unescaped backslash:
+            # Claude Code reads ``\``+Enter as "I want a newline here", so the
+            # backslash is consumed rather than sent to the model.
+            event.stop()
+            event.prevent_default()
+            if composer is not None:
+                if composer.take_continuation_backslash():
+                    composer.newline()
+                else:
+                    composer.submit()
             return
         if key == "question_mark" and not self.text:
             # The footer advertises "? for shortcuts", but a focused TextArea
@@ -761,6 +779,41 @@ class Composer(Widget):
         """The draft with every paste token replaced by its text."""
         return self.pastes.expand_all(self.text)
 
+    # ── newlines ─────────────────────────────────────────────────────────────
+
+    def newline(self) -> None:
+        """Insert a line break at the caret, expanding the composer to fit.
+
+        Claude Code's newline keys (COMP-01, TERM-19: Shift+Enter, Alt+Enter,
+        Ctrl+J and ``\\``+Enter) put a ``\\n`` in the buffer and keep the draft
+        unsent. The cap is ``#composer-input``'s ``max-height: 8``: past eight
+        rows the interior scrolls rather than pushing the footer off screen.
+        """
+        self._area.insert("\n")
+        self.refresh_menu()
+
+    def take_continuation_backslash(self) -> bool:
+        """Remove the ``\\`` before the caret and report whether it was there.
+
+        ``coreutils``-style line continuation: a draft ending in an unescaped
+        backslash means "the newline is part of what I am writing". The
+        backslash is dropped from the draft (it is punctuation for the editor,
+        not for the model) and the caller inserts the newline.
+        """
+        try:
+            row, column = self._area.cursor_location
+            line = self._area.document.get_line(row)
+        except Exception:
+            return False
+        if column == 0 or column > len(line) or line[column - 1] != "\\":
+            return False
+        # An escaped backslash (``\\\\``) is a literal one, not a continuation.
+        trailing = len(line[:column]) - len(line[:column].rstrip("\\"))
+        if trailing % 2 == 0:
+            return False
+        self._area.delete((row, column - 1), (row, column))
+        return True
+
     def edit_key(self, key: str) -> None:
         """The kill ring's own keys: kill, yank, yank-pop.
 
@@ -901,10 +954,22 @@ class Composer(Widget):
     # ── keys ─────────────────────────────────────────────────────────────────
 
     def on_key(self, event) -> None:
-        """Enter submits: the composer is one prompt, not a file."""
+        """Enter submits: the composer is one prompt, not a file.
+
+        This is the fallback for when the focus sits on the composer rather
+        than its buffer (``_PromptArea._on_key`` handles the normal case). The
+        rules are the same: Enter submits unless the line ends in ``\\``, and
+        the newline keys never submit.
+        """
         if event.key == "enter":
             event.stop()
-            self.submit()
+            if self.take_continuation_backslash():
+                self.newline()
+            else:
+                self.submit()
+        elif event.key in NEWLINE_KEYS:
+            event.stop()
+            self.newline()
         elif event.key == "ctrl+up":
             event.stop()
             self.history_up()

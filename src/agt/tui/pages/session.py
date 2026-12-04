@@ -38,6 +38,7 @@ from textual.widgets import Static
 
 from agt.tui.commands import resolve_command
 from agt.tui.components.composer import Composer
+from agt.tui.follow import follows, pill_text
 from agt.tui.items import fill_transcript
 from agt.tui.mentions import route_mention, unknown_mention_at_start
 from agt.tui.pages.base import PageBase
@@ -51,6 +52,10 @@ class SessionPage(PageBase):
 
     BINDINGS: ClassVar[list] = [
         ("i", "interrupt", "Interrupt root"),
+        # Ctrl+End is Claude Code's jump-to-bottom (TERM-04). Textual's
+        # VerticalScroll binds it to scroll_end already; the action exists so
+        # the *follow state* is resumed too, not only the scroll offset.
+        ("ctrl+end", "jump_to_bottom", "Jump to bottom"),
         ("g", "goto_agents", "Agents"),
         ("t", "goto_tasks", "Tasks"),
         ("p", "goto_approvals", "Approvals"),
@@ -100,6 +105,11 @@ class SessionPage(PageBase):
         #: The project's own slash commands (``.agt/commands/*.md``), which join
         #: the ``/`` menu after the built-ins.
         self._custom_commands: list[dict] = []
+        #: Whether new output may move the viewport (TERM-04). Scrolling up
+        #: pauses it; ``Ctrl+End`` resumes it.
+        self._following = True
+        #: How many redraws have arrived since the view was paused, for the pill.
+        self._new_since_pause = 0
 
     # ── layout ───────────────────────────────────────────────────────────────
 
@@ -316,16 +326,95 @@ class SessionPage(PageBase):
         # message must line up, bar for bar, with the composer below it.
         width = max(20, widget.size.width or self.size.width)
         rows = self._transcript.render(width)
+        if not self._following:
+            # New output arrived while the user was reading history: count it
+            # for the pill instead of yanking the viewport away (TERM-04).
+            self._new_since_pause += 1
+        self._paint_transcript(rows, width)
+        # Auto-follow (TERM-04): new output moves the viewport only while the
+        # user is watching the end. Once they scroll up to read, the view stays
+        # where they put it and the pill says how to come back.
+        if self._following:
+            try:
+                self.query_one("#conversation", VerticalScroll).scroll_end(animate=False)
+            except Exception:
+                pass
+
+    # ── auto-follow and the jump-to-bottom pill (TERM-04) ────────────────────
+
+    def _is_at_bottom(self) -> bool:
+        """Whether the conversation viewport is at the end of its content."""
+        try:
+            view = self.query_one("#conversation", VerticalScroll)
+            return follows(
+                scroll_y=float(view.scroll_y),
+                viewport_height=int(view.size.height or 0),
+                max_scroll_y=float(view.max_scroll_y),
+            )
+        except Exception:
+            return True
+
+    def _paint_transcript(self, rows: list[Text], width: int) -> None:
+        """Draw the transcript, with the jump-to-bottom pill when paused.
+
+        The pill is part of the transcript text rather than an overlay widget:
+        it must sit on the *last row of the transcript*, right-aligned, exactly
+        where the reference draws it, and the transcript is one ``Static``.
+        """
+        try:
+            widget = self.query_one("#conversation-text", Static)
+        except Exception:
+            return
+        body: list[Text] = []
+        for row in rows:
+            copy = Text()
+            copy.append_text(row)
+            body.append(copy)
+        label = pill_text(paused=not self._following, new_count=self._new_since_pause)
+        if label and body:
+            room = width - cell_len(label) - 1
+            target = body[-1].plain.rstrip()
+            if room <= 0:
+                body[-1] = Text(label[:width], style=style("accent"))
+            else:
+                line = Text(target[:room])
+                line.append(" " * max(1, width - cell_len(line.plain) - cell_len(label)))
+                line.append(label, style=style("accent"))
+                body[-1] = line
         text = Text()
-        for index, row in enumerate(rows):
+        for index, row in enumerate(body):
             if index:
                 text.append("\n")
             text.append_text(row)
         widget.update(text)
+
+    def _draw_follow_pill(self) -> None:
+        """Repaint the transcript so the pill matches the current follow state."""
+        try:
+            widget = self.query_one("#conversation-text", Static)
+        except Exception:
+            return
+        width = max(20, widget.size.width or self.size.width)
+        self._paint_transcript(self._transcript.render(width), width)
+
+    async def on_scroll(self, event) -> None:
+        """A scroll decides whether new output may move the viewport."""
+        following = self._is_at_bottom()
+        if following:
+            self._new_since_pause = 0
+        if following != self._following:
+            self._following = following
+            self._draw_follow_pill()
+
+    def action_jump_to_bottom(self) -> None:
+        """``Ctrl+End``: resume following and go to the end of the transcript."""
+        self._following = True
+        self._new_since_pause = 0
         try:
             self.query_one("#conversation", VerticalScroll).scroll_end(animate=False)
         except Exception:
             pass
+        self._draw_follow_pill()
 
     def _update_composer(self, session: dict, agents: list[dict]) -> None:
         """Name the mode and the model the next message will be sent with.

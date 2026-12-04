@@ -36,7 +36,7 @@
     "tests": "tests/tui/test_store_palette.py::test_apply_event_full_paths"
   },
   "ARCH-07": {
-    "impl": "`TuiRuntimeClient._monitor` retries the connection every second and resubscribes with `events.subscribe(['*'])`; `agt.tui.pages.session` re-reads `items.list` when the page refreshes, and `events.history` can replay durable events.",
+    "impl": "`TuiRuntimeClient._monitor` retries the connection every second and resubscribes with `events.subscribe(['*'])`; `agt.tui.pages.session` reloads `session.messages` when the page refreshes, and `events.history` can replay durable events.",
     "notes": "Missing: a cursor. The TUI never sends a sequence with its subscription, never calls `events.replay` after a gap, and does not dedupe items, so a reconnect can lose events that arrive while disconnected and there is no `reconnecting`/`backfilled` indication beyond the `offline`/`connecting` status word. Remaining: per-subscription cursor, gap detection on `sequence`, replay-and-reconcile, and a test with a daemon restart.",
     "status": "partial",
     "tests": ""
@@ -234,10 +234,10 @@
     "tests": ""
   },
   "TERM-04": {
-    "impl": "Scrolling is Textual's: PgUp/PgDn, Ctrl+Home/Ctrl+End and the wheel move the `VerticalScroll` conversation, and `_redraw_transcript` calls `scroll_end(animate=False)` after drawing so new output follows the bottom.",
-    "notes": "Missing: the pause-auto-follow rule and the `Jump to bottom (ctrl+End) ↓` pill. Because the page always scrolls to the end after a redraw, reading history while a turn streams is impossible - a real divergence from the row.",
-    "status": "partial",
-    "tests": ""
+    "impl": "Scrolling is Textual's (`VerticalScroll`): PgUp/PgDn, Ctrl+Home/Ctrl+End and the wheel. `agt.tui.follow.follows` decides from the live scroll offset whether the viewport is at the end; `SessionPage._redraw_transcript` scrolls to the end only while it is, and `SessionPage.on_scroll` pauses/resumes following as the user moves. While paused, `SessionPage._paint_transcript` draws `agt.tui.follow.pill_text` - ``Jump to bottom (ctrl+End) ↓``, or ``N new messages (ctrl+End) ↓`` once output has arrived - right-aligned on the last transcript row. `SessionPage.action_jump_to_bottom` (bound to ``ctrl+end``) resumes following and scrolls.",
+    "notes": "The ``N new messages`` count is agt's addition to Claude Code's pill, not a divergence: the plain ``Jump to bottom (ctrl+End) ↓`` text is Claude Code's exactly. The pill is painted into the transcript text rather than as an overlay widget, because the transcript is one `Static` and the pill has to sit on the last row it draws.",
+    "status": "done",
+    "tests": "tests/tui/test_follow.py::test_a_viewport_at_the_end_follows, tests/tui/test_follow.py::test_scrolling_up_pauses_following, tests/tui/test_follow.py::test_content_that_fits_always_follows, tests/tui/test_follow.py::test_the_pill_text_is_claude_codes, tests/tui/test_follow.py::test_new_content_is_counted_and_pluralised, tests/tui/test_follow.py::test_scrolling_up_pauses_and_ctrl_end_resumes, tests/tui/test_follow.py::test_the_pill_is_painted_on_the_last_transcript_row"
   },
   "TERM-05": {
     "impl": "",
@@ -265,7 +265,7 @@
   },
   "TERM-09": {
     "impl": "",
-    "notes": "Not implemented: there is no sticky prompt header. The session page's top row is agt's own header (`PageBase.title_row`: the `◆` brand mark, then the page or session name), not the last prompt.",
+    "notes": "Not implemented: there is no sticky prompt header. The session page's top row is the session title rule (`SessionPage.title_row`), not the last prompt.",
     "status": "gap",
     "tests": ""
   },
@@ -282,10 +282,10 @@
     "tests": "tests/tui/test_tui.py::test_terminal_resize"
   },
   "TERM-12": {
-    "impl": "",
-    "notes": "Not implemented: Ctrl+L is not bound and there is no force-redraw action. Textual repaints on its own; there is no way for the user to force a full repaint.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`Ctrl+L` is bound to `AgtApp.action_redraw` (`GLOBAL_BINDINGS`), which writes `agt.tui.terminal.FORCE_REDRAW` (``CSI 2J`` + cursor home) to the terminal and lets Textual repaint the frame; `agt.tui.terminal.forces_redraw` recognises the ``\\x0c`` byte for callers that see raw input.",
+    "notes": "",
+    "status": "done",
+    "tests": "tests/tui/test_terminal.py::test_ctrl_l_is_recognised_as_the_redraw_key, ::test_the_redraw_sequence_clears_and_homes, ::test_the_redraw_action_clears_the_screen"
   },
   "TERM-13": {
     "impl": "",
@@ -294,16 +294,16 @@
     "tests": ""
   },
   "TERM-14": {
-    "impl": "",
-    "notes": "Not implemented: the terminal title is never set or restored (no OSC 0/2 sequence anywhere in `agt.tui`), so the tab keeps the shell's title.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`agt.tui.terminal.set_title` builds ``OSC 0`` (control characters stripped) and `AgtApp.set_title`/`set_session_title`/`format_window_title` name the tab after the app and the session (``N need you · agt agents`` on the hub); `restore_terminal` clears or restores it in `on_unmount`, so a shell tab is not left reading ``agt``. Pages publish their own title with `PageBase.publish_window_title`.",
+    "notes": "",
+    "status": "done",
+    "tests": "tests/tui/test_terminal.py::test_the_title_is_an_osc_zero_sequence, ::test_a_title_cannot_break_out_of_its_sequence, ::test_a_title_keeps_printable_unicode, ::test_clearing_the_title_leaves_it_empty, ::test_the_app_titles_the_tab_with_the_session, ::test_the_hub_title_counts_what_needs_you, ::test_restoring_puts_focus_reporting_and_title_back"
   },
   "TERM-15": {
-    "impl": "",
-    "notes": "Not implemented: no OSC 9;4 progress indicator and no setting to disable one. The footer carries no progress meter at all (the marquee helper in `agt.tui.components.working_meter` is no longer drawn by any page), so a progress channel has nothing to mirror.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`AgtApp.watch_work` writes ``OSC 9;4;1`` (`agt.tui.terminal.progress_sequence`) while a turn runs and ``OSC 9;4;0`` when it ends; `clear_progress` also fires on `on_unmount`. `[ui] progress = false` (passed through `run_tui(progress=...)`) switches the channel off entirely; `UiSection.progress` is its schema.",
+    "notes": "",
+    "status": "done",
+    "tests": "tests/tui/test_terminal.py::test_a_running_turn_reports_indeterminate_progress, ::test_a_percentage_is_included_when_known, ::test_a_percentage_is_clamped, ::test_stopping_clears_the_indicator, ::test_progress_is_written_once_and_cleared_once, ::test_the_progress_setting_switches_the_indicator_off, ::test_the_progress_setting_is_in_the_default_config, ::test_the_launch_path_passes_the_users_display_settings"
   },
   "TERM-16": {
     "impl": "`agt.tui.components.notifications.notify_runtime_event` turns `agent.completed`, `agent.failed` and `permission.requested` into Textual toasts with per-kind preferences in `UIState.notifications_enabled` and `[notifications]` config keys.",
@@ -318,16 +318,16 @@
     "tests": ""
   },
   "TERM-18": {
-    "impl": "",
-    "notes": "Not implemented: no focus reporting, no animation freeze on blur and no focus-driven notifications or theme reload. `AgtApp` has no `on_focus`/`on_blur` handling.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`AgtApp.on_mount` writes `agt.tui.terminal.FOCUS_ON` (``CSI ?1004h``) and `restore_terminal` releases it; `on_app_focus`/`on_app_blur` track the state, and a blur that lasts two seconds sets `animations_stopped` so decorative animation freezes (`_tick` is a no-op while blurred). A blur that regained focus first cancels the timer.",
+    "notes": "Missing: a focus arrival does not reload the theme (Textual owns the appearance), and the blur freeze only suppresses agt's own `_tick` work — the spinner's frame rate is Textual's, so a nested widget animation is not paused.",
+    "status": "partial",
+    "tests": "tests/tui/test_terminal.py::test_focus_reporting_can_be_asked_for_and_released, ::test_the_focus_events_are_the_terminal_ones, ::test_a_blurred_window_freezes_the_animation, ::test_a_blur_that_regained_focus_before_the_timer_does_not_freeze"
   },
   "TERM-19": {
-    "impl": "",
-    "notes": "Not implemented: Shift+Enter is not bound to a newline (the composer's newline key is Ctrl+Enter / Ctrl+J, and its `BINDINGS` are ctrl+enter, ctrl+s, ctrl+p, ctrl+n). There is no kitty-keyboard or modifyOtherKeys detection and no `/terminal-setup` command.",
-    "status": "gap",
-    "tests": "tests/tui/test_claude_code_keys.py::test_composer_forwards_the_global_keys"
+    "impl": "`agt.tui.components.composer.NEWLINE_KEYS` binds ``shift+enter``, ``alt+enter`` and ``ctrl+j`` to `Composer.newline`, and Enter on a draft with a trailing backslash continues the line (`Composer.take_continuation_backslash`); `agt.tui.terminal.tmux_advice` names ``set -g extended-keys on`` when the pane is inside tmux, which is what makes ``shift+enter`` distinguishable from Enter there.",
+    "notes": "Missing: the app never enables the kitty keyboard protocol or ``modifyOtherKeys`` for itself, so outside tmux whether ``shift+enter`` arrives as ``shift+enter`` is entirely the terminal's choice; ``/terminal-setup`` is still a refusal (`agt.tui.command_actions`), not a command that writes the sequences.",
+    "status": "partial",
+    "tests": "tests/tui/test_composer_editing.py::test_the_newline_keys_insert_a_break_instead_of_submitting, tests/tui/test_terminal.py::test_missing_extended_keys_is_named_with_its_fix"
   },
   "TERM-20": {
     "impl": "",
@@ -336,16 +336,16 @@
     "tests": ""
   },
   "TERM-21": {
-    "impl": "",
-    "notes": "Not implemented: Ctrl+Z is not bound, nothing suspends to the shell (no SIGTSTP handling) and there is no SIGCONT repaint. Undo is not bound either (TextArea's own undo aside).",
-    "status": "gap",
-    "tests": ""
+    "impl": "`Ctrl+Z` is bound to `AgtApp.action_suspend`, which calls `App.suspend()` in a worker, restores the terminal first (`restore_terminal`) and repaints on return; `Ctrl+Shift+Z` is TextArea's own undo. A terminal that cannot suspend produces the notice ``this terminal cannot be suspended`` rather than a traceback.",
+    "notes": "",
+    "status": "done",
+    "tests": "tests/tui/test_terminal.py::test_suspend_is_refused_when_the_app_says_it_cannot, tests/tui/test_claude_code_keys.py::test_the_claude_code_keys_are_bound"
   },
   "TERM-22": {
-    "impl": "",
-    "notes": "Not implemented: `$TMUX` is never inspected and no tmux hints are shown, written or suggested.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`agt.tui.terminal.tmux_advice` reads ``$TMUX``/``$TERM`` and reports what is missing as a hint (``set -g focus-events on``, ``set -g extended-keys on``), naming the user's own prefix from ``$AGT_TMUX_PREFIX``; `AgtApp.tmux_hints` is filled at mount. agt never writes tmux configuration — `tests/tui/test_terminal.py::test_nothing_is_ever_written_to_tmux_configuration` is the guard.",
+    "notes": "",
+    "status": "done",
+    "tests": "tests/tui/test_terminal.py::test_outside_tmux_there_is_nothing_to_say, ::test_inside_tmux_without_focus_events_hints_once, ::test_focus_reported_and_extended_keys_means_no_hint, ::test_the_tmux_prefix_is_read_so_the_hint_matches, ::test_nothing_is_ever_written_to_tmux_configuration"
   },
   "TERM-23": {
     "impl": "Nothing in agt depends on tmux: the TUI talks to `agt.ipc` over a Unix socket, the clipboard uses `pbcopy`/`wl-copy`/`xclip`/`xsel` (`agt.tui.clipboard`), and no code reads or writes tmux state.",
@@ -408,10 +408,10 @@
     "tests": "tests/tui/test_footer_claude_code.py::test_the_footer_never_overflows_its_width[40], tests/tui/test_footer_claude_code.py::test_the_mode_pill_survives_a_narrow_row, tests/tui/test_footer_claude_code.py::test_the_right_side_needs_two_columns_of_gap_or_it_is_dropped, tests/tui/test_tui.py::test_terminal_resize"
   },
   "COMP-01": {
-    "impl": "`agt.tui.components.composer._PromptArea._on_key` takes ``enter`` and ``ctrl+j`` before Textual's `TextArea` can insert a newline and calls `Composer.submit`; the composer's `BINDINGS` also bind ``ctrl+enter`` and ``ctrl+s`` to submit.",
-    "notes": "The row asks for the *opposite* of what agt does: Claude Code submits on Enter and inserts a newline on ``\\``+Enter, Ctrl+J and Alt+Enter, while agt submits on Ctrl+J too, so the newline key is gone. ``\\``+Enter, Alt+Enter and Shift+Enter are not handled anywhere in `agt/tui/components/composer.py` (no binding, no ``_on_key`` branch), so a newline reaches the buffer only when a terminal sends a modified enter Textual does not consume. Remaining: one newline key that really inserts, and the trailing-backslash rule.",
-    "status": "partial",
-    "tests": "tests/tui/test_tui.py::test_session_page_composer_submit_sends_message"
+    "impl": "`agt.tui.components.composer._PromptArea._on_key` takes ``enter`` before Textual's `TextArea` can insert a newline and calls `Composer.submit`. The newline keys are listed in `agt.tui.components.composer.NEWLINE_KEYS` (``shift+enter``, ``alt+enter``, ``ctrl+j``) and call `Composer.newline`; Enter on a draft whose line ends in an odd run of backslashes calls `Composer.take_continuation_backslash` (which deletes the backslash) and then `Composer.newline`. `Composer.on_key` applies the same rules when focus sits on the composer rather than on its buffer.",
+    "notes": "``shift+enter`` needs a terminal that distinguishes it from Enter (the kitty keyboard protocol, or tmux with ``extended-keys on`` - the footer's tmux hint names the latter, TERM-22). Without it the key arrives as a plain Enter and submits, which is the terminal's limit, not the app's. ``ctrl+enter`` also still submits: a superset of Claude Code's table rather than a divergence.",
+    "status": "done",
+    "tests": "tests/tui/test_composer_editing.py::test_enter_submits, tests/tui/test_composer_editing.py::test_the_newline_keys_insert_a_break_instead_of_submitting, tests/tui/test_composer_editing.py::test_a_trailing_backslash_turns_enter_into_a_newline, tests/tui/test_composer_editing.py::test_an_escaped_backslash_still_submits, tests/tui/test_composer_editing.py::test_the_continuation_helper_is_silent_when_the_widget_is_not_mounted"
   },
   "COMP-02": {
     "impl": "The prompt is a Textual `TextArea` (`#composer-input`), so editing comes from Textual's own bindings: Left/Right, Home/End (``ctrl+a``/``ctrl+e``), word moves on ``ctrl+left``/``ctrl+right``, Backspace/Delete (``ctrl+d`` deletes forward), ``ctrl+w``/``ctrl+backspace`` delete the previous word, ``ctrl+u`` deletes to line start, ``ctrl+k`` deletes to line end, and ``ctrl+z``/``ctrl+y`` undo and redo.",
@@ -422,7 +422,8 @@
   "COMP-03": {
     "impl": "`agt/tui/composer_text.py::KillRing` keeps every kill (bounded at 60, repeats coalesced); `Composer.edit_key` handles `ctrl+k`/`ctrl+u`/`ctrl+w`/`alt+d` through `Composer._kill_range`, pushing what it removed onto the ring, and `ctrl+y`/`alt+y` yank and yank-pop. `ctrl+u` puts `ctrl+y to paste deleted text` on the footer's right side for 5 s (`app.show_toast`, `KILL_HINT_SECONDS`). The kill keys are intercepted in `_PromptArea._on_key` because TextArea binds them itself and its unnamed edits never reach a ring.",
     "status": "done",
-    "tests": "tests/tui/test_composer_editing.py::test_yank_returns_the_newest_kill, ::test_yank_pop_walks_back_through_older_kills, ::test_yank_pop_without_a_yank_returns_nothing, ::test_a_repeated_kill_of_the_same_text_is_one_entry, ::test_the_ring_is_bounded, ::test_ctrl_u_kills_to_the_start_and_shows_the_hint, ::test_ctrl_y_yanks_the_kill_back, ::test_ctrl_k_kills_to_the_end_of_the_line, ::test_ctrl_w_kills_the_previous_word, ::test_a_toast_goes_on_the_right_side_of_the_footer"
+    "tests": "tests/tui/test_composer_editing.py::test_yank_returns_the_newest_kill, ::test_yank_pop_walks_back_through_older_kills, ::test_yank_pop_without_a_yank_returns_nothing, ::test_a_repeated_kill_of_the_same_text_is_one_entry, ::test_the_ring_is_bounded, ::test_ctrl_u_kills_to_the_start_and_shows_the_hint, ::test_ctrl_y_yanks_the_kill_back, ::test_ctrl_k_kills_to_the_end_of_the_line, ::test_ctrl_w_kills_the_previous_word, ::test_a_toast_goes_on_the_right_side_of_the_footer",
+    "notes": ""
   },
   "COMP-04": {
     "impl": "`Composer.DEFAULT_CSS` and `_redraw_frame` draw the OpenCode frame: a heavy ``┃`` gutter column, blank gutter rows above and below the prompt, a metadata row (``Safe · model · effort``) and a ``╹▀▀▀…`` foot edge. The prompt grows with its content (`#composer-input { height: 1; max-height: 8 }`) and the whole composer is capped at ``max-height: 60%`` of its parent, so it can never push the footer off screen.",
@@ -445,7 +446,8 @@
   "COMP-07": {
     "impl": "`Composer.stash_or_restore` (bound to `ctrl+s` in `_PromptArea._on_key`; `ctrl+s` no longer submits) holds one `StashedDraft` — text, cursor, paste cache — in `Composer.stash`. A second press restores it and keeps any newly typed draft on the stash, so the two swap; the footer shows `draft stashed` and then `draft stashed · stash restored`, right-aligned, retired on the next key.",
     "status": "done",
-    "tests": "tests/tui/test_composer_editing.py::test_the_stash_holds_one_draft, ::test_ctrl_s_stashes_and_restores_the_draft"
+    "tests": "tests/tui/test_composer_editing.py::test_the_stash_holds_one_draft, ::test_ctrl_s_stashes_and_restores_the_draft",
+    "notes": ""
   },
   "COMP-08": {
     "impl": "`AgtApp.composer_interrupt` implements the Ctrl+C half: with text in the prompt it clears (`Composer.set_text(\"\")`) and says ``draft cleared · press ctrl+c again to exit``; with an empty prompt it arms `action_quit_confirm` (4 s window, `agt.tui.app.QUIT_CONFIRM_SECONDS`), and a second press exits.",
@@ -456,7 +458,8 @@
   "COMP-09": {
     "impl": "`agt/tui/composer_text.py::collapse_pasted` applies Claude Code's threshold (more than 800 characters or more than three lines) and `PasteCache` maps `[Pasted text #N +L lines]` to the full text, numbering without reuse. `_PromptArea._on_paste` hands every bracketed paste to `Composer.paste`, which inserts small pastes verbatim (newlines included), collapses large ones with the hint `paste again to expand`, expands the token in place when the same text is pasted again, and `Composer.submit` sends `PasteCache.expand_all(text)` so the turn carries the pasted words and never the chip.",
     "status": "done",
-    "tests": "tests/tui/test_composer_editing.py::test_a_large_paste_collapses_to_one_token, ::test_a_two_line_paste_is_inserted_verbatim, ::test_three_lines_still_do_not_collapse_but_four_do, ::test_more_than_eight_hundred_characters_collapses, ::test_the_token_says_one_line_in_the_singular, ::test_a_collapsed_paste_expands_back_to_the_original_text, ::test_numbers_are_not_reused, ::test_a_trailing_newline_is_restored_on_expansion, ::test_a_small_paste_is_inserted_verbatim, ::test_a_large_paste_becomes_a_token_with_the_hint, ::test_pasting_the_same_text_again_expands_the_token, ::test_submitting_sends_the_pasted_text_not_the_token"
+    "tests": "tests/tui/test_composer_editing.py::test_a_large_paste_collapses_to_one_token, ::test_a_two_line_paste_is_inserted_verbatim, ::test_three_lines_still_do_not_collapse_but_four_do, ::test_more_than_eight_hundred_characters_collapses, ::test_the_token_says_one_line_in_the_singular, ::test_a_collapsed_paste_expands_back_to_the_original_text, ::test_numbers_are_not_reused, ::test_a_trailing_newline_is_restored_on_expansion, ::test_a_small_paste_is_inserted_verbatim, ::test_a_large_paste_becomes_a_token_with_the_hint, ::test_pasting_the_same_text_again_expands_the_token, ::test_submitting_sends_the_pasted_text_not_the_token",
+    "notes": ""
   },
   "COMP-10": {
     "impl": "",
@@ -467,7 +470,8 @@
   "COMP-11": {
     "impl": "`agt/tui/composer_text.py::sanitize_pasted` strips zero-width characters, bidi embeddings/overrides/isolates, the BOM, the soft hyphen and the whole Unicode tag block (`U+E0000`–`U+E007F`) from every paste, and `stripped_note` turns the count into the one-line notice `removed N invisible characters` on the footer. `Composer.paste` applies it before the collapse rule, so neither the draft nor the turn can carry an invisible smuggled character.",
     "status": "done",
-    "tests": "tests/tui/test_composer_editing.py::test_zero_width_and_joiners_are_stripped, ::test_bidi_overrides_are_stripped, ::test_tag_characters_are_stripped, ::test_ordinary_text_is_untouched, ::test_the_notice_counts_what_was_removed, ::test_an_invisible_character_paste_is_noticed"
+    "tests": "tests/tui/test_composer_editing.py::test_zero_width_and_joiners_are_stripped, ::test_bidi_overrides_are_stripped, ::test_tag_characters_are_stripped, ::test_ordinary_text_is_untouched, ::test_the_notice_counts_what_was_removed, ::test_an_invisible_character_paste_is_noticed",
+    "notes": ""
   },
   "COMP-12": {
     "impl": "`Composer.menu_row` draws Claude Code's shape: name, one space, description, padded to the frame — no box, no `┃` bars, no fixed name column. It and the `@` rows are cropped, never wrapped, so a row is exactly `cols` cells at every width.",
@@ -969,7 +973,7 @@
   },
   "KEY-02": {
     "impl": "`shift+tab` is a global binding to `cycle_mode` -> `AgtApp.cycle_permission_mode`, which calls `session.mode.cycle` with `allow_bypass=True`, stores `self.permission_mode` from the reply and calls `_redraw_status()`; the composer also handles `shift+tab` locally (`_PromptArea._on_key`) so it works while typing.",
-    "notes": "The footer updates from the daemon's answer and the pill glyph/text/colour come from `agt.tui.statusline.MODE_PILLS`; a daemon refusal is only shown as a notice (`mode: <exc>`) and the cycle does not then move on to `default` in the same frame. `CYCLE_HINT` is no longer added whenever the mode is cycleable: `StatusState.segments()` attaches it to the pill for `acceptEdits`/`plan`/`bypassPermissions` and omits it for `default` (manual), and drops it before any other fragment at narrow widths.",
+    "notes": "The footer updates from the daemon's answer and the pill glyph/text/colour come from `agt.tui.statusline.MODE_PILLS`, but a daemon refusal is only shown as a notice (`mode: <exc>`) and the cycle does not then move on to `default` in the same frame. The footer does not carry the `(shift+tab to cycle)` suffix only when the cycle is exhausted — `CYCLE_HINT` is added whenever the mode is cycleable.",
     "status": "partial",
     "tests": "tests/tui/test_claude_code_keys.py::test_shift_tab_cycles_the_mode_through_the_daemon, tests/tui/test_footer_claude_code.py::test_every_mode_has_claude_code_s_pill"
   },
@@ -1239,9 +1243,9 @@
   },
   "PERM-08": {
     "impl": "`ModeService.cycle` advances `MODE_CYCLE = (\"default\", \"acceptEdits\", \"plan\", \"bypassPermissions\")` and wraps, skipping bypass when `allow_bypass` is false; `AgtApp.cycle_permission_mode` calls it on Shift+Tab with `allow_bypass=True` and repaints the footer pill (`MODE_PILLS`: `⏸ manual mode on`, `⏵⏵ accept edits on`, `⏸ plan mode on`, …) from the daemon's reply.",
-    "notes": "The cycle order and the exclusion of `dontAsk` match. What is missing: a refusal only raises `mode: <exc>` with no toast naming the reason and no move on to `default` in the same press, and the row's exact colour-per-mode assertion is only covered by the footer goldens (`test_every_mode_has_claude_code_s_pill`). The `(shift+tab to cycle)` suffix is no longer unconditional: `StatusState.segments()` attaches it to the pill only for the cycleable modes and never for `manual` (`default`), matching the captures, and it is the first fragment dropped at narrow widths.",
+    "notes": "The cycle order and the exclusion of `dontAsk` match. What is missing: the `(shift+tab to cycle)` suffix is always appended (`CYCLE_HINT`), a refusal only raises `mode: <exc>` with no toast naming the reason and no move on to `default` in the same press, and the row's exact colour-per-mode assertion is only covered by the footer goldens (`test_every_mode_has_claude_code_s_pill`).",
     "status": "partial",
-    "tests": "tests/integration/test_daemon_parity_modes.py::test_shift_tab_cycle_order, tests/tui/test_footer_claude_code.py::test_every_mode_has_claude_code_s_pill, tests/tui/test_footer_claude_code.py::test_the_cycle_hint_hugs_the_pill_instead_of_being_its_own_segment, tests/tui/test_footer_claude_code.py::test_manual_mode_matches_the_capture"
+    "tests": "tests/integration/test_daemon_parity_modes.py::test_shift_tab_cycle_order, tests/tui/test_footer_claude_code.py::test_every_mode_has_claude_code_s_pill"
   },
   "PERM-09": {
     "impl": "",
@@ -1364,10 +1368,10 @@
     "tests": "tests/integration/test_daemon_parity_modes.py::test_todos_replace_and_list, tests/integration/test_daemon_parity_modes.py::test_todo_update_status_by_item, tests/tui/test_claude_code_keys.py::test_ctrl_t_shows_progress_for_todos"
   },
   "SESS-01": {
-    "impl": "Sessions are daemon rows (`agt.sessions.manager.SessionManager`) with their turns, items, permission requests, grants, modes, todos, questions and checkpoints in SQLite; the TUI only speaks IPC (`agt.ipc.client.RuntimeClient`), so closing it stops nothing. On reattach the session page rebuilds from `session.get` + `items.list` + `session.mode` (`SessionPage.refresh_data` → `agt.tui.items.fill_transcript`) and resubscribes to events. It reads the typed *item* log the turn engine writes, not the older `conversations` table that only the agent-inbox route fills.",
-    "notes": "Replay is a rebuild, not a replay: the page re-reads the current item log rather than replaying the durable event log, so it cannot restore elided tool output or an in-flight tool's tail (tool rows come from live events while the answer comes from items). Pending approvals are visible only on the approvals page, not inside the session view.",
+    "impl": "Sessions are daemon rows (`agt.sessions.manager.SessionManager`) with their turns, items, permission requests, grants, modes, todos, questions and checkpoints in SQLite; the TUI only speaks IPC (`agt.ipc.client.RuntimeClient`), so closing it stops nothing. On reattach the session page rebuilds from `session.get` + `session.messages` + `session.mode` (`SessionPage.refresh_data`) and resubscribes to events.",
+    "notes": "Replay is a rebuild, not a replay: the page re-reads the current message rows rather than replaying the durable event log, so it cannot restore per-item tool state, elided output or an in-flight tool's tail. Pending approvals are visible only on the approvals page, not inside the session view.",
     "status": "partial",
-    "tests": "tests/integration/test_runtime_e2e.py::test_session_recovery_after_runtime_restart, tests/integration/test_runtime_e2e.py::test_session_lifecycle_operations, tests/tui/test_submit_gate.py::test_a_reply_on_the_daemon_reaches_the_page_transcript"
+    "tests": "tests/integration/test_runtime_e2e.py::test_session_recovery_after_runtime_restart, tests/integration/test_runtime_e2e.py::test_session_lifecycle_operations"
   },
   "SESS-02": {
     "impl": "Several clients can attach to one session: `agt.ipc.server` accepts many connections, each subscribes to `events.subscribe` for the session's events, and every mutation goes through the same daemon services with their own emitters, so a mode change, a todo update or a permission decision reaches all of them. `test_multiple_tui_clients_consistent_state` and `test_durable_event_replay` pin convergence, and `turn.submit` orders concurrent submits through the turn queue.",
@@ -2366,10 +2370,10 @@
     "tests": ""
   },
   "CFG-09": {
-    "impl": "The footer is one Claude Code mode row plus a mute version row, both from `agt.tui.statusline.StatusLine` (drawn by `agt.tui.components.status_bar.StatusBar`): a two-column gutter, the permission pill (`⏸ manual mode on`, `⏵⏵ accept edits on`, `⏸ plan mode on`, `⏵⏵ bypass permissions on`, `⏵⏵ don't ask on`) followed by `(shift+tab to cycle)` for the cycleable modes only (manual has none), then ` · `-joined `esc to interrupt`, `Showing detailed transcript` + `ctrl+o to toggle`, `← N agents`, `N shell(s)`/`N monitor(s)`, a flash line and `? for shortcuts`, dropped from the right until they fit. The right side carries `ctx N%` and the short model name only when the daemon reports real numbers (`runtime.status()`'s `context_tokens`/`context_window`/`model`).",
+    "impl": "The footer is one Claude Code mode row plus a mute version row, both from `agt.tui.statusline.StatusLine` (drawn by `agt.tui.components.status_bar.StatusBar`): a two-column gutter, the permission pill (`⏸ manual mode on`, `⏵⏵ accept edits on`, `⏸ plan mode on`, `⏵⏵ bypass permissions on`, `⏵⏵ don't ask on`) followed by `(shift+tab to cycle)`, then ` · `-joined `esc to interrupt`, `Showing detailed transcript` + `ctrl+o to toggle`, `← N agents`, `N shell(s)`/`N monitor(s)`, a flash line and `? for shortcuts`, dropped from the right until they fit. The right side carries `ctx N%` and the short model name only when the daemon reports real numbers (`runtime.status()`'s `context_tokens`/`context_window`/`model`).",
     "notes": "Faithful to what the daemon has, with differences: the pill never disappears at narrow widths but is cut (`render` truncates the last remaining part), the modal state comes from `StatusState.mode` which the app fills from `AgtApp.permission_mode` (empty while the daemon has not reported one), and there is no second warning row — a transient problem is a `Notice` drawn above the footer (`#notice-row`, `NOTICE_SECONDS = 6.0`). Two of the row's inputs are not represented: pending approvals and connection state are not footer segments (`runtime.status()`'s `pending_permissions` is not read; an offline app only changes `StatusState.state`, which the footer does not draw).",
     "status": "partial",
-    "tests": "tests/tui/test_footer_claude_code.py::test_manual_mode_matches_the_capture, tests/tui/test_footer_claude_code.py::test_the_idle_footer_is_the_mode_line_plus_the_shortcut_hint, tests/tui/test_footer_claude_code.py::test_every_mode_has_claude_code_s_pill, tests/tui/test_footer_claude_code.py::test_the_mode_pill_survives_a_narrow_row, tests/tui/test_footer_claude_code.py::test_the_right_side_carries_the_model_and_the_context_fill, tests/tui/test_footer_claude_code.py::test_the_right_side_is_omitted_when_the_runtime_reports_nothing, tests/tui/test_footer_claude_code.py::test_background_tasks_and_agents_get_their_pills, tests/tui/test_footer_claude_code.py::test_the_cycle_hint_hugs_the_pill_instead_of_being_its_own_segment"
+    "tests": "tests/tui/test_footer_claude_code.py::test_manual_mode_matches_the_capture, tests/tui/test_footer_claude_code.py::test_the_idle_footer_is_the_mode_line_plus_the_shortcut_hint, tests/tui/test_footer_claude_code.py::test_every_mode_has_claude_code_s_pill, tests/tui/test_footer_claude_code.py::test_the_mode_pill_survives_a_narrow_row, tests/tui/test_footer_claude_code.py::test_the_right_side_carries_the_model_and_the_context_fill, tests/tui/test_footer_claude_code.py::test_the_right_side_is_omitted_when_the_runtime_reports_nothing, tests/tui/test_footer_claude_code.py::test_background_tasks_and_agents_get_their_pills"
   },
   "CFG-10": {
     "impl": "Effort is stored per turn (`turns.effort`, `TurnStore.enqueue(effort=…)`, settable with `turn.submit {effort}`) and per daemon (`[model] effort`), and `runtime.status()` reports `config.model.effort` so the welcome header can print `<model> with <effort> effort · <provider>`.",

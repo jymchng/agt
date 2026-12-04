@@ -710,14 +710,24 @@ def turn_summary(
 ) -> Text:
     """``✻ Worked for 10s · done 12:58 PM``, Claude Code's turn-summary line.
 
+    The ``✻`` sits in **column 0**, not at the answer's inset: in every
+    reference capture the closing line starts under the ``●``/``❯`` marker
+    column, which is what makes it read as the end of the turn rather than as
+    another row of the answer (``captures/tui/06-first-exchange.txt``,
+    ``16-edit-write-bash-results.txt``)::
+
+        ● Four lines received.
+
+        ✻ Worked for 10s · done 12:58 PM
+
     Every part is conditional and nothing is fabricated: a turn with an unknown
     duration says ``✻ Done``, and the background counts appear only when
-    something is actually still running.
+    something is actually still running. ``width`` is accepted for call-site
+    symmetry with the other row builders and no longer shifts the mark.
     """
+    del width  # kept so callers do not have to change; the line is flush left
     g = glyphs()
     row = Text()
-    if width:
-        row.append(" " * _indent(width))
     if agents_running:
         plural = "agent" if agents_running == 1 else "agents"
         body = f"Waiting for {agents_running} background {plural} to finish"

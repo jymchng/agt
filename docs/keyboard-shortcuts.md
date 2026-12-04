@@ -55,7 +55,7 @@ Global bindings (available on every page):
 | plain text | Send to the session's root agent (on an Agent page, to that agent) |
 | `@agent-name message` | Address a specific agent in the session |
 | `enter`, `ctrl+enter` | Submit |
-| `\` then `enter`, `ctrl+j`, `alt+enter` | Newline |
+| `\` then `enter`, `ctrl+j`, `alt+enter`, `shift+enter` | Newline (the four Claude Code newline keys) |
 | `ctrl+p` / `ctrl+n` | Older / newer prompt (history) |
 | `ctrl+up` / `ctrl+down` | Input history |
 | `ctrl+s` | Stash the draft (`draft stashed`); again restores it |

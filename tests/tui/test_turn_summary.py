@@ -14,7 +14,6 @@ from rich.cells import cell_len
 from agt.tui.markdown import markdown_rows, set_hyperlinks
 from agt.tui.theme import glyphs
 from agt.tui.transcript import (
-    INDENT,
     MAX_ANSWER_WIDTH,
     TURN_VERBS,
     Transcript,
@@ -97,9 +96,11 @@ def test_tokens_appear_only_when_known() -> None:
     assert "1,234 tokens" in turn_summary(seconds=5, tokens_out=1234).plain
 
 
-def test_the_summary_is_indented_to_the_answer_column() -> None:
+def test_the_summary_starts_in_the_marker_column() -> None:
+    """The `✻` line is flush left, under the `●`/`❯` column, not inset."""
     row = turn_summary(seconds=5, width=80)
-    assert row.plain.startswith(" " * INDENT)
+    assert row.plain.startswith(glyphs().flower)
+    assert not row.plain.startswith(" ")
 
 
 def test_a_clock_time_is_formatted_without_a_leading_zero() -> None:
