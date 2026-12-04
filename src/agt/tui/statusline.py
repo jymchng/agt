@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from rich.cells import cell_len
 from rich.text import Text
 
+from agt.tui.background_shell import manage_hint
 from agt.tui.formatters import context_percent, short_model
 from agt.tui.sanitize import sanitize
 from agt.tui.theme import glyphs, style
@@ -159,6 +160,13 @@ class StatusLine:
         tasks = self._task_words()
         if tasks:
             parts.append((tasks, "subtle", "sep"))
+            hint = self._manage_hint()
+            # ``↓ to manage`` rides with the count in Claude Code's footer
+            # (``1 shell · ↓ to manage``, BG-01); it is a segment of its own so
+            # the drop order at narrow widths still gives up the hint before
+            # the count.
+            if hint:
+                parts.append((hint, "subtle", "sep"))
         if state.flash:
             parts.append((state.flash, "subtle", "sep"))
         elif not self.running() and not state.transcript:
@@ -175,6 +183,20 @@ class StatusLine:
             noun = "monitor" if self.state.monitors == 1 else "monitors"
             counts.append(f"{self.state.monitors} {noun}")
         return ", ".join(counts)
+
+    def _manage_hint(self) -> str:
+        """``↓ to manage`` — the background pill's key hint (BG-01).
+
+        Claude Code's footer calls the background panel out by key: with one
+        shell running it reads ``⏸ manual mode on · 1 shell · ↓ to manage``
+        (``claude-code-subagent-panel.md`` §2.1), so the hint follows the count
+        and is drawn only while something is running. The words live in
+        :mod:`agt.tui.background_shell`, the one place the three background
+        strings are built.
+        """
+        if not (self.state.shells or self.state.monitors):
+            return ""
+        return manage_hint()
 
     def right_segments(self) -> list[str]:
         """The right side: the toast, then the context fill, then the model.

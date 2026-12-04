@@ -155,6 +155,22 @@ def format_span(seconds: float | None) -> str:
     return out
 
 
+def _truthy(value: object) -> bool:
+    """Whether a model-supplied flag is set (``true``, ``"true"``, ``1`` …).
+
+    The same reading :func:`agt.turns.tools._truthy` uses, repeated here because
+    the TUI must not import the runtime's tool layer (the daemon and the client
+    are separate processes with separate dependencies).
+    """
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().casefold() in {"true", "1", "yes", "on"}
+    if isinstance(value, (int, float)):
+        return bool(value)
+    return False
+
+
 def _timeout_of(args: dict[str, Any]) -> float | None:
     """The ``timeout`` a Bash call was given, or ``None`` when it named none.
 
@@ -494,6 +510,13 @@ class LiveTails:
         if event_type == TOOL_STARTED:
             args = payload.get("args")
             args = args if isinstance(args, dict) else {}
+            if _truthy(args.get("run_in_background")):
+                # BG-01: the call returned at once and the command keeps running
+                # under the process supervisor. A live tail would sit there
+                # claiming a tool is still blocking the turn, and its rows would
+                # outlive the call; the ``⎿ Running in the background`` result
+                # row is what the user manages it from instead.
+                return False
             command = str(args.get("command") or args.get("description") or "")
             if not command:
                 # Only a call with a command has output to tail and a timeout
