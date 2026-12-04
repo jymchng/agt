@@ -82,7 +82,7 @@ queue at hello.
 | `session.create` | `{name, prompt?, workspace_path?, model?}` | session |
 | `session.list` / `get` / `rename` / `archive` / `resume` / `suspend` / `terminate` / `delete` | ids + flags | sessions |
 | `session.messages` | `{session_id, agent_id?, limit?}` | the older `conversations` rows (inbox path only) |
-| `turn.submit` | `{session_id, prompt, agent_id?, source?, queue?, model?, effort?, payload?, idempotency_key?}` | the queued or running turn; this is how a prompt is run |
+| `turn.submit` | `{session_id, prompt, agent_id?, source?, queue?, model?, effort?, payload?, idempotency_key?, files?}` | the queued or running turn, plus `references` (its validated `files`); this is how a prompt is run. `files` is the structured half of an `@` mention (COMP-17): a list of workspace paths or `{path, kind}` rows. Each is re-validated against the session's workspace root (a path that escapes it is `WORKSPACE`/`PERMISSION_DENIED`, never silently read), and the canonical root-relative paths are stored on the turn and on its `user` item, then rendered into the model context — so the agent reads the file rather than guessing from its name. `files` on a session with no workspace is an error, not a no-op |
 | `turn.list` / `get` / `cancel` / `take_back` / `queue` | session or turn ids | turns and queue state |
 | `items.list` | `{session_id, after_seq?, limit?, include_hidden?}` | the typed conversation items a client renders |
 | `items.hide` | `{session_id, after_seq}` | soft-hides items (rewind) |
@@ -108,6 +108,7 @@ queue at hello.
 | `tool.execute` | `{tool, args}` (agents only) | structured tool result |
 | `permission.pending` / `respond` | `{request_id, approve}` | approvals |
 | `workspace.register` / `list` / `worktrees` / `status` / `diff` / `log` / `commit` / `merge` / `cleanup` | paths | workspace ops |
+| `workspace.files` | `{session_id, query?, limit?, include_dirs?, honour_gitignore?}` | the session's workspace listing behind the `@` menu (COMP-17): `{root, entries: [{path, kind, size?}], truncated, source, ignored}`, plus `reason` when the session has no workspace. Root-relative POSIX paths, files **and** directories (`kind: "dir"`), confined to the session's workspace root, capped at `limit` entries (default and maximum 5000) and 12 path segments. Inside a git repository the source is `git ls-files --cached --others --exclude-standard`, so `.gitignore` is honoured and tracked files are never hidden; outside one it is a bounded walk that applies the `.gitignore` files it meets. `honour_gitignore: false` (the setting) switches to the walk with ignore rules off. Symlinked directories are listed but never entered, so the listing cannot leave the workspace |
 | `broker.publish` | `{queue? , topic?, payload, durable?, ...}` | publish result |
 | `broker.create_queue` | `{queue, durable?, capacity?...}` | queue |
 | `broker.subscribe_queue` / `unsubscribe_queue` | `{queue, consumer_tag?}` | consumer |
