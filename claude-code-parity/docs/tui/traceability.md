@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 18 | 188 | 208 | 4 | 21 | 439 |
+| all | 25 | 188 | 201 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -67,25 +67,25 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | TERM-01 | `AgtApp` runs Textual's alternate-screen application; each page composes a fixed bottom dock (composer plus… — The transcript is not virtualised: every entry is re-rendered into one `Static` on each… | partial |
 | TERM-02 | Does not apply to agt: there is one full-screen renderer (Textual's alternate screen). There is no classic… | n.a. |
 | TERM-03 | Does not apply to agt: with a single renderer (TERM-02) there is nothing for `/tui classic/fullscreen` to… | n.a. |
-| TERM-04 | Scrolling is Textual's: PgUp/PgDn, Ctrl+Home/Ctrl+End and the wheel move the `VerticalScroll` conversation,… — Missing: the pause-auto-follow rule and the `Jump to bottom (ctrl+End) ↓` pill. Because… | partial |
+| TERM-04 | Scrolling is Textual's (`VerticalScroll`): PgUp/PgDn, Ctrl+Home/Ctrl+End and the wheel.… | done |
 | TERM-05 | Not implemented: agt never enables mouse reporting (no `mouse` handling anywhere in `agt.tui`), so the wheel… | gap |
 | TERM-06 | Not implemented: no click handlers and no in-app selection. Textual's built-in text selection is all a user… | gap |
 | TERM-07 | Not implemented as a selection feature: `agt.tui.clipboard.copy_to_clipboard` shells out to… | gap |
 | TERM-08 | Ctrl+O toggles `AgtApp.detailed_transcript`, which pages consult when drawing entries; the binding exists… — There is no navigable transcript screen: no `/` search with highlighting, no n/N, j/k,… | partial |
-| TERM-09 | Not implemented: there is no sticky prompt header. The session page's top row is agt's own header… | gap |
+| TERM-09 | Not implemented: there is no sticky prompt header. The session page's top row is the session title rule… | gap |
 | TERM-10 | Not implemented: there is no `/focus` command, no focus view and no persisted focus setting (the command… | gap |
 | TERM-11 | Every page implements `on_resize` and redraws (`SessionPage.on_resize`, `Composer.on_resize`), widths are… — Missing: the `Terminal too small` guard - there is no minimum-size notice and no layout… | partial |
-| TERM-12 | Not implemented: Ctrl+L is not bound and there is no force-redraw action. Textual repaints on its own; there… | gap |
+| TERM-12 | `Ctrl+L` is bound to `AgtApp.action_redraw` (`GLOBAL_BINDINGS`), which writes `agt.tui.terminal.FORCE_REDRAW`… | done |
 | TERM-13 | Not implemented: agt never queries DEC mode 2026 and does not wrap paints in begin/end synchronised-output… | gap |
-| TERM-14 | Not implemented: the terminal title is never set or restored (no OSC 0/2 sequence anywhere in `agt.tui`), so… | gap |
-| TERM-15 | Not implemented: no OSC 9;4 progress indicator and no setting to disable one. The footer carries no progress… | gap |
+| TERM-14 | `agt.tui.terminal.set_title` builds ``OSC 0`` (control characters stripped) and… | done |
+| TERM-15 | `AgtApp.watch_work` writes ``OSC 9;4;1`` (`agt.tui.terminal.progress_sequence`) while a turn runs and ``OSC… | done |
 | TERM-16 | `agt.tui.components.notifications.notify_runtime_event` turns `agent.completed`, `agent.failed` and… — In-app toasts only: no bell, no OSC 9/777, no unfocused detection and no `none/bell/osc`… | partial |
 | TERM-17 | The composer is a Textual `TextArea`, so a paste arrives as one text insertion and never runs bindings… — Bracketed paste is Textual's default, not something agt enables or tests; there is no… | partial |
-| TERM-18 | Not implemented: no focus reporting, no animation freeze on blur and no focus-driven notifications or theme… | gap |
-| TERM-19 | Not implemented: Shift+Enter is not bound to a newline (the composer's newline key is Ctrl+Enter / Ctrl+J,… | gap |
+| TERM-18 | `AgtApp.on_mount` writes `agt.tui.terminal.FOCUS_ON` (``CSI ?1004h``) and `restore_terminal` releases it;… — Missing: a focus arrival does not reload the theme (Textual owns the appearance), and the… | partial |
+| TERM-19 | `agt.tui.components.composer.NEWLINE_KEYS` binds ``shift+enter``, ``alt+enter`` and ``ctrl+j`` to… — Missing: the app never enables the kitty keyboard protocol or ``modifyOtherKeys`` for… | partial |
 | TERM-20 | Not implemented by agt: terminal restoration is Textual's (`App.run` restores the alternate screen and… | gap |
-| TERM-21 | Not implemented: Ctrl+Z is not bound, nothing suspends to the shell (no SIGTSTP handling) and there is no… | gap |
-| TERM-22 | Not implemented: `$TMUX` is never inspected and no tmux hints are shown, written or suggested. | gap |
+| TERM-21 | `Ctrl+Z` is bound to `AgtApp.action_suspend`, which calls `App.suspend()` in a worker, restores the terminal… | done |
+| TERM-22 | `agt.tui.terminal.tmux_advice` reads ``$TMUX``/``$TERM`` and reports what is missing as a hint (``set -g… | done |
 | TERM-23 | Nothing in agt depends on tmux: the TUI talks to `agt.ipc` over a Unix socket, the clipboard uses… | done |
 | TERM-24 | Not implemented (opt-in `/tmux` managed mode). Impact: none for users who do not want it. Remaining:… | gap |
 | TERM-25 | `Rich` renders every surface from `rich.text.Text` built in `agt.tui.transcript`, `agt.tui.pages.*` and… — There is no explicit sanitiser: nothing strips C0/C1, bidi or zero-width characters,… | partial |
@@ -106,7 +106,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | ID | Feature | Status |
 |---|---|---|
-| COMP-01 | `agt.tui.components.composer._PromptArea._on_key` takes ``enter`` and ``ctrl+j`` before Textual's `TextArea`… — The row asks for the *opposite* of what agt does: Claude Code submits on Enter and… | partial |
+| COMP-01 | `agt.tui.components.composer._PromptArea._on_key` takes ``enter`` before Textual's `TextArea` can insert a… | done |
 | COMP-02 | The prompt is a Textual `TextArea` (`#composer-input`), so editing comes from Textual's own bindings:… — This is Textual's editor, not Claude Code's Emacs layer: Alt+B/Alt+F/Alt+D are unbound,… | partial |
 | COMP-03 | `agt/tui/composer_text.py::KillRing` keeps every kill (bounded at 60, repeats coalesced); `Composer.edit_key`… | done |
 | COMP-04 | `Composer.DEFAULT_CSS` and `_redraw_frame` draw the OpenCode frame: a heavy ``┃`` gutter column, blank gutter… — The row describes Claude Code's two full-width rules around a ``❯ `` prompt; agt draws… | partial |
@@ -265,7 +265,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | PERM-05 | There is no amend-and-approve: a request carries `args` and the decision is a bare `approve`/`reject`, with… | gap |
 | PERM-06 | Decisions are single-shot and durable enough for a second client: `PermissionManager.respond` rejects a… — There is no expiry by default: `PermissionManager` accepts a `request_timeout`, and when… | partial |
 | PERM-07 | Modes are daemon session state: `agt.sessions.parity.ModeService` stores… — Mode changes are durable and broadcast, and policy is enforced in the daemon; what is… | partial |
-| PERM-08 | `ModeService.cycle` advances `MODE_CYCLE = ("default", "acceptEdits", "plan", "bypassPermissions")` and… — The cycle order and the exclusion of `dontAsk` match. What is missing: a refusal only… | partial |
+| PERM-08 | `ModeService.cycle` advances `MODE_CYCLE = ("default", "acceptEdits", "plan", "bypassPermissions")` and… — The cycle order and the exclusion of `dontAsk` match. What is missing: the `(shift+tab to… | partial |
 | PERM-09 | No approve-and-switch-mode option: the decision is a boolean, so a permission prompt cannot offer `Yes, and… | gap |
 | PERM-10 | Not applicable: there is no classifier and therefore no auto mode to degrade.… | n.a. |
 | PERM-11 | `PermissionManager` supports a three-valued policy table per category (`ALLOW`/`DENY`/`ASK` from… — There is no rule language: no `Tool(specifier)` parsing, no shell wildcards, no compound… | gap |
@@ -296,7 +296,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | ID | Feature | Status |
 |---|---|---|
-| SESS-01 | Sessions are daemon rows (`agt.sessions.manager.SessionManager`) with their turns, items, permission… — Replay is a rebuild, not a replay: the page re-reads the current item log rather than… | partial |
+| SESS-01 | Sessions are daemon rows (`agt.sessions.manager.SessionManager`) with their turns, items, permission… — Replay is a rebuild, not a replay: the page re-reads the current message rows rather than… | partial |
 | SESS-02 | Several clients can attach to one session: `agt.ipc.server` accepts many connections, each subscribes to… — There are no roles: any connection may call any route (no editor/observer/approver split,… | partial |
 | SESS-03 | The session list exists: `session.list` returns every session with id, name, status, agent count and… — It is not the `Resume session` picker: no `⌕ Search…` field with focus, no `15 seconds… | partial |
 | SESS-04 | No new-session form. `/new` (`CommandActions._do_new`) only navigates to the landing page… | gap |

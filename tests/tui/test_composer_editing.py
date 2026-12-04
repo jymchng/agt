@@ -336,6 +336,63 @@ async def test_an_invisible_character_paste_is_noticed(composer_app):
     assert any("invisible" in toast for toast in app.toasts)
 
 
+# ── COMP-01 / TERM-19: the newline keys ──────────────────────────────────────
+
+
+async def test_enter_submits(composer_app):
+    app, pilot = composer_app
+    composer = app.query_one("#composer", Composer)
+    composer.focus_input()
+    await pilot.press("h", "i")
+    await pilot.press("enter")
+    await pilot.pause()
+    assert app.submitted == ["hi"]
+    assert composer.text == ""
+
+
+@pytest.mark.parametrize("key", ["ctrl+j", "alt+enter"])
+async def test_the_newline_keys_insert_a_break_instead_of_submitting(composer_app, key):
+    """Claude Code: Ctrl+J and Alt+Enter are newlines, not submits."""
+    app, pilot = composer_app
+    composer = app.query_one("#composer", Composer)
+    composer.focus_input()
+    await pilot.press("h", "i")
+    await pilot.press(key)
+    await pilot.press("y", "o")
+    await pilot.pause()
+    assert app.submitted == [], "a newline key must not submit the prompt"
+    assert composer.text == "hi\nyo"
+
+
+async def test_a_trailing_backslash_turns_enter_into_a_newline(composer_app):
+    app, pilot = composer_app
+    composer = app.query_one("#composer", Composer)
+    composer.focus_input()
+    await pilot.press("h", "i", "backslash")
+    await pilot.press("enter")
+    await pilot.press("y", "o")
+    await pilot.pause()
+    assert app.submitted == []
+    # The backslash is editor punctuation, not part of the prompt.
+    assert composer.text == "hi\nyo"
+
+
+async def test_an_escaped_backslash_still_submits(composer_app):
+    """`\\\\`+Enter is a literal backslash followed by a submit."""
+    app, pilot = composer_app
+    composer = app.query_one("#composer", Composer)
+    composer.focus_input()
+    await pilot.press("h", "i", "backslash", "backslash")
+    await pilot.press("enter")
+    await pilot.pause()
+    assert app.submitted == ["hi" + "\\" * 2]
+
+
+def test_the_continuation_helper_is_silent_when_the_widget_is_not_mounted():
+    composer = Composer()
+    assert composer.take_continuation_backslash() is False
+
+
 # ── the footer carries the toast on the right ────────────────────────────────
 
 
