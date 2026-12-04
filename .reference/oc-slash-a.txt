@@ -1,0 +1,10 @@
+  ┃ /copy         Copy last assistant message                                                              ┃
+  ┃ /debug        View debug info                                                                          ┃
+  ┃ /diff         Open diff viewer                                                                         ┃
+  ┃ /editor       Open editor                                                                              ┃
+  ┃ /effort       Switch model variant                                                                     ┃
+  ┃ /exit         Exit the app                                                                             ┃
+  ┃ /export       Export session transcript                                                                ┃
+  ┃ /fork         Fork session                                                                             ┃
+  ┃ /goal         keep working until an objective is met [pause|resume|clear]                              ┃
+  ┃ /help         Help                                                                                     ┃

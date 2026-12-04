@@ -31,3 +31,6 @@ daemon.out
 
 # Local scratch scripts and generated previews
 .scratch/
+
+# Agent worktrees (local only)
+.sxh-worktrees/

@@ -1,0 +1,10 @@
+  ┃ /goal         keep working until an objective is met [pause|resume|clear]                              ┃
+  ┃ /help         Help                                                                                     ┃
+  ┃ /highlights   Show release highlights                                                                  ┃
+  ┃ /init         guided AGENTS.md setup                                                                   ┃
+  ┃ /login        Connect an integration                                                                   ┃
+  ┃ /mcps         MCP servers                                                                              ┃
+  ┃ /models       Switch model                                                                             ┃
+  ┃ /new          New session                                                                              ┃
+  ┃ /open         Open session or project                                                                  ┃
+  ┃ /pair         Pair device                                                                              ┃
