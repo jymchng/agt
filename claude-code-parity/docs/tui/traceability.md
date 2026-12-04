@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 34 | 186 | 194 | 4 | 21 | 439 |
+| all | 35 | 186 | 193 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -237,7 +237,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | REND-05 | Streaming reaches the TUI as `agt.events` envelopes and is applied by… — There is no open-item caret `▍`, no guaranteed one-frame close on… | partial |
 | REND-06 | `agt.tui.components.tool_execution` renders one row per tool event: `_tool_line` builds `<glyph> Name(args)`… — The glyphs and strings are OpenCode's, not Claude Code's: no `⎿` hanging result marker,… | partial |
 | REND-07 | `agt.tui.components.tool_execution._output_lines` caps a preview at six lines and `_detail_line` wraps the… — There is no `… +N lines (ctrl+o to expand)` string, no per-item Enter/click expansion, no… | partial |
-| REND-08 | No diff renderer at all: no numbered lines, no added/removed backgrounds, no word-level emphasis and no… | gap |
+| REND-08 | `agt.tui.diff` is the one diff renderer: `render_diff(text, width) -> list[Text]` parses unified diff text… | done |
 | REND-09 | `agt.tui.transcript.summary_row(commands, thoughts)` collapses a run of tool calls into one muted line, `+ 6… — Only that one form exists: no `● Thinking for 7s, reading 2 files… (ctrl+o to expand)`… | partial |
 | REND-10 | No live tail: a running command does not stream its output into the row, there is no `… +N lines (<elapsed> ·… | gap |
 | REND-11 | `agt.tui.transcript` has no `∴` reasoning rows: `summary_row` counts `thoughts` but the text of a reasoning… | gap |
