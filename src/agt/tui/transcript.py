@@ -269,6 +269,7 @@ def tool_row(
     duration_ms: float | None = None,
     width: int = 80,
     output: str = "",
+    frame: int | None = None,
 ) -> list[Text]:
     """One quiet tool row plus, when there is any, its result under a ``└ `` elbow.
 
@@ -282,8 +283,15 @@ def tool_row(
     width = max(8, width)
     g = glyphs()
     duration = _duration_text(duration_ms)
-    marker = g.bullet if ok else g.fail
-    marker_token = "muted" if ok else "danger"
+    if frame is not None and ok and not duration:
+        # Still running: OpenCode turns a braille spinner where the marker sits
+        # and adds no duration, because there is no finished span to report.
+        spinner = getattr(g, "tool_spinner", ())
+        marker = spinner[frame % len(spinner)] if spinner else g.bullet
+        marker_token = "accent"
+    else:
+        marker = g.bullet if ok else g.fail
+        marker_token = "muted" if ok else "danger"
 
     row = Text()
     row.append(f"{marker} ", style=style(marker_token, bold=not ok))
