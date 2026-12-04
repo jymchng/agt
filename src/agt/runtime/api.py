@@ -20,6 +20,8 @@ from agt.ipc.authentication import AuthManager
 from agt.ipc.connection import Connection
 from agt.ipc.protocol import KIND_AGENT, Frame
 from agt.runtime.registry import ClientRegistry
+from agt.runtime.reload import reload_config
+from agt.runtime.usage import stats_report, usage_report
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +46,8 @@ class ApiRouter:
             "session.messages": self._session_messages,
             "session.undo": self._session_undo,
             "session.rename": self._session_rename,
+            "session.fork": self._session_fork,
+            "session.compact": self._session_compact,
             "session.archive": self._session_archive,
             "session.resume": self._session_resume,
             "session.suspend": self._session_suspend,
@@ -76,6 +80,7 @@ class ApiRouter:
             "workspace.list": self._workspace_list,
             "workspace.worktrees": self._workspace_worktrees,
             "workspace.status": self._workspace_status,
+            "workspace.review": self._workspace_review,
             "workspace.diff": self._workspace_diff,
             "workspace.log": self._workspace_log,
             "workspace.commit": self._workspace_commit,
@@ -95,6 +100,9 @@ class ApiRouter:
             "broker.inspect": self._broker_inspect,
             "broker.drain": self._broker_drain,
             "config.get": self._config_get,
+            "config.reload": self._config_reload,
+            "runtime.usage": self._runtime_usage,
+            "runtime.stats": self._runtime_stats,
         }
 
     # ------------------------------------------------------------- dispatch
@@ -245,6 +253,29 @@ class ApiRouter:
         session_id = self._require(frame.payload, "session_id")
         row = await self.runtime.sessions.rename(session_id, self._require(frame.payload, "name"))
         return {"session": row}
+
+    async def _session_fork(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        payload = frame.payload
+        row = await self.runtime.sessions.fork(
+            self._require(payload, "session_id"), payload.get("name")
+        )
+        return {"session": row}
+
+    async def _session_compact(self, conn: Connection, frame: Frame) -> dict:
+        """Preview or truncate a session's transcript (``/compact``).
+
+        ``dry_run`` defaults to **true**: the route deletes rows that cannot be
+        restored, so the caller has to ask for the deletion explicitly. The TUI
+        does that only when the user typed a count.
+        """
+        _ = conn
+        payload = frame.payload
+        return await self.runtime.sessions.compact(
+            self._require(payload, "session_id"),
+            keep=int(payload.get("keep", 20)),
+            dry_run=bool(payload.get("dry_run", True)),
+        )
 
     async def _session_archive(self, conn: Connection, frame: Frame) -> dict:
         return {"session": await self.runtime.sessions.archive(self._require(frame.payload, "session_id"))}
@@ -497,6 +528,13 @@ class ApiRouter:
             )
         }
 
+    async def _workspace_review(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        return await self.runtime.workspaces.review(
+            self._require(frame.payload, "path"),
+            str(frame.payload.get("mode") or "uncommitted"),
+        )
+
     async def _workspace_log(self, conn: Connection, frame: Frame) -> dict:
         _ = conn
         return {
@@ -610,6 +648,27 @@ class ApiRouter:
     async def _config_get(self, conn: Connection, frame: Frame) -> dict:
         _ = conn, frame
         return {"config": self.runtime.config.model_dump(mode="json")}
+
+    async def _config_reload(self, conn: Connection, frame: Frame) -> dict:
+        """Re-read config.toml and report which values changed.
+
+        Only the *reloadable* sections are applied: UI preferences and the model
+        endpoint are read per use, so re-reading them is safe. Runtime paths,
+        the socket and the database cannot move under a live daemon, and agents
+        already running keep the environment they were spawned with — the reply
+        names what changed and what needs a restart instead of implying more.
+        """
+        _ = conn, frame
+        return await reload_config(self.runtime)
+
+    # ------------------------------------------------------------- usage
+    async def _runtime_usage(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        return await usage_report(self.runtime, frame.payload.get("session_id"))
+
+    async def _runtime_stats(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn, frame
+        return await stats_report(self.runtime)
 
     # ------------------------------------------------------------- helpers
     @staticmethod

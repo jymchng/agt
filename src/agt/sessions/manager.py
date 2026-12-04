@@ -88,6 +88,41 @@ class SessionManager:
             raise NotFoundError(f"session {session_id!r} not found")
         return row
 
+    async def fork(self, session_id: str, name: str | None = None) -> dict:
+        """Copy a session into a new one, transcript and all.
+
+        A fork is a branch point: the copy must be independently runnable, so it
+        gets its own root agent and its own conversation rows rather than a
+        pointer back at the original's history.
+        """
+        source = await self.get(session_id)
+        fork_name = name or f"{source['name']} (fork)"
+        fork_row = await self.create(
+            fork_name,
+            workspace_id=source.get("workspace_id"),
+        )
+        if self.conversations is not None:
+            for message in await self.conversations.list_messages(session_id, limit=1000):
+                await self.conversations.append(
+                    session_id=fork_row["id"],
+                    agent_id=fork_row.get("root_agent_id"),
+                    role=message["role"],
+                    content=message["content"],
+                )
+        return await self.get(fork_row["id"])
+
+    async def compact(self, session_id: str, *, keep: int = 20, dry_run: bool = False) -> dict:
+        """Truncate the transcript to its newest *keep* messages.
+
+        *dry_run* reports what a truncation would remove without deleting it;
+        the runtime route defaults to a preview for the same reason the
+        repository does — this is the only irreversible operation in the set.
+        """
+        await self.get(session_id)
+        if self.conversations is None:
+            return {"removed": 0, "kept": 0, "dry_run": dry_run}
+        return await self.conversations.compact(session_id, keep=keep, dry_run=dry_run)
+
     async def get_model(self, session_id: str) -> Session:
         return Session.from_row(await self.get(session_id))
 

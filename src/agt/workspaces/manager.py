@@ -106,6 +106,63 @@ class WorkspaceManager:
     async def commit_history(self, path: str | Path, limit: int = 20) -> list[dict]:
         return await self.git.log(path, limit=limit)
 
+    async def review(self, path: str | Path, mode: str = "uncommitted") -> dict:
+        """The changes ``/review`` shows: uncommitted work, a commit or a branch.
+
+        ``pr`` has no backend: agt talks to a local git checkout and to no forge,
+        so a pull request cannot be fetched by number. The caller reports that
+        rather than showing an empty diff that looks like "no changes".
+        """
+        resolved = Path(path).expanduser().resolve()
+        if not await self.git.is_repository(resolved):
+            raise WorkspaceError(f"{resolved} is not a git repository")
+        if mode == "uncommitted":
+            diff = await self.git.check("diff", "HEAD", "--no-color", cwd=resolved)
+            label = "uncommitted changes"
+        elif mode == "commit":
+            log = await self.git.log(resolved, limit=1)
+            if not log:
+                return {"mode": mode, "label": "no commits", "diff": "", "files": [], "empty": True}
+            commit = log[0]
+            diff = await self.git.check("show", "--no-color", "--format=", commit["full_hash"], cwd=resolved)
+            label = f"commit {commit['hash']} {commit['subject']}"
+        elif mode == "branch":
+            base = await self._base_branch(resolved)
+            current = await self.git.current_branch(resolved) or ""
+            if not base:
+                raise WorkspaceError(
+                    f"no main or master branch in {resolved}; name the base branch to compare against"
+                )
+            diff = await self.git.check("diff", f"{base}...{current}", "--no-color", cwd=resolved)
+            label = f"{current} against {base}"
+        else:
+            raise WorkspaceError(f"unknown review mode {mode!r}")
+        return {
+            "mode": mode,
+            "label": label,
+            "path": str(resolved),
+            "diff": diff,
+            "files": [line[len("diff --git ") :] for line in diff.splitlines() if line.startswith("diff --git ")],
+            "empty": not diff.strip(),
+        }
+
+    async def _base_branch(self, path: Path) -> str:
+        """The branch a feature branch is reviewed against: ``main`` or ``master``.
+
+        ``GitAdapter.default_branch`` reports HEAD's symbolic ref, which *is* the
+        current branch, so comparing against it would always produce an empty
+        diff. The base is instead the integration branch the repository actually
+        has; when neither exists the caller is told rather than shown "no
+        changes", which would be indistinguishable from a clean branch.
+        """
+        current = await self.git.current_branch(path)
+        branches = await self.git.check("branch", "--format=%(refname:short)", cwd=path)
+        names = {line.strip() for line in branches.splitlines() if line.strip()}
+        for candidate in ("main", "master"):
+            if candidate in names and candidate != current:
+                return candidate
+        return ""
+
     # ------------------------------------------------------------- integration
     async def commit_worktree(self, worktree_path: str | Path, message: str, author: str | None = None) -> dict:
         """Commit all changes in a worktree (associated with its workspace)."""

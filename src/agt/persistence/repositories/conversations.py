@@ -55,6 +55,39 @@ class ConversationRepository:
         sql += " ORDER BY created_at DESC, rowid DESC LIMIT 1"
         return await self.db.fetch_one(sql, tuple(params))
 
+    async def count(self, session_id: str) -> int:
+        row = await self.db.fetch_one(
+            "SELECT COUNT(*) AS n FROM conversations WHERE session_id = ?", (session_id,)
+        )
+        return int(row["n"]) if row else 0
+
+    async def compact(self, session_id: str, *, keep: int = 20, dry_run: bool = False) -> dict:
+        """Keep the newest *keep* messages and drop the older ones.
+
+        agt has no model-side summarisation, so this is a truncation and the
+        older turns are gone — which is why *dry_run* exists and why the caller
+        is expected to preview before deleting. A ``DELETE`` cannot be undone,
+        and ``/compact`` is a name OpenCode gives to a safe, summarising
+        operation, so the destructive act must never be the one typing the bare
+        command causes.
+
+        Keeping the newest rows preserves the context the next turn actually
+        needs, and ``rowid`` orders them without depending on timestamps that
+        can tie.
+        """
+        before = await self.count(session_id)
+        kept = min(before, keep)
+        plan = {"removed": before - kept, "kept": kept, "dry_run": dry_run}
+        if dry_run or not plan["removed"]:
+            return plan
+        await self.db.execute(
+            "DELETE FROM conversations WHERE session_id = ? AND rowid < ("
+            " SELECT rowid FROM conversations WHERE session_id = ?"
+            " ORDER BY rowid DESC LIMIT 1 OFFSET ?)",
+            (session_id, session_id, keep - 1),
+        )
+        return {**plan, "removed": before - await self.count(session_id)}
+
     async def list_messages(
         self,
         session_id: str,

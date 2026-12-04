@@ -162,6 +162,9 @@ class AgtApp(App):
         self._driving = False
         #: The directory the footer names; the process's own by default.
         self.working_directory = str(Path.cwd())
+        #: State a slash command keeps between invocations (the ``/goal`` note).
+        #: It lives on the app rather than a page so navigating does not lose it.
+        self.command_state: dict = {}
 
     # ── chrome ───────────────────────────────────────────────────────────────
 

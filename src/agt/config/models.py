@@ -100,6 +100,9 @@ class ModelSection(BaseModel):
     timeout: float = Field(default=120.0, gt=0, le=3600)
     #: Sampling temperature forwarded to the endpoint.
     temperature: float = Field(default=0.0, ge=0.0, le=2.0)
+    #: The model's context window in tokens, used only to render the fill
+    #: percentage ("16.7K (8%)"). No endpoint reports it, so it is configured.
+    context_window: int = Field(default=200_000, gt=0)
 
     @field_validator("base_url")
     @classmethod
