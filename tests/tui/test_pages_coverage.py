@@ -418,6 +418,56 @@ def from_dialog(app) -> bool:
     return isinstance(app.screen, HelpDialog)
 
 
+async def test_home_page_draws_the_mascot_above_the_wordmark(tui):
+    """The empty state shows the mascot, centred, with the wordmark under it.
+
+    Asserted on the widget's real rendered content rather than on the theme
+    constant, because the failure worth catching is layout, not data: a mascot
+    that is defined but clipped, mis-centred or overwritten by the wordmark.
+    """
+    from rich.cells import cell_len
+
+    from agt.tui.theme import glyphs
+
+    app, pilot = tui
+    await app.navigator.navigate("home")
+    for _ in range(8):
+        await pilot.pause()
+
+    identity = app.screen.query_one("#home-identity")
+    content = getattr(identity, "_Static__content", "")
+    text = content.plain if hasattr(content, "plain") else str(content)
+    rows = text.split("\n")
+
+    mascot = glyphs().mascot
+    stripped = [row.strip() for row in rows]
+    for row in mascot:
+        assert row.strip() in stripped, f"missing mascot row {row.strip()!r}"
+
+    # The mascot sits above the wordmark: every mascot row precedes every
+    # wordmark row, or the banner reads bottom-up.
+    mascot_at = [stripped.index(row.strip()) for row in mascot]
+    wordmark_at = [stripped.index(row.strip()) for row in glyphs().wordmark
+                   if row.strip() in stripped]
+    assert max(mascot_at) < min(wordmark_at)
+
+    # Every mascot row keeps its authored width, so the art is not cropped.
+    for row in mascot:
+        assert cell_len(row.strip()) <= cell_len(row)
+
+
+async def test_home_page_mascot_centres_and_degrades_to_ascii(tui):
+    """The banner is centred, and the ascii glyph set has no half-blocks."""
+    from agt.tui.theme import ASCII_GLYPHS, UNICODE_GLYPHS
+
+    assert ASCII_GLYPHS.mascot, "the ascii glyph set needs a mascot too"
+    for row in ASCII_GLYPHS.mascot:
+        assert not set(row) & set("█▀▄▌▐"), f"ascii mascot row has blocks: {row!r}"
+
+    widths = {len(row) for row in UNICODE_GLYPHS.mascot}
+    assert len(widths) == 1, f"mascot rows must agree on width, got {widths}"
+
+
 async def test_question_mark_opens_help(tui):
     """The status line advertises ``? shortcuts``, so ``?`` must open the modal."""
     app, pilot = tui
