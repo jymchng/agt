@@ -1,16 +1,29 @@
 """Approvals page: review pending permission requests (PRD 14.12).
 
     ── approvals ──────────────────────────────────────────── 1 waiting ──
-     !  exec                      filesystem   main
-        reason: write outside the workspace
+     !  Bash             shell     main
+     !  Edit             file_write  Explore
 
-     ! Bash("rm -rf build")  ·  category exec  ·  agent main
-       reason  write outside the workspace
+    Bash command · from the Explore agent
+    Run project tests
+    ────────────────────────────────────────────────────────
+     │ grep -nE 'def ' -r src
+    ────────────────────────────────────────────────────────
+    This command requires approval
 
-    y approve · n reject · enter inspect · r refresh · esc back
+    Do you want to proceed?
+    ❯ 1. Yes
+      2. No
+
+    Esc to cancel · Tab to amend
 
 A request is an attention item, so its marker is ``!`` in the ``warning``
-token; the detail pane explains the one selected request in plain words.
+token; the detail pane is the request drawn as its decision prompt — the same
+anatomy Claude Code puts in place of the composer (PERM-01), built by
+:mod:`agt.tui.permission_prompt` so the approval surface and the prompt cannot
+drift apart. The page still *lists* pending requests and answers them with
+``y``/``n``; replacing the session page's composer with the prompt is the
+remaining half of PERM-01.
 """
 
 from __future__ import annotations
@@ -22,20 +35,10 @@ from textual.containers import Vertical
 from textual.widgets import DataTable, Static
 
 from agt.tui.pages.base import PageBase, rule
+from agt.tui.permission_prompt import prompt_rows
 from agt.tui.theme import glyphs, style
-from agt.tui.widgets import kv_rows
 
 __all__ = ["ApprovalsPage"]
-
-
-def _args_summary(args) -> str:
-    """A request's arguments as one short phrase."""
-    if isinstance(args, dict):
-        for key in ("command", "path", "pattern", "url", "operation"):
-            if args.get(key):
-                return str(args[key])
-        return " ".join(f"{k}={v}" for k, v in list(args.items())[:2])
-    return str(args or "")
 
 
 class ApprovalsPage(PageBase):
@@ -55,7 +58,7 @@ class ApprovalsPage(PageBase):
         height: 1fr; padding: 0 1; background: ansi_default; border: none;
     }
     ApprovalsPage #approval-detail {
-        height: auto; max-height: 8; padding: 0 1; background: ansi_default;
+        height: auto; max-height: 1fr; padding: 0 1; background: ansi_default;
     }
     ApprovalsPage #approvals-hint { height: 1; padding: 0 1; background: ansi_default; }
     """
@@ -107,26 +110,17 @@ class ApprovalsPage(PageBase):
             return
         request_id = self._selected_request()
         row = next((r for r in requests if r["id"] == request_id), requests[0])
-        summary = _args_summary(row.get("args"))
-        head = Text(" ")
-        head.append(glyphs().warn, style=style("warning", bold=True))
-        head.append(f" {row.get('operation', '?')}", style=style("text", bold=True))
-        if summary:
-            head.append(f"({summary})", style=style("accent"))
-        body = Text("\n")
-        body.append_text(
-            kv_rows(
-                [
-                    ("category", row.get("category") or "—"),
-                    ("agent", row.get("agent_id") or "—"),
-                    ("session", row.get("session_id") or "—"),
-                    ("reason", row.get("reason") or "—"),
-                    ("request", row["id"]),
-                ],
-                max(20, self.size.width - 2),
-            )
-        )
-        detail.update(Text.assemble(head, body))
+        # The detail pane *is* the decision prompt (PERM-01): the same rows a
+        # composer-replacing prompt draws, at the pane's own width, so a long
+        # command or diff wraps here instead of being cut.
+        width = detail.size.width or self.size.width or 80
+        rows = prompt_rows(row, max(20, width - 1), agents=self.store.agents)
+        body = Text()
+        for index, line in enumerate(rows):
+            if index:
+                body.append("\n")
+            body.append_text(line)
+        detail.update(body)
 
     def _redraw_hint(self) -> None:
         g = glyphs()
