@@ -55,7 +55,7 @@ NAVIGATION: dict[str, str] = {
 ACTIONS: dict[str, str] = {
     # OpenCode 2.4.3 slash commands, descriptions verbatim.
     "auth": "Connect an integration",
-    "automation": "create an automation, or list, pause, resume and delete this project's automations",
+    "automation": "Create an automation, or list, pause, resume and delete them",
     "btw": "One-shot answer from the session's context without adding to the conversation",
     "cd": "Change working directory",
     "clear": "Clear session",
