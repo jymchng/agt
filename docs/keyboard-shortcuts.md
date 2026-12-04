@@ -109,6 +109,7 @@ notice row instead.
 | `/session` `/agent` `/task` | Aliases for the plural pages |
 | `/help` | Open the help page (also `?` on an empty prompt) |
 | `/theme` | Switch dark / light |
+| `/status` | Open the settings dialog on `Status` (tabs `Status · Config · Usage · Stats`, `←`/`→` to switch, `Esc` to close) |
 | `/refresh` | Re-read the current page from the runtime |
 | `/back` | Return to the previous page |
 | `/new` | Start a new session and open it |

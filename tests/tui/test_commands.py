@@ -308,10 +308,18 @@ def _notice(app) -> str:
 
 async def test_slash_commands_answer_on_the_notice_row(tui_app):
     app, pilot = tui_app
+    from agt.tui.pages.status import SettingsDialog
+
+    # /status is a dialog now (CMD-05), not a notice line: it opens on Status
+    # and says `No MCP servers` there. Esc puts the page back.
     await app.run_slash_command("/status")
     await pilot.pause()
-    assert _notice(app).startswith("agt ")
-    assert "No MCP servers" in _notice(app)
+    assert isinstance(app.screen, SettingsDialog)
+    assert "MCP servers: none" in str(
+        app.screen.query_one("#settings-dialog-text").render()
+    )
+    app.screen.action_close()
+    await pilot.pause()
 
     for command, needle in (
         ("/mcp", "/mcp is unavailable"),
