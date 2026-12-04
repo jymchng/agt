@@ -3,6 +3,7 @@
 from agt.processes.models import (
     ProcessExitKind,
     ProcessInstance,
+    ProcessKind,
     ProcessSpec,
     ProcessStatus,
 )
@@ -12,6 +13,7 @@ from agt.processes.supervisor import ProcessSupervisor
 __all__ = [
     "ProcessExitKind",
     "ProcessInstance",
+    "ProcessKind",
     "ProcessSpec",
     "ProcessStatus",
     "ProcessSupervisor",
