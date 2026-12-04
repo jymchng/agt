@@ -5,7 +5,6 @@
 
 
 
-
                   ┃ /agents       Switch agent                                              ┃
                   ┃ /auth         Connect an integration                                    ┃
                   ┃ /automation   create an automation, or list, pause, resume and delete t ┃
@@ -21,7 +20,8 @@
                   ┃
                   ┃  Build · DeepSeek V4.1 Flash Free Default / OpenCode · high
                   ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-                  /tmp                                      shift+tab agents  ctrl+p commands
+                  /tmp/agt-ref-0de7/slash-menu:master       shift+tab agents  ctrl+p commands
+
 
 
 

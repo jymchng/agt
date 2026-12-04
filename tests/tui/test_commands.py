@@ -631,3 +631,20 @@ def test_session_group_order_follows_the_rows():
     groups = session_groups(rows, now=now)
     assert len(groups) == 1
     assert [row["id"] for row in groups[0]["sessions"]] == ["b", "a"]
+
+
+async def test_restart_refuses_without_confirmation(tui_app):
+    """``/restart`` stops the runtime and nothing respawns it, so it must ask first.
+
+    The command name promises a restart; agt runs the daemon unsupervised, so
+    acting on the bare command would silently end every agent in it. The
+    refusal has to say both things, or the user cannot tell what it would do.
+    """
+    app, pilot = tui_app
+    await app.run_slash_command("/restart")
+    await pilot.pause()
+    said = _notice(app)
+    assert "stops the runtime" in said
+    assert "/restart confirm" in said
+    # Nothing was shut down: the runtime still answers.
+    assert app.state.connected

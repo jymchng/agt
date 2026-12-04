@@ -1,7 +1,25 @@
 # OpenCode TUI reference (captured from the real app, tmux, 110-120x34-40)
 
-PNG screenshots of these same screens, rendered from `tmux capture-pane -e`, live
-in [`../.references/`](../.references/).
+## Capture set (OpenCode 2.4.3, 110×34)
+
+One fresh text capture per screen. PNGs rendered from the same `tmux capture-pane
+-e` output live in [`../.references/`](../.references/).
+
+| Screen | Text |
+| --- | --- |
+| Empty state | `oc-home.txt` |
+| Slash menu | `oc-slash.txt` |
+| Command palette | `oc-command-palette.txt` |
+| Model picker | `oc-models.txt` |
+| Theme picker | `oc-themes.txt` |
+| Session picker | `oc-sessions.txt` |
+| Status overlay | `oc-status.txt` |
+| Help modal | `oc-help.txt` |
+| Running turn | `oc-running.txt` |
+| Settled turn | `oc-conversation.txt` |
+
+Older variants (`oc-conv.txt`, `oc-conv2.txt`, `oc-new-session.txt`,
+`oc-helppage.txt`, `oc-slash-full.txt`) are kept for comparison.
 
 ## Chrome grammar
 - No full-width box borders on the composer. The prompt area is delimited by a
@@ -37,7 +55,7 @@ in [`../.references/`](../.references/).
 
 ## Command set observed (implement these)
 /agents /auth /automation /btw /cd /clear /connect /continue /debug /diff
-/help /models /update ... (see oc-slash.txt for the full list)
+/help /models /update ... (see oc-commands.txt for the full list)
 
 ## The picker pattern (identical across themes / models / sessions)
 Every list dialog in OpenCode is the same component:

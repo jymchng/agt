@@ -1,19 +1,19 @@
-   One-line repo explanation     +
+   Running sleep 8 in bash       +
 
   ┃
-  ┃  explain what this repo does in one line
+  ┃  Run `sleep 8` in bash, then tell me it is done.
   ┃
 
-     + 6 commands, 7 thoughts
+     I'll run that and wait for it to finish.
 
-     /tmp/craft-rewrite (the craft workspace) is a multi-client, session-oriented AI coding-agent platform —
-     a pers                                                                                        th
-     resuma    Search sessions in tmp                                                       esc
+     + 1 command
 
-     (Note:    Today                                                                               al copy,
-     and cr┃ ▪ One-line repo explanation
+     Done —    Search sessions in sessions-1                                                esc
 
-     Build
+     Build     Today
+           ┃ ▪ Running sleep 8 in bash
+
+
                all projects ctrl+a                                delete ctrl+d   rename ctrl+r
 
 
@@ -30,5 +30,5 @@
   ┃
   ┃  Build · DeepSeek V4.1 Flash Free Default / OpenCode · high
   ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-  /tmp                                                                           17.0K (8%)  ctrl+p commands
+  /tmp/agt-ref-0de7/sessions-1:master                                            12.7K (6%)  ctrl+p commands
 
