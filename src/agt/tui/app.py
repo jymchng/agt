@@ -32,6 +32,7 @@ from textual.app import App, ComposeResult
 
 from agt.tui.commands import NAVIGATION
 from agt.tui.components.command_palette import CommandPalette
+from agt.tui.components.help_dialog import HelpDialog
 from agt.tui.components.status_bar import StatusBar
 from agt.tui.navigation.navigator import PageNavigator
 from agt.tui.pages.activity import ActivityPage
@@ -39,7 +40,6 @@ from agt.tui.pages.agent import AgentPage
 from agt.tui.pages.agents import AgentsPage
 from agt.tui.pages.approvals import ApprovalsPage
 from agt.tui.pages.base import PageBase
-from agt.tui.pages.help import HelpPage
 from agt.tui.pages.home import HomePage
 from agt.tui.pages.registry import PageRegistry
 from agt.tui.pages.session import SessionPage
@@ -136,7 +136,6 @@ class AgtApp(App):
             ApprovalsPage,
             ActivityPage,
             SettingsPage,
-            HelpPage,
         ):
             self.page_registry.register(page_cls.page_name, page_cls)
         #: The palette is process-wide; the app follows it so its CSS agrees.
@@ -402,7 +401,7 @@ class AgtApp(App):
         """
         name = command.lstrip("/").split(" ")[0].strip().lower()
         if name == "help":
-            await self.navigator.navigate("help")
+            self.show_help()
             return
         if name == "theme":
             self.action_toggle_theme()
@@ -428,8 +427,12 @@ class AgtApp(App):
 
 
     def action_help(self) -> None:
-        """``?`` opens the reference the status line advertises."""
-        self.run_worker(self.navigator.navigate("help"), exclusive=False)
+        """``?`` opens the help modal the status line advertises."""
+        self.show_help()
+
+    def show_help(self) -> None:
+        """Open OpenCode's help modal: two lines pointing at the palette."""
+        self.push_screen(HelpDialog(self))
 
     def action_palette(self) -> None:
         self.push_screen(CommandPalette(self))

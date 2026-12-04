@@ -119,9 +119,9 @@ class _PromptArea(TextArea):
             # the reference: mid-sentence, "?" is punctuation the user meant.
             event.stop()
             event.prevent_default()
-            navigator = getattr(self.app, "navigator", None)
-            if navigator is not None:
-                self.app.run_worker(navigator.navigate("help"), exclusive=False)
+            show_help = getattr(self.app, "show_help", None)
+            if show_help is not None:
+                show_help()
             return
         await super()._on_key(event)
         if composer is not None:
