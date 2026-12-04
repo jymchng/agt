@@ -14,12 +14,12 @@ Every frame uses the same envelope (PRD 6.2):
   "protocol_version": 1,
   "message_id": "msg_01H...",
   "correlation_id": "corr_01H...",
-  "type": "agent.message",
-  "source": {"agent_id": "agent_01H...", "process_instance_id": "proc_01H...", "client_kind": "agent"},
-  "target": {"agent_id": "agent_02H...", "queue": "jobs", "topic": "agent.progress"},
+  "type": "turn.submit",
+  "source": {"client_kind": "cli"},
+  "target": {},
   "session_id": "session_01H...",
   "timestamp": "2026-12-03T10:00:00.000Z",
-  "payload": {"content": "Implement the authentication middleware."}
+  "payload": {"prompt": "Implement the authentication middleware.", "source": "user"}
 }
 ```
 
@@ -64,10 +64,25 @@ queue at hello.
 | `events.history` | filters + `after_seq`, `limit`, `page` | persisted events |
 | `session.create` | `{name, prompt?, workspace_path?, model?}` | session |
 | `session.list` / `get` / `rename` / `archive` / `resume` / `suspend` / `terminate` / `delete` | ids + flags | sessions |
-| `session.messages` | `{session_id, agent_id?, limit?}` | conversation |
+| `session.messages` | `{session_id, agent_id?, limit?}` | the older `conversations` rows (inbox path only) |
+| `turn.submit` | `{session_id, prompt, agent_id?, source?, queue?, model?, effort?, payload?, idempotency_key?}` | the queued or running turn; this is how a prompt is run |
+| `turn.list` / `get` / `cancel` / `take_back` / `queue` | session or turn ids | turns and queue state |
+| `items.list` | `{session_id, after_seq?, limit?, include_hidden?}` | the typed conversation items a client renders |
+| `items.hide` | `{session_id, after_seq}` | soft-hides items (rewind) |
+| `session.mode` / `session.mode.set` / `session.mode.cycle` | `{session_id, mode?}` | permission mode |
+| `session.plan` / `session.plan.set` | `{session_id, plan?}` | plan state |
+| `session.rewind` / `session.checkpoints` / `session.usage` | `{session_id, ...}` | rewind, checkpoints, usage |
+| `grant.list` / `add` / `remove` | rule fields | permission grants |
+| `todos.get` / `replace` / `update` | `{session_id, ...}` | the todo checklist |
+| `question.pending` / `answer` | `{session_id}` / `{question_id, answer}` | model questions |
+| `monitor.start` / `list` / `stop` | `{session_id, command?, ...}` | background monitors |
+| `goal.get` / `set` / `clear` | `{session_id, ...}` | the session goal |
+| `schedule.create` / `list` / `delete` / `pause` | schedule fields | scheduled turns |
+| `trust.status` / `set` | `{path?, trusted?}` | workspace trust |
+| `instructions.list` | `{session_id?}` | loaded instruction files |
 | `agent.spawn` | `{session_id? , parent_id?, name, role?, model?}` | agent |
 | `agent.list` / `get` | filters | agents (+process, children, context) |
-| `agent.message` | `{target_agent_id, content}` | delivered to durable inbox |
+| `agent.message` | `{target_agent_id, content}` | delivered to the durable inbox (agent-to-agent; it does **not** start a turn — a client's prompt uses `turn.submit`) |
 | `agent.interrupt` / `resume` / `terminate` | `{agent_id}` | control |
 | `agent.complete` / `fail` / `progress` / `heartbeat` | agent-bound | lifecycle |
 | `agent.output` | `{agent_id, limit?}` | captured process output tail |
