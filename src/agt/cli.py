@@ -682,6 +682,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         print("hint: start the runtime with 'agt daemon' or run 'agt'", file=sys.stderr)
         return 1
+    except SystemExit as exc:
+        # ``_with_client`` has already printed which socket paths it tried and
+        # the hint; ``main``'s contract is an exit *code*, so the status is
+        # returned instead of unwinding as an exception.
+        code = exc.code
+        return code if isinstance(code, int) else 1
 
 
 if __name__ == "__main__":
