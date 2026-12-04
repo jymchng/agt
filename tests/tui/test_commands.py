@@ -258,7 +258,10 @@ async def test_slash_commands_answer_on_the_notice_row(tui_app):
         ("/automation", "No automations"),
         ("/btw why?", "btw is unavailable"),
         ("/update", "updating is not available"),
-        ("/compact", "compaction is unavailable"),        ("/effort high", "no model variants"),
+        # /compact is real now, so with no session open it names that rather
+        # than claiming the capability is missing.
+        ("/compact", "no session open to compact"),
+        ("/effort high", "no model variants"),
     ):
         await app.run_slash_command(command)
         await pilot.pause()

@@ -7,7 +7,8 @@ settled here and can never fall through to an agent as chat.
 
 The rule for every handler is the same: do the real thing when the runtime
 supports it, and otherwise say plainly what is true. agt's runtime can list and
-rename sessions, resume them, diff a workspace, switch a theme and copy a
+rename sessions, fork them, undo and compact their conversations, resume them,
+review a workspace's changes, switch a theme, estimate token usage and copy a
 message; it cannot change a live session's workspace, swap the model of a
 running runtime, or hold a side conversation that is not recorded. Those
 commands still exist — OpenCode lists them — and they answer with the state of
@@ -22,6 +23,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from agt import __version__
+from agt.tui.clipboard import copy_to_clipboard
 from agt.tui.commands import CommandInfo
 from agt.tui.commands_data import (
     list_models,
@@ -32,6 +34,7 @@ from agt.tui.commands_data import (
     switch_model,
     switch_theme,
 )
+from agt.tui.formatters import compact_token_count, context_percent
 
 logger = logging.getLogger(__name__)
 
@@ -252,7 +255,14 @@ class CommandActions:
         return None
 
     async def _do_copy(self, _argument: str) -> None:
-        """``/copy`` — copy the last assistant message to the clipboard."""
+        """``/copy`` — copy the last assistant message to the clipboard.
+
+        Textual's own ``copy_to_clipboard`` writes an OSC 52 escape, which most
+        terminals ignore unless the user opted in; shelling out to the platform
+        helper (``pbcopy``/``wl-copy``/``xclip``/``xsel``) is what actually
+        reaches the clipboard. When none is installed the answer says so rather
+        than reporting a copy that no application will ever see.
+        """
         session_id = current_session_id(self.app)
         if not session_id:
             self._say("no session open", "warning")
@@ -269,8 +279,12 @@ class CommandActions:
         if last is None or not str(last.get("content") or "").strip():
             self._say("no assistant message to copy", "warning")
             return
-        self.app.copy_to_clipboard(str(last["content"]))
-        self._say("copied the last assistant message", "success")
+        ok, message = copy_to_clipboard(str(last["content"]))
+        # The terminal's own clipboard is still set as a fallback: on a desktop
+        # with no helper installed, OSC 52 is the one route left.
+        if not ok:
+            self.app.copy_to_clipboard(str(last["content"]))
+        self._say("copied the last assistant message" if ok else message, "success" if ok else "warning")
 
     async def _do_export(self, argument: str) -> None:
         """``/export`` — write this session's transcript to a markdown file.
@@ -297,10 +311,6 @@ class CommandActions:
         target.write_text("\n".join(lines), encoding="utf-8")
         self._say(f"exported to {target}", "success")
 
-    async def _do_compact(self, _argument: str) -> None:
-        """Compaction needs a model context agt's runtime cannot measure."""
-        self._say("compaction is unavailable: agt does not measure model context")
-
     async def _do_undo(self, _argument: str) -> None:
         """``/undo`` — delete the session's most recent message, for real."""
         session_id = current_session_id(self.app)
@@ -316,18 +326,143 @@ class CommandActions:
             preview = preview[:59].rstrip() + "…"
         whom = "your" if result.get("role") == "user" else "the agent's"
         self._say(f"undid {whom} last message{': ' + preview if preview else ''}")
+
+    async def _do_compact(self, argument: str) -> None:
+        """``/compact [keep]`` — drop older turns, but only on an explicit count.
+
+        agt has no model-side summariser, so "compaction" here is truncation and
+        the older turns are gone for good. OpenCode's ``/compact`` means
+        "summarise and reduce", which is not destructive, so the bare command
+        must never delete anything: it reports what would be removed and how to
+        go ahead. Naming the count is the confirmation, which is why the preview
+        quotes the same number back.
+        """
+        session_id = current_session_id(self.app)
+        if not session_id:
+            self._say("no session open to compact", "warning")
+            return
+        typed = argument.strip()
+        keep = _compact_keep(typed)
+        if keep is None:
+            self._say(f"{typed!r} is not a number of messages to keep", "warning")
+            return
+        try:
+            result = await self.client.request(
+                "session.compact",
+                {"session_id": session_id, "keep": keep, "dry_run": not typed},
+            )
+        except Exception as exc:
+            self._say(f"compact failed: {exc}", "error")
+            return
+        if not result.get("removed"):
+            self._say(f"nothing to compact ({result.get('kept', 0)} messages)")
+            return
+        if not typed:
+            self._say(
+                f"compaction removes {result['removed']} earlier messages and keeps the"
+                f" newest {result['kept']}; run /compact {result['kept']} to do it"
+            )
+            return
+        self._say(
+            f"dropped {result['removed']} older messages, kept the last {result['kept']}",
+            "success",
+        )
         await self._refresh_screen()
 
     async def _do_timeline(self, _argument: str) -> None:
-        self._say("timeline is unavailable: the transcript is rendered as one page")
+        """``/timeline`` — the prompts in this session, as jump-target-ish facts.
 
-    async def _do_fork(self, _argument: str) -> None:
-        self._say("fork is unavailable: the runtime cannot clone a session")
+        agt's transcript is one scrolling pane and not an index of messages, so
+        there is no row to jump *to*. What is real is the list of prompts, so
+        the answer gives their count and the last one — which is what a "jump to
+        message" is usually reaching for.
+        """
+        session_id = current_session_id(self.app)
+        if not session_id:
+            self._say("no session open", "warning")
+            return
+        try:
+            messages = (
+                await self.client.request(
+                    "session.messages", {"session_id": session_id, "limit": 1000}
+                )
+            ).get("messages") or []
+        except Exception as exc:
+            self._say(f"timeline failed: {exc}", "error")
+            return
+        prompts = [row for row in messages if row.get("role") == "user"]
+        if not prompts:
+            self._say("no messages yet")
+            return
+        last = str(prompts[-1].get("content") or "").splitlines()[0][:40]
+        self._say(f"{len(prompts)} prompts; the last one: {last}")
+
+    async def _do_fork(self, argument: str) -> None:
+        """``/fork [name]`` — copy the session, transcript included, and open it.
+
+        A fork is only useful if it stands on its own, so the runtime copies the
+        conversation rows into the new session and this navigates to it; saying
+        "forked" while leaving the user on the original would be half a feature.
+        """
+        session_id = current_session_id(self.app)
+        if not session_id:
+            self._say("no session open to fork", "warning")
+            return
+        payload: dict = {"session_id": session_id}
+        if argument.strip():
+            payload["name"] = argument.strip()
+        try:
+            result = await self.client.request("session.fork", payload)
+        except Exception as exc:
+            self._say(f"fork failed: {exc}", "error")
+            return
+        session = result["session"]
+        self._say(f"forked to {session['name']}", "success")
+        await self.app.navigator.navigate("session", session_id=session["id"])
 
     async def _do_goal(self, argument: str) -> None:
-        """agt has no goal loop; the argument is echoed so the answer is specific."""
-        action = f" ({argument})" if argument.strip() else ""
-        self._say(f"goal is unavailable: the runtime has no goal loop{action}")
+        """``/goal [pause|resume|clear]`` — record a standing objective here.
+
+        agt's runtime has no autonomous "keep working until done" loop, so the
+        loop is the part that cannot be real. The *bookkeeping* can: the
+        objective and its paused flag are kept on the app so ``pause``,
+        ``resume`` and ``clear`` behave as they read, and the reply says the
+        objective is recorded rather than enforced.
+        """
+        goals: dict[str, str] = self.app.command_state.setdefault("goals", {})
+        paused: set[str] = self.app.command_state.setdefault("paused_goals", set())
+        key = current_session_id(self.app) or "default"
+        typed = argument.strip()
+        action = typed.split(" ", 1)[0].lower() if typed else ""
+        if action in ("pause", "resume"):
+            if key not in goals:
+                self._say(f"no goal to {action}", "warning")
+                return
+            if action == "pause":
+                paused.add(key)
+                self._say(f"goal paused: {goals[key]}")
+            else:
+                paused.discard(key)
+                self._say(f"goal resumed: {goals[key]}")
+            return
+        if action == "clear":
+            removed = goals.pop(key, None)
+            paused.discard(key)
+            if removed:
+                self._say(f"goal cleared: {removed}")
+            else:
+                self._say("no goal to clear", "warning")
+            return
+        if typed:
+            goals[key] = typed
+            paused.discard(key)
+            self._say(f"goal recorded: {typed}", "success")
+            return
+        current = goals.get(key)
+        if not current:
+            self._say("no goal set; /goal <objective>")
+            return
+        self._say(f"goal ({'paused' if key in paused else 'active'}): {current}")
 
     # ── working directory, diff, review ──────────────────────────────────────
 
@@ -398,28 +533,34 @@ class CommandActions:
         await self.app.navigator.navigate("workspace", workspace_id=workspace_id)
 
     async def _do_review(self, argument: str) -> None:
-        """``/review`` — the uncommitted changes, or why a model review is not possible.
+        """``/review [commit|branch|pr]`` — the changes, from real git.
 
-        agt can show what changed (git through the workspace API) but has no
-        reviewer to ask about it, so the default form reports the changed files
-        and says so; ``commit``/``branch``/``pr`` have no backend at all.
+        ``uncommitted``, ``commit`` and ``branch`` all have a backend
+        (``workspace.review`` runs the matching ``git diff``), so the answer is a
+        count of files that genuinely changed. ``pr`` has none: agt talks to a
+        local checkout and to no forge, so it says so rather than showing an
+        empty diff that reads like "no changes".
         """
-        scope = argument.strip() or "uncommitted"
-        session_id = current_session_id(self.app)
-        path = await self._session_workspace_path(session_id)
-        if scope != "uncommitted" or not path:
-            self._say(f"review of {scope} is unavailable: agt has no reviewer")
+        mode = argument.strip() or "uncommitted"
+        if mode == "pr":
+            self._say("no forge integration: agt cannot fetch a pull request", "warning")
+            return
+        if mode not in ("uncommitted", "commit", "branch"):
+            self._say("usage: /review [commit|branch|pr]", "warning")
+            return
+        path = await self._session_workspace_path(current_session_id(self.app))
+        if not path:
+            self._say("no workspace attached to this session", "warning")
             return
         try:
-            status = (await self.client.request("workspace.status", {"path": path}))["status"]
+            result = await self.client.request("workspace.review", {"path": path, "mode": mode})
         except Exception as exc:
             self._say(f"review failed: {exc}", "error")
             return
-        files = [change["file"] for change in status.get("changes") or []]
-        if not files:
-            self._say(f"nothing to review in {path}")
+        if result.get("empty"):
+            self._say(f"{result['label']}: no changes")
             return
-        self._say(f"{len(files)} uncommitted: {', '.join(files[:4])}")
+        self._say(f"{result['label']}: {len(result['files'])} file(s) changed; /diff opens the viewer")
 
     # ── model ────────────────────────────────────────────────────────────────
 
@@ -533,23 +674,50 @@ class CommandActions:
         self._say(NO_MCP)
 
     async def _do_stats(self, _argument: str) -> None:
-        status = await self.client.request("runtime.status", {})
-        sessions = status.get("sessions") or {}
-        agents = status.get("agents") or {}
+        """``/stats`` — the runtime's own counts, from the SQLite store.
+
+        ``runtime.stats`` counts sessions, agents, tasks, messages and events
+        directly, so this is real even though the token figures beside it are
+        estimates; the usage line is added by ``/usage`` rather than repeated.
+        """
+        try:
+            stats = await self.client.request("runtime.stats", {})
+        except Exception as exc:
+            self._say(f"stats failed: {exc}", "error")
+            return
         self._say(
-            f"{sessions.get('total', 0)} sessions ({sessions.get('active', 0)} active)"
-            f" · {agents.get('total', 0)} agents ({agents.get('active', 0)} active)"
+            f"{stats['sessions']} sessions · {stats['agents']} agents"
+            f" · {stats['tasks']} tasks · {stats['messages']} messages"
+            f" · {stats['events']} events"
         )
 
     async def _do_usage(self, _argument: str) -> None:
-        """``/usage`` — tokens and cost, when the endpoint has reported any."""
-        status = self.app.state.runtime_status or {}
-        tokens_in = int(status.get("tokens_in") or 0)
-        tokens_out = int(status.get("tokens_out") or 0)
-        if tokens_in or tokens_out:
-            self._say(f"{tokens_in} in · {tokens_out} out")
+        """``/usage`` — tokens against the configured context window.
+
+        No agent reports what the endpoint billed, so every number is estimated
+        from the stored text and rendered with ``≈``. The denominator is
+        ``[model] context_window``, which is configured rather than reported,
+        and the percentage is what the reference puts beside the token count.
+        """
+        session_id = current_session_id(self.app)
+        try:
+            usage = await self.client.request(
+                "runtime.usage", {"session_id": session_id or None}
+            )
+        except Exception as exc:
+            self._say(f"usage unavailable: {exc}", "error")
             return
-        self._say("no usage reported")
+        if usage.get("usage_status") == "unavailable":
+            self._say("no usage recorded yet")
+            return
+        window = int(usage.get("context_window") or 0)
+        percent = context_percent(int(usage["context_tokens"]), window)
+        share = f" ({percent}%)" if percent is not None else ""
+        self._say(
+            f"≈{compact_token_count(usage['tokens_in'])} in"
+            f" · {compact_token_count(usage['tokens_out'])} out"
+            f" · context {compact_token_count(usage['context_tokens'])}{share}"
+        )
 
     async def _do_debug(self, argument: str) -> None:
         """``/debug`` — the facts needed to diagnose a session, in one line.
@@ -589,10 +757,40 @@ class CommandActions:
         self._say(f"agt {__version__} — updating is not available")
 
     async def _do_reload(self, _argument: str) -> None:
-        self._say("reload is unavailable: restart the runtime to re-read config.toml")
+        """``/reload`` — re-read config.toml and report what actually changed.
+
+        Only the sections whose consumers read them per use can be applied under
+        a live daemon; the socket, database and log paths were bound at startup.
+        The runtime reports both lists, so the answer names what took effect
+        instead of implying the whole file did.
+        """
+        try:
+            result = await self.client.request("config.reload", {})
+        except Exception as exc:
+            self._say(f"reload failed: {exc}", "error")
+            return
+        if not result.get("reloaded"):
+            self._say(result["message"], "warning")
+            return
+        message = result["message"]
+        if result.get("restart_required"):
+            message += f"; restart needed for {', '.join(result['restart_required'])}"
+        self._say(message, "success")
 
     async def _do_restart(self, _argument: str) -> None:
-        self._say("restart is unavailable from the TUI: run `agt daemon restart`")
+        """``/restart`` — stop the daemon, and say that it will not come back.
+
+        agt runs the daemon as a plain process with no supervisor, so a restart
+        is a stop: nothing respawns it. Shutting it down is still the useful half
+        (the next ``agt attach`` reads the current config), but claiming a
+        restart would leave the user waiting on a process that is gone.
+        """
+        try:
+            await self.client.request("runtime.shutdown", {})
+        except Exception as exc:
+            self._say(f"restart failed: {exc}", "error")
+            return
+        self._say("runtime stopping; run `agt attach` to start it again", "warning")
 
     # ── helpers ──────────────────────────────────────────────────────────────
 
@@ -600,6 +798,28 @@ class CommandActions:
         refresh = getattr(self.app.screen, "refresh_data", None)
         if refresh is not None:
             await refresh()
+
+
+#: What an unargumented ``/compact`` proposes to keep. Twenty messages is a few
+#: turns, which is what the next request actually needs as context.
+COMPACT_DEFAULT_KEEP = 20
+
+
+def _compact_keep(argument: str) -> int | None:
+    """The count in ``/compact 20``; the default for no argument, ``None`` if bad.
+
+    Accepting the number from the prompt is what makes the delete deliberate: a
+    mistyped argument is refused rather than silently becoming the default,
+    because the operation it gates cannot be undone.
+    """
+    typed = argument.strip()
+    if not typed:
+        return COMPACT_DEFAULT_KEEP
+    try:
+        keep = int(typed.split()[0])
+    except (IndexError, ValueError):
+        return None
+    return keep if keep > 0 else None
 
 
 def _duration(seconds: int) -> str:

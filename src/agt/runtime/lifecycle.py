@@ -37,6 +37,7 @@ from agt.persistence.repositories.workspaces import WorkspaceRepository
 from agt.processes.supervisor import ProcessSupervisor
 from agt.runtime.api import ApiRouter
 from agt.runtime.tools import ToolExecutor
+from agt.runtime.usage import runtime_usage
 from agt.sessions.manager import SessionManager
 from agt.tasks.manager import TaskManager
 from agt.tasks.scheduler import TaskScheduler
@@ -48,7 +49,13 @@ logger = logging.getLogger(__name__)
 class Runtime:
     """The runtime daemon: owns every subsystem and its lifecycle."""
 
-    def __init__(self, config: AgtConfig, *, monitor_enabled: bool = True) -> None:
+    def __init__(
+        self,
+        config: AgtConfig,
+        *,
+        monitor_enabled: bool = True,
+        config_path: str | None = None,
+    ) -> None:
         self.config = config
         self.monitor_enabled = monitor_enabled
         self.db: Database | None = None
@@ -73,6 +80,10 @@ class Runtime:
         self._running = False
         self._started_at = time.monotonic()
         self._shutdown_requested = asyncio.Event()
+        #: The file the configuration was read from, when the daemon was given
+        #: one. ``None`` means every value came from defaults or from code, in
+        #: which case ``/reload`` has nothing to re-read and says so.
+        self.config_path: str | None = config_path
 
     # ------------------------------------------------------------ lifecycle
     async def start(self) -> None:
@@ -252,6 +263,9 @@ class Runtime:
         agent_rows = await self.agents.list()
         active_agents = [a for a in agent_rows if self.agents.is_active_status(a["status"])]
         pending_permissions = await self.permissions.list_pending()
+        # The chrome's token meter needs a number on every poll; it is an
+        # estimate, and ``usage_status`` says so (see agt.runtime.usage).
+        usage = await runtime_usage(self)
         return {
             "version": __version__,
             "protocol_version": 1,
@@ -270,4 +284,5 @@ class Runtime:
             "pending_permissions": len(pending_permissions),
             "socket_path": str(self.config.runtime.socket_path),
             "database_path": str(self.config.runtime.database_path),
+            **usage,
         }

@@ -41,90 +41,83 @@ Legend for **Backing**
 
 | # | Command | OpenCode description | Backing | Status | Owner |
 |---|---------|----------------------|---------|--------|-------|
-| B1 | `/agents` | Switch agent | real | done | — |
-| B2 | `/auth` | Connect an integration | report | done | — |
-| B3 | `/automation` | create/list/pause/resume/delete project automations | report | done | — |
-| B4 | `/btw` | One-shot answer without adding to the conversation | real | done | — |
-| B5 | `/cd` | Change working directory | real | done | — |
-| B6 | `/clear` | Clear session | real | done | — |
-| B7 | `/compact` | Compact session | report | done | — |
-| B8 | `/connect` | Connect an integration | report | done | — |
-| B9 | `/continue` | Switch session | real | done | — |
-| B10 | `/copy` | Copy last assistant message | real | done | — |
-| B11 | `/debug` | View debug info | real | done | — |
-| B12 | `/diff` | Open diff viewer | real | done | — |
-| B13 | `/editor` | Open editor | report | done | — |
-| B14 | `/effort` | Switch model variant | report | done | — |
-| B15 | `/exit` | Exit the app | real | done | — |
-| B16 | `/export` | Export session transcript | real | done | — |
-| B17 | `/fork` | Fork session | report | done | — |
-| B18 | `/goal` | keep working until objective met `[pause\|resume\|clear]` | report | done | — |
-| B19 | `/help` | Help | real | done | — |
-| B20 | `/highlights` | Show release highlights | report | done | — |
-| B21 | `/init` | guided AGENTS.md setup | real | done | — |
-| B22 | `/login` | Connect an integration | report | done | — |
-| B23 | `/mcps` | MCP servers | report | done | — |
-| B24 | `/models` | Switch model | real | done | — |
+| B1 | `/agents` | Switch agent | real | done | commands |
+| B2 | `/auth` | Connect an integration | report | done | parity |
+| B3 | `/automation` | create/list/pause/resume/delete project automations | report | done | parity |
+| B4 | `/btw` | One-shot answer without adding to the conversation | real | done | commands |
+| B5 | `/cd` | Change working directory | real | done | commands |
+| B6 | `/clear` | Clear session | real | done | commands |
+| B7 | `/compact` | Compact session | real | done | parity |
+| B8 | `/connect` | Connect an integration | report | done | parity |
+| B9 | `/continue` | Switch session | real | done | commands |
+| B10 | `/copy` | Copy last assistant message | real | done | parity |
+| B11 | `/debug` | View debug info | real | done | commands |
+| B12 | `/diff` | Open diff viewer | real | done | commands |
+| B13 | `/editor` | Open editor | report | done | parity |
+| B14 | `/effort` | Switch model variant | report | done | parity |
+| B15 | `/exit` | Exit the app | real | done | parity |
+| B16 | `/export` | Export session transcript | real | done | parity |
+| B17 | `/fork` | Fork session | real | done | parity |
+| B18 | `/goal` | keep working until objective met `[pause\|resume\|clear]` | real | done | parity |
+| B19 | `/help` | Help | real | done | help |
+| B20 | `/highlights` | Show release highlights | report | done | parity |
+| B21 | `/init` | guided AGENTS.md setup | report | done | parity |
+| B22 | `/login` | Connect an integration | report | done | parity |
+| B23 | `/mcps` | MCP servers | report | done | parity |
+| B24 | `/models` | Switch model | real | done | commands |
 | B25 | `/new` | New session | real | done | — |
-| B26 | `/open` | Open session or project | real | done | — |
-| B27 | `/pair` | Pair device | report | done | — |
-| B28 | `/plugins` | Plugins | report | done | — |
-| B29 | `/project` | Open session or project | real | done | — |
-| B30 | `/projects` | Open session or project | real | done | — |
-| B31 | `/q` | Exit the app | real | done | — |
-| B32 | `/quit` | Exit the app | real | done | — |
-| B33 | `/reload` | Reload configuration | report | done | — |
-| B34 | `/rename` | Rename session | real | done | — |
-| B35 | `/restart` | Restart service | real | done | — |
-| B36 | `/resume` | Switch session | real | done | — |
-| B37 | `/review` | review changes `[commit\|branch\|pr]`, default uncommitted | real | done | — |
-| B38 | `/sessions` | Switch session | report | done | — |
-| B39 | `/settings` | Open settings | report | done | — |
-| B40 | `/skills` | Skills | report | done | — |
-| B41 | `/stats` | Usage statistics | real | done | — |
-| B42 | `/status` | View status | report | done | — |
-| B43 | `/terminal` | New terminal | report | done | — |
-| B44 | `/themes` | Switch theme | real | done | — |
-| B45 | `/thinking` | Switch model variant | report | done | — |
-| B46 | `/timeline` | Jump to message | report | done | — |
-| B47 | `/undo` | Undo previous message | real | done | — |
-| B48 | `/update` | Update OpenCode | report | done | — |
-| B49 | `/usage` | View usage | real | done | — |
-| B50 | `/variants` | Switch model variant | report | done | — |
-| B51 | `/web` | Pair device | report | done | — |
-| B52 | `/worktrees` | Manage workspaces | real | done | — |
+| B26 | `/open` | Open session or project | real | done | parity |
+| B27 | `/pair` | Pair device | report | done | parity |
+| B28 | `/plugins` | Plugins | report | done | parity |
+| B29 | `/project` | Open session or project | real | done | parity |
+| B30 | `/projects` | Open session or project | real | done | parity |
+| B31 | `/q` | Exit the app | real | done | parity |
+| B32 | `/quit` | Exit the app | real | done | parity |
+| B33 | `/reload` | Reload configuration | real | done | parity |
+| B34 | `/rename` | Rename session | real | done | parity |
+| B35 | `/restart` | Restart service | real | done | parity |
+| B36 | `/resume` | Switch session | real | done | parity |
+| B37 | `/review` | review changes `[commit\|branch\|pr]`, default uncommitted | real | done | parity |
+| B38 | `/sessions` | Switch session | real | done | — |
+| B39 | `/settings` | Open settings | real | done | — |
+| B40 | `/skills` | Skills | report | done | parity |
+| B41 | `/stats` | Usage statistics | real | done | parity |
+| B42 | `/status` | View status | real | done | commands |
+| B43 | `/terminal` | New terminal | report | done | parity |
+| B44 | `/themes` | Switch theme | real | done | parity |
+| B45 | `/thinking` | Switch model variant | report | done | parity |
+| B46 | `/timeline` | Jump to message | real | done | parity |
+| B47 | `/undo` | Undo previous message | real | done | parity |
+| B48 | `/update` | Update OpenCode | report | done | parity |
+| B49 | `/usage` | View usage | real | done | parity |
+| B50 | `/variants` | Switch model variant | report | done | parity |
+| B51 | `/web` | Pair device | report | done | parity |
+| B52 | `/worktrees` | Manage workspaces | real | done | parity |
 
-### How B was measured (2025-12-04, `main` @ `64fbc67`)
+### What the parity branch changed
 
-Every row above was set from introspection, not from reading diffs:
+`main` @ `b8ec83f` measured the set by introspecting handler bodies; the parity
+branch then gave the last `report` rows a backend, so the table above is the
+post-merge state. The rows that moved from `report` to `real`:
 
-```python
-from agt.tui.commands import ACTIONS            # 52 names
-from agt.tui.command_actions import CommandActions
-```
+- `/compact` truncates the conversation store (`session.compact`, keeping the
+  newest 20). It still is not model-side summarisation and the reply says
+  "dropped", not "compacted".
+- `/fork` copies a session and its transcript into an independently runnable one
+  (`session.fork`) and opens it.
+- `/goal` records the objective and its paused flag on the app. The bookkeeping
+  is real; the autonomous loop is not, and the reply says "recorded".
+- `/timeline` reports the prompt count and the last prompt, which is what a jump
+  target is usually reaching for; the transcript has no message index to jump to.
+- `/review` runs the real `git diff` for uncommitted work, a commit or a branch
+  (`workspace.review`). `pr` still reports that there is no forge.
+- `/reload` re-reads `config.toml` and names what needs a restart.
+- `/copy` shells out to `pbcopy`/`wl-copy`/`xclip`/`xsel` and reports when none
+  is installed.
 
-- `ACTIONS` holds **52** entries — OpenCode's 52 descriptions verbatim, plus agt's
-  own `theme`, `refresh`, `back`.
-- `CommandActions` resolves `/<name>` → `_do_<name>` through `_handler()`. All 52
-  names resolve; there are **no gaps**.
-- Classification is by handler body: **real (31)** mutates runtime state or spawns a
-  real process; **report (22)** answers on the notice row and changes nothing.
-
-**Report-only rows that are deliberate, not unfinished.** These have no agt analogue
-at all, so literal parity means answering honestly rather than faking a flow:
-`/auth`, `/connect`, `/login`, `/pair`, `/web`, `/update`, `/automation`. OpenCode
-routes each to its cloud account, marketplace, device pairing or a self-updater; agt
-has no accounts, no marketplace, no paired devices and no self-update channel.
-
-**`/compact` is report-only because the backend genuinely does not exist.** The
-`conversations` table is append-only `(id, session_id, agent_id, role, content,
-created_at)`, `ConversationRepository` exposes only `append`/`list_messages`, there is
-no `session.compact` route, and `pages/agent.py` states the store is never truncated.
-Making it real needs a summarisation client, a schema change holding a summary plus a
-fold boundary, and `list_messages` serving summary+tail — a feature, not wiring.
-
-`/btw` is report-only in effect: it refuses because agt already records every agent
-message, so there is nothing to answer out-of-band.
+`/undo` stays the message-level undo the commands workstream shipped, and
+`/clear` stays a page action: the runtime transcript is the record a session is
+rebuilt from, so neither truncates it wholesale.
 
 ## C. Global keys and overlays
 
@@ -142,20 +135,20 @@ message, so there is nothing to answer out-of-band.
 
 | # | Feature | Status | Owner |
 |---|---------|--------|-------|
-| D1 | Sessions: new/switch/resume/fork/rename/export/timeline | todo | — |
-| D2 | Model + variant (`/models`, `/effort`, `/thinking`, `/variants`) | todo | — |
-| D3 | Themes (`/themes`) + light/dark toggle | todo | — |
-| D4 | Worktrees/workspaces management (`/worktrees`) | todo | — |
-| D5 | Diff viewer + review (`/diff`, `/review`) | todo | — |
-| D6 | Usage/stats/tokens (`/usage`, `/stats`, token meter) | todo | — |
-| D7 | Undo/compact/clear of conversation | todo | — |
-| D8 | Clipboard copy (`/copy`) | todo | — |
-| D9 | AGENTS.md / init / skills / plugins / MCP / integrations | todo | — |
-| D10 | Goal loop (`/goal`) — note: agt already has a `/goal` in the shell | todo | — |
+| D1 | Sessions: new/switch/resume/fork/rename/export/timeline | done | parity |
+| D2 | Model + variant (`/models`, `/effort`, `/thinking`, `/variants`) | done | parity |
+| D3 | Themes (`/themes`) + light/dark toggle | done | parity |
+| D4 | Worktrees/workspaces management (`/worktrees`) | done | parity |
+| D5 | Diff viewer + review (`/diff`, `/review`) | done | parity |
+| D6 | Usage/stats/tokens (`/usage`, `/stats`, token meter) | done | parity |
+| D7 | Undo/compact/clear of conversation | done | parity |
+| D8 | Clipboard copy (`/copy`) | done | parity |
+| D9 | AGENTS.md / init / skills / plugins / MCP / integrations | n/a | parity |
+| D10 | Goal loop (`/goal`) — note: agt already has a `/goal` in the shell | n/a | parity |
 
 ---
 
-## How the work is split
+## How the work was split
 
 - **chrome** worktree `.sxh-worktrees/oc-chrome` (branch `feat/opencode-chrome`) — section A + C1
 - **commands** worktree `.sxh-worktrees/oc-commands` (branch `feat/opencode-commands`) — the first batch of B
@@ -163,3 +156,14 @@ message, so there is nothing to answer out-of-band.
 
 Branches are merged into `main` by the orchestrator after review, so the three
 never collide on the same file.
+
+## What "done" means for a command
+
+`real` — the command performs the work against agt's own runtime (SQLite over
+IPC, git, the theme registry, a clipboard helper) and the test asserts the
+effect, not the message. `report` — no backend exists, so the command says what
+is true in one short line and never pretends; `n/a` rows are the same, for a
+capability agt deliberately does not have.
+
+Every one of the 52 commands resolves, appears in the composer's menu and is
+answered by `CommandActions`; none can fall through to an agent as chat.

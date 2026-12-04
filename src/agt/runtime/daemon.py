@@ -33,7 +33,7 @@ async def run_daemon(config_path: str | None = None, *, monitor_enabled: bool = 
         ensure_directories(config)
         setup_logging(config.runtime.log_level, config.runtime.log_file)
         grace = config.runtime.shutdown_grace_seconds
-        runtime = Runtime(config, monitor_enabled=monitor_enabled)
+        runtime = Runtime(config, monitor_enabled=monitor_enabled, config_path=config_path)
 
         def _handle_signal(sig_name: str) -> None:
             logger.info("received %s; initiating graceful shutdown", sig_name)
