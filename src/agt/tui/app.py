@@ -89,6 +89,10 @@ GLOBAL_BINDINGS = [
     ("f10", "toggle_theme", "Theme"),
 ]
 
+#: The routes the Claude Code chrome depends on. A daemon that lacks any of
+#: these predates the parity work, and the TUI says so instead of drawing blank.
+PARITY_METHODS = ("session.mode", "runtime.capabilities")
+
 #: Agent statuses that count as a live sub-agent for the footer's ``← N agents``.
 _LIVE_AGENT_STATUSES = frozenset({"created", "starting", "idle", "running", "waiting", "blocked"})
 
@@ -225,10 +229,30 @@ class AgtApp(App):
                 "warning",
                 "runtime not reachable yet; retrying in the background",
             )
+        else:
+            self._warn_if_stale_daemon()
         page, params = self.default_page, {}
         if connected and self.start_session:
             page, params = await self._landing_page()
         await self.navigator.navigate(page, **params)
+
+    def _warn_if_stale_daemon(self) -> None:
+        """Say so when the daemon predates this TUI.
+
+        A daemon started before a feature landed answers its request with
+        "unknown request type"; the TUI then draws nothing for it and the user
+        sees a *missing* feature, not a *stale server*. One notice naming the
+        fix is the honest report, and it is only shown when the daemon actually
+        says it lacks a route — never speculatively.
+        """
+        missing = self.runtime.missing_methods(PARITY_METHODS)
+        if not missing:
+            return
+        self._notify(
+            "warning",
+            "this daemon is older than the TUI (no "
+            f"{missing[0]}) · restart it: agt stop && agt daemon",
+        )
 
     async def _landing_page(self) -> tuple[str, dict]:
         """Open a fresh session so the cursor lands in a composer (home is the hub).

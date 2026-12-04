@@ -53,9 +53,21 @@ def test_a_running_turn_offers_the_stop_key_instead_of_the_shortcut_hint() -> No
 
 
 def test_manual_mode_matches_the_capture() -> None:
-    """``  ⏸ manual mode on · ? for shortcuts`` — the whole idle row."""
-    assert footer(mode="default").rstrip() == "  \u23f8 manual mode on \u00b7 (shift+tab to cycle)" \
-        " \u00b7 ? for shortcuts"
+    """``  ⏸ manual mode on · ? for shortcuts`` — the whole idle row.
+
+    Manual mode carries no ``(shift+tab to cycle)``: every Claude Code capture
+    of ``⏸ manual mode on`` shows the pill bare (``08-tool-group-running.txt``,
+    ``40-resize-80x24.txt``).
+    """
+    assert footer(mode="default").rstrip() == "  \u23f8 manual mode on \u00b7 ? for shortcuts"
+
+
+def test_the_cycle_hint_hugs_the_pill_instead_of_being_its_own_segment() -> None:
+    """``⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts``."""
+    row = footer(mode="acceptEdits")
+    assert row.rstrip() == (
+        "  \u23f5\u23f5 accept edits on (shift+tab to cycle) \u00b7 ? for shortcuts"
+    )
 
 
 def test_the_right_side_carries_the_model_and_the_context_fill() -> None:
@@ -125,8 +137,9 @@ def test_the_footer_never_overflows_its_width(width: int) -> None:
 
 
 def test_the_mode_pill_survives_a_narrow_row() -> None:
-    """The mode is the one segment Claude Code never drops."""
-    row = StatusLine(StatusState(mode="acceptEdits")).render(20).plain
+    """The mode is the one segment Claude Code never drops, and the
+    parenthetical is the first thing it sheds."""
+    row = StatusLine(StatusState(mode="acceptEdits")).render(40).plain
     assert "accept edits" in row
     assert CYCLE_HINT not in row
 

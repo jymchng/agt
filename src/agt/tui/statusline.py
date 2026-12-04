@@ -47,7 +47,10 @@ MODE_PILLS: dict[str, tuple[str, str, str]] = {
     "dontAsk": ("go", "don't ask on", "warning"),
 }
 
-#: The parenthetical Claude Code appends while Shift+Tab still has somewhere to go.
+#: The parenthetical Claude Code attaches to modes Shift+Tab can leave. It is not
+#: a segment of its own: it hugs the pill with a space, and it is the first thing
+#: dropped at narrow widths (``tui-design.md`` §2.1). ``manual`` has none —
+#: every capture of ``⏸ manual mode on`` shows no parenthetical.
 CYCLE_HINT = "(shift+tab to cycle)"
 
 #: What the footer offers while a turn runs.
@@ -120,36 +123,40 @@ class StatusLine:
 
     # ── the row ──────────────────────────────────────────────────────────────
 
-    def segments(self) -> list[tuple[str, str]]:
-        """The left side's segments as ``(text, token)``, in Claude Code's order.
+    def segments(self) -> list[tuple[str, str, str]]:
+        """The left side's segments as ``(text, token, joiner)``, in CC's order.
 
         Priority is the reference's (``tui-design.md`` §2.1): the mode never
         goes, then the turn state, the agent count, the background tasks, the
         manage hint and finally ``? for shortcuts``. A ``flash`` line
         (``draft stashed``) and the transcript notice replace the shortcuts
         hint, exactly as in the captures.
+
+        *joiner* is ``"sep"`` for a `` · ``-joined segment and ``"space"`` for
+        the one fragment that hugs the pill (``(shift+tab to cycle)``).
         """
         state = self.state
-        parts: list[tuple[str, str]] = []
+        parts: list[tuple[str, str, str]] = []
         pill, token = mode_segment(state.mode)
         if pill:
-            parts.append((pill, token))
-            parts.append((CYCLE_HINT, "subtle"))
+            parts.append((pill, token, "sep"))
+            if state.mode != "default":
+                parts.append((CYCLE_HINT, "subtle", "space"))
         if self.running():
-            parts.append((INTERRUPT_HINT, "subtle"))
+            parts.append((INTERRUPT_HINT, "subtle", "sep"))
         if state.transcript:
-            parts.append(("Showing detailed transcript", "subtle"))
-            parts.append((TRANSCRIPT_HINT, "subtle"))
+            parts.append(("Showing detailed transcript", "subtle", "sep"))
+            parts.append((TRANSCRIPT_HINT, "subtle", "sep"))
         if state.agents > 0:
             agents = "1 agent" if state.agents == 1 else f"{state.agents} agents"
-            parts.append((f"{glyphs().left} {agents}", "subtle"))
+            parts.append((f"{glyphs().left} {agents}", "subtle", "sep"))
         tasks = self._task_words()
         if tasks:
-            parts.append((tasks, "subtle"))
+            parts.append((tasks, "subtle", "sep"))
         if state.flash:
-            parts.append((state.flash, "subtle"))
+            parts.append((state.flash, "subtle", "sep"))
         elif not self.running() and not state.transcript:
-            parts.append((SHORTCUTS_HINT, "subtle"))
+            parts.append((SHORTCUTS_HINT, "subtle", "sep"))
         return parts
 
     def _task_words(self) -> str:
@@ -188,31 +195,34 @@ class StatusLine:
         room = cols - 2 if not right else cols - 2 - cell_len(right) - 2
 
         # The left side, dropping whole segments from the right until it fits.
+        # The parenthetical goes first, then the tail of the list in reverse
+        # priority; the pill itself is never dropped.
         parts = self.segments()
         while parts:
             rendered = self._join(parts, room)
             if rendered is not None:
-                for index, (fragment, token) in enumerate(rendered):
+                for index, (fragment, token, joiner) in enumerate(rendered):
                     if index:
-                        line.append(f" {glyphs().sep} ", style=style("subtle"))
+                        if joiner == "space":
+                            line.append(" ", style=style("subtle"))
+                            used += 1
+                        else:
+                            line.append(f" {glyphs().sep} ", style=style("subtle"))
+                            used += 3
                     line.append(fragment, style=style(token))
-                    used += cell_len(fragment) + (3 if index else 0)
+                    used += cell_len(fragment)
                 break
-            # Drop the lowest-priority segment: everything after the mode pill.
-            if len(parts) > 2:
-                cut = len(parts) - 1
-                # The cycle hint belongs to the pill; never leave it dangling.
-                if parts[cut][0] == CYCLE_HINT:
-                    cut -= 1
-                del parts[cut]
-            elif len(parts) == 2 and parts[1][0] == CYCLE_HINT:
-                del parts[1]
-            else:
-                text, token = parts[0]
-                room_left = max(1, cols - 2)
-                line.append(text[:room_left], style=style(token))
-                used = 2 + min(cell_len(text), room_left)
-                break
+            if any(joiner == "space" for _text, _token, joiner in parts):
+                parts = [part for part in parts if part[2] != "space"]
+                continue
+            if len(parts) > 1:
+                del parts[-1]
+                continue
+            text, token, _joiner = parts[0]
+            room_left = max(1, cols - 2)
+            line.append(text[:room_left], style=style(token))
+            used = 2 + min(cell_len(text), room_left)
+            break
 
         if right and used + 1 + cell_len(right) <= cols:
             line.append(" " * max(1, cols - used - cell_len(right)), style=style("text"))
@@ -221,12 +231,13 @@ class StatusLine:
 
     @staticmethod
     def _join(
-        parts: list[tuple[str, str]], room: int
-    ) -> list[tuple[str, str]] | None:
+        parts: list[tuple[str, str, str]], room: int
+    ) -> list[tuple[str, str, str]] | None:
         """*parts* if they fit in *room* cells, else ``None``."""
         if not parts:
             return None
-        total = sum(cell_len(text) for text, _ in parts) + 3 * (len(parts) - 1)
+        total = sum(cell_len(text) for text, _token, _joiner in parts)
+        total += sum(3 if joiner == "sep" else 1 for _text, _token, joiner in parts[1:])
         return parts if total <= room else None
 
     def render_version(self, cols: int) -> Text:
