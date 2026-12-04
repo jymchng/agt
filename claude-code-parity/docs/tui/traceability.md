@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 34 | 186 | 194 | 4 | 21 | 439 |
+| all | 34 | 187 | 193 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -258,7 +258,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | ID | Feature | Status |
 |---|---|---|
-| PERM-01 | Requests exist: `agt.permissions.manager.PermissionManager.request` parks a future, emits… — There is no permission *prompt* in place of the composer: no title (`Bash command`/`Edit… | gap |
+| PERM-01 | `agt.tui.permission_prompt` builds the whole anatomy as pure rows (`list[rich.text.Text]` at a width, no… — Partial: the prompt is not yet drawn *in place of the composer* on the session page —… | partial |
 | PERM-02 | `ApprovalsPage.action_approve` (`y`) calls `permission.respond` with `approve=True`, which resolves the… — There is no `1. Yes` option list and no digit/Enter approve: the prompt is not a prompt… | partial |
 | PERM-03 | `agt.sessions.parity.GrantService` persists "don't ask again" rules at `session`, `workspace` and `project`… — Nothing offers the scopes at decision time: there is no `Yes, and don't ask again for:… | partial |
 | PERM-04 | `PermissionManager.respond(request_id, approve, note=..., by=...)` records a `note` and… — The UI has no comment field: `ApprovalsPage` sends `approve` only, with no `note`, so… | partial |
