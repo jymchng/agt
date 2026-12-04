@@ -61,9 +61,13 @@ class SessionPage(PageBase):
     SessionPage { background: ansi_default; }
     SessionPage #conversation {
         height: 1fr;
-        padding: 1 1 0 2;
+        /* Claude Code has no scrollbar at all: the transcript runs to the
+           right edge and scrolling is the wheel, PgUp/PgDn and ctrl+End
+           (TERM-04). A 1-column bar drew a ragged `▃`/`▆` strip down the last
+           column of every captured screen. */
+        padding: 1 0 0 0;
         background: ansi_default;
-        scrollbar-size-vertical: 1;
+        scrollbar-size-vertical: 0;
     }
     SessionPage .section { height: 1; padding: 0 1; background: ansi_default; }
     SessionPage #session-tools { height: auto; max-height: 6; }

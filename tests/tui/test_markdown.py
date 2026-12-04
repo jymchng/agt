@@ -174,13 +174,26 @@ def test_the_answer_path_renders_markdown() -> None:
 
 
 def test_a_plain_answer_path_is_unchanged_in_text() -> None:
+    """Only the ``●`` marker is added: the prose itself is byte-identical."""
     rows = _answer_rows("just words", 40)
-    assert "".join(row.plain for row in rows).strip() == "just words"
+    assert "".join(row.plain for row in rows).strip() == "● just words"
+    assert rows[0].plain.endswith("just words")
 
 
 def test_the_answer_path_indents_every_row() -> None:
+    """Claude Code: ``●`` in column 0, every row of prose at column 2."""
     rows = _answer_rows("one\n\ntwo", 40)
-    assert all(row.plain.startswith(" ") for row in rows if row.plain)
+    marked = [row.plain for row in rows if row.plain]
+    assert marked[0].startswith("● ")
+    assert all(row.startswith("  ") for row in marked[1:])
+    # No row is flush left, and no row carries the old three-column gutter.
+    assert all(not row.startswith("   ") for row in marked[1:])
+
+
+def test_the_marker_can_be_turned_off_for_a_continuation() -> None:
+    """A second render of the same answer must not repeat the bullet."""
+    rows = _answer_rows("more words", 40, marker=False)
+    assert rows[0].plain.startswith("  ")
 
 
 # ── the cache ────────────────────────────────────────────────────────────────
