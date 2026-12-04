@@ -170,9 +170,14 @@ class AgentPage(PageBase):
         table.add_columns("", "name", "role", "status")
         await self.refresh_data()
 
+    @property
+    def composer(self):
+        """The page's composer (the Claude Code keys act on it)."""
+        return self.query_one(Composer)
+
     async def focus_composer(self) -> None:
         """The agent page opens with the cursor in the composer."""
-        self.query_one(Composer).focus_input()
+        self.composer.focus_input()
 
     def on_resize(self) -> None:
         super().on_resize()
@@ -200,6 +205,8 @@ class AgentPage(PageBase):
         try:
             result = await self.client.request("agent.get", {"agent_id": self.agent_id})
             agent = result["agent"]
+            self.session_id = agent.get("session_id") or self.session_id
+            self.publish_session(self.session_id)
             messages = await self.client.request(
                 "session.messages",
                 {"session_id": agent["session_id"], "agent_id": self.agent_id},
