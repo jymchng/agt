@@ -72,6 +72,10 @@ class SessionPage(PageBase):
         self.session_id = (params or {}).get("session_id", "")
         self._transcript = Transcript()
         self._seen_messages = 0
+        #: How many of the session's messages ``/clear`` has hidden from view.
+        #: The runtime store is never touched; this is only where the page
+        #: starts drawing, so a refresh cannot resurrect the cleared history.
+        self._hidden_messages = 0
         self._worked_seconds = 0.0
 
     # ── layout ───────────────────────────────────────────────────────────────
@@ -125,7 +129,7 @@ class SessionPage(PageBase):
         if len(rows) == self._seen_messages:
             return
         self._transcript.clear()
-        for message in rows:
+        for message in rows[self._hidden_messages :]:
             role = message.get("role", "")
             content = message.get("content", "")
             if role == "user":
@@ -137,6 +141,20 @@ class SessionPage(PageBase):
                     content, agent=row.get("name") or ("assistant" if role == "assistant" else role)
                 )
         self._seen_messages = len(rows)
+        self._redraw_transcript()
+
+    def clear_transcript(self) -> None:
+        """Hide the session's history from this page (``/clear``).
+
+        Clearing is a view action: the runtime's conversation store is the
+        record a session is rebuilt from and is never truncated here, so the
+        page remembers how many messages it has hidden and starts drawing after
+        them. Otherwise the next ``refresh_data`` would bring the cleared
+        transcript straight back.
+        """
+        self._transcript.clear()
+        self._hidden_messages = self._seen_messages
+        self._worked_seconds = 0.0
         self._redraw_transcript()
 
     def _redraw_transcript(self) -> None:
@@ -182,13 +200,11 @@ class SessionPage(PageBase):
     async def _send_message(self, text: str) -> None:
         # A leading "/" is a command for the TUI, never chat for the agent: the
         # composer is the only control surface, so /sessions must not arrive in
-        # the transcript as prose.
-        command = resolve_command(text)
-        if command is not None:
-            if command.kind == "navigate":
-                await self.navigator.navigate(command.target)
-            else:
-                await self.agt_app.run_slash_command(text)
+        # the transcript as prose. The app settles every command in one place so
+        # a handler (which may scope a page to this session) always wins over a
+        # bare navigation.
+        if resolve_command(text) is not None:
+            await self.agt_app.run_slash_command(text)
             return
         try:
             session = await self.client.request("session.get", {"session_id": self.session_id})
