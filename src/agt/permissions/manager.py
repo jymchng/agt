@@ -131,16 +131,25 @@ class PermissionManager:
         self._pending_futures[request_id] = future
         try:
             if self.request_timeout is not None:
-                approved = await asyncio.wait_for(future, timeout=self.request_timeout)
+                answer = await asyncio.wait_for(future, timeout=self.request_timeout)
             else:
-                approved = await future
+                answer = await future
         except TimeoutError:
             self._pending_futures.pop(request_id, None)
             await self.repo.resolve(request_id, RequestStatus.EXPIRED.value, "timeout")
             raise PermissionDeniedError(
                 f"permission request {request_id} expired without a decision"
             ) from None
-        return {"request_id": request_id, "status": "approved" if approved else "rejected"}
+        # The future carries the whole answer, not just the boolean: a
+        # rejection may come with the comment the user typed (PERM-04), and the
+        # model must be told what to do differently rather than only "no".
+        approved = bool(answer.get("approve")) if isinstance(answer, dict) else bool(answer)
+        note = answer.get("note") if isinstance(answer, dict) else None
+        return {
+            "request_id": request_id,
+            "status": "approved" if approved else "rejected",
+            "note": note,
+        }
 
     async def respond(self, request_id: str, approve: bool, *, note: str | None = None, by: str = "user") -> dict:
         row = await self.repo.get(request_id)
@@ -152,7 +161,10 @@ class PermissionManager:
         await self.repo.resolve(request_id, status.value, by, note)
         future = self._pending_futures.pop(request_id, None)
         if future is not None and not future.done():
-            future.set_result(approve)
+            # The waiting ``request`` needs the comment too (PERM-04): a
+            # rejection that says what to change is a different message to the
+            # model than a bare no.
+            future.set_result({"approve": approve, "note": note})
         await self.emitter(
             PERMISSION_APPROVED if approve else PERMISSION_REJECTED,
             session_id=row["session_id"],

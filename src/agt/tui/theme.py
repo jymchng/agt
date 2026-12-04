@@ -159,7 +159,9 @@ class Glyphs:
 UNICODE_GLYPHS = Glyphs(
     prompt="❯",
     bullet="●",
-    elbow="└",
+    # Claude Code's result marker is ``⎿`` (U+23BF), not a box-drawing
+    # corner: every ``⎿ Read 23 lines`` row in the captures uses it.
+    elbow="⎿",
     pipe="│",
     ok="✓",
     fail="✗",
