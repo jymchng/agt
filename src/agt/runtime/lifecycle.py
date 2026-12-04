@@ -177,7 +177,9 @@ class Runtime:
         self.orchestrator.tasks = self.tasks
         self.permissions = PermissionManager(permissions_repo, self.dispatcher.emit)
         self.workspaces = WorkspaceManager(workspaces_repo, cfg.workspaces, self.dispatcher.emit)
-        self.workspaces.session_workspace_resolver = self._resolve_session_workspace
+        # The workspace manager resolves a session to its ``workspace_id`` row;
+        # everything else needs the *path*. Two contracts, two methods.
+        self.workspaces.session_workspace_resolver = self._resolve_session_workspace_id
         self.orchestrator.workspaces = self.workspaces
         self.tools = ToolExecutor(
             self.permissions,
@@ -197,7 +199,8 @@ class Runtime:
         self.trust = TrustService(self.db, self.dispatcher.emit)
         self.checkpoints = CheckpointService(self.db, self.dispatcher.emit)
         self.instructions = InstructionLoader(
-            user_config_dir=Path(cfg.runtime.database_path).expanduser().parent
+            user_config_dir=Path(cfg.runtime.database_path).expanduser().parent,
+            runtime=self,
         )
         self.monitors = MonitorManager(self)
         self.goals = GoalService(self)
@@ -294,7 +297,8 @@ class Runtime:
             return None
         return self.ipc.connections.get(connection_id)
 
-    async def _resolve_session_workspace(self, session_id: str) -> str | None:
+    async def _resolve_session_workspace_id(self, session_id: str) -> str | None:
+        """The ``workspace_id`` row a session belongs to (what the repos key on)."""
         if self.sessions is None:
             return None
         try:
@@ -302,6 +306,26 @@ class Runtime:
         except Exception:
             return None
         return row.get("workspace_id")
+
+    async def _resolve_session_workspace(self, session_id: str) -> str | None:
+        """The filesystem root of the workspace *session_id* belongs to.
+
+        Not the ``workspace_id``: callers use this as a **path** — it is the
+        sandbox root for tool calls, the directory instructions are discovered
+        from and the tree agent definitions are read out of. Returning the row
+        id (``ws_…``) made all three silently resolve to nothing, so a session's
+        ``.agt/agents`` and ``CLAUDE.md`` were never found.
+        """
+        if self.sessions is None or self.workspaces is None:
+            return None
+        try:
+            row = await self.sessions.get(session_id)
+            workspace_id = row.get("workspace_id")
+            if not workspace_id:
+                return None
+            return await self.workspaces.workspace_path(workspace_id)
+        except Exception:
+            return None
 
     def _validate_tool_path(self, sandbox_root: str, candidate: str):
         from agt.workspaces.worktrees import WorktreeManager

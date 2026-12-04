@@ -80,6 +80,10 @@ class InstructionLoader:
     loaded: list[InstructionFile] = field(default_factory=list)
     memory: list[MemoryFile] = field(default_factory=list)
     diagnostics: list[str] = field(default_factory=list)
+    #: The runtime this loader belongs to, when there is one. It is only used to
+    #: turn a ``session_id`` into a directory, which is what makes the
+    #: session-scoped prompt see the session's own instructions and definitions.
+    runtime: object = None
 
     # ── discovery ───────────────────────────────────────────────────────────
     def discover(self, workspace: str | None) -> list[InstructionFile]:
@@ -206,8 +210,9 @@ class InstructionLoader:
         runtime=None,
         skills: list[dict] | None = None,
     ) -> str:
-        if workspace is None and runtime is not None and session_id:
-            workspace = await runtime._resolve_session_workspace(session_id)
+        owner = runtime if runtime is not None else self.runtime
+        if workspace is None and owner is not None and session_id:
+            workspace = await owner._resolve_session_workspace(session_id)
         files = self.discover(workspace)
         self.loaded = files
         parts = [BASE_SYSTEM_PROMPT]

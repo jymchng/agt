@@ -11,6 +11,7 @@ __all__ = [
     "context_band",
     "context_percent",
     "cost_text",
+    "fit_or_ellipsis",
     "meter_cells",
     "middle_truncate",
     "short_model",
@@ -111,6 +112,34 @@ def short_model(label: str, default_provider: str = "anthropic") -> str:
     name = name.removeprefix("claude-")
     name = _VERSION_SUFFIX.sub(r"-\1.\2", name)
     return name if provider in ("", default_provider) else f"{provider}/{name}"
+
+
+def fit_or_ellipsis(text: str, width: int) -> str:
+    """*text* cut to *width* cells, marked with the theme's ellipsis when cut.
+
+    Unlike :func:`middle_truncate` this keeps the head, which is what a fixed
+    column wants: two rows called ``web-refactor-a`` and ``web-refactor-b`` must
+    still differ after the cut.
+    """
+    from rich.cells import cell_len
+
+    from agt.tui.theme import glyphs
+
+    if width <= 0:
+        return ""
+    if cell_len(text) <= width:
+        return text
+    ellipsis = glyphs().ellipsis
+    room = max(1, width - cell_len(ellipsis))
+    out: list[str] = []
+    used = 0
+    for character in text:
+        size = cell_len(character)
+        if used + size > room:
+            break
+        out.append(character)
+        used += size
+    return "".join(out) + ellipsis
 
 
 def middle_truncate(text: str, room: int) -> str:

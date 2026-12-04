@@ -26,7 +26,12 @@ async def test_migrations_idempotent(db):
     migrator = Migrator(db)
     applied = await migrator.applied_versions()
     second = await migrator.migrate()
-    expected = ["0001_init", "0002_session_execution_config", "0003_parity_core"]
+    expected = [
+        "0001_init",
+        "0002_session_execution_config",
+        "0003_parity_core",
+        "0004_agent_definition",
+    ]
     assert applied == expected
     assert second == []
     fresh = Migrator(Database(db.path.parent / "fresh.db"))

@@ -224,7 +224,9 @@ class CommandActions:
                 return
             await self.app.navigator.navigate("agent", agent_id=row["id"])
             return
-        await self.app.navigator.navigate("agents", session_id=session_id)
+        # No argument means the hub — every session, grouped by what needs you —
+        # which is what CC's bare `claude agents` opens (HUB-01).
+        await self.app.navigator.navigate("hub")
 
     async def _definitions(self, session_id: str) -> dict:
         """The workspace's agent definitions, or an empty answer when unavailable."""

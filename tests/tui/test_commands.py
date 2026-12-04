@@ -624,15 +624,33 @@ async def test_diff_without_a_workspace_says_so(tui_app, runtime):
         await client.close()
 
 
-async def test_agents_scopes_its_page_to_the_session(tui_app, runtime):
+async def test_agents_opens_the_hub(tui_app, runtime):
+    """Bare ``/agents`` is the hub — every session, grouped (HUB-01).
+
+    It used to open the per-session agents page. That page still exists (and
+    ``/agents <name>`` still reaches a single agent), but Claude Code's bare
+    ``claude agents`` is the fleet view, so that is what the command opens.
+    """
     app, pilot = tui_app
     session_id, client = await _session_with_message(runtime, name="agents-scope")
     try:
         await _open_session(app, pilot, session_id)
         await app.run_slash_command("/agents")
         await pilot.pause()
-        assert app.screen.page_name == "agents"
-        assert app.screen.session_filter == session_id
+        assert app.screen.page_name == "hub"
+    finally:
+        await client.close()
+
+
+async def test_agents_by_name_still_opens_the_agent_page(tui_app, runtime):
+    """A named argument is still a single agent, not the hub."""
+    app, pilot = tui_app
+    session_id, client = await _session_with_message(runtime, name="agents-named")
+    try:
+        await _open_session(app, pilot, session_id)
+        await app.run_slash_command("/agents main")
+        await pilot.pause()
+        assert app.screen.page_name == "agent"
     finally:
         await client.close()
 
