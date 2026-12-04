@@ -31,6 +31,7 @@ from pathlib import Path
 from rich.text import Text
 from textual.app import App, ComposeResult
 
+from agt.tui.clipboard import copy_to_clipboard, copy_to_tmux_buffer
 from agt.tui.command_actions import CommandActions, argument_of
 from agt.tui.commands import NAVIGATION, CommandInfo
 from agt.tui.components.command_palette import CommandPalette
@@ -222,6 +223,9 @@ class AgtApp(App):
         #: Whether the terminal is reporting focus (``CSI ?1004``), which is
         #: what lets a blurred window stop decorative animation (TERM-18).
         self.focused_terminal: bool = True
+        #: The last selection copied on release, so a redraw does not copy the
+        #: same text twice (TERM-07).
+        self._last_copied: str = ""
         #: ``True`` while a progress indicator is on the terminal's tab
         #: (``OSC 9;4``), so it is cleared exactly once (TERM-15).
         self._progress_drawn = False
@@ -832,6 +836,71 @@ class AgtApp(App):
 
         self.run_worker(run(), exclusive=False)
 
+    # ── the clipboard (TERM-07) ──────────────────────────────────────────────
+
+    def action_copy_selection(self) -> None:
+        """``Ctrl+Shift+C``: copy what the mouse has selected.
+
+        Three routes, tried in the order that actually reaches a clipboard
+        (TERM-07): the platform helper (``pbcopy``/``wl-copy``/``xclip``/
+        ``xsel``), the tmux buffer when running inside tmux, and OSC 52 as the
+        last resort - which is the only one that works over ssh and the only
+        one a terminal may ignore. When nothing is selected the key says so
+        rather than silently doing nothing.
+        """
+        selected = ""
+        try:
+            selected = self.screen.get_selected_text() or ""
+        except Exception:
+            selected = ""
+        if not selected.strip():
+            self._notify("info", "nothing selected")
+            return
+        self._copy_with_fallback(selected)
+
+    def _copy_with_fallback(self, text: str) -> None:
+        """Copy *text* down the three routes and report which one worked."""
+        ok, message = copy_to_clipboard(text)
+        if ok:
+            self._notify("success", message)
+            return
+        buffer = copy_to_tmux_buffer(text)
+        if buffer.ok:
+            self._notify("success", buffer.message)
+            return
+        # OSC 52 is last: it is the route that survives ssh, and the only one
+        # still available when no helper and no tmux exist.
+        try:
+            self.copy_to_clipboard(text)
+        except Exception:  # pragma: no cover - a driver that has gone away
+            self._notify("warning", message)
+            return
+        self._notify("success", f"copied {len(text):,} characters (OSC 52)")
+
+    def on_selection_updated(self, event) -> None:
+        """Copy on release: the selection *ending* is the user's cue.
+
+        Claude Code copies what the mouse selected as soon as the drag ends
+        (TERM-07, "copy on select"). Doing it here rather than on a key keeps
+        the drag itself the gesture, while ``Ctrl+Shift+C`` stays available for
+        a second copy.
+        """
+        if getattr(event, "selection", None) is None:
+            return
+        try:
+            selecting = bool(self.screen._selecting)
+        except Exception:
+            selecting = False
+        if selecting:
+            return
+        try:
+            selected = self.screen.get_selected_text() or ""
+        except Exception:
+            return
+        if selected.strip() and selected != self._last_copied:
+            self._last_copied = selected
+            self._copy_with_fallback(selected)
+
     def handle_global_key(self, key: str) -> None:
         """Route a global key the composer forwarded to the right action."""
         if key == "ctrl+o":
@@ -844,6 +913,8 @@ class AgtApp(App):
             self.action_edit_prompt()
         elif key == "alt+p":
             self.action_model_picker()
+        elif key == "ctrl+shift+c":
+            self.action_copy_selection()
         else:  # pragma: no cover - the composer only forwards the five above
             return
 

@@ -16,6 +16,7 @@ from agt.ipc.protocol import (
     ERR_UNAUTHORIZED,
     Frame,
 )
+from agt.ipc.sockets import ensure_socket_directory
 from agt.utils import new_id
 
 logger = logging.getLogger(__name__)
@@ -56,9 +57,28 @@ class IPCServer:
         self.runtime_id = new_id("rt")
         self._grace_tasks: set[asyncio.Task] = set()
         self._frame_tasks: set[asyncio.Task] = set()
+        #: What the directory vet said, when it had to fall back ("" otherwise).
+        self.socket_warning: str = ""
 
     async def start(self) -> None:
-        """Bind the socket with restrictive permissions and start serving."""
+        """Bind the socket with restrictive permissions and start serving.
+
+        The directory is vetted first, exactly as Claude Code vets its socket
+        directories (``runtime-dirs.md`` §2.3): a world-writable or
+        foreign-owned directory lets another user replace the socket and speak
+        to the daemon as us. A refused primary directory falls back to the
+        per-uid one (``/tmp/agt-socks-<uid>``) with a warning, and only when
+        that is refused too does startup fail - never silently (ARCH-13).
+        """
+        verdict = ensure_socket_directory(self.socket_path.parent)
+        self.socket_warning = verdict.describe() if verdict.refusal else ""
+        if verdict.path is None:
+            raise RuntimeError(verdict.describe())
+        if verdict.fell_back:
+            logger.warning("%s", verdict.describe())
+        # Keep the requested *file* name so a client reading the config and a
+        # daemon that fell back still agree; only the directory moved.
+        self.socket_path = verdict.path / self.socket_path.name
         self.socket_path.parent.mkdir(parents=True, exist_ok=True)
         if self.socket_path.exists():
             # A previous runtime crashed without cleaning up; verify it is dead.

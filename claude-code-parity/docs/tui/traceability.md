@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 25 | 188 | 201 | 4 | 21 | 439 |
+| all | 28 | 189 | 197 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -30,7 +30,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | ARCH-10 | Not implemented: there is no frame-rate cap, no delta batching and no 'tick only while animating' rule.… | gap |
 | ARCH-11 | Elapsed values come from daemon timestamps: `agt.tui.formatters.compact_duration` over… — The rule holds where a timestamp is available, but nothing estimates client-server skew… | partial |
 | ARCH-12 | `agt.config.paths.runtime_dir()` resolves the socket directory: `$XDG_RUNTIME_DIR/agt`, else `<data… — Divergences from the row: no hash-of-data-directory subfolder, no `<temp dir>` fallback,… | partial |
-| ARCH-13 | Not implemented: no directory is vetted. `agt.ipc.server` creates the parent with `mkdir(parents=True,… | gap |
+| ARCH-13 | `agt.ipc.sockets.ensure_socket_directory` vets the directory before every bind, exactly as Claude Code does… | done |
 | ARCH-14 | `agt.ipc.server` probes an existing socket path with `open_unix_connection` before binding: a live listener… — The stale-socket rule exists at the default path, but there is no 'connect to the… | partial |
 
 ## 1.2 LAUNCH — launch, onboarding, trust, exit
@@ -58,7 +58,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | LAUNCH-19 | `agt` accepts `--model` (headless runs) and `--permission-mode`; the daemon's own `[model]` section supplies… — Missing flags: `--effort`, `--add-dir`, `--agent`,… | partial |
 | LAUNCH-20 | One `agt` entry point (`agt.cli.build_parser`): no subcommand attaches the TUI, and `version`, `config`,… | done |
 | LAUNCH-21 | Not implemented: the repository has no `install.sh`, no release workflow and no packaged binaries; `agt` is… | gap |
-| LAUNCH-22 | `agt.config.loader.load_config` reads `~/.config/agt/config.toml` (or `--config FILE`) into the pydantic… — Missing: `$AGT_CONFIG`/`$XDG_CONFIG_HOME` handling, JSON config, API-key auto-detection… | partial |
+| LAUNCH-22 | `agt.config.loader.load_config` reads `agt.config.paths.config_file_path()` -… — Missing: `$AGT_CONFIG`, JSON config, API-key auto-detection… | partial |
 
 ## 1.3 TERM — terminal, renderer, scrolling, mouse, clipboard, tmux
 
@@ -68,9 +68,9 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | TERM-02 | Does not apply to agt: there is one full-screen renderer (Textual's alternate screen). There is no classic… | n.a. |
 | TERM-03 | Does not apply to agt: with a single renderer (TERM-02) there is nothing for `/tui classic/fullscreen` to… | n.a. |
 | TERM-04 | Scrolling is Textual's (`VerticalScroll`): PgUp/PgDn, Ctrl+Home/Ctrl+End and the wheel.… | done |
-| TERM-05 | Not implemented: agt never enables mouse reporting (no `mouse` handling anywhere in `agt.tui`), so the wheel… | gap |
-| TERM-06 | Not implemented: no click handlers and no in-app selection. Textual's built-in text selection is all a user… | gap |
-| TERM-07 | Not implemented as a selection feature: `agt.tui.clipboard.copy_to_clipboard` shells out to… | gap |
+| TERM-05 | Mouse reporting is on by Textual's driver: `LinuxDriver._enable_mouse_support` writes ``CSI ?1000h`` (buttons… | done |
+| TERM-06 | Selection and copy work through Textual: a drag selects across widgets, `Screen.get_selected_text` returns… — Missing: click to expand a collapsed item, click to place the cursor, and Ctrl+click to… | partial |
+| TERM-07 | `AgtApp._copy_with_fallback` tries the platform helper (`agt.tui.clipboard.copy_to_clipboard`:… | done |
 | TERM-08 | Ctrl+O toggles `AgtApp.detailed_transcript`, which pages consult when drawing entries; the binding exists… — There is no navigable transcript screen: no `/` search with highlighting, no n/N, j/k,… | partial |
 | TERM-09 | Not implemented: there is no sticky prompt header. The session page's top row is the session title rule… | gap |
 | TERM-10 | Not implemented: there is no `/focus` command, no focus view and no persisted focus setting (the command… | gap |
