@@ -29,6 +29,19 @@ Below **40×10** the frame is not laid out at all: `Terminal too small: 36×9` /
 `agt needs at least 40×10` replaces it, the session keeps running, and the keys
 above still work, so `ctrl+c` twice is still the way out.
 
+## The live tail of a running command
+
+A foreground `Bash` call streams its output into the transcript while it runs:
+the last two lines, then `… +N lines (<elapsed> · timeout <t>)`, with the
+elapsed time ticking every second. After 15 s the row adds
+`(ctrl+b ctrl+b (twice) to run in background)` — the doubled key is tmux's
+prefix plus agt's. When the command finishes the block collapses to the usual
+three-line `└` preview.
+
+The hint names `ctrl+b`, but promoting a running foreground call to the
+background is not implemented yet (KEY-06 / BG-06): the row is the shape Claude
+Code draws, and the key is not bound, so pressing it does nothing.
+
 ## Page actions
 
 | Page | Key | Action |

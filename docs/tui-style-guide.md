@@ -71,6 +71,32 @@ are one muted sentence in the page's own voice — never `(no rows)`.
 Hint rows under the content list the page's keys with the key in `accent` bold
 and the verb in `muted`, separated by `glyphs().sep`.
 
+### A running shell command (REND-10)
+
+`agt.tui.live_tail` owns the live block, so no page builds it by hand:
+
+```python
+from agt.tui.live_tail import LiveTails, LiveTailTicker, BACKGROUND_KEY
+
+self._live_tails = LiveTails()                     # one per session page
+self._live_tails.absorb(envelope)                  # started / output / completed / failed
+rows = self._live_tails.render(width, indent=2)    # [] when nothing runs
+self._ticker = LiveTailTicker(self._redraw_transcript, active=lambda: self._live_tails.active)
+self._ticker.attach(self)                          # on_mount: one tick per second
+```
+
+The block is the tool header (`● Bash(<command>)`, from the same
+`transcript.tool_row` the finished call uses) and under it the last
+`TAIL_LINES` output lines, then `… +N lines (<elapsed> · timeout <t>)`, then —
+once the call has run 15 s — `(ctrl+b ctrl+b (twice) to run in background)`.
+The elapsed time ticks because the page repaints once a second; the window's
+height is fixed, so lines are truncated, never wrapped. When the call finishes
+the block disappears and `Transcript.add_tool`'s three-line `⎿` preview takes
+its place.
+
+The key in the hint is `live_tail.BACKGROUND_KEY`, never a literal in a row:
+inside tmux the prefix *is* Ctrl+B, which is why the hint prints it twice.
+
 ## Checks before you report
 
 ```
