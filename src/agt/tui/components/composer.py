@@ -65,6 +65,7 @@ from agt.tui.mentions import (
     Mention,
     agents_mention,
     definitions_mention,
+    file_entries_mention,
     files_mention,
     mention_token,
 )
@@ -82,6 +83,13 @@ TOAST_SECONDS = 5.0
 PASTE_HINT = "paste again to expand"
 #: The hint ``Ctrl+S`` shows, verbatim (``ux-research.md`` §11.3).
 STASH_HINT = "draft stashed"
+#: How long a change to the ``@`` token waits before the workspace listing is
+#: asked for it, in seconds (COMP-17: "debounced"). Typing ``@src/agt/tui`` is
+#: eleven keystrokes; without this each one would be a ``workspace.files`` round
+#: trip. 150 ms is under the threshold where a person notices a delay and over
+#: the fastest typing interval, so a fast typist produces one request for the
+#: token rather than one per character.
+MENTION_DEBOUNCE_SECONDS = 0.15
 
 #: Claude Code's newline keys (COMP-01, TERM-19). Enter submits; these four
 #: insert a line break instead. ``enter`` is excluded on purpose.
@@ -316,11 +324,20 @@ class Composer(Widget):
     ]
 
     class Submitted(Message):
-        """Posted when the user submits input."""
+        """Posted when the user submits input.
 
-        def __init__(self, text: str) -> None:
+        ``files`` is the structured half of an ``@`` mention (COMP-17): the
+        workspace paths the prompt references, as ``{"path", "kind"}`` rows, so
+        the turn carries a reference the daemon can validate and read rather
+        than only the words ``@src/…``. It is empty for a prompt with no file
+        mention, and for a composer that was never given a listing to match
+        against — the words alone are still a valid prompt.
+        """
+
+        def __init__(self, text: str, files: list[dict] | None = None) -> None:
             super().__init__()
             self.text = text
+            self.files = list(files or [])
 
     def __init__(
         self,
@@ -352,6 +369,24 @@ class Composer(Widget):
         #: Where the popup's token starts, and which popup it is.
         self._menu_start = 0
         self._menu_kind = "command"
+        #: The session's workspace listing, as ``workspace.files`` returned it
+        #: (``entries``, ``truncated``, …). Empty until a fetch lands.
+        self._file_entries: list[dict] = []
+        self._file_listing_note: str = ""
+        #: The query the cached listing was fetched for, and the pending
+        #: debounce timer. Keyed by query so switching between two half-typed
+        #: tokens does not refetch what is already in hand.
+        self._file_query: str | None = None
+        self._file_timer = None
+        #: Fetches ``query -> listing``; set by the page, which owns the client.
+        #: ``index`` is the page's own, never the composer's: the composer is
+        #: layout, and a debounce timer that talks to the daemon would make a
+        #: widget a network client.
+        self._file_loader = None
+        #: Whether the cached listing was truncated by the daemon's cap (a
+        #: truncated listing is narrowed by a new request, a complete one is
+        #: filtered locally).
+        self._file_truncated = False
         #: The collapsed pastes the draft's ``[Pasted text …]`` tokens stand for.
         self.pastes = PasteCache()
         #: Every kill, so ``Ctrl+Y``/``Alt+Y`` can yank and yank-pop.
@@ -474,11 +509,160 @@ class Composer(Widget):
         workspace: str = "",
         definitions: list[dict] | None = None,
     ) -> None:
-        """Say what an ``@`` may name: live agents, definitions, workspace files."""
+        """Say what an ``@`` may name: live agents, definitions, workspace files.
+
+        ``workspace`` is still accepted — a caller with only a local path gets
+        the local walk — but the real source is
+        :meth:`set_file_loader`'s daemon listing (COMP-17: the listing comes
+        from the daemon, bounded and ``.gitignore``-aware, not from wherever the
+        client happens to be running).
+        """
         self._agents = agents or []
         self._workspace = workspace or ""
         self._definitions = definitions or []
 
+    def set_file_loader(self, loader) -> None:
+        """Give the composer a way to ask the daemon for the workspace listing.
+
+        *loader* is ``async (query: str) -> dict`` returning
+        ``workspace.files``'s answer. The composer debounces the calls
+        (:data:`MENTION_DEBOUNCE_SECONDS`) and caches the last one where the
+        query has not changed, so a re-render (a resize, an arrow key) never
+        re-asks the daemon.
+        """
+        self._file_loader = loader
+        self._file_query = None
+        self._file_entries = []
+        self._file_listing_note = ""
+
+    def _default_file_loader(self):
+        """A loader built from the app's runtime client, when there is one.
+
+        :meth:`set_file_loader` is the explicit path and the one a page should
+        take, but the composer already reaches the app for the footer's toasts
+        and the Claude Code keys (`show_toast`, `composer_interrupt`,
+        `handle_global_key`) — and the workspace listing is one more daemon
+        fact with no other owner. Without this fallback a page that has not
+        been taught about mentions silently shows the *client's* local walk
+        instead of the daemon's listing, which is the difference COMP-17 is
+        about. ``None`` when the app has no client or no session, in which case
+        the local walk stays the answer.
+        """
+        app = getattr(self, "app", None)
+        runtime = getattr(app, "runtime", None)
+        request = getattr(runtime, "request", None)
+        if request is None or not getattr(app, "current_session_id", None):
+            return None
+
+        async def load(query: str) -> dict:
+            session_id = getattr(app, "current_session_id", None)
+            if not session_id:
+                return {"entries": [], "truncated": False, "reason": "no session"}
+            payload = {
+                "session_id": session_id,
+                "include_dirs": True,
+                "honour_gitignore": True,
+                "limit": 2000,
+            }
+            if query:
+                payload["query"] = query
+            return await request("workspace.files", payload)
+
+        return load
+
+    def set_file_listing(self, listing: dict | None) -> None:
+        """Hand the composer a listing that the page already fetched.
+
+        Used by tests and by a page whose client is synchronous to it; the
+        debounced path (:meth:`request_files`) fills the same slot.
+        """
+        self._file_entries = list((listing or {}).get("entries") or [])
+        self._file_truncated = bool((listing or {}).get("truncated"))
+        note = ""
+        if (listing or {}).get("truncated"):
+            note = f"{len(self._file_entries)} shown, more in the workspace"
+        elif (listing or {}).get("reason"):
+            note = str(listing["reason"])
+        self._file_listing_note = note
+        # ``""`` means "a listing is in hand" (the query it was fetched for);
+        # ``None`` means "nothing has been fetched yet", which is what keeps
+        # the popup from claiming an empty workspace before the first answer.
+        self._file_query = str((listing or {}).get("query") or "")
+
+    @property
+    def file_listing_note(self) -> str:
+        """A one-line note about the listing (truncated, or why it is empty)."""
+        return self._file_listing_note
+
+    def request_files(self, query: str) -> None:
+        """Ask the page to fetch the workspace listing for *query*, debounced.
+
+        Called on every keystroke that changes an ``@`` token. The timer is
+        cancelled and replaced, so only the last query in a burst reaches the
+        daemon — typing ``@src/agt/tui`` is eleven keystrokes and must not be
+        eleven round trips.
+
+        A *complete* listing (the daemon did not truncate it) is fetched once
+        and then filtered locally by the matcher, so the common case is a
+        single request per popup. A truncated one is re-asked per token, which
+        is how a huge tree narrows without shipping all of it: the daemon's
+        pre-filter does the pruning and the client still ranks.
+        """
+        if self._file_loader is None:
+            return
+        if self._file_entries and not self._file_truncated:
+            return
+        if query == self._file_query:
+            return
+        self._cancel_file_timer()
+        try:
+            self._file_timer = self.set_timer(
+                MENTION_DEBOUNCE_SECONDS, lambda: self._fire_file_request(query)
+            )
+        except Exception:  # pragma: no cover - not mounted
+            self._file_timer = None
+            self._fire_file_request(query)
+
+    def _cancel_file_timer(self) -> None:
+        timer = self._file_timer
+        self._file_timer = None
+        if timer is None:
+            return
+        try:
+            timer.stop()
+        except Exception:  # pragma: no cover - already fired
+            pass
+
+    def _fire_file_request(self, query: str) -> None:
+        """Run the loader for *query* and re-render when the answer lands."""
+        self._file_timer = None
+        if self._file_loader is None or query == self._file_query:
+            return
+        self._file_query = query
+        # A complete listing answers every token locally; only a truncated one
+        # needs the daemon to narrow it.
+        sent = query if self._file_truncated else ""
+        self.run_worker(
+            self._load_files(sent, query), exclusive=True, group="mention-files"
+        )
+
+    async def _load_files(self, sent_query: str, query: str) -> None:
+        """Fetch the listing *sent_query* describes and repaint the popup."""
+        loader = self._file_loader
+        if loader is None:
+            return
+        try:
+            listing = await loader(sent_query)
+        except Exception as exc:  # the daemon refused; say so rather than blink
+            self._file_entries = []
+            self._file_truncated = False
+            self._file_listing_note = f"workspace listing failed: {exc}"
+            self.refresh_menu()
+            return
+        if query != self._file_query:
+            return  # a newer token has already asked; this answer is stale
+        self.set_file_listing({**(listing or {}), "query": query})
+        self.refresh_menu()
 
     def set_custom_commands(self, commands: list[dict] | None) -> None:
         """Say which project commands ``/`` may offer (``.agt/commands/*.md``)."""
@@ -499,10 +683,27 @@ class Composer(Widget):
         token = mention_token(self.text, self._cursor())
         if token is not None:
             query, start = token
+            if self._file_loader is None:
+                self._file_loader = self._default_file_loader()
+            if self._file_query is not None:
+                # COMP-17: the daemon owns the listing. Rank the rows it gave us
+                # for this token, and ask for a fresh listing behind the popup so
+                # a truncated one narrows; the answer repaints when it lands, so
+                # the menu never blinks empty mid-round-trip.
+                file_rows = file_entries_mention(self._file_entries, query)
+                if self._file_loader is not None:
+                    self.request_files(query)
+            elif self._file_loader is not None:
+                # First ``@`` of the session: nothing is cached, so ask now and
+                # let the answer paint the popup.
+                self.request_files(query)
+                file_rows = []
+            else:
+                file_rows = files_mention(self._workspace or None, query)
             rows = [
                 *agents_mention(self._agents, query),
                 *definitions_mention(self._definitions, query),
-                *files_mention(self._workspace or None, query),
+                *file_rows,
             ]
             self._menu_start = start
             self._menu_kind = "mention"
@@ -611,15 +812,24 @@ class Composer(Widget):
         return line
 
     def _mention_row(self, mention: Mention, *, selected: bool = False) -> Text:
-        """``@name`` then the kind, right-aligned, cropped to the frame."""
+        """``@name`` then the kind, right-aligned, cropped to the frame.
+
+        A workspace path carries its ``+`` mark before the path
+        (``tui-design.md`` §5.4: "workspace paths marked ``+``"), which is what
+        separates a file row from an agent row at a glance even at 60 columns
+        where the right-hand kind may be the first thing cropped.
+        """
         cols = max(1, self._cols)
         line = Text(no_wrap=True, overflow="crop")
         tail = f" {mention.detail}" if mention.detail else ""
         kind = mention.kind
         label = mention.insert
+        marker = mention.marker
         # ``kind`` sits at the right edge; the label gets whatever is left.
-        room = cols - cell_len(kind) - 1 - cell_len(tail)
+        room = cols - cell_len(kind) - 1 - cell_len(tail) - (cell_len(marker) + 1 if marker else 0)
         label = _cut(label, max(1, room))
+        if marker:
+            line.append(f"{marker} ", style=style("muted"))
         line.append(label, style=style("accent", bold=True) if selected else style("text"))
         if tail and cell_len(label) + cell_len(tail) < cols:
             line.append(tail, style=style("muted"))
@@ -705,8 +915,23 @@ class Composer(Widget):
         self.history_index = None
         self.close_menu()
         self.pastes.clear()
+        files = self.mentioned_files(expanded or text)
         self._area.text = ""
-        self.post_message(self.Submitted(expanded or text))
+        self.post_message(self.Submitted(expanded or text, files))
+
+    def mentioned_files(self, text: str | None = None) -> list[dict]:
+        """The workspace paths *text* mentions, as structured references.
+
+        Only paths the daemon listing actually contains count, so a mistyped
+        ``@mentions.py`` is not sent as a reference to a file that does not
+        exist — the words stay as prose and the model reads them as such. An
+        agent name wins over a path of the same name, because the mention is
+        routed to that agent.
+        """
+        from agt.tui.mentions import file_references
+
+        body = self.text if text is None else text
+        return file_references(body, self._file_entries, agents=self._agents)
 
     # ── paste, kill ring and stash ───────────────────────────────────────────
 
