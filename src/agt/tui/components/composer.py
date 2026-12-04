@@ -69,6 +69,7 @@ from agt.tui.mentions import (
     files_mention,
     mention_token,
 )
+from agt.tui.sanitize import sanitize
 from agt.tui.theme import glyphs, style
 
 __all__ = ["Composer", "ComposerBar"]
@@ -582,7 +583,9 @@ class Composer(Widget):
         if (listing or {}).get("truncated"):
             note = f"{len(self._file_entries)} shown, more in the workspace"
         elif (listing or {}).get("reason"):
-            note = str(listing["reason"])
+            # The reason is the daemon's words, so it is sanitised like any
+            # other daemon-sourced string before it can reach the footer.
+            note = sanitize(str(listing["reason"]))
         self._file_listing_note = note
         # ``""`` means "a listing is in hand" (the query it was fetched for);
         # ``None`` means "nothing has been fetched yet", which is what keeps
@@ -656,7 +659,7 @@ class Composer(Widget):
         except Exception as exc:  # the daemon refused; say so rather than blink
             self._file_entries = []
             self._file_truncated = False
-            self._file_listing_note = f"workspace listing failed: {exc}"
+            self._file_listing_note = f"workspace listing failed: {sanitize(str(exc))}"
             self.refresh_menu()
             return
         if query != self._file_query:

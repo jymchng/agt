@@ -38,6 +38,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from agt.tui.file_mentions import rank_entries
+from agt.tui.sanitize import sanitize
 
 __all__ = [
     "FILE_MARKER",
@@ -303,7 +304,13 @@ def file_entries_mention(
     ranked = rank_entries(entries, query)
     rows: list[Mention] = []
     for match in page_of(ranked, page_index, limit):
-        path = match.path
+        # A path is a *daemon-sourced string*, and a filename may contain
+        # anything the filesystem allows — including ESC. Sanitising here (not
+        # only at draw time) matters because ``insert`` is pasted into the
+        # prompt and then sent back to the daemon as a reference.
+        path = sanitize(match.path).strip()
+        if not path:
+            continue
         if match.is_dir:
             insert = f"@{path.rstrip('/')}/"
             rows.append(Mention(insert, path, "dir", "", FILE_MARKER))

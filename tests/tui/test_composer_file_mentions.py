@@ -317,6 +317,21 @@ async def test_the_slash_menu_still_works(composer_app) -> None:
         assert any(row.syntax == "/agents" for row in composer._menu_rows)
 
 
+def test_a_daemon_path_is_sanitised_before_it_is_drawn() -> None:
+    """A filename may contain ESC; the popup must not execute it.
+
+    Every daemon-sourced string goes through ``agt.tui.sanitize.sanitize``, and
+    a path is one: it is drawn *and* pasted back into the prompt, so a control
+    byte would reach the terminal and then the model.
+    """
+    entries = [{"path": "src/bad\x1b]0;pwned\x07.py", "kind": "file"}]
+    rows = file_entries_mention(entries, "bad")
+    assert rows
+    assert "\x1b" not in rows[0].insert
+    assert "\x07" not in rows[0].insert
+    assert rows[0].insert.startswith("@src/bad")
+
+
 async def test_file_references_keeps_only_exact_paths() -> None:
     refs = file_references("look at @src/agt/tui/app.py and @src", _LISTING["entries"])
     assert refs == [
