@@ -29,6 +29,7 @@ __all__ = [
     "MENTION_LIMIT",
     "Mention",
     "agents_mention",
+    "definitions_mention",
     "files_mention",
     "mention_token",
     "route_mention",
@@ -157,6 +158,33 @@ def agents_mention(
         kind = "agent" if role == "root" else "subagent"
         detail = str(agent.get("status") or "")
         rows.append((key, Mention(f"@{name}", name, kind, detail)))
+    rows.sort(key=lambda pair: (pair[0], pair[1].label.lower()))
+    return [mention for _key, mention in rows[:limit]]
+
+
+def definitions_mention(
+    definitions: list[dict],
+    query: str = "",
+    *,
+    limit: int = MENTION_LIMIT,
+) -> list[Mention]:
+    """Agent-*definition* rows matching *query*.
+
+    A definition is not a running agent: it is a file the session can spawn
+    from (``.agt/agents/<name>.md``). Listing both means ``@rev`` offers the
+    live ``reviewer`` when it exists and the ``reviewer`` *type* when it does
+    not, which is the difference between "message it" and "spawn it".
+    """
+    rows: list[tuple[tuple, Mention]] = []
+    for definition in definitions:
+        name = str(definition.get("name") or "").strip()
+        if not name:
+            continue
+        key = _rank(query, name)
+        if key is None:
+            continue
+        detail = str(definition.get("source") or "file")
+        rows.append((key, Mention(f"@{name}", name, "definition", detail)))
     rows.sort(key=lambda pair: (pair[0], pair[1].label.lower()))
     return [mention for _key, mention in rows[:limit]]
 

@@ -393,10 +393,19 @@ CREATE TABLE IF NOT EXISTS trust_records (
 );
 """
 
+#: Agent definitions (``.agt/agents/*.md``): an agent remembers which one it was
+#: spawned from by *name*, so its prompt can be rebuilt after a restart and two
+#: agents of one type share a single file.
+MIGRATION_0004_AGENT_DEFINITION = """
+ALTER TABLE agents ADD COLUMN definition TEXT;
+"""
+
+
 MIGRATIONS: list[tuple[str, str]] = [
     ("0001_init", MIGRATION_0001_INIT),
     ("0002_session_execution_config", MIGRATION_0002_NOTIFICATION_PREFERENCES),
     ("0003_parity_core", MIGRATION_0003_PARITY_CORE),
+    ("0004_agent_definition", MIGRATION_0004_AGENT_DEFINITION),
 ]
 
 

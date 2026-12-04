@@ -46,7 +46,13 @@ from textual.widget import Widget
 from textual.widgets import Static, TextArea
 
 from agt.tui.commands import suggestions
-from agt.tui.mentions import Mention, agents_mention, files_mention, mention_token
+from agt.tui.mentions import (
+    Mention,
+    agents_mention,
+    definitions_mention,
+    files_mention,
+    mention_token,
+)
 from agt.tui.theme import glyphs, style
 
 __all__ = ["Composer", "ComposerBar"]
@@ -264,6 +270,8 @@ class Composer(Widget):
         #: Set by the page, which is the only thing that knows them.
         self._agents: list[dict] = []
         self._workspace: str = ""
+        #: Agent *definitions* the session could spawn from (``.agt/agents``).
+        self._definitions: list[dict] = []
         #: Where the popup's token starts, and which popup it is.
         self._menu_start = 0
         self._menu_kind = "command"
@@ -375,10 +383,16 @@ class Composer(Widget):
             row += 1
         return (row, remaining)
 
-    def set_mention_sources(self, agents: list[dict], workspace: str = "") -> None:
-        """Say what an ``@`` may name: this session's agents and the workspace."""
+    def set_mention_sources(
+        self,
+        agents: list[dict],
+        workspace: str = "",
+        definitions: list[dict] | None = None,
+    ) -> None:
+        """Say what an ``@`` may name: live agents, definitions, workspace files."""
         self._agents = agents or []
         self._workspace = workspace or ""
+        self._definitions = definitions or []
 
     def refresh_menu(self) -> None:
         """Show the popup matching what is typed, or hide it.
@@ -397,6 +411,7 @@ class Composer(Widget):
             query, start = token
             rows = [
                 *agents_mention(self._agents, query),
+                *definitions_mention(self._definitions, query),
                 *files_mention(self._workspace or None, query),
             ]
             self._menu_start = start

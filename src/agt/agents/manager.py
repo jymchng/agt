@@ -53,6 +53,7 @@ class AgentManager:
         model: str | None = None,
         workspace_path: str | None = None,
         worktree_id: str | None = None,
+        definition: str | None = None,
     ) -> dict:
         agent = Agent(
             agent_id=new_agent_id(),
@@ -74,6 +75,7 @@ class AgentManager:
             model=model,
             workspace_path=workspace_path,
             worktree_id=worktree_id,
+            definition=definition,
         )
         logger.info("agent %s (%s) created in session %s", agent.id, name, session_id)
         return (await self.repo.get(agent.id))  # type: ignore[return-value]

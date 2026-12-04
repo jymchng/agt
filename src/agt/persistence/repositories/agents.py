@@ -22,13 +22,27 @@ class AgentRepository:
         model: str | None,
         workspace_path: str | None,
         worktree_id: str | None,
+        definition: str | None = None,
     ) -> None:
         now = iso_now()
         await self.db.execute(
             "INSERT INTO agents (id, session_id, parent_id, name, role, status,"
-            " model, workspace_path, worktree_id, created_at, updated_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (agent_id, session_id, parent_id, name, role, status, model, workspace_path, worktree_id, now, now),
+            " model, workspace_path, worktree_id, definition, created_at, updated_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                agent_id,
+                session_id,
+                parent_id,
+                name,
+                role,
+                status,
+                model,
+                workspace_path,
+                worktree_id,
+                definition,
+                now,
+                now,
+            ),
         )
 
     async def get(self, agent_id: str) -> dict | None:

@@ -7,6 +7,7 @@ import logging
 import shlex
 from collections.abc import Awaitable, Callable
 
+from agt.agents.definitions import load_definitions
 from agt.agents.hierarchy import Hierarchy
 from agt.agents.manager import AgentManager
 from agt.agents.models import AgentStatus
@@ -100,7 +101,17 @@ class AgentOrchestrator:
         *,
         role: str | None = None,
         model: str | None = None,
+        definition: str | None = None,
     ) -> dict:
+        """Spawn a child of *parent_id*, optionally from an agent definition.
+
+        A *definition* names a file under ``.agt/agents`` (see
+        :mod:`agt.agents.definitions`). Its ``model`` fills in when the caller
+        did not choose one, its ``tools``/``disallowedTools`` narrow what the
+        agent may call, and its body becomes the agent's prompt when the turn
+        engine builds the system message. An unknown name is refused rather
+        than silently spawning a blank agent under a name nobody defined.
+        """
         parent = await self.agents.get(parent_id)
         await self.hierarchy.validate_spawn_depth(parent_id)
         active = await self.agents.count_active_global()
@@ -109,6 +120,15 @@ class AgentOrchestrator:
                 f"concurrent agent limit {self.settings.max_concurrent_agents} reached"
             )
         workspace_path = await self._workspace_path_for(parent)
+        spec = None
+        if definition:
+            spec = load_definitions(workspace_path).get(definition)
+            if spec is None:
+                raise NotFoundError(
+                    f"no agent definition {definition!r} under .agt/agents in this workspace"
+                )
+            model = model or spec.model or None
+            role = role or spec.name
         agent = await self.agents.create(
             session_id=parent["session_id"],
             name=name,
@@ -116,6 +136,7 @@ class AgentOrchestrator:
             parent_id=parent_id,
             model=model or parent.get("model") or self.default_model,
             workspace_path=workspace_path,
+            definition=spec.name if spec is not None else None,
         )
         await self._start_agent_process(agent)
         await self.emitter(

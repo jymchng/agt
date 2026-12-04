@@ -11,6 +11,7 @@ import logging
 import time
 
 from agt import PROTOCOL_VERSION, __version__
+from agt.agents.definitions import load_definitions
 from agt.agents.orchestrator import inbox_queue
 from agt.exceptions import (
     AuthenticationError,
@@ -61,6 +62,7 @@ class ApiRouter:
             "session.delete": self._session_delete,
             "agent.spawn": self._agent_spawn,
             "agent.list": self._agent_list,
+            "agents.definitions": self._agents_definitions,
             "agent.get": self._agent_get,
             "agent.message": self._agent_message,
             "agent.interrupt": self._agent_interrupt,
@@ -366,6 +368,7 @@ class ApiRouter:
                 self._require(payload, "name"),
                 role=payload.get("role"),
                 model=payload.get("model"),
+                definition=payload.get("definition"),
             )
         else:
             session_id = self._require(payload, "session_id")
@@ -374,6 +377,26 @@ class ApiRouter:
                 session, model=payload.get("model")
             )
         return {"agent": agent}
+
+    async def _agents_definitions(self, conn: Connection, frame: Frame) -> dict:
+        """Every ``.agt/agents/*.md`` definition for a session's workspace.
+
+        Definitions are file-based and belong to a *workspace*, not a session,
+        so this resolves the workspace from the session when one is given. The
+        diagnostics ride along: a definition that failed validation is named
+        rather than silently missing from the list.
+        """
+        _ = conn
+        session_id = frame.payload.get("session_id")
+        workspace = frame.payload.get("workspace")
+        if workspace is None and session_id:
+            workspace = await self.runtime._resolve_session_workspace(session_id)
+        found = load_definitions(workspace)
+        return {
+            "definitions": found.rows(),
+            "diagnostics": list(found.diagnostics),
+            "workspace": workspace or "",
+        }
 
     async def _agent_list(self, conn: Connection, frame: Frame) -> dict:
         _ = conn

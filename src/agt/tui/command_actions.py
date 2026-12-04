@@ -195,20 +195,67 @@ class CommandActions:
         await self.app.navigator.navigate("settings")
 
     async def _do_agents(self, argument: str) -> None:
-        """``/agents`` — the agents page, scoped to this session.
+        """``/agents`` — the agents page, or the definitions it can spawn from.
 
-        Claude Code has no ``/agents`` command any more; agt keeps the page and
-        this name as its own navigation.
+        With no argument this is the agents page, scoped to this session.
+        ``/agents defs`` lists the ``.agt/agents`` definitions, which is what
+        Claude Code's own ``/agents`` does in 2.1.333: "prints a reminder to ask
+        Claude to create or manage subagents, or to edit directly"
+        (``claude-code-subagents`` A12). A name that is a *definition* but not a
+        live agent says so instead of "no agent named", because it is a
+        different thing: a file the session can spawn from, not a running row.
         """
         session_id = current_session_id(self.app)
+        if argument.strip().lower() in ("defs", "definitions", "list"):
+            await self._list_definitions(session_id)
+            return
         if argument:
             row = await self._find_agent(argument, session_id)
             if row is None:
+                definition = await self._find_definition(argument, session_id)
+                if definition is not None:
+                    self._say(
+                        f"{argument!r} is an agent definition, not a running agent — "
+                        f"spawn it with: agt agent spawn --definition {argument}",
+                        "info",
+                    )
+                    return
                 self._say(f"no agent named {argument!r} in this session", "warning")
                 return
             await self.app.navigator.navigate("agent", agent_id=row["id"])
             return
         await self.app.navigator.navigate("agents", session_id=session_id)
+
+    async def _definitions(self, session_id: str) -> dict:
+        """The workspace's agent definitions, or an empty answer when unavailable."""
+        try:
+            return await self.client.request("agents.definitions", {"session_id": session_id or None})
+        except Exception:
+            return {"definitions": [], "diagnostics": []}
+
+    async def _find_definition(self, name: str, session_id: str) -> dict | None:
+        result = await self._definitions(session_id)
+        wanted = name.strip().lower()
+        for row in result.get("definitions") or []:
+            if str(row.get("name") or "").lower() == wanted:
+                return row
+        return None
+
+    async def _list_definitions(self, session_id: str) -> None:
+        """``/agents defs``: the names, their source and the one-line description."""
+        result = await self._definitions(session_id)
+        rows = result.get("definitions") or []
+        if not rows:
+            self._say(
+                "no agent definitions: add Markdown files with `name` and "
+                "`description` frontmatter under .agt/agents/",
+                "info",
+            )
+            return
+        listing = ", ".join(f"{row['name']} ({row.get('source') or 'file'})" for row in rows)
+        self._say(f"{len(rows)} agent definition(s): {listing}", "info")
+        for problem in result.get("diagnostics") or []:
+            self._say(problem, "warning")
 
     async def _find_agent(self, name: str, session_id: str) -> dict | None:
         result = await self.client.request("agent.list", {"session_id": session_id or None})
