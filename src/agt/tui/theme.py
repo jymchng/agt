@@ -136,6 +136,10 @@ class Glyphs:
     progress_half: str = "-"
     progress_track: str = "."
     """An empty cell of a progress bar."""
+    working_fill: str = "#"
+    """A lit cell of the working meter (the marquee that marks a running turn)."""
+    working_track: str = "."
+    """An unlit cell of the working meter."""
 
 
 UNICODE_GLYPHS = Glyphs(
@@ -170,6 +174,8 @@ UNICODE_GLYPHS = Glyphs(
     progress_fill="━",
     progress_half="╸",
     progress_track="─",
+    working_fill="■",
+    working_track="⬝",
 )
 
 ASCII_GLYPHS = Glyphs(

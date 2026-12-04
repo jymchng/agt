@@ -361,49 +361,64 @@ def test_slash_menu_filters_and_completes():
     asyncio.run(run())
 
 
-async def test_help_page_lists_every_command(tui):
-    """``/help`` opens a page whose contents come from the live tables."""
-    from agt.tui.commands import ACTIONS, NAVIGATION
+async def test_help_opens_the_opencode_modal(tui):
+    """Literal parity: ``/help`` is OpenCode's two-line modal, not a page.
 
+    OpenCode does not list keys in ``/help``; it points at the command palette.
+    The modal is asserted on its exact body text so a future "improvement" that
+    turns it back into a reference page fails here.
+    """
     app, pilot = tui
-    await app.navigator.navigate("help")
+    await app.navigator.navigate("home")
     await pilot.pause()
-    assert app.screen.page_name == "help"
+    app.show_help()
+    for _ in range(6):
+        await pilot.pause()
 
-    screen = "\n".join(
-        "".join(strip.text for strip in line)
-        for line in app.screen._compositor.render_strips()
-    )
-    # Every page a command can reach is named, and every action too.
-    for page in set(NAVIGATION.values()):
-        assert page in screen, f"{page} missing from the help page"
-    for action in ACTIONS:
-        assert f"/{action}" in screen, f"/{action} missing from the help page"
+    # The modal is its own Screen: read the widget tree rather than one compositor,
+    # because a centered dialog's second body line can fall outside the painted
+    # strip while still being rendered content.
+    screen = "\n".join(written_text(app.screen))
+    assert "Press ctrl+p to see all available actions and commands" in screen
+    assert "in any context." in screen
+    assert "ok enter" in screen
+    # It is a modal, not a page.
+    assert from_dialog(app)
+    assert not hasattr(app.screen, "page_name")
 
 
-async def test_help_page_fits_a_narrow_terminal(tui):
-    """The reference must not spill past the frame at 56 columns."""
-    app, pilot = tui
-    await app.navigator.navigate("help")
-    await pilot.pause()
-    for width in (84, 56):
-        await pilot.resize_terminal(width, 30)
-        for _ in range(4):
-            await pilot.pause()
-        for line in app.screen._compositor.render_strips():
-            drawn = "".join(strip.text for strip in line).rstrip()
-            assert len(drawn) <= width, f"{len(drawn)} cells at {width} columns: {drawn!r}"
+def written_text(widget, depth: int = 0) -> list[str]:
+    """Every string rendered inside *widget*, for asserting on dialog content."""
+    from textual.widgets import Static
+
+    out: list[str] = []
+    if isinstance(widget, Static):
+        # Textual 8 keeps the constructor value in a name-mangled attribute and
+        # has no public accessor, so read the private one rather than guess.
+        content = getattr(widget, "_Static__content", "")
+        out.append(str(getattr(content, "plain", content)))
+    if depth < 12:
+        for child in widget.children:
+            out.extend(written_text(child, depth + 1))
+    return out
+
+
+def from_dialog(app) -> bool:
+    """True when the top of the screen stack is the help modal."""
+    from agt.tui.components.help_dialog import HelpDialog
+
+    return isinstance(app.screen, HelpDialog)
 
 
 async def test_question_mark_opens_help(tui):
-    """The status line advertises ``? shortcuts``, so ``?`` must do something."""
+    """The status line advertises ``? shortcuts``, so ``?`` must open the modal."""
     app, pilot = tui
     await app.navigator.navigate("home")
     await pilot.pause()
     await pilot.press("question_mark")
     for _ in range(6):
         await pilot.pause()
-    assert app.screen.page_name == "help"
+    assert from_dialog(app)
 
 
 async def test_question_mark_is_text_when_the_prompt_has_content(tui):
