@@ -1,0 +1,52 @@
+/agents       Switch agent
+/auth         Connect an integration
+/automation   create an automation, or list, pause, resume and delete this project's automations
+/btw          One-shot answer from the session's context without adding to the conversation
+/cd           Change working directory
+/clear        Clear session
+/compact      Compact session
+/connect      Connect an integration
+/continue     Switch session
+/copy         Copy last assistant message
+/debug        View debug info
+/diff         Open diff viewer
+/editor       Open editor
+/effort       Switch model variant
+/exit         Exit the app
+/export       Export session transcript
+/fork         Fork session
+/goal         keep working until an objective is met [pause|resume|clear]
+/help         Help
+/highlights   Show release highlights
+/init         guided AGENTS.md setup
+/login        Connect an integration
+/mcps         MCP servers
+/models       Switch model
+/new          New session
+/open         Open session or project
+/pair         Pair device
+/plugins      Plugins
+/project      Open session or project
+/projects     Open session or project
+/q            Exit the app
+/quit         Exit the app
+/reload       Reload configuration
+/rename       Rename session
+/restart      Restart service
+/resume       Switch session
+/review       review changes [commit|branch|pr], defaults to uncommitted
+/sessions     Switch session
+/settings     Open settings
+/skills       Skills
+/stats        Usage statistics
+/status       View status
+/terminal     New terminal
+/themes       Switch theme
+/thinking     Switch model variant
+/timeline     Jump to message
+/undo         Undo previous message
+/update       Update OpenCode
+/usage        View usage
+/variants     Switch model variant
+/web          Pair device
+/worktrees    Manage workspaces

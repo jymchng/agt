@@ -1,0 +1,34 @@
+   One-line repo explanation     +
+
+  ┃
+  ┃  explain what this repo does in one line
+  ┃
+
+     + 6 commands, 7 thoughts
+
+     /tmp/craft-rewrite (the craft workspace) is a multi-client, session-oriented AI coding-agent platform —
+     a persistent daemon-                                                            PI clients, with
+     resumable sessions a   Help                                         esc/enter
+
+     (Note: /tmp isn't a    Press ctrl+p to see all available actions and commands   e2, an identical copy,
+     and craft-oc-sandbox   in any context.
+
+     Build · DeepSeek V4.
+                                                                          ok enter
+
+
+
+
+
+
+
+
+
+
+  ┃
+  ┃
+  ┃
+  ┃  Build · DeepSeek V4.1 Flash Free Default / OpenCode · high
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  /tmp                                                                           17.0K (8%)  ctrl+p commands
+
