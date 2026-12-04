@@ -39,7 +39,6 @@ from agt.tui.commands_data import (
     switch_model,
     switch_theme,
 )
-from tests.fixtures.conftest import wait_for
 
 # ── resolution ───────────────────────────────────────────────────────────────
 
@@ -472,18 +471,9 @@ async def test_clear_hides_the_transcript(tui_app, runtime):
     app, pilot = tui_app
     session_id, client = await _session_with_message(runtime, name="clear-me")
     try:
-        await client.request(
-            "agent.message",
-            {
-                "target_agent_id": (await client.request("session.get", {"session_id": session_id}))[
-                    "session"
-                ]["root_agent_id"],
-                "content": "hello there",
-            },
-        )
-        await wait_for(
-            lambda: _has_message(runtime, session_id), timeout=15
-        )
+        # Seed the store the page reads: the turn engine records the
+        # conversation as items, so that is where history has to be.
+        await runtime.items.append(session_id, "user", content="hello there", role="user")
         await _open_session(app, pilot, session_id)
         assert app.screen._transcript.entries, "the transcript should have loaded"
         await app.run_slash_command("/clear")
@@ -499,8 +489,7 @@ async def test_clear_hides_the_transcript(tui_app, runtime):
 
 
 async def _has_message(runtime, session_id: str) -> bool:
-    rows = await runtime.conversations.list_messages(session_id)
-    return bool(rows)
+    return await runtime.items.count(session_id) > 0
 
 
 async def test_rename_renames_the_real_session(tui_app, runtime):

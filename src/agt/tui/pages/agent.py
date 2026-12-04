@@ -48,6 +48,7 @@ from textual.widgets import DataTable, Static
 
 from agt.tui.commands import resolve_command
 from agt.tui.components.composer import Composer
+from agt.tui.items import fill_transcript
 from agt.tui.mentions import route_mention, unknown_mention_at_start
 from agt.tui.pages.base import PageBase, rule
 from agt.tui.theme import glyphs, style
@@ -208,9 +209,11 @@ class AgentPage(PageBase):
             agent = result["agent"]
             self.session_id = agent.get("session_id") or self.session_id
             self.publish_session(self.session_id)
-            messages = await self.client.request(
-                "session.messages",
-                {"session_id": agent["session_id"], "agent_id": self.agent_id},
+            # The turn engine records the conversation as *items*; the older
+            # ``session.messages`` table only holds what the agent inbox wrote,
+            # so a page built from it shows the prompt and never the answer.
+            items = await self.client.request(
+                "items.list", {"session_id": agent["session_id"]}
             )
             output = await self.client.request(
                 "agent.output", {"agent_id": self.agent_id, "limit": 20}
@@ -233,7 +236,7 @@ class AgentPage(PageBase):
         self.page_note = agent["status"]
         await self._feed_composer(agent)
         self.on_resize()
-        self._fill_conversation(messages.get("messages", []) or [], output.get("output") or [])
+        self._fill_conversation(items.get("items") or [], output.get("output") or [])
         self._fill_children()
         self.refresh_status()
 
@@ -316,21 +319,23 @@ class AgentPage(PageBase):
         ]
         widget.update(kv_rows(rows, max(20, width - 2)))
 
-    def _fill_conversation(self, messages: list[dict], output: list[str]) -> None:
-        """Rebuild the narrative: a user band, answers, then process output."""
-        self._transcript.clear()
-        agent = self._agent
-        name = agent.get("name") or "agent"
-        model = agent.get("model") or ""
-        self._message_count = len(messages)
-        for message in messages[self._hidden_messages :]:
-            role = message.get("role", "")
-            content = message.get("content", "") or ""
-            if role == "user":
-                self._transcript.add_user(content)
-            else:
-                row = self.store.agents.get(message.get("agent_id") or "") or {}
-                self._transcript.add_agent(content, agent=row.get("name") or name, model=model)
+    def _fill_conversation(self, items: list[dict], output: list[str]) -> None:
+        """Rebuild the narrative: this agent's messages, then process output."""
+        # One agent's page shows that agent's own turns: the engine stamps both
+        # the prompt and the answer with the agent that ran them, so filtering
+        # on it keeps a sibling's conversation off this page.
+        mine = [
+            item
+            for item in items
+            if str(item.get("agent_id") or "") in (self.agent_id, "")
+        ]
+        self._message_count = fill_transcript(
+            self._transcript,
+            mine,
+            agents=self.store.agents,
+            mode=self.store.mode,
+            hidden=self._hidden_messages,
+        )
         if output:
             lines = [str(line) for line in output[-_OUTPUT_LINES:]]
             self._transcript.add_notice(
@@ -428,12 +433,23 @@ class AgentPage(PageBase):
             await self.agt_app.run_slash_command(text)
             return
         target, content = await self._resolve_target(text)
+        if not content.strip():
+            return
         try:
+            # ``turn.submit``, not ``agent.message``: the inbox route queues a
+            # message for a running agent to drain, so on its own it never
+            # starts the turn a person typing into the composer expects.
             await self.client.request(
-                "agent.message", {"target_agent_id": target, "content": content}
+                "turn.submit",
+                {
+                    "session_id": self.session_id,
+                    "prompt": content,
+                    "agent_id": target,
+                    "source": "user",
+                },
             )
         except Exception as exc:
-            self._safe_notify(f"agent.message failed: {exc}", "error")
+            self._safe_notify(f"send failed: {exc}", "error")
 
     async def _resolve_target(self, text: str) -> tuple[str, str]:
         """``("@reviewer hi")`` → the reviewer's id and ``"hi"``; else this agent.

@@ -55,6 +55,17 @@ The user asked for **100% parity with Claude Code according to the docs in
    * Kill stale daemons (`pkill -f "agt daemon"`, then remove
      `/run/user/*/agt/agt.sock`) before a tmux run: a stale socket is the usual
      cause of "my change isn't showing".
+   * **Named gate — the first exchange.** Type `hi`, press Enter, and read the
+     screen back. A session must show the echoed prompt, the model's answer,
+     and a closing line of the form `✻ Brewed for 2s · done 4:18 PM · 13
+     tokens` (the verb is per-turn; the shape is the contract). This one screen
+     catches the three failures that look identical to a user: a prompt sent to
+     the inbox and never run as a turn, a transcript built from
+     `session.messages` instead of `items`, and a closing line with no duration
+     because the `turn_summary` item was read before it landed. The cheap form
+     is `tests/tui/test_submit_gate.py` plus
+     `tests/tui/test_tui.py::test_session_page_composer_submit_sends_message`;
+     run the tmux form before claiming any composition-path row works.
 8. **Test every row as it lands** — unit, `run_test` and pty tests — and name
    the tests in the matrix row's `tests` field.
 9. **Branching: commit straight to `main`,** small commits, one per passing

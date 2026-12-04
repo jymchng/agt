@@ -38,6 +38,7 @@ from textual.widgets import Static
 
 from agt.tui.commands import resolve_command
 from agt.tui.components.composer import Composer
+from agt.tui.items import fill_transcript
 from agt.tui.mentions import route_mention, unknown_mention_at_start
 from agt.tui.pages.base import PageBase
 from agt.tui.theme import glyphs, style
@@ -76,7 +77,12 @@ class SessionPage(PageBase):
         super().__init__(app_ref, params, **kwargs)
         self.session_id = (params or {}).get("session_id", "")
         self._transcript = Transcript()
+        #: How many spoken messages the last rebuild drew, so ``/clear`` knows
+        #: where to start hiding and the echo can be redrawn.
         self._seen_messages = 0
+        #: The item log's shape when it was last drawn: ``(count, last id)``.
+        #: ``None`` forces the next refresh to rebuild whatever changed.
+        self._last_signature: tuple[int, str] | None = None
         #: How many leading messages ``/clear`` has hidden from this view.
         self._hidden_messages = 0
         self._title = ""
@@ -240,32 +246,44 @@ class SessionPage(PageBase):
             return
 
     async def _update_transcript(self) -> None:
-        """Load new messages and append them to the narrative."""
+        """Rebuild the narrative from the session's durable items.
+
+        ``items.list``, not ``session.messages``: the turn engine records both
+        sides of a turn as conversation *items*, while ``session.messages``
+        reads the older ``conversations`` table that only the agent-inbox route
+        writes to. Reading that one is why a real reply never appeared.
+
+        The items also carry what the closing line needs — the turn's
+        ``turn_summary`` holds the duration, the assistant item its model and
+        token count — so ``✻ Worked for 3s · done 3:30 PM`` is reported from the
+        record rather than guessed by the page.
+        """
         try:
-            messages = await self.client.request(
-                "session.messages", {"session_id": self.session_id}
+            result = await self.client.request(
+                "items.list", {"session_id": self.session_id}
             )
         except Exception:
             return
-        rows = messages["messages"]
-        if len(rows) == self._seen_messages:
+        items = result.get("items") or []
+        # The redraw key has to cover what the *closing line* reads, not just
+        # how many messages there are: the turn's ``turn_summary`` item is
+        # appended after its answer, so a count of spoken items alone would
+        # decide "nothing changed" and leave ``✻ Done`` on screen for a turn
+        # whose duration was recorded a millisecond later.
+        signature = (len(items), str(items[-1].get("id")) if items else "")
+        if signature == self._last_signature:
             return
-        self._transcript.clear()
-        for message in rows[self._hidden_messages :]:
-            role = message.get("role", "")
-            content = message.get("content", "")
-            if role == "user":
-                self._transcript.add_user(content)
-            else:
-                agent = message.get("agent_id") or ""
-                row = self.store.agents.get(agent) or {}
-                self._transcript.add_agent(
-                    content,
-                    agent=row.get("name") or ("assistant" if role == "assistant" else role),
-                    mode=self.store.mode,
-                )
-        self._seen_messages = len(rows)
-        self._redraw_transcript()
+        count = fill_transcript(
+            self._transcript,
+            items,
+            agents=self.store.agents,
+            mode=self.store.mode,
+            hidden=self._hidden_messages,
+        )
+        self._last_signature = signature
+        self._seen_messages = count
+        if count:
+            self._redraw_transcript()
 
     def clear_transcript(self) -> None:
         """Hide the session's history from this page (``/clear``).
@@ -279,6 +297,7 @@ class SessionPage(PageBase):
         self._transcript.clear()
         self._hidden_messages = self._seen_messages
         self._worked_seconds = 0.0
+        self._last_signature = None
         self._redraw_transcript()
 
     def _redraw_transcript(self) -> None:
@@ -368,11 +387,9 @@ class SessionPage(PageBase):
                 # The mention is the address: what follows it is the message.
                 body = text.split(None, 1)[1].strip() if " " in text.strip() else ""
                 if body:
-                    await self.client.request(
-                        "agent.message", {"target_agent_id": spawned_id, "content": body}
-                    )
+                    await self._deliver(spawned_id, body)
                 self._transcript.add_user(body or text)
-                self._seen_messages = 0
+                self._last_signature = None
                 self._redraw_transcript()
                 await self.refresh_data()
                 return
@@ -382,15 +399,37 @@ class SessionPage(PageBase):
             if target is not None:
                 root_agent = target
             content = content.strip()
-            await self.client.request(
-                "agent.message",
-                {"target_agent_id": root_agent, "content": content},
-            )
+            await self._deliver(root_agent, content)
+            # Echo the prompt now rather than after a round trip: the daemon
+            # records it as an item, and the next refresh rebuilds the
+            # transcript from that same log.
             self._transcript.add_user(content)
-            self._seen_messages = 0
+            self._last_signature = None
             self._redraw_transcript()
         except Exception as exc:
             self._safe_notify(f"message failed: {exc}", "error")
+
+    async def _deliver(self, agent_id: str, content: str) -> None:
+        """Send *content* to *agent_id* in a way that actually gets answered.
+
+        ``agent.message`` publishes into the agent's durable inbox, which an
+        agent process drains — but the turn engine is what runs a *turn*, and a
+        queued inbox message alone does not start one. So the prompt goes
+        through ``turn.submit`` addressed at the agent, which is the same path
+        the CLI and the hub use; the inbox route stays for agent-to-agent
+        messaging where the receiver is already running.
+        """
+        if not content.strip():
+            return
+        await self.client.request(
+            "turn.submit",
+            {
+                "session_id": self.session_id,
+                "prompt": content,
+                "agent_id": agent_id,
+                "source": "user",
+            },
+        )
 
     async def _spawn_for_mention(self, name: str) -> str | None:
         """Spawn the agent *name* names as a definition; its new id, or ``None``.

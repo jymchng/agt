@@ -36,7 +36,7 @@
     "tests": "tests/tui/test_store_palette.py::test_apply_event_full_paths"
   },
   "ARCH-07": {
-    "impl": "`TuiRuntimeClient._monitor` retries the connection every second and resubscribes with `events.subscribe(['*'])`; `agt.tui.pages.session` reloads `session.messages` when the page refreshes, and `events.history` can replay durable events.",
+    "impl": "`TuiRuntimeClient._monitor` retries the connection every second and resubscribes with `events.subscribe(['*'])`; `agt.tui.pages.session` re-reads `items.list` when the page refreshes, and `events.history` can replay durable events.",
     "notes": "Missing: a cursor. The TUI never sends a sequence with its subscription, never calls `events.replay` after a gap, and does not dedupe items, so a reconnect can lose events that arrive while disconnected and there is no `reconnecting`/`backfilled` indication beyond the `offline`/`connecting` status word. Remaining: per-subscription cursor, gap detection on `sequence`, replay-and-reconcile, and a test with a daemon restart.",
     "status": "partial",
     "tests": ""
@@ -1134,10 +1134,10 @@
     "tests": ""
   },
   "REND-13": {
-    "impl": "`agt.tui.transcript.turn_summary` builds Claude Code's closing line: `✻ <verb> for <elapsed> · done <clock>`, plus `· N shell(s) still running`, `· N monitor(s) still running` and `· N tokens` when known, and it becomes `✻ Waiting for N background agents to finish` while children run. Verbs rotate over `TURN_VERBS` and are stable per turn; nothing is shown that the runtime does not know.",
-    "notes": "Background counts are inputs to `turn_summary`; the session page does not yet pass live shell/monitor counts, so in the TUI those segments appear only when a caller supplies them. There is no config key to hide the line.",
+    "impl": "`agt.tui.transcript.turn_summary` builds Claude Code's closing line: `✻ <verb> for <elapsed> · done <clock>`, plus `· N shell(s) still running`, `· N monitor(s) still running` and `· N tokens` when known, and it becomes `✻ Waiting for N background agents to finish` while children run. Verbs rotate over `TURN_VERBS` and are stable per turn. The session page now feeds it from the record: `agt.tui.items.fill_transcript` reads the turn's `turn_summary` item for `duration_ms` (so `✻ Done` only appears when the daemon really has no duration) and uses that item's `created_at` as the `done` clock, with `output_tokens` from the assistant item's payload. Nothing is shown that the runtime does not know.",
+    "notes": "Shell and monitor counts are still inputs `turn_summary` accepts but the session page does not pass, so those segments appear only when a caller supplies them. There is no config key to hide the line.",
     "status": "partial",
-    "tests": "tests/tui/test_turn_summary.py"
+    "tests": "tests/tui/test_turn_summary.py, tests/tui/test_submit_gate.py::test_the_closing_line_uses_the_turn_summary, tests/tui/test_submit_gate.py::test_a_late_turn_summary_still_redraws_the_closing_line, tests/tui/test_submit_gate.py::test_no_summary_says_done_without_inventing_a_duration"
   },
   "REND-14": {
     "impl": "The running-turn footer is `agt.tui.statusline.StatusLine`: while a turn runs the mode pill is followed by `esc to interrupt` (`INTERRUPT_HINT`), plus `← N agents`, `N shell(s)`/`N monitor(s)` and `? for shortcuts` when idle, all ` · `-joined and dropped from the right as the row narrows. `AgtApp._status()` builds the `StatusState` from `runtime.status` and `AgtApp._tick` repaints it on a timer. `agt.tui.components.working_meter.working_row` — the eight-cell OpenCode marquee with the `esc interrupt` label — is still a tested pure helper but no page draws it.",
@@ -1368,10 +1368,10 @@
     "tests": "tests/integration/test_daemon_parity_modes.py::test_todos_replace_and_list, tests/integration/test_daemon_parity_modes.py::test_todo_update_status_by_item, tests/tui/test_claude_code_keys.py::test_ctrl_t_shows_progress_for_todos"
   },
   "SESS-01": {
-    "impl": "Sessions are daemon rows (`agt.sessions.manager.SessionManager`) with their turns, items, permission requests, grants, modes, todos, questions and checkpoints in SQLite; the TUI only speaks IPC (`agt.ipc.client.RuntimeClient`), so closing it stops nothing. On reattach the session page rebuilds from `session.get` + `session.messages` + `session.mode` (`SessionPage.refresh_data`) and resubscribes to events.",
-    "notes": "Replay is a rebuild, not a replay: the page re-reads the current message rows rather than replaying the durable event log, so it cannot restore per-item tool state, elided output or an in-flight tool's tail. Pending approvals are visible only on the approvals page, not inside the session view.",
+    "impl": "Sessions are daemon rows (`agt.sessions.manager.SessionManager`) with their turns, items, permission requests, grants, modes, todos, questions and checkpoints in SQLite; the TUI only speaks IPC (`agt.ipc.client.RuntimeClient`), so closing it stops nothing. On reattach the session page rebuilds from `session.get` + `items.list` + `session.mode` (`SessionPage.refresh_data` → `agt.tui.items.fill_transcript`) and resubscribes to events. It reads the typed *item* log the turn engine writes, not the older `conversations` table that only the agent-inbox route fills.",
+    "notes": "Replay is a rebuild, not a replay: the page re-reads the current item log rather than replaying the durable event log, so it cannot restore elided tool output or an in-flight tool's tail (tool rows come from live events while the answer comes from items). Pending approvals are visible only on the approvals page, not inside the session view.",
     "status": "partial",
-    "tests": "tests/integration/test_runtime_e2e.py::test_session_recovery_after_runtime_restart, tests/integration/test_runtime_e2e.py::test_session_lifecycle_operations"
+    "tests": "tests/integration/test_runtime_e2e.py::test_session_recovery_after_runtime_restart, tests/integration/test_runtime_e2e.py::test_session_lifecycle_operations, tests/tui/test_submit_gate.py::test_a_reply_on_the_daemon_reaches_the_page_transcript"
   },
   "SESS-02": {
     "impl": "Several clients can attach to one session: `agt.ipc.server` accepts many connections, each subscribes to `events.subscribe` for the session's events, and every mutation goes through the same daemon services with their own emitters, so a mode change, a todo update or a permission decision reaches all of them. `test_multiple_tui_clients_consistent_state` and `test_durable_event_replay` pin convergence, and `turn.submit` orders concurrent submits through the turn queue.",
@@ -2016,10 +2016,10 @@
     "tests": ""
   },
   "MSG-17": {
-    "impl": "Typing in the session page's composer submits a turn (`SessionPage` → `turn.submit`, `source=\"user\"`); typing on the agent page sends `agent.message` instead. A sender with no agent connection is recorded with `role=\"user\"` (`ApiRouter._agent_message`: `conn.agent_id` is `None`).",
-    "notes": "The relay case is recorded as user text rather than a `client_relay` relation, so nothing downstream can tell a client's message from the user typing, and the agent page's behaviour (an agent message, not user input) is the opposite of the row's rule for a child's view.",
+    "impl": "Every composer path that a person types into submits a *turn*, not an inbox message: `SessionPage._deliver`, `AgentPage` and `HubPage` all send `turn.submit` with `{session_id, prompt, agent_id, source=\"user\"}` (a mention routes by setting `agent_id`), which `ApiRouter._turn_submit` hands to `TurnEngine.submit`. `agent.message` is kept for agent-to-agent delivery into a durable inbox (`AgentOrchestrator.send_to_agent`). A sender with no agent connection is recorded as `role=\"user\"` (`ApiRouter._agent_message`: `conn.agent_id` is `None`).",
+    "notes": "The relay case is still recorded as user text rather than a `client_relay` relation, so nothing downstream can tell a client's message from the user typing. The inbox route no longer backs any composer: a queued inbox message does not start a turn, which is why typing `hi` used to produce no reply at all.",
     "status": "partial",
-    "tests": ""
+    "tests": "tests/tui/test_submit_gate.py::test_the_prompt_is_submitted_as_a_turn_not_queued_in_the_inbox, tests/tui/test_submit_gate.py::test_the_submit_payload_uses_the_prompt_key, tests/tui/test_tui.py::test_session_page_composer_submit_sends_message, tests/tui/test_mentions.py::test_a_mid_line_mention_reaches_the_subagent"
   },
   "MSG-18": {
     "impl": "",

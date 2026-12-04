@@ -315,7 +315,8 @@ class HubPage(PageBase):
             self.show_notice("success", f"started {session['name']}")
             try:
                 await self.client.request(
-                    "turn.submit", {"session_id": session["id"], "content": text}
+                    "turn.submit",
+                    {"session_id": session["id"], "prompt": text},
                 )
             except Exception as exc:
                 # The session exists; say that the prompt did not land rather

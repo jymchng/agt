@@ -341,7 +341,14 @@ async def test_a_mid_line_mention_reaches_the_subagent(tui_app, runtime) -> None
     the mention stayed in the text as prose.
     """
     from agt.ipc.client import RuntimeClient
+    from agt.providers.fake import ScriptStep, scripted_provider
     from agt.tui.components.composer import Composer
+
+    # A scripted model, so the routed prompt produces a deterministic turn
+    # rather than reaching for a network provider.
+    runtime.turn_engine.provider_factory = lambda _config: scripted_provider(
+        [[ScriptStep("text", text="looking at the parser")]]
+    )
 
     app, pilot = tui_app
     client = RuntimeClient(str(runtime.config.runtime.socket_path))
@@ -365,10 +372,18 @@ async def test_a_mid_line_mention_reaches_the_subagent(tui_app, runtime) -> None
     await pilot.pause()
 
     async def _delivered() -> list[dict]:
-        result = await client.request(
-            "session.messages", {"session_id": session_id, "agent_id": reviewer}
-        )
-        return result.get("messages", [])
+        """What the *reviewer* was handed, from the store the engine writes.
+
+        The turn engine records a routed prompt as a ``user`` item stamped with
+        the agent that ran it; ``session.messages`` is the older table the
+        inbox route fills, so reading it here would pass while nothing ran.
+        """
+        result = await client.request("items.list", {"session_id": session_id})
+        return [
+            item
+            for item in result.get("items") or []
+            if item.get("kind") == "user" and item.get("agent_id") == reviewer
+        ]
 
     async def _has_it() -> bool:
         rows = await _delivered()
