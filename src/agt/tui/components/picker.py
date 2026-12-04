@@ -87,36 +87,45 @@ class Picker(Screen):
         border: none;
         padding: 0 1;
     }
-    Picker #picker-title, Picker #picker-foot {
+    Picker .picker-title, Picker .picker-foot {
         height: 1;
         background: ansi_default;
     }
-    Picker #picker-input {
+    Picker .picker-input {
         height: 1;
         border: none;
         background: ansi_default;
         padding: 0;
+        background-tint: ansi_default;
     }
-    Picker #picker-input:focus { background: ansi_default; }
-    Picker #picker-list {
-        height: auto;
-        max-height: 12;
-        border: none;
-        background: ansi_default;
-        padding: 0;
-        scrollbar-size-vertical: 1;
-    }
-    Picker #picker-list:focus {
+    Picker .picker-input:focus {
         border: none;
         background: ansi_default;
         background-tint: ansi_default;
     }
-    Picker #picker-list > .option-list--option-highlighted {
+    Picker .picker-list {
+        height: auto;
+        max-height: 12;
+        /* OptionList defaults to border: tall and padding: 0 1, which drew the
+           box edge OpenCode does not have and ate two columns the key column
+           needed — the row then wrapped its key onto a second line. */
+        border: none;
+        padding: 0;
+        background: ansi_default;
+        scrollbar-size-vertical: 1;
+    }
+    Picker .picker-list > .option-list--option { padding: 0; }
+    Picker .picker-list:focus {
+        border: none;
+        background: ansi_default;
+        background-tint: ansi_default;
+    }
+    Picker .picker-list > .option-list--option-highlighted {
         background: ansi_default;
         background-tint: ansi_default;
         text-style: none;
     }
-    Picker #picker-list > .option-list--option-disabled {
+    Picker .picker-list > .option-list--option-disabled {
         background: ansi_default;
         text-style: none;
     }
@@ -147,10 +156,12 @@ class Picker(Screen):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="picker-box"):
-            yield Static("", id="picker-title")
-            yield Input(placeholder=self.placeholder, id=self.input_id)
-            yield OptionList(id=self.list_id)
-            yield Static("", id="picker-foot")
+            # The ids differ per subclass, so the stylesheet below selects the
+            # *class*: styling by id silently stopped applying to the palette.
+            yield Static("", id="picker-title", classes="picker-title")
+            yield Input(placeholder=self.placeholder, id=self.input_id, classes="picker-input")
+            yield OptionList(id=self.list_id, classes="picker-list")
+            yield Static("", id="picker-foot", classes="picker-foot")
 
     def on_mount(self) -> None:
         self.query_one(f"#{self.input_id}", Input).focus()
