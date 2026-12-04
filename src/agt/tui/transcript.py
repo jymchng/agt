@@ -75,10 +75,19 @@ _USER_KEEP_LINES = 4
 OUTPUT_ROWS = 6
 #: The columns between a heavy bar and the text it fences.
 BAR_GAP = 2
-#: How far the answer, the tool summary and the metadata footer are indented
-#: from the pane's left edge: the reference puts them at column 5, two in from
-#: the composer's gutter (which sits in column 3).
-INDENT = 3
+#: How far an answer's *content* sits from the pane's left edge, and how far
+#: its continuation rows sit when it wraps.
+#:
+#: Claude Code marks an answer with ``●`` in column 0 and puts the prose at
+#: column 2 (``captures/tui/06-first-exchange.txt``: ``● Four lines received.``,
+#: and the tool rows under it at ``  `` as well). That marker is what makes a
+#: transcript readable while scrolling: the eye finds the answer, and the
+#: closing ``✻ Worked for 10s`` sits in the same column as the answer's own
+#: rows so the turn reads as one block. Drawing the prose at column 3 with no
+#: mark — which is what agt did — produced a flush-left wall of text where the
+#: user could not tell their own prompt from the reply or the reply from the
+#: closing line.
+INDENT = 2
 
 #: Claude Code's rotating verbs for a finished turn ("Cogitated", "Cooked" …).
 #: The choice is stable per turn rather than random per frame, so a redraw does
@@ -328,15 +337,41 @@ def assistant_metadata(
     return row
 
 
-def _answer_rows(text: str, width: int) -> list[Text]:
-    """The assistant's answer at :data:`INDENT` columns, rendered from Markdown.
+def _answer_rows(text: str, width: int, *, marker: bool = True) -> list[Text]:
+    """The assistant's answer, marked ``●`` and indented to :data:`INDENT`.
+
+    Claude Code marks the first row of an answer with a ``●`` in column 0 and
+    puts every row of the prose (the first and its continuations) at
+    :data:`INDENT` columns::
+
+        ● Four lines received.
+
+        ● README.md describes agt, a Python 3.12+ coding-agent runtime with a
+          Textual terminal UI.
+
+    The marker is what separates *the answer* from the user's echoed prompt and
+    from the closing ``✻`` line; without it a long conversation is one column of
+    undifferentiated prose.
 
     The model answers in Markdown; printing it raw left literal ``**`` and ``#``
     in front of the user (REND-03). The renderer indents by the answer gutter
     itself, so the rows come back ready to place.
     """
-    gutter = " " * _indent(width)
-    return markdown_rows(text or "", max(1, width), indent=gutter)
+    # Claude Code's answer column is 2: ``●`` in column 0, then a space, then
+    # the prose (``● Four lines received.``). The marker therefore *replaces*
+    # the first gutter cell rather than sitting in front of a full-width
+    # gutter, and every continuation row carries the same 2-column inset.
+    inset = " " * _indent(width)
+    rows = markdown_rows(text or "", max(1, width), indent=inset)
+    if rows and marker:
+        g = glyphs()
+        first = rows[0].plain
+        rest = first[len(inset):] if first.startswith(inset) else first.lstrip()
+        head = Text()
+        head.append(f"{g.bullet} ", style=style("text"))
+        head.append(rest, style=style("text"))
+        rows[0] = head
+    return rows
 
 
 # ── tool rows ────────────────────────────────────────────────────────────────

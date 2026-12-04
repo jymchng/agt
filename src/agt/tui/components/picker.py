@@ -112,7 +112,7 @@ class Picker(Screen):
         border: none;
         padding: 0;
         background: ansi_default;
-        scrollbar-size-vertical: 1;
+        scrollbar-size-vertical: 0;
     }
     Picker .picker-list > .option-list--option { padding: 0; }
     Picker .picker-list:focus {

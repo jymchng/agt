@@ -119,7 +119,7 @@ class AgentPage(PageBase):
         height: 1fr;
         padding: 0 1;
         background: ansi_default;
-        scrollbar-size-vertical: 1;
+        scrollbar-size-vertical: 0;
     }
     AgentPage #agent-conversation-text { height: auto; background: ansi_default; }
     AgentPage .section { height: 1; padding: 0 1; background: ansi_default; }
