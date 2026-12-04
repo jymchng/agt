@@ -1,7 +1,7 @@
 # Handoff — "DeepSeek harness" TUI desk study (COMPLETE)
 
 - Date: 2026-12-01
-- State: **complete.** The deliverable is `docs/research/tui/deepseek-harness-tui-features.md`
+- State: **complete.** The deliverable is 
   (same branch). This file records what was done, what remains uncertain and how to continue.
 - Constraints that applied: read-only desk study; nothing from the studied projects was installed,
   built or run; no TUI launched; no credentials looked for or used; no model API contacted.
@@ -26,7 +26,7 @@ The owner should confirm. All three of the top subjects are inventoried (deliver
 
 ## 3. Sources read (pinned)
 
-Shallow clones under `/root/.cache/agt-tui-research/deepseek-src/` (re-clone if the cache is gone):
+Shallow clones under (re-clone if the cache is gone):
 
 | Directory | Repository | Commit | Version |
 |---|---|---|---|
@@ -34,7 +34,7 @@ Shallow clones under `/root/.cache/agt-tui-research/deepseek-src/` (re-clone if 
 | `dsh-tui/` | `ccch1mneyyy/dsh-TUI` | `9f4906d72f72cbe9dfe58c2abed55ddfbe83fd3e` (2026-12-01) | 0.20.2 |
 | `codewhale/` | `codewhale-hq/CodeWhale` | `3e383b6b1d4c3b32835c408568104ce5d4fd6107` (2026-12-01) | 0.10.5 |
 
-Intermediate working parts live in `/root/.cache/agt-tui-research/parts/` (outside the repository).
+Intermediate working parts live in (outside the repository).
 
 ## 4. What is in the deliverable
 
@@ -54,7 +54,7 @@ Intermediate working parts live in `/root/.cache/agt-tui-research/parts/` (outsi
 
 - Owner's intended subject (§2 above).
 - Official harness: rewind / undo / file checkpoints and price display looked for in READMEs only;
-  about 20 archived TUI notes and most `docs/subsystems/*.md` unread.
+  about 20 archived TUI notes and most unread.
 - dsh-TUI: full shortcut-remap list, architecture doc, pricing file lines 200–357.
 - Codewhale: most rows are Documented, not source-confirmed; §3C.27 lists the ones that were.
 - Issue trackers read through summarised pages; keyword filters did not apply, so IME, SSH, copy,
@@ -66,7 +66,7 @@ Intermediate working parts live in `/root/.cache/agt-tui-research/parts/` (outsi
 1. Get the owner's decision on the subject; then deepen that subject's weakest rows (Documented to
    Source) starting with approval keys, steer / queue routing and thinking fold for dsh-TUI.
 2. Read the remaining archived harness TUI notes:
-   `ls .agents/notes/archived/{feature,bug-fix,architecture,simplification,testing} | grep -i tui`.
+   `ls.agents/notes/archived/{feature,bug-fix,architecture,simplification,testing} | grep -i tui`.
 3. Read GitHub issues with working filters (flicker, tmux, SSH, IME, Windows) on Codewhale and
    dsh-TUI.
 

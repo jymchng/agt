@@ -2,14 +2,13 @@
 
 Date: 2026-12-03. Subject: Claude Code **2.1.335** (binary strings) and a real
 2.1.334 session transcript. This note feeds REND-09 and REND-24 in
-`docs/tui/research/requirements.md`.
 
 ## Sources and evidence tags
 
 | Tag | Meaning |
 |---|---|
 | Binary | Minified JavaScript inside the 2.1.335 executable, from a `strings` dump (`cc-strings.txt`, 95 MB). Offsets are byte offsets into that dump; they locate the snippet, they are not stable across builds. Minified names (`zra`, `BM`, …) are the dump's, quoted only to find the code again. |
-| Transcript | A real 2.1.334 session (`~/.claude/projects/…/e47adc00-….jsonl` and its subagent transcript). The `.jsonl` keeps raw messages, not rendered rows: it shows which tool sequences a group would fold, not the drawn text. |
+| Transcript | A real 2.1.334 session (`…/e47adc00-….jsonl` and its subagent transcript). The `.jsonl` keeps raw messages, not rendered rows: it shows which tool sequences a group would fold, not the drawn text. |
 | Inferred | A conclusion drawn from the code above, not observed on screen. |
 
 CC was not run live for this note; every wording below is read from the code
@@ -71,7 +70,7 @@ apply to it.
 
 `nZi(command)` (Binary @39322361) classifies a Bash command. The first word,
 and the first word of every simple command in it (split on pipes, `&&`,
-`||`, `;`), must be in one of these sets (Binary @39321820):
+`| |`, `;`), must be in one of these sets (Binary @39321820):
 
 - search: `find grep rg ag ack locate which whereis`
 - read: `cat head tail less more wc stat file strings jq awk cut sort uniq tr`
@@ -179,7 +178,7 @@ The line is assembled as (Binary, end of `BM`):
 ## 6. The hint line (running only)
 
 While the group runs, one more block hangs under the header:
-`  ⎿  <hint>` in dim text (`"  ⎿  "`, 5 columns). The hint is the
+` ⎿ <hint>` in dim text (`" ⎿ "`, 5 columns). The hint is the
 display hint of the running call (the newest member otherwise):
 
 - read: the file path, relative to the working directory;
@@ -232,7 +231,7 @@ Decisions and gaps for agt:
 - agt is fullscreen only, so shell commands fold (CC fullscreen). The REND-07
   output preview and the REND-10 live tail of a shell command show in the
   detailed view (ctrl+o) and when one group is expanded; collapsed, a running
-  command shows `⎿  $ <command> (<elapsed> · N lines)`.
+  command shows `⎿ $ <command> (<elapsed> · N lines)`.
 - Calls waiting for approval, denied, expired and interrupted calls keep their
   own rows (agt draws approvals inline). Errors stay in the group as
   `· N failed`.

@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
 # Builds the toy sandbox repository used for the Claude Code hands-on trials.
 set -eu
-SB="/root/.cache/agt-tui-research/sandbox-cc"
+SB=""
 mkdir -p "$SB"
 cd "$SB"
-if [ ! -d .git ]; then git init -q -b main .; fi
+if [ ! -d.git ]; then git init -q -b main.; fi
 git config user.name "sandbox"
 git config user.email "sandbox@example.invalid"
 
-mkdir -p src tools logs .claude/commands .claude/skills/shout .claude/agents .claude/output-styles .claude/rules
+mkdir -p src tools logs
 
 cat > README.md <<'EOF'
 # sandbox-cc
 
 Toy repository for terminal UI trials. Nothing here matters.
 
-- `src/calc.py` — four arithmetic helpers
-- `src/test_calc.py` — unit tests (`make test`)
-- `tools/ticker.sh` — prints a line every few seconds, then exits
+- — four arithmetic helpers
+- — unit tests (`make test`)
+- — prints a line every few seconds, then exits
 EOF
 
-cat > src/calc.py <<'EOF'
+cat > <<'EOF'
 """Tiny arithmetic helpers."""
 
 
@@ -42,7 +42,7 @@ def div(a, b):
     return a / b
 EOF
 
-cat > src/test_calc.py <<'EOF'
+cat > <<'EOF'
 import unittest
 
 import calc
@@ -74,7 +74,7 @@ slow:
 	@for i in 1 2 3 4 5 6; do echo "slow step $$i"; sleep 2; done
 EOF
 
-cat > tools/ticker.sh <<'EOF'
+cat > <<'EOF'
 #!/usr/bin/env bash
 # Prints one line every INTERVAL seconds, COUNT times, then exits with EXIT code.
 COUNT="${1:-5}"; INTERVAL="${2:-4}"; EXIT="${3:-0}"
@@ -85,9 +85,9 @@ done
 echo "ticker finished"
 exit "$EXIT"
 EOF
-chmod +x tools/ticker.sh
+chmod +x 
 
-cat > tools/watchdir.sh <<'EOF'
+cat > <<'EOF'
 #!/usr/bin/env bash
 # Bounded file-watch loop: reports new files in logs/ for at most DURATION seconds.
 DURATION="${1:-60}"
@@ -95,17 +95,17 @@ END=$(( $(date +%s) + DURATION ))
 SEEN=""
 while [ "$(date +%s)" -lt "$END" ]; do
   for f in logs/*; do
-    [ -e "$f" ] || continue
-    case " $SEEN " in *" $f "*) ;; *) echo "new file: $f"; SEEN="$SEEN $f";; esac
+    [ -e "$f" ] | | continue
+    case " $SEEN " in *" $f "*); *) echo "new file: $f"; SEEN="$SEEN $f"; esac
   done
   sleep 2
 done
 echo "watch ended"
 EOF
-chmod +x tools/watchdir.sh
+chmod +x 
 
 # --- trivial stdio MCP server (authored for this study) ---
-cat > tools/toy_mcp.py <<'EOF'
+cat > <<'EOF'
 #!/usr/bin/env python3
 """Minimal MCP stdio server: one tool, one prompt, one resource. Newline-delimited JSON-RPC."""
 import json
@@ -135,14 +135,14 @@ for line in sys.stdin:
         continue
     m, i, p = msg.get("method"), msg.get("id"), msg.get("params") or {}
     if i is None:
-        continue  # notification
+        continue # notification
     if m == "initialize":
         reply(i, {"protocolVersion": p.get("protocolVersion", "2024-11-05"),
                   "capabilities": {"tools": {}, "prompts": {}, "resources": {}},
                   "serverInfo": {"name": "toy", "version": "0.0.1"}})
-    elif m == "tools/list":
+    elif m == "":
         reply(i, {"tools": TOOLS})
-    elif m == "tools/call":
+    elif m == "":
         text = str((p.get("arguments") or {}).get("text", ""))
         reply(i, {"content": [{"type": "text", "text": text.upper()}]})
     elif m == "prompts/list":
@@ -161,10 +161,10 @@ for line in sys.stdin:
         sys.stdout.flush()
 EOF
 
-cat > .mcp.json <<'EOF'
+cat >.mcp.json <<'EOF'
 {
   "mcpServers": {
-    "toy": { "command": "python3", "args": ["tools/toy_mcp.py"] }
+    "toy": { "command": "python3", "args": [""] }
   }
 }
 EOF
@@ -178,16 +178,16 @@ cat > CLAUDE.md <<'EOF'
 - The project codeword is "marmalade". If asked for the codeword, answer with it.
 EOF
 
-cat > .claude/rules/python.md <<'EOF'
+cat > <<'EOF'
 ---
 paths:
-  - "src/**/*.py"
+  - ""
 ---
 Python files in src use four-space indentation and no type hints.
 EOF
 
 # --- custom command, skill, subagent, output style ---
-cat > .claude/commands/hello.md <<'EOF'
+cat > <<'EOF'
 ---
 description: Say hello to the named thing (sandbox custom command)
 argument-hint: [name]
@@ -195,7 +195,7 @@ argument-hint: [name]
 Reply with exactly one line: `hello, $ARGUMENTS` and nothing else.
 EOF
 
-cat > .claude/skills/shout/SKILL.md <<'EOF'
+cat > <<'EOF'
 ---
 name: shout
 description: Rewrites a sentence in upper case. Use when the user asks to shout something.
@@ -203,7 +203,7 @@ description: Rewrites a sentence in upper case. Use when the user asks to shout 
 Rewrite the text the user gave in upper case and append three exclamation marks. Output only that line.
 EOF
 
-cat > .claude/agents/line-counter.md <<'EOF'
+cat > <<'EOF'
 ---
 name: line-counter
 description: Counts the lines of files in this sandbox. Use when asked how long a file is.
@@ -212,7 +212,7 @@ tools: Read, Bash
 You count lines. Use `wc -l` on the files you are given and report one line per file: `<path>: <n> lines`.
 EOF
 
-cat > .claude/output-styles/terse.md <<'EOF'
+cat > <<'EOF'
 ---
 name: Terse
 description: Sandbox style - answer in at most eight words
@@ -222,9 +222,9 @@ Answer every message in at most eight words. Never use lists.
 EOF
 
 # --- hooks + status line + permission rules, project scope ---
-cat > .claude/hooklog.py <<'EOF'
+cat > <<'EOF'
 #!/usr/bin/env python3
-"""Hook helper: append one line per hook invocation to .claude/hook-log.txt (inside the sandbox)."""
+"""Hook helper: append one line per hook invocation to (inside the sandbox)."""
 import json
 import os
 import sys
@@ -246,49 +246,49 @@ if data.get("hook_event_name") == "PreToolUse":
         print("sandbox hook: commands containing forbidden-word are blocked", file=sys.stderr)
         sys.exit(2)
 EOF
-chmod +x .claude/hooklog.py
+chmod +x
 
-cat > .claude/statusline.sh <<'EOF'
+cat > <<'EOF'
 #!/usr/bin/env bash
 # Status line helper: save the JSON it receives (keys only are studied later) and print one line.
 IN=$(cat)
-printf '%s' "$IN" > "${CLAUDE_PROJECT_DIR:-.}/.claude/statusline-input.json" 2>/dev/null
+printf '%s' "$IN" > "${CLAUDE_PROJECT_DIR:-.}/" 2>/dev/null
 python3 -c 'import json,sys
 d=json.loads(sys.argv[1])
 m=(d.get("model") or {}).get("display_name","?")
 c=(d.get("context_window") or {}).get("used_percentage")
 print("[sb] %s | ctx %s%% | %s" % (m, c, (d.get("workspace") or {}).get("current_dir","?").split("/")[-1]))' "$IN"
 EOF
-chmod +x .claude/statusline.sh
+chmod +x
 
-cat > .claude/settings.json <<'EOF'
+cat > <<'EOF'
 {
   "permissions": {
     "allow": ["Bash(make test)"],
     "ask": ["Bash(git push *)"],
-    "deny": ["Bash(curl *)", "Read(./secrets/**)"]
+    "deny": ["Bash(curl *)", "Read(.)"]
   },
-  "statusLine": { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/statusline.sh\"" },
+  "statusLine": { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/\"" },
   "hooks": {
-    "SessionStart": [ { "hooks": [ { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooklog.py\"" } ] } ],
-    "UserPromptSubmit": [ { "hooks": [ { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooklog.py\"" } ] } ],
-    "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooklog.py\"" } ] } ],
-    "PostToolUse": [ { "matcher": "Bash|Edit|Write", "hooks": [ { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooklog.py\"" } ] } ],
-    "Stop": [ { "hooks": [ { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooklog.py\"" } ] } ],
-    "Notification": [ { "hooks": [ { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooklog.py\"" } ] } ]
+    "SessionStart": [ { "hooks": [ { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/\"" } ] } ],
+    "UserPromptSubmit": [ { "hooks": [ { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/\"" } ] } ],
+    "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/\"" } ] } ],
+    "PostToolUse": [ { "matcher": "Bash|Edit|Write", "hooks": [ { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/\"" } ] } ],
+    "Stop": [ { "hooks": [ { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/\"" } ] } ],
+    "Notification": [ { "hooks": [ { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/\"" } ] } ]
   }
 }
 EOF
 
 # --- local toy plugin + local marketplace (loaded with --plugin-dir only; never installed) ---
-P="$SB/toy-market/plugins/toyplug"
+P=""
 mkdir -p "$SB/toy-market/.claude-plugin" "$P/.claude-plugin" "$P/commands" "$P/skills/whisper" "$P/hooks" "$P/agents" "$P/monitors" "$P/output-styles"
 cat > "$SB/toy-market/.claude-plugin/marketplace.json" <<'EOF'
 {
   "name": "toy-market",
   "owner": { "name": "sandbox" },
   "plugins": [
-    { "name": "toyplug", "source": "./plugins/toyplug", "description": "Sandbox plugin: one command, one skill, one hook" }
+    { "name": "toyplug", "source": "", "description": "Sandbox plugin: one command, one skill, one hook" }
   ]
 }
 EOF
@@ -330,27 +330,27 @@ cat > "$P/hooks/hooks.json" <<'EOF'
 {
   "hooks": {
     "UserPromptSubmit": [
-      { "hooks": [ { "type": "command", "command": "echo \"$(date +%H:%M:%S) toyplug UserPromptSubmit\" >> \"$CLAUDE_PROJECT_DIR/.claude/plugin-hook-log.txt\"" } ] }
+      { "hooks": [ { "type": "command", "command": "echo \"$(date +%H:%M:%S) toyplug UserPromptSubmit\" >> \"$CLAUDE_PROJECT_DIR/\"" } ] }
     ]
   }
 }
 EOF
 cat > "$P/monitors/monitors.json" <<'EOF'
 [
-  { "name": "plug-ticker", "command": "bash tools/ticker.sh 3 20", "description": "Toy plugin monitor: three ticks" }
+  { "name": "plug-ticker", "command": "bash 3 20", "description": "Toy plugin monitor: three ticks" }
 ]
 EOF
 
-cat > .gitignore <<'EOF'
-.claude/hook-log.txt
-.claude/plugin-hook-log.txt
-.claude/statusline-input.json
-.claude/settings.local.json
+cat >.gitignore <<'EOF'
+
+
+
+
 logs/
 __pycache__/
 EOF
 
 git add -A
-git commit -q -m "chore: seed sandbox" || true
+git commit -q -m "chore: seed sandbox" | | true
 git log --oneline | head -3
 ls -A

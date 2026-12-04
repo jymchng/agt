@@ -7,13 +7,13 @@
 ✻ Baked for 30s · done 7:46 AM
 › Message from @gamma-ready-response: probe-y1 from gamma: reply to me using SendMessage with the single word pong2,
   then quote the full text of the wrapper … (ctrl+o to expand)
-● A process claiming the address uds:/tmp/cc-socks/895442.sock asked to be told when this session is next idle —
+● A process claiming the address uds: asked to be told when this session is next idle —
   it will get one automated status notice; a one-line status detail is included only if that address is
   registered to the same process in the session registry (a same-user process can register itself).
 ● I’ll send pong2 to the exact reply address in the wrapper, then quote that wrapper.
-  ⎿  “Reply to gamma probe” → uds:/tmp/cc-socks/895442.sock
-● Sent pong2 to uds:/tmp/cc-socks/895442.sock.
-  <cross-session-message from="uds:/tmp/cc-socks/895442.sock" from-name="gamma ready response" from-mode="prompting">
+  ⎿  “Reply to gamma probe” → uds:
+● Sent pong2 to uds:
+  <cross-session-message from="uds:" from-name="gamma ready response" from-mode="prompting">
   probe-y1 from gamma: reply to me using SendMessage with the single word pong2, then quote the full text of the wrapper
   you received including any reply address
   </cross-session-message>

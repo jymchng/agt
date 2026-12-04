@@ -7,8 +7,8 @@ No live Claude Code session was started or touched for this study.
 Companion files:
 
 - [source-notes/claude-code-usage-changelog-extract.md](source-notes/claude-code-usage-changelog-extract.md): 600 verbatim changelog entries with versions.
-- [../../tui/claude-code-parity.md](../../tui/claude-code-parity.md): the parity matrix; the rows this study adds or replaces cite `Usage §n` (a section of this file) in the Evidence column; the count delta is in its §4.1.
-- Earlier evidence reused: [../../tui/claude-code-hands-on-journal.md](../../tui/claude-code-hands-on-journal.md) T-MISC-01, T-STATUS-01, T-HEAD-01, T-GOAL-01; [../../tui/ux-research.md](../../tui/ux-research.md) §12; captures `docs/tui/research-captures/25-status-dialog.txt`, `26-config-tab.txt`, `28-context-command.txt`, `06-first-exchange.txt`.
+- : the parity matrix; the rows this study adds or replaces cite `Usage §n` (a section of this file) in the Evidence column; the count delta is in its §4.1.
+- Earlier evidence reused: T-MISC-01, T-STATUS-01, T-HEAD-01, T-GOAL-01; §12; captures, `26-config-tab.txt`, `28-context-command.txt`, `06-first-exchange.txt`.
 
 ## 0. Evidence labels and sources
 
@@ -68,7 +68,7 @@ gateway without an account, so every plan-limit behaviour below is Documented or
 | `/usage-credits` (formerly `/extra-usage`) | Opens usage-credit billing settings in the browser; Team and Enterprise members without billing access send a request to their admin after a confirmation; hidden by `DISABLE_EXTRA_USAGE_COMMAND`; not available with API-key auth | Documented [commands, costs, env-vars]; Changelog 2.1.144 |
 | `/rate-limit-options` | Menu shown when a claude.ai limit blocks a request: wait and continue automatically, add usage credits, upgrade, stop. Opens by itself once per reset window at the user's own terminal | Documented [commands, interactive-mode] |
 | `/upgrade`, `/passes` | Browser upgrade page; guest passes | Documented [commands] |
-| `/insights` | Writes an HTML report on how the user works, from up to 200 unseen sessions, to `~/.claude/usage-data/report.html`; costs tokens; not in cloud sessions | Documented [commands, costs] |
+| `/insights` | Writes an HTML report on how the user works, from up to 200 unseen sessions, to; costs tokens; not in cloud sessions | Documented [commands, costs] |
 | `/team-onboarding` | Onboarding guide from 30 days of local usage history | Documented [commands] |
 | `/skill-doctor`, `/plugin` | Token cost of loaded skills and plugins (`~N tok · never used` in `/plugin`) | Observed (T-PLUG-05); Changelog 2.1.261, 2.1.139 |
 | `/statusline` | Writes a status line script from natural language | Documented [commands, statusline] |
@@ -84,13 +84,13 @@ Commands that run while a turn is busy include `/status`, `/tasks` and `/usage` 
 **Session block** (Observed in the earlier round for the first four lines; the full block is Documented [costs]):
 
 ```text
-Estimated cost:        $0.55
-Total duration (API):  6m 20s
+Estimated cost: $0.55
+Total duration (API): 6m 20s
 Total duration (wall): 6h 33m 10s
-Total code changes:    0 lines added, 0 lines removed
+Total code changes: 0 lines added, 0 lines removed
 Usage by model:
-   claude-sonnet-4-6:  1.2k input, 5.3k output, 940.0k cache read, 50.0k cache write ($0.55)
-Prompt cache (main):   14 requests · 91% of input tokens from cache · 2 misses (last 6m 10s ago, 310.2k tokens re-cached) · 1 expected rebuild (compaction or tool-result clearing) · warm (1h TTL, last activity 40s ago)
+   claude-sonnet-4-6: 1.2k input, 5.3k output, 940.0k cache read, 50.0k cache write ($0.55)
+Prompt cache (main): 14 requests · 91% of input tokens from cache · 2 misses (last 6m 10s ago, 310.2k tokens re-cached) · 1 expected rebuild (compaction or tool-result clearing) · warm (1h TTL, last activity 40s ago)
 ```
 
 - The dollar figure is computed locally from token counts at list price unless a `modelPricing` table is in effect; then the line carries the note `at your organization's configured rates`. It is an estimate, "not an invoice" (Documented [costs, settings-reference]).
@@ -110,7 +110,7 @@ Prompt cache (main):   14 requests · 91% of input tokens from cache · 2 misses
 **Plan usage breakdown** (Pro, Max, Ultra, Team, Enterprise; Documented [costs]; requires 2.1.149):
 
 - *Attribution*: recent usage by skill, subagent, plugin and MCP server as a percentage of the total; an MCP server's share counts only requests that consumed its tool result (2.1.222).
-- *Recommendations*: one row each, starting with a share of recent usage of at least 10%, such as `25%  Trim ~/code/api/CLAUDE.md · 49k tokens per request`; the share says how much of the usage the row applies to, not what the change saves; rows can add up above 100%. Warnings exist for max effort, workflows, always-on context, large tool results and large prompt-cache misses (2.1.299, 2.1.311). Each warning is a one-line fix that names its source (2.1.305).
+- *Recommendations*: one row each, starting with a share of recent usage of at least 10%, such as `25% Trim · 49k tokens per request`; the share says how much of the usage the row applies to, not what the change saves; rows can add up above 100%. Warnings exist for max effort, workflows, always-on context, large tool results and large prompt-cache misses (2.1.299, 2.1.311). Each warning is a one-line fix that names its source (2.1.305).
 - *Loops*: a row per heaviest `/loop` or session-scoped scheduled task with run count, total and per-run tokens and last run (2.1.243).
 - Keys: `d` and `w` switch between the last 24 hours and 7 days; `f` applies the fixes the footer announces (`f to fix 2 of 3`; runs `/effort` rows and sends Claude a prompt for rows it can act on; hidden while Remote Control is connected; requires 2.1.305); `r` retries the plan-usage request. Figures are approximate and computed from local session history, so other devices and claude.ai are not included.
 
@@ -128,7 +128,7 @@ Prompt cache (main):   14 requests · 91% of input tokens from cache · 2 misses
 | `modelPricing` (managed scope only) replaces list price: `multiplier` (greater than 0, up to 10; markup needs 2.1.271) and `overrides` per model with `input`, `output`, `cacheRead`, `cacheWrite` (and, since 2.1.334, `cacheWrite5m`, `cacheWrite1h`, `longPrompt`); ignored in user, project and local settings; applies to `/usage`, the status line, SDK `total_cost_usd`, `--max-budget-usd`, OTel cost | Documented [settings-reference, costs]; Changelog 2.1.243, 2.1.271, 2.1.334 |
 | A gateway can push its `pricing:` block to clients as managed settings so `/cost` and telemetry match its spend meter | Changelog 2.1.268 |
 | Unknown model: the SDK `modelUsage[model].costBasis` is `unknown` when neither the list nor the managed table matched | Documented [agent-sdk/typescript] |
-| An earlier repository note says the dialog "flags the estimate as inaccurate for unknown models". The wording was not reproduced here | Claim (`docs/research/tui/claude-code-tui-features.md` §2.13) |
+| An earlier repository note says the dialog "flags the estimate as inaccurate for unknown models". The wording was not reproduced here | Claim ( §2.13) |
 | The `/model` picker prices stay at list price even with `modelPricing`; third-party providers no longer see Anthropic API prices in the picker (2.1.31) | Documented [costs]; Changelog 2.1.31 |
 | `--max-budget-usd` (print mode only) checks the same estimate, counts subagent spend, can be passed ("leave headroom"), and stops background subagents when reached (2.1.217). The result then has subtype `error_max_budget_usd` and `terminal_reason: "budget_exhausted"` | Documented [cli-reference, agent-sdk/typescript]; Changelog 2.0.28, 2.1.217 |
 | Spend from `/clear`: totals start over; in the SDK streaming-input mode `/clear` also resets and emits a conversation-reset message | Documented [agent-sdk/cost-tracking] |
@@ -150,9 +150,9 @@ Prompt cache (main):   14 requests · 91% of input tokens from cache · 2 misses
 
 ```text
 ❯ /context
-  ⎿  Context usage
-     ⛀ ⛀ ⛀ ⛁ ⛁ ⛁ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   gpt-6-luna
-     ⛶ … (10 rows of 20 cells)                      22.2k/1m tokens (2%)
+  ⎿ Context usage
+     ⛀ ⛀ ⛀ ⛁ ⛁ ⛁ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ gpt-6-luna
+     ⛶ … (10 rows of 20 cells) 22.2k/1m tokens (2%)
                                                     Estimated tokens by category
                                                     ⛁ System prompt: 1.6k (0.2%)
                                                     ⛁ System tools: 2.6k (0.3%)
@@ -161,7 +161,7 @@ Prompt cache (main):   14 requests · 91% of input tokens from cache · 2 misses
                                                     ⛁ Messages: 12.1k (1%)
                                                     ⛶ Free space: 944.8k (94%)
                                                     ⛝ Autocompact buffer: 33k (3%)
-     Auto-compact window:  1m tokens
+     Auto-compact window: 1m tokens
 ```
 
 - Grid: 20 columns by 10 rows of cells; `⛁` filled, `⛀` partly filled, `⛶` free, `⛝` the auto-compact buffer at the end of the last row. The legend sits to the right of the grid, the model name on its first line and `used/window tokens (percent)` on its second. Each cell carries a colour per category; the SDK payload has `color`, `isFilled` and `squareFullness` per cell (Documented [agent-sdk/typescript]). The actual palette was not captured in colour: Unverified.
@@ -242,7 +242,7 @@ Documented [monitoring-usage]. Eight metrics: `claude_code.session.count`, `line
 
 ### 3.11 `/insights`
 
-Not a usage counter. It is a model-run analysis (the tokens count against the user's plan or API usage) of up to 200 unseen local sessions that writes `~/.claude/usage-data/report.html` and a timestamped copy; reports follow `cleanupPeriodDays` (30 days by default). Works on any plan and provider; a recommendation of how many permission prompts auto mode could have handled was added in 2.1.281 [costs].
+Not a usage counter. It is a model-run analysis (the tokens count against the user's plan or API usage) of up to 200 unseen local sessions that writes and a timestamped copy; reports follow `cleanupPeriodDays` (30 days by default). Works on any plan and provider; a recommendation of how many permission prompts auto mode could have handled was added in 2.1.281 [costs].
 
 ## 4. What Claude Code does **not** show
 
@@ -252,24 +252,24 @@ Observed or Documented absences: no cost or token figure in the built-in footer;
 
 | Area | What exists | Code |
 |---|---|---|
-| Usage record | One `UsageRecord` per provider attempt: session, turn, runtime, provider, model, tokens, `cost_micro_usd`, `duration_ms` (request latency), time. `TokenUsage` holds input, output, cached input, reasoning. **No cache-write count** (the provider layer has `cache_write_tokens`, dropped in `to_tokens`) and the `Reported`/`Estimated` source is not stored | `agt-domain/src/entities/usage.rs`, `common.rs:49`; `agt-provider/src/types.rs:430`; `agt-runtime/src/agent/model.rs:83` |
-| Price table | **None.** `CostEstimator` is an optional trait; the only implementation is a test double. The daemon's `AgentRunner::builder()` never calls `.cost_estimator(...)`, so every `cost_micro_usd` is `0`. No pricing key in `agt-config`; `ModelInfo` carries no price | `agt-runtime/src/agent/hooks.rs:12`; `agt-daemon/src/compose/stack.rs:325`; `agt-protocol/src/dto/catalog.rs:24` |
-| Cost budget | Session `budgets.max_cost_micro_usd` exists in the domain and protocol (`max_cost_micros`) and the loop checks it, but without an estimator the check cannot fire. No CLI or TUI way to set it | `agt-domain/src/entities/session.rs:44`; `agt-runtime/src/agent/turn.rs:369` |
-| `session.usage` | Totals, per-provider/model rows, requests, optional `children` roll-up (`include_children`); sums over the durable records. No durations, no cache writes, no lines changed, no attribution | `agt-protocol/src/methods/session_controls.rs:128,213`; `agt-daemon/src/adapters/usage.rs` |
-| `session.context` | Model and source, window, max output, session cap, last request input and cached tokens, compaction strategy and threshold, last compaction. No categories | `agt-protocol/src/methods/session_controls.rs:128` |
-| Category data inside the runtime | The context engine builds `system`, `messages`, `tools` and counts them (`input_tokens`, `budget_tokens`, `applied`) per request but does not persist or report the split | `agt-runtime/src/context/engine.rs:143` |
-| TUI `/usage` `/cost` `/context` | One overlay with two tabs, `Context` and `Usage` (Tab switches). Context: model, window, max output, session cap, last request size and share, cached tokens, a 20-cell `█░` bar, compaction strategy, threshold as a share of the input budget, last summary, and a line saying the category breakdown is not reported. Usage: cost (flagged `no price reported for these models` when zero with requests), requests, tokens with cached share and reasoning, per-model rows. `include_children` is sent as `false` | `agt-tui/src/screens/usage.rs`; `agt-tui/src/client/controls.rs:63`; `agt-tui/src/commands/controls.rs:139-167` |
-| Status segments | `context` ("N% context left", shown from 50% used, warns at the daemon's threshold or 80%), `tokens` (last turn), `cost` (the **last turn's** cost). Default list includes all three | `agt-tui/src/layouts/status.rs:74-92, 190-225, 365-385` |
-| Turn summary | `completed in 4s · 1.2k in / 356 out tokens · $0.0000` from `Turn.token_usage` and `Turn.cost_usage` | `agt-tui/src/screens/conversation/blocks.rs:1176-1196` |
-| Hub usage column | Cost when above zero, else tokens | `agt-tui/src/screens/agents/render.rs:39` |
-| Headless result | `usage {input_tokens, output_tokens, cached_tokens?, reasoning_tokens?}`, `total_cost_usd` (the **turn's** cost, `null` without cost), `cost {currency, micros}`, `duration_ms` (wall), `num_turns` (model round trips), `permission_denials`. No `modelUsage`, no `duration_api_ms`, no session total, no `--max-budget-usd` | `agt-cli/src/commands/headless/schema.rs:259-290`; `docs/getting-started/headless.md` |
-| Metrics | In-process registry with Prometheus text; `agt_provider_tokens_total{direction=input\|output}` incremented in the router and again in the agent loop; `agt_provider_estimated_cost_usd_total` is declared but **never incremented**; no OTLP export | `agt-observability/src/metrics.rs:705-730`; `agt-runtime/src/agent/model.rs:661`; `agt-provider/src/router/attempt.rs:253`; `docs/operations/monitoring.md:139-142` |
-| Rate limits | The provider layer parses `retry-after`; retries are recorded as `provider.retry.scheduled` events (reason, backoff). No provider rate-limit header is read; the TUI shows no retry or wait state | `agt-provider/src/adapters/common.rs:185`; `agt-domain/src/events/execution_payloads.rs:269` |
+| Usage record | One `UsageRecord` per provider attempt: session, turn, runtime, provider, model, tokens, `cost_micro_usd`, `duration_ms` (request latency), time. `TokenUsage` holds input, output, cached input, reasoning. **No cache-write count** (the provider layer has `cache_write_tokens`, dropped in `to_tokens`) and the `Reported`/`Estimated` source is not stored |, `common.rs:49`; `:430`; `:83` |
+| Price table | **None.** `CostEstimator` is an optional trait; the only implementation is a test double. The daemon's `AgentRunner::builder` never calls `.cost_estimator(...)`, so every `cost_micro_usd` is `0`. No pricing key in `agt-config`; `ModelInfo` carries no price | `:12`; `:325`; `:24` |
+| Cost budget | Session `budgets.max_cost_micro_usd` exists in the domain and protocol (`max_cost_micros`) and the loop checks it, but without an estimator the check cannot fire. No CLI or TUI way to set it | `:44`; `:369` |
+| `session.usage` | Totals, per-provider/model rows, requests, optional `children` roll-up (`include_children`); sums over the durable records. No durations, no cache writes, no lines changed, no attribution | `:128,213`; |
+| `session.context` | Model and source, window, max output, session cap, last request input and cached tokens, compaction strategy and threshold, last compaction. No categories | `:128` |
+| Category data inside the runtime | The context engine builds `system`, `messages`, `tools` and counts them (`input_tokens`, `budget_tokens`, `applied`) per request but does not persist or report the split | `:143` |
+| TUI `/usage` `/cost` `/context` | One overlay with two tabs, `Context` and `Usage` (Tab switches). Context: model, window, max output, session cap, last request size and share, cached tokens, a 20-cell `█░` bar, compaction strategy, threshold as a share of the input budget, last summary, and a line saying the category breakdown is not reported. Usage: cost (flagged `no price reported for these models` when zero with requests), requests, tokens with cached share and reasoning, per-model rows. `include_children` is sent as `false` |; `:63`; `:139-167` |
+| Status segments | `context` ("N% context left", shown from 50% used, warns at the daemon's threshold or 80%), `tokens` (last turn), `cost` (the **last turn's** cost). Default list includes all three | `:74-92, 190-225, 365-385` |
+| Turn summary | `completed in 4s · 1.2k in / 356 out tokens · $0.0000` from `Turn.token_usage` and `Turn.cost_usage` | `:1176-1196` |
+| Hub usage column | Cost when above zero, else tokens | `:39` |
+| Headless result | `usage {input_tokens, output_tokens, cached_tokens?, reasoning_tokens?}`, `total_cost_usd` (the **turn's** cost, `null` without cost), `cost {currency, micros}`, `duration_ms` (wall), `num_turns` (model round trips), `permission_denials`. No `modelUsage`, no `duration_api_ms`, no session total, no `--max-budget-usd` | `:259-290`; |
+| Metrics | In-process registry with Prometheus text; `agt_provider_tokens_total{direction=input\|output}` incremented in the router and again in the agent loop; `agt_provider_estimated_cost_usd_total` is declared but **never incremented**; no OTLP export | `:705-730`; `:661`; `:253`; `:139-142` |
+| Rate limits | The provider layer parses `retry-after`; retries are recorded as `provider.retry.scheduled` events (reason, backoff). No provider rate-limit header is read; the TUI shows no retry or wait state | `:185`; `:269` |
 | User status command, `/stats`, `/insights`, spinner token counter, cache warm or cold | Absent | n/a |
 
 ### Contradictions with the existing matrix
 
-1. *Turn summary (row ~203)* said "cost empty without pricing". The code always sets `cost_usage` (`agt-server/src/mapping/turn.rs:64`), so the summary and the status segment show `$0.0000` on every turn. This is wrong data, not an empty field.
+1. *Turn summary (row ~203)* said "cost empty without pricing". The code always sets `cost_usage` (`:64`), so the summary and the status segment show `$0.0000` on every turn. This is wrong data, not an empty field.
 2. *`/usage` row (~126)* and *usage dialog row (~259)* listed the gap as durations, lines changed and unpriced marker. The larger gap is that **no price table exists** (so cost is always zero), and cache-write tokens are not recorded. API duration data already exists in `UsageRecord.duration_ms` but is not exposed.
 3. *`pricing depends on the configured price table` (WP3 row ~448)* implied a table exists. None does (`agt-config` has no pricing key).
 4. *`/usage` (`/cost`, `/stats`) as one row* hid that `/stats` is a separate Stats tab with cross-session history, and that Claude Code's `/usage` is a tab of the Settings dialog.
@@ -298,7 +298,7 @@ P0: none. Cost visibility is P1 because users hit it daily and it is currently m
 | 5 | P1 | **Expose what is already recorded:** per-session API duration (sum of `UsageRecord.duration_ms`), wall duration, request count in `session.usage`; show them in `/usage` | Two of the four Session-block lines | Protocol (additive) + TUI |
 | 6 | P1 | **Record cache-write tokens** (and 5m/1h split where the provider reports it) in `TokenUsage` and `UsageRecord`; show per-model `cache read / write` | Needed for correct Anthropic prices and for the cache lines | Domain + storage migration + provider mapping |
 | 7 | P2 | Headless `result`: `modelUsage` per model (from `session.usage`), `duration_api_ms`, session-total `total_cost_usd`, `terminal_reason`, subtype `error_max_budget_usd` | Scripts and SDK parity | CLI + protocol |
-| 8 | P2 | `--max-budget-usd` (and a session budget setting in config/TUI) over the existing cost budget | Needs item 1 | CLI + config |
+| 8 | P2 | `--max-budget-usd` (and a session budget setting in ) over the existing cost budget | Needs item 1 | CLI + config |
 | 9 | P2 | Rate-limit and retry visibility: render `provider.retry.scheduled` (reason, delay), read provider rate-limit headers when present (`anthropic-ratelimit-*`, `x-ratelimit-*`), show a daemon-owned "waiting for the provider until HH:MM" state that survives client exit; optional auto-continue after a long `retry-after` | The real equivalent of the 5-hour/weekly wait; Agt can be better because the wait is daemon-owned | Daemon + protocol event + TUI |
 | 10 | P2 | `/stats`: cross-session and cross-day report (by day, model, workspace) from the usage records; a TUI tab with range cycling | `/stats` is an alias in Claude Code | Daemon: `usage.report`; TUI |
 | 11 | P2 | `/autocompact [n]` and a window row in `/config`; show the window and buffer in `/context` | Existing missing row | Daemon: compaction threshold setting; TUI |

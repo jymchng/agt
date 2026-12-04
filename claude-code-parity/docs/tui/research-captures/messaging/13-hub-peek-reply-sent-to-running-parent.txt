@@ -23,8 +23,8 @@
 
 
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ probe-peek-reply-1: when you report, also include the word kiwi.                                                     │
-│                                                                                                                      │
-│ ❯ reply                                                                                                              │
+│ probe-peek-reply-1: when you report, also include the word kiwi. │
+│ │
+│ ❯ reply │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   enter to open · space to close · ctrl+x to remove

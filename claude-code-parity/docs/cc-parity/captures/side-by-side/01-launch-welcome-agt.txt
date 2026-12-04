@@ -1,8 +1,8 @@
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:17Z. Fresh launch, empty composer
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
- ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
-▀▀▀  ▄▀ ▀▄ ▀  ▀
+▄▀▀▀ ▀▄ ▄▀ █ agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
+ ▀▀▄ █ █▀▀▄ 
+▀▀▀ ▄▀ ▀▄ ▀ ▀
 
 
 
@@ -42,9 +42,9 @@
   ? for shortcuts
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:17Z. After typing ? on the empty composer
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
- ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
-▀▀▀  ▄▀ ▀▄ ▀  ▀
+▄▀▀▀ ▀▄ ▄▀ █ agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
+ ▀▀▄ █ █▀▀▄ 
+▀▀▀ ▄▀ ▀▄ ▀ ▀
 
 
 
@@ -76,9 +76,9 @@
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0616 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ! for shell mode                       esc esc to clear input                 ctrl+z to suspend
-  / for commands                         ctrl+o to see full transcript          alt+p to switch model
-  @ for file paths                       ctrl+t to toggle tasks                 ctrl+g to edit in $EDITOR
-  pgup/pgdn to scroll                    \ then enter for newline               /keybindings to customize
-  ctrl+r to search prompts               ctrl+s to stash prompt
-  ctrl+end to jump to bottom             ctrl+shift+_ to undo
+  ! for shell mode esc esc to clear input ctrl+z to suspend
+  / for commands ctrl+o to see full transcript alt+p to switch model
+  @ for file paths ctrl+t to toggle tasks ctrl+g to edit in $EDITOR
+  pgup/pgdn to scroll \ then enter for newline /keybindings to customize
+  ctrl+r to search prompts ctrl+s to stash prompt
+  ctrl+end to jump to bottom ctrl+shift+_ to undo

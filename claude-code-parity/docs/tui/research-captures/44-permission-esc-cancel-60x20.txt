@@ -9,7 +9,7 @@
       1 -# toybox
       1 +# toybox demo
       2
-      3  A tiny sandbox project used for terminal UI
+      3 A tiny sandbox project used for terminal UI
          research.
       4
 

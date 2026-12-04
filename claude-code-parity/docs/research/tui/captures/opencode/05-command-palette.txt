@@ -1,36 +1,36 @@
-   Single-word reply request     +
+   Single-word reply request +
 
-  ┃                                                                                                 Single-word reply request
-  ┃  reply with the single word ok
-  ┃                                                                                                 Context
+  ┃ Single-word reply request
+  ┃ reply with the single word ok
+  ┃ Context
                                                                                                     5,591 tokens
-     ok                                                                                             3% used
+     ok 3% used
 
      Build · gpt-6-luna · 7.3s · 43.9 tok/s
 
-                                            Search commands                                  esc
+                                            Search commands esc
 
                                             Suggested
-                                        ┃   Switch session                              ctrl+x l
-                                            New session                                 ctrl+x n
-                                            Switch model                                ctrl+x m
+                                        ┃ Switch session ctrl+x l
+                                            New session ctrl+x n
+                                            Switch model ctrl+x m
                                             Open settings
 
                                             Prompt
-                                            Queue prompt                            ctrl+x enter
+                                            Queue prompt ctrl+x enter
                                             Skills
 
                                             Session
-                                            Open editor                                 ctrl+x e
+                                            Open editor ctrl+x e
                                             Manage workspaces
-                                            Rename session                                ctrl+r
-                                            Jump to message                             ctrl+x g
+                                            Rename session ctrl+r
+                                            Jump to message ctrl+x g
                                             Fork session
 
   ┃
   ┃
   ┃
-  ┃  Build · gpt-6-luna Local Gateway
+  ┃ Build · gpt-6-luna Local Gateway
   ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-  /tmp/agt-oc-sandbox:main                                          5.6K (3%)  ctrl+p commands    /tmp/agt-oc-sandbox:main
+  :main 5.6K (3%) ctrl+p commands :main
 

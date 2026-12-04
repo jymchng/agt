@@ -17,8 +17,8 @@ Codex and OpenCode columns contain only **Verified** facts unless marked (I) Inf
 | Core hierarchy | Thread / Turn / Item | Session / Message / Part (I; "turn" used for diffs) | |
 | Item lifecycle | `item/started`, deltas, `item/completed` | `session.*` events incl. `session.text.delta`, `session.tool.called` | |
 | Session lifetime vs connection | Thread persists; loaded thread unloads after no-subscriber grace period | Session persists; execution tied to "this server process" | |
-| Live event delivery | Notifications to the connection that subscribed | V1 in-memory SSE; V2 `/api/event` "volatile by contract" | |
-| Durable replay | Persisted items paged by `thread/items/list`; no event cursor seen (U) | V2 `GET .../log?after=<seq>&follow=true` (experimental) | |
+| Live event delivery | Notifications to the connection that subscribed | V1 in-memory SSE; V2 `` "volatile by contract" | |
+| Durable replay | Persisted items paged by `thread/items/list`; no event cursor seen (U) | V2 `GET.../log?after=<seq>&follow=true` (experimental) | |
 | Approvals | Server-initiated JSON-RPC requests; decisions include accept-for-session and exec-policy amendments; replayed on reconnect for managed checkpoints | `ask` effect; `once`/`always`/`reject`; V1 pending map in memory, V2 cancelled on location reload | |
 | Permission policy language | `AskForApproval` + `SandboxPolicy` + exec-policy prefix rules | `{action, resource, effect}` rules, last-match-wins, per-agent layering | |
 | Sandbox | Dedicated crates (Linux, Windows, bwrap) | Not examined | |
@@ -55,9 +55,9 @@ Codex and OpenCode columns contain only **Verified** facts unless marked (I) Inf
 
 | Limitation | Seen in | |
 |---|---|---|
-| Ephemeral broadcast as the only delivery path; missed events are lost | OpenCode V1 `/event`, V2 `/api/event` | |
+| Ephemeral broadcast as the only delivery path; missed events are lost | OpenCode V1 `/event`, V2 `` | |
 | Pending approvals held in memory, rejected on dispose or reload | OpenCode V1, V2 reload | |
-| Execution lifetime tied to a server process or parent client process | OpenCode (`interrupt ... in this server process`), Codex stdio mode (I) | |
+| Execution lifetime tied to a server process or parent client process | OpenCode (`interrupt... in this server process`), Codex stdio mode (I) | |
 | Approval decision coupled to a live connection | Codex request/response model | |
 | Unauthenticated network listener by default | Codex WS rollout | |
 | User shell command that bypasses the sandbox and policy | Codex `thread/shellCommand` | |

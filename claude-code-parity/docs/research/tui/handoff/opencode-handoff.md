@@ -1,7 +1,7 @@
 # OpenCode TUI study: handoff
 
 Date: 2026-12-01. Subject: OpenCode `v2.4.3` (source commit `4e517ca4987fd57daffef1b47dd16c31c165b114`).
-Deliverable: `docs/research/tui/opencode-tui-features.md`. Captures: `docs/research/tui/captures/opencode/`.
+Deliverable:. Captures:.
 
 ## Status
 
@@ -27,7 +27,7 @@ sections; those are now done. Nothing is marked TODO in the deliverable.
 - The earlier "frecency has no effect" claim was wrong for file and reference entries.
 - `session.child.next/previous` and which-key are confirmed dead ids.
 - The empty provider list was not the models-fetch flag. With `settings.apiKey` and `baseURL` including `/v1`, the
-  TUI shows and uses the model. Raw `opencode api GET /api/provider|model|command|plugin` still returned empty lists in
+  TUI shows and uses the model. Raw `opencode api GET |model|command|plugin` still returned empty lists in
   `--standalone` one-shots; cause unknown (§2.8, §6 item 2).
 - Share is removed in 2.x; LSP has no runtime in V2.
 
@@ -39,23 +39,23 @@ non-git `/undo` path; first-run onboarding (the isolated home already had a prov
 
 ## How to resume hands-on (isolated)
 
-Scripts live outside the repository in `/root/.cache/agt-tui-research/scripts/`:
-`oc-env.sh` (sets `HOME`, `XDG_*`, `TMPDIR`, disables update and free models, unsets `CLAUDE*`, `cd /tmp/agt-oc-sandbox`),
+Scripts live outside the repository in :
+`oc-env.sh` (sets `HOME`, `XDG_*`, `TMPDIR`, disables update and free models, unsets `CLAUDE*`, `cd `),
 `oc-run.sh`, `oc-run-pw.sh` (reads a server password from a file, deleted after use), `oc-key.sh` and `oc-cap.sh`
 (send keys then capture to `captures/opencode/`). The isolated config is
-`/root/.cache/agt-tui-research/opencode-home/config/opencode/opencode.json` (provider `agtgw`, base URL
+ (provider `agtgw`, base URL
 `http://127.0.0.1:18765/v1`, dummy key, `shell` and `edit` set to `ask`).
 
 Rules that mattered:
 
 - Always pass `--standalone` or `--server <isolated url>`. The machine owner's own `opencode serve --service` listens
   on the fixed default port and must never be contacted.
-- Keep the sandbox outside any tree that has a `.opencode` or `opencode.json` ancestor (`/tmp/agt-oc-sandbox`), or set
+- Keep the sandbox outside any tree that has a `.opencode` or `opencode.json` ancestor, or set
   `OPENCODE_DISABLE_PROJECT_CONFIG=1` (that variable did not break provider loading).
 - Use tmux server `-L agt-tuires-opencode` started through `env -i`. Expect 3 to 8 s screen latency when the machine
   load is high.
-- Record `stat` of `~/.opencode`, `~/.config/opencode`, `~/.local/share/opencode`, `~/.local/state/opencode` before and
-  after. Result this time: identical (before/after files in `/root/.cache/agt-tui-research/opencode-{before2,after2}.txt`).
+- Record `stat` of,, before and
+  after. Result this time: identical (before/after files in ``).
 
 ## Suggested next steps for Agt
 

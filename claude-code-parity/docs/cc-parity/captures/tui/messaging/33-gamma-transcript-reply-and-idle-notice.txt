@@ -3,7 +3,7 @@
 ✻ Cooked for 38s · done 7:48 AM
 @ agt-ux-probe beta❯
   pong2
-● agt-ux-probe beta is idle — finished a turn at 07:48 · «Sent `pong2` to `uds:/tmp/cc-socks/895442.sock`.»
+● agt-ux-probe beta is idle — finished a turn at 07:48 · «Sent `pong2` to `uds:`.»
 ∴ Checking peer reply
                                                                                                     07:48 AM gpt-6-luna
 ● The peer replied pong2, but didn’t include the wrapper text or reply address.
@@ -13,4 +13,4 @@
 ● The idle notice confirms beta sent pong2 to this session. It still didn’t provide the requested wrapper text.
 ✻ Worked for 11s · done 7:48 AM
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in vi · ? for shortcuts            verbose
+  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in vi · ? for shortcuts verbose

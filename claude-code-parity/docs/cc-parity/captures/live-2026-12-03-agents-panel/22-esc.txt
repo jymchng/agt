@@ -13,9 +13,9 @@
 
 ● Bash(cat <task output path>
       /bqyjeo3hl.output; pgrep -fa "sleep 150")
-  ⎿  310653 /bin/bash -c source /home/<user>/.claude/shell-snapshots/snapshot-bash-1796275820405-r75agl.sh 2>/dev
-     /null || true && \builtin shopt -u extglob 2>/dev/null || true && { \builtin unalias -- 'which'; \builtin unse
-     t -f -- 'which'; } >/dev/null 2>&1 || true && { \builtin unalias -- 'unsetenv'; \builtin unset -f -- 'unsetenv
+  ⎿  310653 -c source 2>/dev
+     /null | | true && \builtin shopt -u extglob 2>/dev/null | | true && { \builtin unalias -- 'which'; \builtin unse
+     t -f -- 'which'; } >/dev/null 2>&1 | | true && { \builtin unalias -- 'unsetenv'; \builtin unset -f -- 'unsetenv
      … +24 lines (ctrl+o to expand)
   ⎿  Allowed by auto mode
 
@@ -34,7 +34,7 @@
   ⏵⏵ auto mode on · 6 background tasks · esc to stop · ← 3 agents · ↓ to manage
 
   ◯ main
-  ● general-purpose  Checking background sleep status                                          2m 43s · ↓ 65.7k tokens
-  ◯ general-purpose  Reporting test_calc.py line count                                         2m 41s · ↓ 30.5k tokens
-  ◯ general-purpose  waiting on 1 shell · Gamma: print python3 version · since 6:33 AM
+  ● general-purpose Checking background sleep status 2m 43s · ↓ 65.7k tokens
+  ◯ general-purpose Reporting test_calc.py line count 2m 41s · ↓ 30.5k tokens
+  ◯ general-purpose waiting on 1 shell · Gamma: print python3 version · since 6:33 AM
 

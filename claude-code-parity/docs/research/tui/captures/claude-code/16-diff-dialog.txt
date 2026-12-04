@@ -1,13 +1,13 @@
-│                                                                                                                      │
-│ 4 files changed                                                                                                      │
-│ source: Current ▾                                                                                                    │
-│                                                                                                                      │
-│ ❯ notes.txt                                                                                                untracked │
-│   tools/burst.sh                                                                                           untracked │
-│   tools/fail.sh                                                                                            untracked │
-│   tools/slow.sh                                                                                            untracked │
-│                                                                                                                      │
-│ ↑/↓ to select · Enter to view · Esc to close                                                                         │
+│ │
+│ 4 files changed │
+│ source: Current ▾ │
+│ │
+│ ❯ notes.txt untracked │
+│ untracked │
+│ untracked │
+│ untracked │
+│ │
+│ ↑/↓ to select · Enter to view · Esc to close │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

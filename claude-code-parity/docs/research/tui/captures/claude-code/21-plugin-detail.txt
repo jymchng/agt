@@ -1,7 +1,7 @@
-  Status:       on · last used today
-  Marketplace:  toy-market
-  Scope:        project
-  Version:      0.0.1
+  Status: on · last used today
+  Marketplace: toy-market
+  Scope: project
+  Version: 0.0.1
 
   Sandbox plugin: one command, one skill, one hook
 

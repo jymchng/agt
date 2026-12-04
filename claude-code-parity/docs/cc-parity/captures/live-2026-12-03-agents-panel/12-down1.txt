@@ -34,7 +34,7 @@
   ⏵⏵ auto mode on (shift+tab to cycle) · ← 3 agents · ↓ to manage
 
   ● main
-  ◯ general-purpose  Running sleep via Monitor                                                    42s · ↓ 29.8k tokens
-  ◯ general-purpose  Running sleep then counting test_calc.py                                     41s · ↓ 29.8k tokens
-  ◯ general-purpose  Waiting on sleep command                                                     40s · ↓ 29.8k tokens
+  ◯ general-purpose Running sleep via Monitor 42s · ↓ 29.8k tokens
+  ◯ general-purpose Running sleep then counting test_calc.py 41s · ↓ 29.8k tokens
+  ◯ general-purpose Waiting on sleep command 40s · ↓ 29.8k tokens
 

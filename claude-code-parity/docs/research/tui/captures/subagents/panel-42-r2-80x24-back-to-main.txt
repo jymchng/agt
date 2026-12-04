@@ -21,4 +21,4 @@
   ↑/↓ to select
 
 ❯ ● main
-  ◯ general-purpose  Running sleep command   stopped · 2m 37s · ↓ 15.6k tokens
+  ◯ general-purpose Running sleep command stopped · 2m 37s · ↓ 15.6k tokens

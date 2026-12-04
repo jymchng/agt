@@ -22,9 +22,9 @@ model-written progress line (replaced here by `<Verb> <object>`). Above: transcr
   ⏵⏵ auto mode on · ← 2 agents · 32 background tasks · ↓ to manage
 
   ● main
-  ◯ general-purpose       waiting on 1 shell · <task description> · since 4:23 PM
-  ◯ general-purpose       Waiting for <thing>                                                                                     3h 31m 17s · ↓ 496.6k tokens
-  ◯ general-purpose       Reading <object>                                                                                        3h 31m 16s · ↓ 392.5k tokens
-  ◯ general-purpose       Checking <object>                                                                                       3h 31m 10s · ↓ 489.1k tokens
-  ◯ general-purpose (+1)  Patching <object>                                                                                       3h 29m 25s · ↓ 306.2k tokens
+  ◯ general-purpose waiting on 1 shell · <task description> · since 4:23 PM
+  ◯ general-purpose Waiting for <thing> 3h 31m 17s · ↓ 496.6k tokens
+  ◯ general-purpose Reading <object> 3h 31m 16s · ↓ 392.5k tokens
+  ◯ general-purpose Checking <object> 3h 31m 10s · ↓ 489.1k tokens
+  ◯ general-purpose (+1) Patching <object> 3h 29m 25s · ↓ 306.2k tokens
   ↓ 11 more

@@ -26,14 +26,14 @@
 
   Type to search
 
-› [x] Use theme colors      Apply colors from the active /theme
+› [x] Use theme colors Apply colors from the active /theme
   ───────────────────────
-  [x] model-with-reasoning  Current model name with reasoning level
-  [x] current-dir           Current working directory
-  [x] thread-name           Current thread name (omitted when unnamed)
-  [ ] model                 Current model name
-  [ ] reasoning             Current reasoning level
-  [ ] project-name          Project name (omitted when unavailable)
+  [x] model-with-reasoning Current model name with reasoning level
+  [x] current-dir Current working directory
+  [x] thread-name Current thread name (omitted when unnamed)
+  [ ] model Current model name
+  [ ] reasoning Current reasoning level
+  [ ] project-name Project name (omitted when unavailable)
 ↓
-  GPT-6-Luna medium fast · ~/.cache/agt-tui-research/sandbox-codex · say hello
+  GPT-6-Luna medium fast · · say hello
   space toggle · ←/→ reorder · enter save · esc cancel

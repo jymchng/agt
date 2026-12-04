@@ -35,6 +35,6 @@
   ↑/↓ to select
 
 ❯ ● main
-  ◯ general-purpose  Waiting for sleep command                                                  1m 0s · ↓ 15.0k tokens
-  ◯ general-purpose  waiting on 1 shell · Sleep then reply DONE · since 6:29 AM
-  ◯ general-purpose  Running sleep command                                                        44s · ↓ 11.8k tokens
+  ◯ general-purpose Waiting for sleep command 1m 0s · ↓ 15.0k tokens
+  ◯ general-purpose waiting on 1 shell · Sleep then reply DONE · since 6:29 AM
+  ◯ general-purpose Running sleep command 44s · ↓ 11.8k tokens

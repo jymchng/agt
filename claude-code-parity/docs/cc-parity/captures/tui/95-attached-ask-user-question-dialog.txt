@@ -1,6 +1,6 @@
- ▐▛███▛█   Claude Code v2.1.333
-▝▜██████▀  gpt-6-luna · API Usage Billing
- ▝▝   ▝▝   @claude · ~/.cache/agt-ux-research/sandbox
+ ▐▛███▛█ Claude Code v2.1.333
+▝▜██████▀ gpt-6-luna · API Usage Billing
+ ▝▝ ▝▝ @claude · 
 
 ⚠ Cross-session messaging is off: its socket directory could not
   be set up: '/tmp' is not owned by you or root (owner 1000:1000,

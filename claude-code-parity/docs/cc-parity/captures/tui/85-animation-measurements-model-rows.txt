@@ -1,13 +1,13 @@
 Timed pipe-pane recordings of the isolated hub (window 65x30, tmux 3.6, host load average 12-15; writes fall on a ~100 ms grid).
 Recording a1-multi: idle, then 1, 3 and 5 model-backed working rows (sessions dispatched from the hub input, each reading a 400-line file in 8 chunks).
 
-window                         rows working  writes/s  median B/write  bytes/s
-idle, 6 finished rows          0             0         -               0     (0 bytes in 17 s)
-1 working row ("starting…")    1             5.2       45              204
-3 working rows                 3             5.0       68              364
-5 working rows (early)         5             3.6       68              295
-5 working rows (t 130-200)     5             5.0       66              327
-5 working rows (t 250-370)     5             5.2       92              443
+window rows working writes/s median B/write bytes/s
+idle, 6 finished rows 0 0 - 0 (0 bytes in 17 s)
+1 working row ("starting…") 1 5.2 45 204
+3 working rows 3 5.0 68 364
+5 working rows (early) 5 3.6 68 295
+5 working rows (t 130-200) 5 5.0 66 327
+5 working rows (t 250-370) 5 5.2 92 443
 
 Per-row cost, 1 -> 3 rows: +11 B per write per row; 3 -> 5: +0 to +12 B (rows partly quiet).
 Shell-job pass for comparison: 46 B (1 row), 81 B (4 rows), 104 B (7 rows, 5 animating); 6.4-6.5 writes/s.

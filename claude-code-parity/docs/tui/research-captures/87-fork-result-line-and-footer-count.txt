@@ -22,7 +22,7 @@
 ✻ Sautéed for 2m 16s · done 10:10 PM
 
 ❯ /fork
-  ⎿  session waiting · long.txt chunk synopsis · 53f955e6
+  ⎿ session waiting · long.txt chunk synopsis · 53f955e6
 
 ─────────────────────────────────────── long.txt chunk synopsis ─
 ❯ 

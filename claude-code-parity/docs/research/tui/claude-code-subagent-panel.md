@@ -7,22 +7,22 @@
 - Date: 2026-12-03
 - Subject: Claude Code **2.1.335**, model `claude-sonnet-5` through the local gateway
   (`ANTHROPIC_BASE_URL=http://127.0.0.1:18765`). No fallback model was needed.
-- Related: `claude-code-subagents.md` (rows A22 to A27, B6 to B14), `../../tui/claude-code-parity.md`
-  (§2.5, §2.8, WP11), `../../tui/agent-hub-research.md`.
-- Evidence labels follow `docs/research/README.md`: **Observed** (capture name, `panel-NN` under
+- Related: `claude-code-subagents.md` (rows A22 to A27, B6 to B14), 
+  (§2.5, §2.8, WP11),.
+- Evidence labels follow : **Observed** (capture name, `panel-NN` under
   `captures/subagents/`, each with `.txt` plain and `.ansi` colour), **Documented**, **Inferred**.
 
 ## 1. Method and isolation
 
-Everything ran in one private area, `$HOME/.cache/agt-ux-panel`: its own `CLAUDE_CONFIG_DIR`, a
+Everything ran in one private area, `$HOME/: its own `CLAUDE_CONFIG_DIR`, a
 throwaway git repository as the only trusted path, a pre-approval of `Bash(sleep *)` and
-`Bash(echo *)` only, its own tmux socket (`tmux -S <area>/tmux.sock`, never the default server), and
+`Bash(echo *)` only, its own tmux socket (`tmux -S `, never the default server), and
 `CLAUDE_CODE_TMPDIR` inside the area. The process environment was rebuilt with `env -i` (`HOME`,
 `PATH`, `USER`, `LANG`, `TERM=xterm-256color`, `COLORTERM=truecolor` plus the five gateway
 variables); no `CLAUDE*` variable of the research harness leaked in. No permission-skipping flag was
 used. The launch was not refused by the classifier. The session started in auto mode; it was
 switched to manual with Shift+Tab (auto mode does not work through the gateway, see
-`docs/development/lessons-learned.md` §4.2). No existing Claude Code session, hub or tmux server was
+ §4.2). No existing Claude Code session, hub or tmux server was
 touched; the private tmux server was killed at the end.
 
 Run 1: 120x40, prompt `agt-ux-probe: spawn 3 general-purpose agents in the background, in
@@ -35,17 +35,17 @@ Run 2: the same prompt at 80x24 in the same session (captures 30 to 43), used fo
 ### 2.1 Layout (Observed: `panel-03-idle-panel`, 120 columns)
 
 ```text
-│ ● Agent(Sleep then reply DONE)  ...                (transcript above)
+│ ● Agent(Sleep then reply DONE)... (transcript above)
 │ ✻ Waiting for 3 background agents to finish
-────────────────────────────────────────────────────────────────────  (rule, colour 244)
+──────────────────────────────────────────────────────────────────── (rule, colour 244)
 ❯ <composer>
-────────────────────────────────────────────────────────────────────  (rule, colour 244)
-  ⏸ manual mode on · 5 background tasks · ↓ to manage                 (footer line)
+──────────────────────────────────────────────────────────────────── (rule, colour 244)
+  ⏸ manual mode on · 5 background tasks · ↓ to manage (footer line)
                                                                       (blank line)
   ● main
-  ◯ general-purpose  Waiting for sleep command                36s · ↓ 11.1k tokens
-  ◯ general-purpose  Sleep then reply DONE                    29s · ↓ 11.2k tokens
-  ◯ general-purpose  Sleep then reply DONE                    20s · ↓ 9.9k tokens
+  ◯ general-purpose Waiting for sleep command 36s · ↓ 11.1k tokens
+  ◯ general-purpose Sleep then reply DONE 29s · ↓ 11.2k tokens
+  ◯ general-purpose Sleep then reply DONE 20s · ↓ 9.9k tokens
 ```
 
 - **Observed** (03): the panel is the last block of the screen, below the lower rule of the
@@ -53,7 +53,7 @@ Run 2: the same prompt at 80x24 in the same session (captures 30 to 43), used fo
   heading and no border.
 - **Observed** (02): the panel appears as soon as the first agent starts, while the main turn is
   still running (footer then reads `manual mode on · esc to interrupt · ↓ to manage`, a single row
-  `◯ general-purpose  Sleep then reply DONE   5s`, no tokens yet). It appeared before the other two
+  `◯ general-purpose Sleep then reply DONE 5s`, no tokens yet). It appeared before the other two
   agents were launched and grew row by row.
 - **Observed** (03): the footer line **is** the mode line: `⏸ manual mode on · <N background tasks> ·
   ↓ to manage`. The `N background tasks` segment is cyan (colour 44); the rest is grey 246. There is
@@ -68,9 +68,9 @@ Run 2: the same prompt at 80x24 in the same session (captures 30 to 43), used fo
 ### 2.2 Row format (Observed: 03, 04, 31)
 
 ```text
-  ◯ <type>  <activity text, left>                              <elapsed> · ↓ <tokens> tokens
-  ◯ <type>  waiting on 1 shell · <description> · since 6:29 AM
-  ◯ <type>  waiting on 1 shell, 1 monitor · <description> · since 6:29 AM
+  ◯ <type> <activity text, left> <elapsed> · ↓ <tokens> tokens
+  ◯ <type> waiting on 1 shell · <description> · since 6:29 AM
+  ◯ <type> waiting on 1 shell, 1 monitor · <description> · since 6:29 AM
 ```
 
 - Two spaces indent, glyph, space, type, two spaces, activity. Counters are right-aligned to the
@@ -141,25 +141,25 @@ With `N background tasks` present, the sequence from the empty composer was:
 ### 3.2 Enter on an agent row (Observed: 10, 11)
 
 ```text
- ... (the agent's transcript replaces the main transcript) ...
+... (the agent's transcript replaces the main transcript)...
 › From main
 ❯ Run the Bash command sleep 240, then reply exactly DONE. Do not perform any other work.
 
   Thought for 1m 0s, ran 2 shell commands · 1 failed
 
 ● Monitor(Wait for requested command to finish)
-  ⎿  Monitor started · task bm1v6k8gh · timeout 5m
+  ⎿ Monitor started · task bm1v6k8gh · timeout 5m
 ● DONE
                                                                        (blank rows)
-──────────────────────────────────────────────────────────  Sleep then reply DONE ─
+────────────────────────────────────────────────────────── Sleep then reply DONE ─
 ❯ Message @general-purpose…
 ────────────────────────────────────────────────────────────────────────────────────
   ↑/↓ to select · ctrl+x ctrl+k to stop all agents
 
   ◯ main
-❯ ● general-purpose  waiting on 1 shell, 1 monitor · Sleep then reply DONE · since 6:29 AM
-  ◯ general-purpose  waiting on 1 shell · Sleep then reply DONE · since 6:29 AM
-  ◯ general-purpose  waiting on 1 shell · Sleep then reply DONE · since 6:29 AM
+❯ ● general-purpose waiting on 1 shell, 1 monitor · Sleep then reply DONE · since 6:29 AM
+  ◯ general-purpose waiting on 1 shell · Sleep then reply DONE · since 6:29 AM
+  ◯ general-purpose waiting on 1 shell · Sleep then reply DONE · since 6:29 AM
 ```
 
 - **Observed** (11): **the panel stays at the bottom**, unchanged in structure. `main` becomes a
@@ -208,7 +208,7 @@ woke itself (`● Background command "Wait four minutes" completed (exit code 0)
 ### 3.6 Stop (Observed: 33 to 38, 24)
 
 - `x` on a **running agent row** stops it **at once, with no confirmation** (34). The row stays and
-  reads `◯ general-purpose  Sleep then reply DONE   stopped · 1m 57s · ↓ 11.8k tokens`: the
+  reads `◯ general-purpose Sleep then reply DONE stopped · 1m 57s · ↓ 11.8k tokens`: the
   description, three spaces, then `stopped · <elapsed> · <tokens>` (left-aligned, not right-aligned;
   glyph colour 211). The hint on that row becomes `enter to view · x to clear`.
 - `x` on the stopped row clears it; the focus moves to the row above (36).
@@ -229,7 +229,7 @@ woke itself (`● Background command "Wait four minutes" completed (exit code 0)
 - A finished agent's row disappears from the panel within a few seconds (the row was still there,
   showing its last activity `DONE`, in 19 and gone in 20-1, about 10 s later); it is **not**
   replaced by a `done` row. The exception is the viewed agent: its row stays, with frozen counters
-  (`Sleep then reply DONE   5m 18s · ↓ 14.2k tokens`), no state word, for as long as it is viewed
+  (`Sleep then reply DONE 5m 18s · ↓ 14.2k tokens`), no state word, for as long as it is viewed
   (21: 60 s later it was still there).
 - The footer then carries `/tasks to see subagents` after the task count
   (`manual mode on · 1 monitor · /tasks to see subagents · ↓ to manage`, 20-1). It lasted about
@@ -249,7 +249,7 @@ woke itself (`● Background command "Wait four minutes" completed (exit code 0)
   Background
 
     Completed
-  ❯ ✔ Sleep then reply DONE   done · Sonnet 5
+  ❯ ✔ Sleep then reply DONE done · Sonnet 5
 
       Earlier in this session (2)
 
@@ -257,7 +257,7 @@ woke itself (`● Background command "Wait four minutes" completed (exit code 0)
 ```
 
 The dialog opens in place of the lower screen (a `▔` top border, no side borders). After the agents
-finished, finished agents appear under `Completed` as `✔ <description>   done · <model>` and the
+finished, finished agents appear under `Completed` as `✔ <description> done · <model>` and the
 older ones under a collapsed `Earlier in this session (N)` (Enter shows it; footer then `Enter to
 show`). `Esc` closes it and leaves the attached view as it was (28).
 
@@ -286,9 +286,9 @@ show`). `Esc` closes it and leaves the attached view as it was (28).
 
 ## 8. Comparison with the agt TUI (this branch)
 
-Code: `crates/agt-tui/src/screens/subagents/mod.rs` (rows, pill, keys),
+Code: (rows, pill, keys),
 `state/subagents.rs`, `dispatch/subagents.rs`, `commands/subagents.rs`; snapshots
-`testing/snapshots/*subagent_snapshots__panel_three_{80x24,120x40}.snap`.
+`testing/snapshots/*subagent_snapshots__panel_three_{80x24`.
 
 | Aspect | Claude Code 2.1.335 | |
 |---|---|---|
@@ -321,7 +321,7 @@ Code: `crates/agt-tui/src/screens/subagents/mod.rs` (rows, pill, keys),
 2. **P1, stop semantics.** `x` stops a running agent at once (no confirmation dialog); on `main` or
    the viewed row it types the letter and returns the focus. Add `Ctrl+X Ctrl+K` with the
    `Press ctrl+x ctrl+k again to stop background agents` confirmation. Stopped row format
-   `<description>   stopped · <elapsed> · <tokens>`, pink glyph, `x to clear`, `↓ to resume subagent`.
+   `<description> stopped · <elapsed> · <tokens>`, pink glyph, `x to clear`, `↓ to resume subagent`.
 3. **P2, layout.** Put the pill in the mode/status line, add the blank line, replace the footer
    text with the focus hint (without `f`, `esc`), and show `/tasks to see subagents` for 30 s after
    a successful finish.

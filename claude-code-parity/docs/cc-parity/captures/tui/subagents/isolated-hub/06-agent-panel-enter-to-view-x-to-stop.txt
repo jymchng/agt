@@ -18,13 +18,13 @@
 
 ✻ Claude resuming /loop wakeup (Dec 1 9:33pm)
 
-● docs/ contains notes.md.
-  .claude/ contains settings.local.json and worktrees/.
+● contains notes.md.
+ contains settings.local.json and worktrees/.
 
-──────────────────────────────────────── docs .claude inventory ─
+──────────────────────────────────────── docs.claude inventory ─
 ❯ 
 ─────────────────────────────────────────────────────────────────
   enter to view · x to stop
 
   ● main
-❯ ◯ claude (+1)  waiting on 1 subagent · Describe requested f…
+❯ ◯ claude (+1) waiting on 1 subagent · Describe requested f…

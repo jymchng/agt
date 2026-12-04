@@ -2,22 +2,22 @@
 [38;5;255m[48;5;237m❯ add a power(a, b) function to calc.py with a test[39m
 
 [38;5;114m[49m●[39m [1mUpdate Todos[0m
-  [38;5;246m⎿[39m  [38;5;231m◼ Inspect calculator module and existing test conventions[39m
+  [38;5;246m⎿[39m [38;5;231m◼ Inspect calculator module and existing test conventions[39m
      ◻ Add power function and a corresponding test
      ◻ Run the test suite
 
   [38;5;246mRead 1 file (ctrl+o to expand)[39m
 
 [38;5;114m●[39m [1mUpdate Todos[0m
-  [38;5;246m⎿[39m  [38;5;114m✔[39m [9m[38;5;246mInspect calculator module and existing test conventions[0m
+  [38;5;246m⎿[39m [38;5;114m✔[39m [9m[38;5;246mInspect calculator module and existing test conventions[0m
      [38;5;231m◼ Add power function and a corresponding test[39m
      ◻ Run the test suite
 
 [38;5;211m●[39m [1mUpdate[0m(calc.py)
-  [38;5;246m⎿[39m  [38;5;211mError: denied by permission policy: plan mode: edit_file is not allowed while planning; present your plan with exi[39m…
+  [38;5;246m⎿[39m [38;5;211mError: denied by permission policy: plan mode: edit_file is not allowed while planning; present your plan with exi[39m…
 
 [38;5;246m●[39m [1mPlan[0m
-  [38;5;246m⎿[39m  [38;5;246mRunning… (1s)[39m
+  [38;5;246m⎿[39m [38;5;246mRunning… (1s)[39m
 
 [38;5;153m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 [39m [38;5;231mReady to code?[39m
@@ -37,4 +37,4 @@
    [38;5;246m3. [39mTell agt what to change
       [38;5;246mshift+tab to approve with this feedback[39m
 
- [38;5;246mctrl+g to edit in $EDITOR · ~/.claude/jobs/c144afde/tmp/cmp2/state/plans/ses_85504f6d4f985067270816bf.md[39m
+ [38;5;246mctrl+g to edit in $EDITOR · [39m

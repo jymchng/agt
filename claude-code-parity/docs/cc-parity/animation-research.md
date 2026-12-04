@@ -4,8 +4,8 @@
 - Date: 2026-12-01
 - Scope: how the Claude Code terminal UI (2.1.333, classic renderer) animates, measured from timed
   recordings of its terminal byte stream, and a proposed animation system for agt
-- Related: `docs/tui/ux-research.md` (static UX study), `prds/07-tui-implementation.md` §7,
-  `prds/06-tui-architecture.md` §6, `docs/adr/0013-tui-ux-dependencies-and-tmux.md`
+- Related: (static UX study), §7,
+   §6, 
 
 Labels, as in the UX study:
 
@@ -25,7 +25,7 @@ Labels, as in the UX study:
 Identical to `ux-research.md` §1: the exact PRD 07 §2.1 launch command (all six variables, model
 `gpt-6-luna`, endpoint `http://127.0.0.1:18765`, no extra flags), typed into a shell in a pane of a
 dedicated tmux 3.6 server (`tmux -L agt-ux`), working directory
-`/root/.cache/agt-ux-research/sandbox`, parent-harness `CLAUDE*` variables removed from the
+, parent-harness `CLAUDE*` variables removed from the
 server's environment. Onboarding was already complete, so there was no first-run flow. The server
 was destroyed with `tmux -L agt-ux kill-server` at the end.
 
@@ -47,7 +47,7 @@ was destroyed with `tmux -L agt-ux kill-server` at the end.
 | `capture-pane -e -p` sampling | Tried at a 30 Hz target; rejected (see §1.3). |
 | `script` (util-linux 2.41.3, `-T`/`-O`) | Available, not used: `pipe-pane` records the same stream without wrapping the process in another pseudo-terminal. |
 
-Raw recordings (about 0.8 MB) stay in the scratch directory `/root/.cache/agt-ux-research/anim/`
+Raw recordings (about 0.8 MB) stay in the scratch directory 
 and are not in the repository. Two small excerpts are committed:
 `research-captures/60-animation-spinner-frames.txt` (emulator trace of the status line, frame by
 frame) and `research-captures/61-animation-raw-frames.txt` (annotated raw frames).
@@ -323,7 +323,7 @@ Intervals are medians unless stated. "Frame" means one write to the terminal.
 
 **Setting toggled and restored.** "Reduce motion" was switched on through `/config` for one turn
 and switched off again through `/config`. Before the study the key `prefersReducedMotion` was
-absent from `~/.claude/settings.json`; after restoring it is present with the value `false`, which
+absent from; after restoring it is present with the value `false`, which
 is the default behaviour. No other setting was changed.
 
 ---

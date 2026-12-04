@@ -257,7 +257,7 @@ Do not terminate or modify unrelated user-owned tmux sessions.
 
 Create:
 
-`docs/tui/ux-research.md`
+
 
 The document MUST include:
 
@@ -1100,7 +1100,7 @@ Implement in the following order.
 - Launch Claude Code using the required command.
 - Use tmux to study the interface.
 - Investigate the Rust TUI ecosystem.
-- Write `docs/tui/ux-research.md`.
+- Write.
 - Document architectural decisions.
 
 Do not begin substantial UI implementation before completing this phase.
@@ -1180,7 +1180,7 @@ The implementation is complete only when all applicable criteria are satisfied.
 - [ ] Claude Code was investigated interactively.
 - [ ] tmux was used to organize the investigation.
 - [ ] The major TUI components were investigated.
-- [ ] Observations were documented in `docs/tui/ux-research.md`.
+- [ ] Observations were documented in.
 - [ ] Observations and assumptions are clearly distinguished.
 
 ## 16.2 Visual Experience
@@ -1284,7 +1284,7 @@ At completion, provide:
 1. A fully implemented `agt-tui`.
 2. A working Claude Code-inspired terminal experience.
 3. Optional tmux integration.
-4. `docs/tui/ux-research.md`.
+4..
 5. Architecture documentation where necessary.
 6. Updated keyboard shortcut documentation.
 7. Updated configuration documentation.

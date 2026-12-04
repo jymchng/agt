@@ -56,12 +56,12 @@ Summary:
    - No next step is required; the memory update and summary request are complete.
 DONE-PROBE
 
-If you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at: <config>/projects/<sandbox-project>/d2701913-7a7d-41d7-8cd4-09953aa7a6d6.jsonl
+If you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at: 
 Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, do not preface with "I'll continue" or similar. Pick up the last task as if the break never happened.
 
 The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was written without seeing them, so something it says has not happened yet may already have happened in them.
-post-compact re-injected file attachment: <config>/projects/<sandbox-project>/memory/probe-command-and-answer-style.md
-post-compact re-injected file attachment: <sandbox>/.claude/rules/always-memprobe.md
-post-compact re-injected file attachment: <sandbox>/docs/memprobe-depth4.md
-post-compact re-injected file attachment: <sandbox>/docs/memprobe-depth3.md
-post-compact re-injected file attachment: <sandbox>/docs/memprobe-depth2.md
+post-compact re-injected file attachment: 
+post-compact re-injected file attachment: 
+post-compact re-injected file attachment: 
+post-compact re-injected file attachment: 
+post-compact re-injected file attachment: 

@@ -3,13 +3,13 @@
 Date: 2026-12-03. Subject: Claude Code **2.1.335** (`claude --version`), the
 build installed on the research machine. This note feeds the requirement rows
 CMD-07, CMD-55, CMD-56, KEY-15, CFG-10, REND-23, SESS-22, HEAD-14, HEAD-21
-and AGENT-19 in `docs/tui/research/requirements.md`.
+and AGENT-19 in.
 
 ## Sources and evidence tags
 
 | Tag | Meaning |
 |---|---|
-| Observed | Seen in a live session. Sources: `claude-code-hands-on-journal.md` T-MISC-01 and T-LAUNCH-01, captures `tui/05`, `tui/08` and `tui/62`, and UX research §8. |
+| Observed | Seen in a live session. Sources: `claude-code-hands-on-journal.md` T-MISC-01 and T-LAUNCH-01, captures, and, and UX research §8. |
 | Help | `claude --help` from 2.1.335. |
 | Binary | A user-facing string, settings-schema description or default keymap entry inside the 2.1.335 executable. They were extracted with `strings -n 6`; the quotes are exact, and line numbers are not given because they depend on the dump. |
 | Inferred | A conclusion drawn from the strings above, not observed directly. |
@@ -21,7 +21,7 @@ binary's built-in text is the source, and it describes this exact version.
 ## 1. Levels
 
 - The levels are `low`, `medium`, `high`, `xhigh` and `max`, plus `auto`.
-  Help: `--effort <level>  Effort level for the current session (low,
+  Help: `--effort <level> Effort level for the current session (low,
   medium, high, xhigh, max)`. Binary: `effortLevel must be one of …`.
 - `auto` means "Use the default effort level for your model" (Binary).
 - **Per model.** Each model has a list of supported levels ("Available effort
@@ -39,7 +39,7 @@ binary's built-in text is the source, and it describes this exact version.
 
 ## 2. The `/effort` command
 
-- **Description:** `Set the model's effort level` (capture `tui/05`, Binary).
+- **Description:** `Set the model's effort level` (capture, Binary).
 - **Arguments:** `/effort [<levels the model supports>, auto, ultracode
   [on|off]]`. The `ultracode` part is listed only when the model supports
   it. A bad argument prints a help text:
@@ -156,9 +156,9 @@ confirmation was not captured.
 | Where | What | Evidence |
 |---|---|---|
 | Welcome header | `<model> with xhigh effort · API Usage Billing` | Observed (T-LAUNCH-01, UX §6) |
-| Spinner statistics | `(27s · ↓ 172 tokens · thinking with xhigh effort)` | Observed (capture `tui/08`) |
+| Spinner statistics | `(27s · ↓ 172 tokens · thinking with xhigh effort)` | Observed (capture ) |
 | Narrow footer (40 columns) | `◉ xhigh · /effort` on the second row | Observed (UX §8 table) |
-| Agent view defaults | `New sessions: <model> · xhigh effort · <dir>` | Observed (capture `tui/62`) |
+| Agent view defaults | `New sessions: <model> · xhigh effort · <dir>` | Observed (capture ) |
 | Status line JSON | `effort.level`, the level applied after downgrade | Binary, Observed (CFG-08) |
 
 ## 8. Cache and output-limit interactions
@@ -180,7 +180,7 @@ confirmation was not captured.
 
 ## 9. Subagents, skills and workflows
 
-- **Agent definitions** (`.claude/agents/*.md`) carry `effort` in their
+- **Agent definitions** (*.md`) carry `effort` in their
   frontmatter.
 - **The Agent tool** takes `effort`, "Either a named level or an integer"
   (Binary).

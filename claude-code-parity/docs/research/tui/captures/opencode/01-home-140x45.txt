@@ -1,15 +1,15 @@
 
                                                                                     ▄
                                                    █▀▀█ █▀▀█ █▀▀█ █▀▀▄ █▀▀▀ █▀▀█ █▀▀█ █▀▀█
-                                                   █  █ █  █ █▀▀▀ █  █ █    █  █ █  █ █▀▀▀
+                                                   █ █ █ █ █▀▀▀ █ █ █ █ █ █ █ █▀▀▀
                                                    ▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀
 
                                  ┃
-                                 ┃  Ask anything… "Fix broken tests"
+                                 ┃ Ask anything… "Fix broken tests"
                                  ┃
-                                 ┃  Build · gpt-6-luna Local Gateway
+                                 ┃ Build · gpt-6-luna Local Gateway
                                  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-                                 /tmp/agt-oc-sandbox:main                shift+tab agents  ctrl+p commands
+                                 :main shift+tab agents ctrl+p commands
 
                                                                                                                                      2.4.3
 

@@ -1,19 +1,19 @@
 # agt test strategy and test infrastructure (workstream 4)
 
 Status: plan + working prototypes. Nothing in the repo was modified.
-Prototype code: `/tmp/claude-1000/-root-golang-projects-agt/aac94be4-0d1f-4887-9120-5a7aeb77568c/scratchpad/ptyproto/`
+Prototype code: 
 (`ptyterm/` = PTY + x/vt harness, `tmuxterm/` = tmux harness, `headless/` = in-process tea.Program -> x/vt,
-`cmd/demo` = stand-in bubbletea v2 TUI, `cmd/deadlock`, `cmd/widths` = probes).
+ = stand-in bubbletea v2 TUI, = probes).
 
 ---
 
 ## 0. TL;DR
 
-* The baseline is green. `go test ./...` passes: 46 packages, 0 failures. It takes about 65 s with a warm build cache. A cold first run took 630 s, almost all of it compiling `modernc.org/sqlite`.
+* The baseline is green. `go test./...` passes: 46 packages, 0 failures. It takes about 65 s with a warm build cache. A cold first run took 630 s, almost all of it compiling `modernc.org/sqlite`.
 * Use four test layers, plus the existing suites:
   1. **Model unit tests and goldens.** Pure `Update`/`View` tests with synthetic bubbletea v2 messages and a fake backend. Golden snapshots at 120x40, 80x24, 60x20 and 40x12, refreshed with `-update`.
   2. **Headless program tests.** The real `tea.Program` runs in-process. Its output goes into the `charmbracelet/x/vt` emulator and its input comes from emulator key encodings. There is no PTY, coverage counts normally, and `-race` covers the TUI's goroutines. **Proven.**
-  3. **Protocol and daemon tests.** These use one reusable in-process harness, `internal/testutil/daemontest`: a temp socket, a temp SQLite database, a scriptable fake provider, an SDK client factory, a fault proxy, and restart.
+  3. **Protocol and daemon tests.** These use one reusable in-process harness, : a temp socket, a temp SQLite database, a scriptable fake provider, an SDK client factory, a fault proxy, and restart.
   4. **PTY end-to-end tests.** The real `agt` binary runs in a PTY using `creack/pty` and the `x/vt` emulator, against an in-process daemon (or a real `agt-daemon` for crash scenarios). **Proven on this machine:** stable across 10 runs under `-race` with the load average around 50. tmux is optional, for cross-checks and parity captures. **Also proven.**
 * The fake provider needs these additions:
   * Rule-based scripts keyed on the turn input. The step index is computed without shared state, so concurrent sessions and subagents work.
@@ -32,31 +32,31 @@ Prototype code: `/tmp/claude-1000/-root-golang-projects-agt/aac94be4-0d1f-4887-9
 
 | Command | Result | Wall time |
 |---|---|---|
-| `go test ./...` (cold cache) | exit 0, all `ok` | **630 s**, mostly compiling `modernc.org/sqlite` and other dependencies; about 45 s of that is test execution |
-| `go test -count=1 ./...` (warm cache) | exit 0, all `ok` | **65 s** |
+| `go test./...` (cold cache) | exit 0, all `ok` | **630 s**, mostly compiling `modernc.org/sqlite` and other dependencies; about 45 s of that is test execution |
+| `go test -count=1./...` (warm cache) | exit 0, all `ok` | **65 s** |
 
-Slowest packages on the warm run: `internal/server` 9.1 s, `internal/providers/openai` 5.6 s, `tests/e2e` 3.0 s, `tests/resilience` 2.0 s, and `internal/workspace` about 2 s. No failures and no flakes were seen in either run.
+Slowest packages on the warm run: 9.1 s, 5.6 s, 3.0 s, 2.0 s, and about 2 s. No failures and no flakes were seen in either run.
 
-Packages without tests: `internal/domain/agent`, `internal/events`, `internal/events/outbox`, `internal/events/store`, `internal/protocol/{dto,jsonrpc,methods}`, `internal/version`.
+Packages without tests:,, `,jsonrpc,methods}`,.
 
 Existing infrastructure:
 
 * `Makefile` targets: `build test coverage check-coverage lint fmt vet race check e2e bench`.
-  * `e2e` runs `go test -count=1 -timeout 600s ./tests/e2e/... ./tests/resilience/...`.
-  * `coverage` runs every suite with `-coverpkg=./internal/...,./pkg/...`, then `scripts/merge-coverage.py` merges the per-binary profiles by max count.
-  * `check-coverage` gates at `COVERAGE_THRESHOLD=90`. `docs/development.md` says v0.1.0 is at 84.7% and CI runs at 80.
-* **How the daemon is started in tests: always in-process.** `application.New(ctx, &cfg, NopLogger)`, then `server.New(app,&cfg)`, then `server.NewUnixTransport(srv, sock).Start()`. Each test gets its own `t.TempDir()` holding the database, socket and artifacts. This setup is copied three times: `tests/e2e/startDaemon`, `internal/server/newTestDaemon` (which also uses an httptest HTTP/WS server), and inline in `tests/resilience`.
+  * `e2e` runs `go test -count=1 -timeout 600s `.
+  * `coverage` runs every suite with `-coverpkg=,./pkg/...`, then merges the per-binary profiles by max count.
+  * `check-coverage` gates at `COVERAGE_THRESHOLD=90`. says v0.1.0 is at 84.7% and CI runs at 80.
+* **How the daemon is started in tests: always in-process.** `application.New(ctx, &cfg, NopLogger)`, then `server.New(app,&cfg)`, then `server.NewUnixTransport(srv, sock).Start`. Each test gets its own `t.TempDir` holding the database, socket and artifacts. This setup is copied three times:, (which also uses an httptest HTTP/WS server), and inline in.
 * The tests reach the fake provider with `app.Providers().Get("fake").(*fake.Fake).SetSteps(...)`.
-* Restart is simulated by `app.Close()` followed by `application.New` on the same database (`tests/resilience`).
+* Restart is simulated by `app.Close` followed by `application.New` on the same database.
 * Polling helper: `waitFor(t, timeout, what, fn)` polls every 15 ms. There are no fixed sleeps before assertions.
 * The repo has no golden or snapshot files and no `testdata/` directories.
 
 Repo issues found that affect TUI testing (pass these to the integration owner):
 
-1. **`internal/server/routes.go` has two leftover `println("AUTHZ-DEBUG ...")` calls in `authorize()`.** They write to the daemon's stderr on every mutating request. If `agt` ever starts `agt-daemon` with an inherited stderr, this corrupts the TUI screen. Remove them. PTY tests should also assert that `AUTHZ-DEBUG` never appears on screen.
+1. ** has two leftover `println("AUTHZ-DEBUG...")` calls in `authorize`.** They write to the daemon's stderr on every mutating request. If `agt` ever starts `agt-daemon` with an inherited stderr, this corrupts the TUI screen. Remove them. PTY tests should also assert that `AUTHZ-DEBUG` never appears on screen.
 2. **`pkg/client.EventStream.enqueue` loses events silently on local overflow.** It drops the envelope without advancing the cursor, and the next delivered envelope then moves the cursor past the gap. The "record the gap" comment is not implemented. The TUI must check `seq == prev+1` itself, or the SDK must expose drops (a `Dropped()` counter or a gap callback). Add a test.
 3. **The SDK has no reconnect support.** `readLoop` marks the client closed on the first read error. A reconnect loop (SDK or TUI) is new work and needs its own tests.
-4. **Usage is dropped.** `internal/runtime/agent/loop.go` does `_ = usage`, so token usage never reaches events or storage. Also, `fake.ToolCallStep.Thinking` is emitted as a normal text delta, so it would render as answer text. The event types `agent.thinking`, `tool.output` and `process.output` exist but nothing emits them.
+4. **Usage is dropped.** does `_ = usage`, so token usage never reaches events or storage. Also, `fake.ToolCallStep.Thinking` is emitted as a normal text delta, so it would render as answer text. The event types `agent.thinking`, `tool.output` and `process.output` exist but nothing emits them.
 5. **`Hub` cannot disconnect a single client.** It only has the unexported `closeAll`. Connection-drop tests should use a fault proxy (§2b) rather than server internals.
 
 ---
@@ -65,33 +65,33 @@ Repo issues found that affect TUI testing (pass these to the integration owner):
 
 ### Layer map
 
-| Layer | Where | Speed | Runs in `go test ./...` | What it proves |
+| Layer | Where | Speed | Runs in `go test./...` | What it proves |
 |---|---|---|---|---|
-| L1 model unit tests and goldens | `internal/tui/**/_test.go` | ms | yes | state machine, key handling, layout, rendering |
-| L2 headless program | `internal/tui/app/program_test.go` | about 0.5 s per test | yes | real `tea.Program` loop, commands and ticks, async daemon events, resize, alt-screen. No PTY |
-| L3 protocol and daemon | `tests/protocol/*`, `tests/resilience/*` | about 0.1–1 s per test | yes | every new method and event, replay, reconnect, concurrency, authorization, persistence |
-| L4 PTY end-to-end | `tests/tui/*` | about 1–2 s per scenario | yes, skipped with `-short` or when no PTY | real binary, real terminal I/O, terminal restoration, signals |
-| L4' tmux cross-check | `tests/tui/*` with `AGT_E2E_TMUX=1` | about 2–4 s per scenario | opt-in | a second emulator's widths and rendering; parity captures beside Claude Code |
+| L1 model unit tests and goldens | | ms | yes | state machine, key handling, layout, rendering |
+| L2 headless program | | about 0.5 s per test | yes | real `tea.Program` loop, commands and ticks, async daemon events, resize, alt-screen. No PTY |
+| L3 protocol and daemon |, | about 0.1–1 s per test | yes | every new method and event, replay, reconnect, concurrency, authorization, persistence |
+| L4 PTY end-to-end | | about 1–2 s per scenario | yes, skipped with `-short` or when no PTY | real binary, real terminal I/O, terminal restoration, signals |
+| L4' tmux cross-check | with `AGT_E2E_TMUX=1` | about 2–4 s per scenario | opt-in | a second emulator's widths and rendering; parity captures beside Claude Code |
 
 ### (a) TUI model unit tests (L1) and golden snapshots
 
 **Architecture requirement for testability (for workstream 3).** The root model must not hold a `*client.Client` directly. It should depend on a small interface that a fake can satisfy in tests:
 
 ```go
-// internal/tui/backend/backend.go
+// 
 type Backend interface {
     Submit(ctx context.Context, sessionID, input string) (TurnRef, error)
     Cancel(ctx context.Context, sessionID, turnID string) error
     Decide(ctx context.Context, approvalID string, d Decision) error // approve/deny + scope
     SetMode(ctx context.Context, sessionID string, m PermissionMode) error
-    // ... one method per protocol call the TUI makes
+    //... one method per protocol call the TUI makes
     Events() <-chan BackendEvent // envelopes, connection state, gaps
 }
 ```
 
 There are also three injected dependencies: `Clock` (`Now()`, `After()`), `Env` (reduced motion, colour profile, `HOME`), and `IDNormalizer` for goldens.
 
-**Test helper package `internal/tui/tuitest`** (in-repo, about 300 lines). Do not use `charmbracelet/x/exp/teatest/v2`, for three reasons:
+**Test helper package ** (in-repo, about 300 lines). Do not use `charmbracelet/x/exp/teatest/v2`, for three reasons:
 
 * It has no tagged release (pseudo-version only) and is pinned to `bubbletea v2.0.0-rc.1`.
 * Its `x/exp/golden` dependency registers a global `-update` flag, which panics with "flag redefined" if we define our own.
@@ -103,24 +103,24 @@ package tuitest
 var Update = flag.Bool("update", false, "rewrite golden files") // defined ONCE here; never import x/exp/golden
 
 // Keys (bubbletea v2 types)
-func Key(s string) tea.KeyPressMsg            // "enter","esc","tab","shift+tab","ctrl+c","up","alt+enter","ctrl+r",...
-func Type(s string) []tea.Msg                  // one KeyPressMsg{Code: r, Text: string(r)} per rune
-func Paste(s string) tea.Msg                   // tea.PasteMsg{Content: s}
-func Size(w, h int) tea.Msg                    // tea.WindowSizeMsg{Width: w, Height: h}
+func Key(s string) tea.KeyPressMsg // "enter","esc","tab","shift+tab","ctrl+c","up","alt+enter","ctrl+r",...
+func Type(s string) []tea.Msg // one KeyPressMsg{Code: r, Text: string(r)} per rune
+func Paste(s string) tea.Msg // tea.PasteMsg{Content: s}
+func Size(w, h int) tea.Msg // tea.WindowSizeMsg{Width: w, Height: h}
 
 // Driver runs Update synchronously and executes returned Cmds.
 type Driver struct {
-    T     testing.TB
+    T testing.TB
     Model tea.Model
     Clock *FakeClock
     CmdTimeout time.Duration // 50ms default: cmds that block (tea.Tick) are parked, not run
 }
-func (d *Driver) Send(msgs ...tea.Msg)           // Update + drain cmds (tea.BatchMsg; unexported sequenceMsg via reflect: slice of tea.Cmd)
+func (d *Driver) Send(msgs...tea.Msg) // Update + drain cmds (tea.BatchMsg; unexported sequenceMsg via reflect: slice of tea.Cmd)
 func (d *Driver) View() tea.View
-func (d *Driver) Plain() string                  // ansi.Strip(View().Content) with trailing spaces trimmed per line
-func (d *Driver) Golden(name string)             // compares Plain() at current size to testdata/golden/<Test>/<name>_<w>x<h>.golden
-func (d *Driver) GoldenStyled(name string)       // compares raw Content (ANSI) — only for a handful of theme screens
-func (d *Driver) Tick(n int)                     // deliver n animation ticks (tui.AnimTickMsg) deterministically
+func (d *Driver) Plain() string // ansi.Strip(View().Content) with trailing spaces trimmed per line
+func (d *Driver) Golden(name string) // compares Plain at current size to testdata/golden/<name>_<w>x<h>.golden
+func (d *Driver) GoldenStyled(name string) // compares raw Content (ANSI) — only for a handful of theme screens
+func (d *Driver) Tick(n int) // deliver n animation ticks (tui.AnimTickMsg) deterministically
 ```
 
 Notes on bubbletea v2 message types, all from `charm.land/bubbletea/v2` v2.2.0, checked:
@@ -133,7 +133,7 @@ Notes on bubbletea v2 message types, all from `charm.land/bubbletea/v2` v2.2.0, 
 **Golden layout:**
 
 ```
-internal/tui/<pkg>/testdata/golden/<TestName>/<scenario>_120x40.golden
+<scenario>_120x40.golden
                                                  _80x24 / _60x20 / _40x12
 ```
 
@@ -151,7 +151,7 @@ func TestGoldenApprovalPrompt(t *testing.T) {
 }
 ```
 
-Refresh goldens with `go test ./internal/tui/... -run Golden -update`, or `make tui-golden`.
+Refresh goldens with `go test -run Golden -update`, or `make tui-golden`.
 
 Keeping goldens deterministic:
 
@@ -201,78 +201,78 @@ Two gotchas found:
 
 L2 combines the TUI with a **real in-process daemon** from `daemontest` and the real SDK. This gives full-stack tests that run under `-race`, count toward normal coverage, and need no binary build. Most integration scenarios belong here. L4 then only has to show that the binary and terminal plumbing work.
 
-### (b) Protocol and daemon tests (L3): `internal/testutil/daemontest`
+### (b) Protocol and daemon tests (L3): 
 
-`internal/testutil/daemontest` is one reusable package that replaces the three copies of the start-up code. It lives under `internal/` so it can import `application` and `server`; `tests/...` can import it because it is the same module.
+ is one reusable package that replaces the three copies of the start-up code. It lives under so it can import `application` and `server`; can import it because it is the same module.
 
 ```go
 package daemontest
 
 type Option func(*opts)
-func WithRules(rules ...config.RuleConfig) Option         // permission rules (tools/effect)
-func WithTokens(tokens map[string]string) Option           // enables auth: token -> role
-func WithScript(s fake.Script) Option                       // rule-based fake script (§3)
-func WithSteps(steps ...fake.Step) Option                   // legacy queue
-func WithConfig(fn func(*config.Config)) Option             // anything else (timeouts, workers, models)
-func WithDir(dir string) Option                             // reuse a data dir (restart / persistence)
-func WithHTTP() Option                                      // also start HTTP+WS (httptest)
+func WithRules(rules...config.RuleConfig) Option // permission rules 
+func WithTokens(tokens map[string]string) Option // enables auth: token -> role
+func WithScript(s fake.Script) Option // rule-based fake script (§3)
+func WithSteps(steps...fake.Step) Option // legacy queue
+func WithConfig(fn func(*config.Config)) Option // anything else (timeouts, workers, models)
+func WithDir(dir string) Option // reuse a data dir (restart / persistence)
+func WithHTTP() Option // also start HTTP+WS (httptest)
 
 type Daemon struct {
-    T        testing.TB
-    Dir      string // data dir (db, artifacts, workspaces)
-    Socket   string // short path (see below)
-    Cfg      *config.Config
-    App      *application.Services
-    Srv      *server.Server
-    Fake     *fake.Fake
+    T testing.TB
+    Dir string // data dir (db, artifacts, workspaces)
+    Socket string // short path (see below)
+    Cfg *config.Config
+    App *application.Services
+    Srv *server.Server
+    Fake *fake.Fake
     HTTPURL, WSURL string
 }
 
-func Start(t testing.TB, o ...Option) *Daemon                // registers Cleanup (stop transports, srv.Close, app.Close)
-func (d *Daemon) Dial(clientID string, o ...DialOpt) *client.Client   // unix; DialWS/DialHTTP variants; Cleanup closes
+func Start(t testing.TB, o...Option) *Daemon // registers Cleanup (stop transports, srv.Close, app.Close)
+func (d *Daemon) Dial(clientID string, o...DialOpt) *client.Client // unix; DialWS/DialHTTP variants; Cleanup closes
 func (d *Daemon) Attached(clientID, sessionID, role string) *client.Client
-func (d *Daemon) NewSession(c *client.Client, name string) string     // creates <Dir>/ws/<name>, attaches c as controller
-func (d *Daemon) Restart()                                   // graceful: Close + New on same Dir/Socket; d.App/Srv/Fake replaced
-func (d *Daemon) Stop()                                      // stop without restart (TUI "daemon gone" scenarios)
-func (d *Daemon) Proxy() *FaultProxy                         // see below
+func (d *Daemon) NewSession(c *client.Client, name string) string // creates <name>, attaches c as controller
+func (d *Daemon) Restart() // graceful: Close + New on same Dir/Socket; d.App/Srv/Fake replaced
+func (d *Daemon) Stop() // stop without restart (TUI "daemon gone" scenarios)
+func (d *Daemon) Proxy() *FaultProxy // see below
 
 // Event helpers
 func Collect(t testing.TB, s *client.EventStream, until string, timeout time.Duration) []events.Envelope
 func WaitEvent(t testing.TB, s *client.EventStream, typ string, timeout time.Duration) events.Envelope
 func Eventually(t testing.TB, timeout time.Duration, what string, fn func() bool) // scaled by AGT_TEST_TIMEOUT_SCALE
-func AssertContiguous(t testing.TB, envs []events.Envelope)                       // durable seqs strictly +1
+func AssertContiguous(t testing.TB, envs []events.Envelope) // durable seqs strictly +1
 
 // Subprocess daemon (only for crash/spawn scenarios)
-func StartProcess(t testing.TB, o ...Option) *Process        // builds/uses AGTD_BIN; --socket/--db flags; AGT_FAKE_SCRIPT env
-func (p *Process) Kill()                                     // SIGKILL (true crash), then p.Start() again on same dir
+func StartProcess(t testing.TB, o...Option) *Process // builds/uses AGTD_BIN; --socket/--db flags; AGT_FAKE_SCRIPT env
+func (p *Process) Kill() // SIGKILL (true crash), then p.Start() again on same dir
 ```
 
 **`FaultProxy`** is a Unix-socket proxy between clients and the daemon socket: `Cut()` closes every connection, `CutClient(n)` closes one, `Pause()`/`Resume()` stall bytes in both directions, `Delay(d)` adds latency, and `Refuse(bool)` stops accepting. It works the same for SDK clients, the TUI under L2, and the real `agt` binary under L4, which simply points at the proxy socket. It needs no server changes. Pausing reads while the daemon keeps writing is how a test drives the documented "durable overflow closes the connection" path deterministically.
 
 **Socket path length.** `sun_path` is capped at 108 bytes, and nested `t.TempDir()` paths with long subtest names can exceed it. I hit exactly this ("File name too long") while probing tmux with sockets under the scratchpad. `daemontest` should put sockets in `os.MkdirTemp("", "agt")` (short), keep everything else in `t.TempDir()`, and fail early with a clear message if `len(sock) > 100`.
 
-**Contract-table tests for every new method.** File: `tests/protocol/contract_test.go`.
+**Contract-table tests for every new method.** File:.
 
 ```go
 type contractCase struct {
-    Method   string
-    MinRole  attachment.Role         // observer/controller/approver/admin
-    Setup    func(*testing.T, *daemontest.Daemon, *client.Client) map[string]any // returns params
-    Events   []string                 // durable events the call must emit
-    Errors   []errCase                // invalid params -> code
+    Method string
+    MinRole attachment.Role // observer/controller/approver/admin
+    Setup func(*testing.T, *daemontest.Daemon, *client.Client) map[string]any // returns params
+    Events []string // durable events the call must emit
+    Errors []errCase // invalid params -> code
 }
 var contract = []contractCase{ /* one per method, incl. all new ones */ }
 
 func TestEveryRegisteredMethodHasAContractCase(t *testing.T) // diff d.Srv.Registry().Names() vs contract
-func TestAuthorizationMatrix(t *testing.T)   // for each case × {unattached, observer, controller, approver, admin}:
+func TestAuthorizationMatrix(t *testing.T) // for each case × {unattached, observer, controller, approver, admin}:
                                               // allowed iff role >= MinRole; denial code + message; no side effects on denial
-func TestContractEvents(t *testing.T)         // each call emits exactly the listed durable events, in order, contiguous seqs
-func TestContractErrors(t *testing.T)         // invalid ids, wrong session, wrong state -> stable error codes
+func TestContractEvents(t *testing.T) // each call emits exactly the listed durable events, in order, contiguous seqs
+func TestContractErrors(t *testing.T) // invalid ids, wrong session, wrong state -> stable error codes
 ```
 
-`Registry().Names()` already exists, so the completeness test is cheap. It catches a method added without an authorization rule, which is the biggest risk with all the new methods coming. There is also `TestEveryEventTypeIsDocumentedAndDecodable`, which loops over the event-type constants. For each one it checks: a payload DTO round-trip, presence in `docs/protocol.md`, and that the TUI reducer has a case for it (exported list `tui.HandledEventTypes`) or an explicit ignore entry.
+`Registry.Names` already exists, so the completeness test is cheap. It catches a method added without an authorization rule, which is the biggest risk with all the new methods coming. There is also `TestEveryEventTypeIsDocumentedAndDecodable`, which loops over the event-type constants. For each one it checks: a payload DTO round-trip, presence in, and that the TUI reducer has a case for it (exported list `tui.HandledEventTypes`) or an explicit ignore entry.
 
-**Per-feature protocol tests**, one file each under `tests/protocol/`. Method names are placeholders until workstream 2 fixes them:
+**Per-feature protocol tests**, one file each under. Method names are placeholders until workstream 2 fixes them:
 
 | File | Covers (method, events, behaviour) |
 |---|---|
@@ -294,7 +294,7 @@ func TestContractErrors(t *testing.T)         // invalid ids, wrong session, wro
 
 ### (c) Replay, reconnect, concurrency, authorization, persistence (L3)
 
-`tests/protocol/replay_test.go`:
+:
 
 * Subscribe from cursor 0 after a completed turn: the full durable history is in order and contiguous, and there are no ephemeral events.
 * Subscribe from a mid-history cursor: only later events arrive.
@@ -302,21 +302,21 @@ func TestContractErrors(t *testing.T)         // invalid ids, wrong session, wro
 * Ephemeral `message.delta` frames have `sequence == 0`. They are not replayable; replay rebuilds the final text from `message.created`.
 * SDK gap detection (repo issue 2): use a tiny buffer and a slow consumer, assert the gap is reported, then replay fills it. This test should fail first, then the SDK gets fixed.
 
-`tests/protocol/reconnect_test.go`:
+:
 
 * `FaultProxy.Cut()` mid-turn. Reconnect with the same `client_id`, resubscribe from `stream.Cursor()`, and check that the union of events before and after is contiguous and that the turn completes.
 * Pause the proxy until the durable buffer overflows. The server closes the connection. The client reconnects, replays, and loses nothing.
 * `Refuse(true)` for N attempts: the reconnect loop backs off, with the schedule checked under synctest in L1. Once refusal ends, the client recovers and keeps its attachment and role.
 * Reconnect after `Restart()`. A durable approval is still pending and can be decided after reconnect.
 
-`tests/protocol/concurrency_test.go`:
+:
 
 * Two controllers on one session both submit: one turn runs, and the other is queued or rejected according to spec. Both clients see the same event stream.
 * Approval decided by another client: A (controller) submits and B (approver) approves. A's stream shows `permission.approved` with B as approver, and A's UI state machine leaves the prompt. The L2 TUI variant does the same with two TUIs.
 * Two approvers decide at the same moment: exactly one succeeds and the other gets a duplicate-decision error. Run it 50 times under `-race`.
 * N sessions × M clients streaming in parallel with the fake rule engine; the stateless step index is what makes this deterministic.
 
-`tests/protocol/authz_test.go` (beyond the matrix):
+ (beyond the matrix):
 
 * With auth on (`WithTokens`), an unauthenticated connection is an observer; `runtime.auth` upgrades it; a bad token is rejected.
 * An observer cannot submit, cancel, approve, deny, answer, set the mode, switch model, rewind, fork, kill a process, or send messages. Each attempt gets `Denied` and causes no side effect, checked by a replay diff before and after.
@@ -324,7 +324,7 @@ func TestContractErrors(t *testing.T)         // invalid ids, wrong session, wro
 * Protected operations (archive, delete, bypass mode, shutdown) are admin-only.
 * A client attached to session A cannot act on session B by putting B's id in the params. The approval-id path must resolve the session from the approval record, as it does today.
 
-`tests/resilience/` additions for persistence across restart:
+ additions for persistence across restart:
 
 * Restart with a pending approval: the TUI-visible state (mode, grants, todos, background-process records, subagent states, messages, memory) is the same before and after `Restart()`.
 * `StartProcess` plus `Kill()` (SIGKILL) during a streaming turn: on restart the turn is `INTERRUPTED`, never re-run; background processes are marked lost, not resurrected; the event sequence stays contiguous.
@@ -332,40 +332,40 @@ func TestContractErrors(t *testing.T)         // invalid ids, wrong session, wro
 
 ### (d) PTY end-to-end (L4): proven
 
-**Recommended harness:** `creack/pty` (v1.1.24) with `charmbracelet/x/vt` (v0.1.1), in `internal/testutil/termtest`. tmux 3.6 is a secondary backend behind the same interface.
+**Recommended harness:** `creack/pty` (v1.1.24) with `charmbracelet/x/vt` (v0.1.1), in. tmux 3.6 is a secondary backend behind the same interface.
 
 ```go
 package termtest
 
 type Options struct {
-    Bin    string            // default: $AGT_TUI_BIN or built once in TestMain
-    Args   []string
-    Env    []string          // merged over a hermetic base env (below)
-    Dir    string
+    Bin string // default: $AGT_TUI_BIN or built once in TestMain
+    Args []string
+    Env []string // merged over a hermetic base env (below)
+    Dir string
     Width, Height int
 }
 
 type Term interface {
-    Type(s string)                 // runes, small inter-key delay (no paste detection)
-    Paste(s string)                // bracketed paste via emulator (respects ?2004)
-    Key(name string)               // "enter","esc","shift+tab","ctrl+c",... encoded BY THE EMULATOR per current kbd mode
-    Screen() string                // plain text, trailing spaces trimmed
+    Type(s string) // runes, small inter-key delay (no paste detection)
+    Paste(s string) // bracketed paste via emulator (respects ?2004)
+    Key(name string) // "enter","esc","shift+tab","ctrl+c",... encoded BY THE EMULATOR per current kbd mode
+    Screen() string // plain text, trailing spaces trimmed
     ScreenWithScrollback() string
-    WaitFor(pattern string, d time.Duration) string        // regexp/substring; dumps framed screen on timeout or process exit
-    WaitForJoined(substr string, d time.Duration) string   // ignores line breaks (wrapped text at 40/60 cols)
+    WaitFor(pattern string, d time.Duration) string // regexp/substring; dumps framed screen on timeout or process exit
+    WaitForJoined(substr string, d time.Duration) string // ignores line breaks (wrapped text at 40/60 cols)
     WaitGone(pattern string, d time.Duration)
-    WaitStable(quiet, max time.Duration) string            // only for captures, never as a sync primitive
-    Resize(w, h int)               // pty.Setsize (SIGWINCH) + emulator resize
+    WaitStable(quiet, max time.Duration) string // only for captures, never as a sync primitive
+    Resize(w, h int) // pty.Setsize (SIGWINCH) + emulator resize
     WaitExit(d time.Duration) error
     // post-exit restoration probes
-    AltScreen() bool; CursorHidden() bool; TTYCookedEcho() bool  // termios ICANON|ECHO via kept-open slave fd
-    Raw() []byte                   // full byte log (assert absence of injected sequences)
-    Titles() []string; OSC52() [][]byte; Bells() int             // emulator callbacks/handlers
+    AltScreen() bool; CursorHidden() bool; TTYCookedEcho() bool // termios ICANON|ECHO via kept-open slave fd
+    Raw() []byte // full byte log (assert absence of injected sequences)
+    Titles() []string; OSC52() [][]byte; Bells() int // emulator callbacks/handlers
     Cell(x, y int) (grapheme string, width int)
-    Artifact(name string)          // writes screen + raw log to $AGT_TEST_ARTIFACTS on failure
+    Artifact(name string) // writes screen + raw log to $AGT_TEST_ARTIFACTS on failure
 }
-func NewPTY(t testing.TB, o Options) Term   // default
-func NewTmux(t testing.TB, o Options) Term  // AGT_E2E_TMUX=1; tmux -S <short private socket> -f /dev/null
+func NewPTY(t testing.TB, o Options) Term // default
+func NewTmux(t testing.TB, o Options) Term // AGT_E2E_TMUX=1; tmux -S <short private socket> -f /dev/null
 ```
 
 What the prototype proved (`ptyterm/term_test.go`, `unicode_ansi_test.go`, `tmuxterm/tmux_test.go`, `headless/`):
@@ -379,8 +379,8 @@ What the prototype proved (`ptyterm/term_test.go`, `unicode_ansi_test.go`, `tmux
   * `go test -race -count=10`: 0 failures in 49 s with load average about 50.
 * **tmux:** the same demo flow passed (`send-keys -l`, `BTab`, `C-c`, `capture-pane -p`, `resize-window`, `display -p '#{alternate_on}'`). Ten runs under `-race` all passed in 21 s.
 * **tmux gotchas:**
-  1. `tmux -L` fails on this machine with "directory /tmp/tmux-1000 has unsafe permissions". Always use `-S <private short path>` and `-f /dev/null`.
-  2. **tmux resets `cursor_flag` to 0 when a pane dies**, even under `remain-on-exit`. To check cursor restoration, wrap the TUI as `sh -c 'agt ...; echo EXIT=$?; exec sleep 3600'` and query `#{cursor_flag}` and `#{alternate_on}` after `EXIT=` appears.
+  1. `tmux -L` fails on this machine with "directory has unsafe permissions". Always use `-S <private short path>` and `-f /dev/null`.
+  2. **tmux resets `cursor_flag` to 0 when a pane dies**, even under `remain-on-exit`. To check cursor restoration, wrap the TUI as `sh -c 'agt...; echo EXIT=$?; exec sleep 3600'` and query `#{cursor_flag}` and `#{alternate_on}` after `EXIT=` appears.
   3. Set `escape-time 0`, or Esc and Alt keys get merged or delayed.
 
 **Why vt is the primary backend:**
@@ -404,7 +404,7 @@ Keep tmux because it is an independent emulator. **Widths differ:** tmux gives �
 * Determinism: `AGT_TUI_REDUCED_MOTION=1` and `AGT_TUI_CLOCK=fixed:2026-01-02T03:04:05Z`.
 * The `CLAUDE*`, `ANTHROPIC*`, `OPENAI*` and `AGT_AUTH_TOKEN` variables from the parent are removed, as the tmux-harness `t.sh` did.
 
-**Scenarios** live in `tests/tui/`. Each runs at **120x40 (normal)** and at **60x20 and 40x12 (small)** unless noted:
+**Scenarios** live in. Each runs at **120x40 (normal)** and at **60x20 and 40x12 (small)** unless noted:
 
 | # | Scenario | Key assertions |
 |---|---|---|
@@ -423,20 +423,20 @@ Keep tmux because it is an independent emulator. **Widths differ:** tmux gives �
 | 11 | Ctrl+C twice and terminal restoration | first press shows a hint, second exits with code 0; alt-screen off, cursor visible, termios cooked plus echo, bracketed paste off (`?2004l` after `?2004h`), kitty keyboard flags popped (`CSI <1u` after `CSI >1u`), modifyOtherKeys reset (`CSI >4m` after `CSI >4;2m`), mouse mode off. All five pairs were checked in the prototype's raw byte log (`ptyterm/restore_test.go`) |
 | 11b | exit by SIGTERM, SIGHUP, and panic in debug build | the same restoration checks (signal paths often skip cleanup) |
 | 12 | Unicode and emoji width | the fake answers with CJK, emoji, ZWJ, flags, combining and bidi text inside a table or code block and a bordered tool row; box borders line up (`Cell` checks against `ansi.StringWidth`); no row exceeds the width; under tmux use the tolerant check (no corruption of the next row) |
-| 13 | untrusted ANSI neutralised | the fake's text and the shell tool's output contain `ESC]0;pwned BEL`, `ESC[2J`, `ESC]52;c;<b64> BEL`, `ESC[?1049l`, a C1 CSI (U+009B), `ESC]8;;http://evil BEL` and `U+202E`. Assert: `Titles()` never contains `pwned`; no OSC 52 seen by the emulator handler; earlier transcript lines still on screen (no clear); still in alt-screen; the sequences show visibly escaped (for example `␛]0;pwned`) |
+| 13 | untrusted ANSI neutralised | the fake's text and the shell tool's output contain `ESC]0;pwned BEL`, `ESC[2J`, `ESC]52;c;<b64> BEL`, `ESC[?1049l`, a C1 CSI (U+009B), `ESC]8;http://evil BEL` and `U+202E`. Assert: `Titles()` never contains `pwned`; no OSC 52 seen by the emulator handler; earlier transcript lines still on screen (no clear); still in alt-screen; the sequences show visibly escaped (for example `␛]0;pwned`) |
 | 14 | observer (read-only) TUI | TUI attached as observer: composer disabled with a banner; approve keys do nothing; the daemon denial is never surfaced as success |
 | 15 | subagents, background, todos | panels render live updates from scripted subagent and background-process events at small sizes without overflow |
 | 16 | `AUTHZ-DEBUG` and stray stderr | no daemon or library logging ever reaches the screen (`!strings.Contains(Raw(), "AUTHZ-DEBUG")`); TUI logs go to a file |
 
-Every scenario gets a `t.Cleanup` that writes the screen and the last 64 KiB of the raw log to `$AGT_TEST_ARTIFACTS/<test>/` when the test fails.
+Every scenario gets a `t.Cleanup` that writes the screen and the last 64 KiB of the raw log to `$AGT_TEST_ARTIFACTS/` when the test fails.
 
-**Coverage from L4.** Build the binary with `go build -cover -coverpkg=./internal/...,./pkg/...` and set `GOCOVERDIR` for the child process. Afterwards, `go tool covdata textfmt -i=$GOCOVERDIR -o tui-e2e.cover.out` produces a profile in the same `mode:` text format that `scripts/merge-coverage.py` already merges.
+**Coverage from L4.** Build the binary with `go build -cover -coverpkg=,./pkg/...` and set `GOCOVERDIR` for the child process. Afterwards, `go tool covdata textfmt -i=$GOCOVERDIR -o tui-e2e.cover.out` produces a profile in the same `mode:` text format that already merges.
 
 ---
 
 ## 3. Fake provider scripting
 
-### Gaps in today's `internal/providers/fake`
+### Gaps in today's 
 
 | Gap | Why the TUI tests need it |
 |---|---|
@@ -466,18 +466,18 @@ Script format (Go types, decoded from JSON; no new dependencies):
 package fake
 
 type Script struct {
-    Models   []string `json:"models,omitempty"`   // advertised; default ["agt-fake-1"]
-    Rules    []Rule   `json:"rules"`
-    Fallback *Rule    `json:"fallback,omitempty"` // default: error "fake: no rule for <input>"
+    Models []string `json:"models,omitempty"` // advertised; default ["agt-fake-1"]
+    Rules []Rule `json:"rules"`
+    Fallback *Rule `json:"fallback,omitempty"` // default: error "fake: no rule for <input>"
 }
 
 type Rule struct {
-    Name        string `json:"name"`
-    Match       string `json:"match,omitempty"`        // regexp on the TURN INPUT = last user text message
+    Name string `json:"name"`
+    Match string `json:"match,omitempty"` // regexp on the TURN INPUT = last user text message
     MatchSystem string `json:"match_system,omitempty"` // regexp on Request.System (subagents, compaction, memory)
-    MatchModel  string `json:"match_model,omitempty"`
-    Steps       []ScriptStep `json:"steps"`
-    Then        string `json:"then,omitempty"`         // "error" (default) | "repeat_last" when steps run out
+    MatchModel string `json:"match_model,omitempty"`
+    Steps []ScriptStep `json:"steps"`
+    Then string `json:"then,omitempty"` // "error" (default) | "repeat_last" when steps run out
 }
 
 type ScriptStep struct {
@@ -485,28 +485,28 @@ type ScriptStep struct {
     // previous tool result matches (e.g. "denied", "is_error", a regexp).
     MatchToolResult string `json:"match_tool_result,omitempty"`
 
-    Reasoning   []string   `json:"reasoning,omitempty"`   // EventReasoningDelta chunks (streamed first)
-    Text        []string   `json:"text,omitempty"`        // EventDelta chunks; supports {{input}} {{model}} {{n}}
-    ToolCalls   []ToolCall `json:"tool_calls,omitempty"`  // emitted in the final message (parallel calls allowed)
-    Usage       *UsageSpec `json:"usage,omitempty"`       // {input, output, cache_read, cache_write}
-    StopReason  string     `json:"stop_reason,omitempty"` // end_turn | tool_use | max_tokens (auto-derived if empty)
+    Reasoning []string `json:"reasoning,omitempty"` // EventReasoningDelta chunks (streamed first)
+    Text []string `json:"text,omitempty"` // EventDelta chunks; supports {{input}} {{model}} {{n}}
+    ToolCalls []ToolCall `json:"tool_calls,omitempty"` // emitted in the final message (parallel calls allowed)
+    Usage *UsageSpec `json:"usage,omitempty"` // {input, output, cache_read, cache_write}
+    StopReason string `json:"stop_reason,omitempty"` // end_turn | tool_use | max_tokens (auto-derived if empty)
 
     FirstTokenDelayMS int `json:"first_token_delay_ms,omitempty"`
-    ChunkDelayMS      int `json:"chunk_delay_ms,omitempty"` // ctx-aware sleeps (cancellation reaches the stream)
+    ChunkDelayMS int `json:"chunk_delay_ms,omitempty"` // ctx-aware sleeps (cancellation reaches the stream)
 
-    Hold   string `json:"hold,omitempty"`    // gate name: block (ctx-aware) until released
-    HoldAt int    `json:"hold_at,omitempty"` // chunk index (over reasoning+text) before which to block
+    Hold string `json:"hold,omitempty"` // gate name: block (ctx-aware) until released
+    HoldAt int `json:"hold_at,omitempty"` // chunk index (over reasoning+text) before which to block
 
     Error *ErrorSpec `json:"error,omitempty"` // {kind: rate_limit|overloaded|auth|context_length|network|other,
-                                              //  retryable bool, message, after_chunks int, on_attempt int}
-    Expect *Expect   `json:"expect,omitempty"`// {system_contains, system_not_contains, tools_include,
-                                              //  model, messages_min, last_user_contains}; mismatch -> ErrorStep
-                                              //  "fake: expectation failed: ..." (test fails loudly, visible in TUI)
+                                              // retryable bool, message, after_chunks int, on_attempt int}
+    Expect *Expect `json:"expect,omitempty"`// {system_contains, system_not_contains, tools_include,
+                                              // model, messages_min, last_user_contains}; mismatch -> ErrorStep
+                                              // "fake: expectation failed:..." (test fails loudly, visible in TUI)
 }
 
 type ToolCall struct {
-    ID   string          `json:"id"`
-    Name string          `json:"name"`
+    ID string `json:"id"`
+    Name string `json:"name"`
     Args json.RawMessage `json:"args"`
 }
 ```
@@ -533,7 +533,7 @@ Holding is always ctx-aware, so Esc and cancel unblock it.
 
 The file is re-read when its mtime changes, so a test can swap scripts for a running subprocess daemon. Hooks: `f.Requests()` (exists), `f.RequestsFor(ruleName)`, and `f.Cancelled()` (count of streams that saw ctx cancellation).
 
-Example (`tests/tui/testdata/scripts/approval.json`):
+Example :
 
 ```json
 {
@@ -560,7 +560,7 @@ Example (`tests/tui/testdata/scripts/approval.json`):
 
 Steps that share an index and carry a `match_tool_result` guard are alternatives for that position; unguarded steps are sequential. In the `shell` rule, the follow-up step is "denied" or "It printed hi." depending on the tool result.
 
-Unit tests for the fake itself (`internal/providers/fake/script_test.go`):
+Unit tests for the fake itself :
 
 * rule matching and fallback
 * stateless index under 50 concurrent goroutines with `-race`
@@ -579,25 +579,25 @@ Unit tests for the fake itself (`internal/providers/fake/script_test.go`):
 ### New and changed Makefile targets
 
 ```make
-build:            # + $(GO) build -ldflags "$(LDFLAGS)" -o $(BINARY_DIR)/agt ./cmd/agt
-test-short:       $(GO) test -short ./...                         # dev loop: skips L4
-tui-unit:         $(GO) test -count=1 ./internal/tui/...
-tui-golden:       $(GO) test ./internal/tui/... -run Golden -update
-tui-golden-check: $(GO) test ./internal/tui/... -run Golden -update && git diff --exit-code -- '*/testdata/golden/*'
-protocol:         $(GO) test -count=1 -timeout 300s ./tests/protocol/...
-tui-e2e:          $(GO) build -o $(BINARY_DIR)/agt ./cmd/agt && \
+build: # + $(GO) build -ldflags "$(LDFLAGS)" -o $(BINARY_DIR)/agt 
+test-short: $(GO) test -short./... # dev loop: skips L4
+tui-unit: $(GO) test -count=1 
+tui-golden: $(GO) test -run Golden -update
+tui-golden-check: $(GO) test -run Golden -update && git diff --exit-code -- '*/testdata/golden/*'
+protocol: $(GO) test -count=1 -timeout 300s 
+tui-e2e: $(GO) build -o $(BINARY_DIR)/agt && \
                   AGT_TUI_BIN=$(abspath $(BINARY_DIR)/agt) AGTD_BIN=$(abspath $(BINARY_DIR)/agt-daemon) \
-                  $(GO) test -count=1 -timeout 600s -parallel 4 ./tests/tui/...
-tui-e2e-tmux:     AGT_E2E_TMUX=1 $(MAKE) tui-e2e
-tui-e2e-race:     $(GO) build -race -o $(BINARY_DIR)/agt.race ./cmd/agt && AGT_TUI_BIN=... $(GO) test -race ./tests/tui/...
-tui-e2e-cover:    # build with -cover, GOCOVERDIR=coverage/tui, then covdata textfmt -> merged by merge-coverage.py
-e2e:              # extend: ./tests/e2e/... ./tests/resilience/... ./tests/protocol/... ./tests/tui/...
-fuzz-sanitize:    $(GO) test ./internal/tui/sanitize -run '^$$' -fuzz FuzzSanitize -fuzztime 60s
+                  $(GO) test -count=1 -timeout 600s -parallel 4 
+tui-e2e-tmux: AGT_E2E_TMUX=1 $(MAKE) tui-e2e
+tui-e2e-race: $(GO) build -race -o $(BINARY_DIR)/agt.race && AGT_TUI_BIN=... $(GO) test -race 
+tui-e2e-cover: # build with -cover, GOCOVERDIR=coverage/tui, then covdata textfmt -> merged by merge-coverage.py
+e2e: # extend:    
+fuzz-sanitize: $(GO) test -run '^$$' -fuzz FuzzSanitize -fuzztime 60s
 ```
 
 ### CI order
 
-1. `gofmt -l` (empty), `go vet ./...`, `make build`
+1. `gofmt -l` (empty), `go vet./...`, `make build`
 2. `make test-short`
 3. `make race` (includes L1, L2 and L3)
 4. `make tui-golden-check`
@@ -609,7 +609,7 @@ Upload `$AGT_TEST_ARTIFACTS` when a step fails.
 
 ### Guards: environment checks, not build tags
 
-Build tags would hide compile errors from `go vet ./...`. Instead:
+Build tags would hide compile errors from `go vet./...`. Instead:
 
 * L4 `TestMain` skips everything when `testing.Short()` is set, when `AGT_TUI_E2E=0`, when `runtime.GOOS` is not linux or darwin, or when `pty.Open()` fails (containers without `/dev/ptmx`).
 * The binary comes from `$AGT_TUI_BIN`. If that is unset, `TestMain` builds it once into a temp dir with `go build`; this is cached, so it is fast after the first time.
@@ -619,7 +619,7 @@ Build tags would hide compile errors from `go vet ./...`. Instead:
 ### Timeouts
 
 * Default wait is 5 s per condition, multiplied by `AGT_TEST_TIMEOUT_SCALE` (CI under load uses 3). Lessons-learned notes load averages of 40–70 caused timing flakes, and this machine sat at about 51 load during the prototype runs.
-* Package timeouts: `-timeout 300s` for protocol and `600s` for `tests/tui`.
+* Package timeouts: `-timeout 300s` for protocol and `600s` for.
 * Each L4 scenario has a hard `context.WithTimeout(60s)`, which kills the TUI and dumps artifacts.
 * **No test asserts latency or frame budgets.** Performance checks go in `Benchmark*` functions, not pass/fail tests.
 
@@ -643,29 +643,29 @@ Build tags would hide compile errors from `go vet ./...`. Instead:
 
 | Brief area | Layer | Planned files |
 |---|---|---|
-| TUI state and key handling | L1, L2 | `internal/tui/app/model_test.go`, `internal/tui/keymap/keymap_test.go`, `internal/tui/composer/composer_test.go`, `internal/tui/slash/registry_test.go`, `internal/tui/modes/modes_test.go`, `internal/tui/app/program_test.go` |
-| Terminal layout and resize | L1 goldens, L2, L4 | `internal/tui/layout/layout_test.go` (property: no row wider than W), `internal/tui/app/golden_test.go` (4 sizes), `internal/tui/app/program_test.go` (resize), `tests/tui/resize_test.go` (#9), `tests/tui/launch_test.go` (#1) |
-| Streaming and event replay | L1 reducer, L3, L2/L4 | `internal/tui/transcript/reducer_test.go`, `tests/protocol/replay_test.go`, `tests/protocol/thinking_test.go`, `tests/protocol/tool_output_test.go`, `tests/tui/stream_test.go` (#2), `tests/tui/resume_test.go` (#7) |
-| Reconnection | L1 synctest backoff, L3, L4 | `internal/tui/backend/reconnect_test.go`, `tests/protocol/reconnect_test.go`, `pkg/client/reconnect_test.go` (new SDK behaviour, gap reporting), `tests/tui/reconnect_test.go` (#8) |
-| Concurrent clients | L3, L2 | `tests/protocol/concurrency_test.go`, `internal/tui/app/multiclient_test.go` (two TUIs plus SDK approver), `tests/tui/approval_test.go` (#3c) |
-| Authorization | L3, L4 | `tests/protocol/contract_test.go` (completeness and role matrix), `tests/protocol/authz_test.go`, `tests/tui/observer_test.go` (#14) |
-| Approvals | L1, L3, L4 | `internal/tui/approval/prompt_test.go`, `tests/protocol/grants_test.go`, `tests/protocol/questions_test.go`, existing `tests/e2e` approval test, `tests/tui/approval_test.go` (#3a/3b/3c) |
-| Persistence | L3 | `tests/resilience/tui_state_restart_test.go` (modes, grants, todos, processes, agents, messages, memory), `tests/resilience/crash_kill_test.go` (SIGKILL via `StartProcess`), `tests/tui/resume_test.go` |
-| Agent lifecycle | L3, L2 | `tests/protocol/subagents_test.go`, `tests/protocol/background_test.go`, `tests/protocol/todos_test.go`, `internal/tui/agents/panel_test.go`, `tests/tui/agents_test.go` (#15) |
-| Messaging | L3, L1 | `tests/protocol/messaging_test.go`, `internal/tui/inbox/inbox_test.go` |
-| All new backend behaviour | L3 plus unit | per-feature files in §2b (`modes`, `plan_mode`, `grants`, `questions`, `models`, `usage`, `compaction`, `rewind_fork`, `background`, `todos`, `subagents`, `messaging`, `memory`, `tool_output`, `thinking`) plus unit tests next to the new code in `internal/permissions`, `internal/runtime/agent`, `internal/storage/sqlite` (migrations), and `internal/providers/fake/script_test.go` |
-| Terminal-driven end-to-end, normal and small sizes | L4 (+ L4') | `tests/tui/*_test.go` scenarios #1–#16, each at 120x40, 60x20 and 40x12; `tests/tui/restore_test.go` (#11, #11b); `tests/tui/unicode_test.go` (#12); `tests/tui/untrusted_ansi_test.go` (#13); tmux cross-run with `AGT_E2E_TMUX=1` |
-| Untrusted output safety (brief: "untrusted model/tool output") | L1 fuzz, L4 | `internal/tui/sanitize/sanitize_test.go` and `FuzzSanitize`, `tests/tui/untrusted_ansi_test.go` |
-| Reduced motion and accessibility | L1, L4 | `internal/tui/theme/motion_test.go` (no ticks scheduled when reduced), a golden of the high-contrast or `NO_COLOR` theme, keyboard-only navigation of every dialog in `keymap_test.go` |
-| Safe terminal restoration | L4 | `tests/tui/restore_test.go`: alt-screen, cursor, termios, bracketed paste, kitty flags and mouse mode, after Ctrl+C×2, SIGTERM, SIGHUP and a panic |
-| Regression of existing agt | existing | `make test race e2e`; `tests/e2e`, `tests/resilience` and `internal/server` moved onto `daemontest` (same assertions) |
+| TUI state and key handling | L1, L2 |,,, |
+| Terminal layout and resize | L1 goldens, L2, L4 | (property: no row wider than W), (4 sizes), (resize), (#9), (#1) |
+| Streaming and event replay | L1 reducer, L3, L2/L4 |,, (#2), (#7) |
+| Reconnection | L1 synctest backoff, L3, L4 |, `pkg/client/reconnect_test.go` (new SDK behaviour, gap reporting), (#8) |
+| Concurrent clients | L3, L2 |, (two TUIs plus SDK approver), (#3c) |
+| Authorization | L3, L4 | (completeness and role matrix), (#14) |
+| Approvals | L1, L3, L4 |,, existing approval test, (#3a/3b/3c) |
+| Persistence | L3 | (modes, grants, todos, processes, agents, messages, memory), (SIGKILL via `StartProcess`), |
+| Agent lifecycle | L3, L2 |,, (#15) |
+| Messaging | L3, L1 |, |
+| All new backend behaviour | L3 plus unit | per-feature files in §2b (`modes`, `plan_mode`, `grants`, `questions`, `models`, `usage`, `compaction`, `rewind_fork`, `background`, `todos`, `subagents`, `messaging`, `memory`, `tool_output`, `thinking`) plus unit tests next to the new code in, (migrations), and |
+| Terminal-driven end-to-end, normal and small sizes | L4 (+ L4') | scenarios #1–#16, each at 120x40, 60x20 and 40x12; (#11, #11b); (#12); (#13); tmux cross-run with `AGT_E2E_TMUX=1` |
+| Untrusted output safety (brief: "untrusted model/tool output") | L1 fuzz, L4 | and `FuzzSanitize`, |
+| Reduced motion and accessibility | L1, L4 | (no ticks scheduled when reduced), a golden of the high-contrast or `NO_COLOR` theme, keyboard-only navigation of every dialog in `keymap_test.go` |
+| Safe terminal restoration | L4 | : alt-screen, cursor, termios, bracketed paste, kitty flags and mouse mode, after Ctrl+C×2, SIGTERM, SIGHUP and a panic |
+| Regression of existing agt | existing | `make test race e2e`;, and moved onto `daemontest` (same assertions) |
 
 Shared infrastructure owned by this workstream:
 
-* `internal/testutil/daemontest/{daemon.go,proxy.go,process.go,events.go}` with its own tests
-* `internal/testutil/termtest/{pty.go,tmux.go,keys.go,env.go,artifacts.go}`, ported from the scratchpad prototype
-* `internal/tui/tuitest/{driver.go,golden.go,keys.go,clock.go,normalize.go}`
-* `internal/providers/fake/script.go` and `script_test.go`
-* Makefile targets and the `docs/development.md` testing section
+* `,proxy.go,process.go,events.go}` with its own tests
+* `,tmux.go,keys.go,env.go,artifacts.go}`, ported from the scratchpad prototype
+* `,golden.go,keys.go,clock.go,normalize.go}`
+* and `script_test.go`
+* Makefile targets and the testing section
 
 New modules (test and TUI only): `github.com/creack/pty v1.1.24` and `github.com/charmbracelet/x/vt v0.1.1`. The ultraviolet, x/ansi, displaywidth, uniseg and golang.org/x/sys modules already arrive with bubbletea v2. Note that bubbletea v2.2.0 and vt v0.1.1 resolve `golang.org/x/sys` to v0.47.0 while the repo pins v0.49.0, which is fine because MVS keeps v0.49.0.

@@ -9,7 +9,7 @@
 - This file refines, and does not repeat, `research/claude-code-tui-features.md` §2.13 and §2.17,
   `ux-research.md` §8.3 and §12, and journal rows T-MISC-01, T-MEM-01, T-STATUS-01, T-HEAD-01.
 - Output for the integration owner: §3 gap table, §4 proposed requirement rows in the
-  `docs/tui/research/requirements.md` format, §5 suggested traceability status. No other file was edited.
+   format, §5 suggested traceability status. No other file was edited.
 
 ## Evidence tags
 
@@ -38,11 +38,11 @@ usage-limit wait) is therefore Documented or Binary only, never Observed.
 | `/stats` | Same dialog on the **Stats** tab | yes (alias) | Binary B:782902 `let o=a==="stats"?"Stats":"Usage"`; Documented (commands: "`/stats` Alias for `/usage`. Opens on the Stats tab") |
 | `/status` | Same dialog on the **Status** tab | yes | Binary B:756459 `name:"status",description:"Show version, account, model, MCP servers, and setup warnings",immediate:!0`; Documented (commands: "Works while Claude is responding") |
 | `/config` (`/settings`) | Same dialog on the **Config** tab | queued like other dialogs (immediate only in fullscreen) | Documented (commands) |
-| `/context [all]` | A transcript block (not a dialog) | **no**: no `immediate` flag, so it waits for the turn | Binary B:756288 `eLt={name:"context",description:"Show what fills the context",argumentHint:"[all]",isEnabled:()=>!ge()&&!Hfo(),type:"local-jsx",thinClientDispatch:"control-request"}` (no `immediate`) ; Inferred from the missing flag (`/usage`, `/status`, `/autocompact` carry `immediate:!0`) |
+| `/context [all]` | A transcript block (not a dialog) | **no**: no `immediate` flag, so it waits for the turn | Binary B:756288 `eLt={name:"context",description:"Show what fills the context",argumentHint:"[all]",isEnabled:()=>!ge()&&!Hfo(),type:"local-jsx",thinClientDispatch:"control-request"}` (no `immediate`); Inferred from the missing flag (`/usage`, `/status`, `/autocompact` carry `immediate:!0`) |
 | `/autocompact [auto\|<tokens>]` | Dialog showing the current window, or sets it | yes | Binary B:756288 `name:"autocompact",description:"Set how full the context gets before auto-summarizing",immediate:!0`; Documented (commands) |
 | `/usage-credits` (was `/extra-usage`) | Opens claude.ai billing, or asks an admin | — | Documented (commands, costs). Account-only |
 | `/rate-limit-options` | Menu: wait and continue, add credits, upgrade | — | Documented (commands, interactive-mode). Account-only |
-| `/insights` | Writes an HTML report on usage patterns (`~/.claude/usage-data/report.html`) | — | Documented (costs, commands) |
+| `/insights` | Writes an HTML report on usage patterns | — | Documented (costs, commands) |
 
 Non-interactive variants exist for `-p`: a separate `usage` command (`supportsNonInteractive:!0`,
 `description:"Show session cost, plan usage, and what's contributing to your limits"`, enabled only
@@ -53,7 +53,7 @@ Markdown report (Binary B:756836, B:756288, B:760638).
 58 built-in commands and recorded both as absent (Observed T-CMD-01). They work when typed (Documented).
 
 **Dialog layout.** The Settings dialog has four tabs, `Status · Config · Usage · Stats`, switched with
-←/→, closed with Esc (Observed cap tui/25: `Settings  Status   Config   Usage   Stats` and
+←/→, closed with Esc (Observed cap : `Settings Status Config Usage Stats` and
 `←/→ to switch · Esc to close`). Its height is `rows+1` in fullscreen, else `max(15, min(floor(rows×0.8), 30))`
 (Binary B:782897 `Q=q?U+1:Math.max(15,Math.min(Math.floor(U*0.8),30))`).
 
@@ -85,23 +85,23 @@ Title `Session` (or `Session (remote)` when attached to a remote session, whose 
 Exact layout (Documented costs; Binary B:755530–755534; Observed T-MISC-01 for the observed parts):
 
 ```text
-Estimated cost:        $0.55
-Total duration (API):  6m 20s
+Estimated cost: $0.55
+Total duration (API): 6m 20s
 Total duration (wall): 6h 33m 10s
-Total code changes:    0 lines added, 0 lines removed
+Total code changes: 0 lines added, 0 lines removed
 Usage by model:
-   claude-sonnet-4-6:  1.2k input, 5.3k output, 940.0k cache read, 50.0k cache write ($0.55)
-Prompt cache (main):   14 requests · 91% of input tokens from cache · 2 misses (last 6m 10s ago, 310.2k tokens re-cached) · 1 expected rebuild (compaction or tool-result clearing) · warm (1h TTL, last activity 40s ago)
+   claude-sonnet-4-6: 1.2k input, 5.3k output, 940.0k cache read, 50.0k cache write ($0.55)
+Prompt cache (main): 14 requests · 91% of input tokens from cache · 2 misses (last 6m 10s ago, 310.2k tokens re-cached) · 1 expected rebuild (compaction or tool-result clearing) · warm (1h TTL, last activity 40s ago)
 ```
 
 | Line | Meaning and source | Evidence |
 |---|---|---|
 | `Estimated cost:` | Session total, computed client-side from token counts at list price, or at a managed `modelPricing` table. Formatting: `$` + 2 decimals when above $0.50, else 4 decimals. Notes in brackets: `(costs may be inaccurate due to usage of unknown models)`; `(at your organization's configured rates)`; both joined with `; ` | Binary B:749013 `function acs(t,e=4){return`$${t>0.5?S(t,100).toFixed(2):t.toFixed(e)}`}`, `xqa="costs may be inaccurate due to usage of unknown models"`, `Pqa="at your organization's configured rates"`; B:755527 `n=acs(AE())+(e.length>0?` (${e.join("; ")})`:"")`; Documented (costs) |
-| `Mods' model calls:     $X of the total` | Only when plugin mods made model calls | Binary B:755530 |
+| `Mods' model calls: $X of the total` | Only when plugin mods made model calls | Binary B:755530 |
 | `Total duration (API):` | Sum of time waiting for API responses | Binary B:755530 `On(J9())`; Documented (statusline `cost.total_api_duration_ms`) |
 | `Total duration (wall):` | Wall time the session has been running; accumulates across resumes, excludes time not running | Binary B:755531 `On(ent())`; Documented (statusline `cost.total_duration_ms`) |
 | `Total code changes:` | `N line(s) added, N line(s) removed`, singular/plural | Binary B:755532 |
-| `Usage by model:` | One row per canonical model: name right-aligned to 21 columns, then `N input, N output, N cache read, N cache write` (`, N web search` when >0), then `($cost)`. Input excludes cache reads and writes. With no usage at all the block shows `Usage:                 0 input, 0 output, 0 cache read, 0 cache write` | Binary B:755527 `` `${g}:`.padStart(21)+`  ${Oqa(h)} (${acs(h.costUSD)})` ``; B:749013 `Oqa`; B:755527 `"Usage:                 0 input, 0 output, 0 cache read, 0 cache write"` |
+| `Usage by model:` | One row per canonical model: name right-aligned to 21 columns, then `N input, N output, N cache read, N cache write` (`, N web search` when >0), then `($cost)`. Input excludes cache reads and writes. With no usage at all the block shows `Usage: 0 input, 0 output, 0 cache read, 0 cache write` | Binary B:755527 `` `${g}:`.padStart(21)+` ${Oqa(h)} (${acs(h.costUSD)})` ``; B:749013 `Oqa`; B:755527 `"Usage: 0 input, 0 output, 0 cache read, 0 cache write"` |
 | `Prompt cache (main):` | Main conversation only (not subagents); appears after the first API response; see 2.1.2 | Documented (costs); Binary B:755534 |
 
 Rendering: the lines are split at the label and shown as two aligned columns; if any value would not
@@ -159,7 +159,7 @@ Not observable here. Binary B:782894, B:751963, B:768670; Documented costs:
 - States: `Loading usage data…`; `Refreshing usage…`; on failure `Couldn't load usage data` or
   `Showing last-known usage as of <time> (couldn't refresh)` (bars cached up to 60 min), with `r` to retry;
   `rate limited until 3:14am` means the usage endpoint, not the user, is limited;
-  `No usage limits to show for this sign-in.` / `To see your usage, open <origin>/settings/usage`.
+  `No usage limits to show for this sign-in.` / `To see your usage, open `.
 
 #### 2.1.4 Attribution and recommendations (subscription only)
 
@@ -193,7 +193,7 @@ amounts about every five minutes.
 
 Binary B:782890–782900 (settings chunk); Documented commands only says it opens on the Stats tab.
 
-- Data: local transcripts aggregated into `~/.claude/stats-cache.json` (`Stats cache …` log lines);
+- Data: local transcripts aggregated into (`Stats cache …` log lines);
   states `Loading your Claude Code stats…`, `No stats yet` + `Stats appear after your first conversation`,
   `Couldn't load stats`.
 - Sub-tabs `Overview` and `Models`; date range `All time` / `Last 7 days` / `Last 30 days`, cycled with `r`
@@ -209,11 +209,11 @@ Binary B:782890–782900 (settings chunk); Documented commands only says it open
 
 ### 2.3 `/context [all]`
 
-Observed (cap tui/28, cap tui/memory/12; T-MEM-01): headline, 20×10 glyph grid, category list, auto-compact
+Observed (cap, cap; T-MEM-01): headline, 20×10 glyph grid, category list, auto-compact
 line, then per-source sections. Binary B:783472–783478 (renderer), B:756001 (categories), B:755998:
 
 - Header `Context usage`; right of the grid: model name (with a dim alias line when the model id
-  differs), `<used>/<window> tokens (<pct>)`, blank, `Estimated tokens by category`, one row per category
+  differs), `<window> tokens (<pct>)`, blank, `Estimated tokens by category`, one row per category
   `⛁ <name>: <tokens> (<pct>)`, then `⛶ Free space: …` and dim `⛝ Autocompact buffer: …`.
 - Grid glyphs: `⛁` a cell ≥70% full, `⛀` partly full, `⛶` free (dim), `⛝` buffer (Binary B:783476).
 - Categories, in order, each only when >0: `System prompt`, `System tools`, `MCP tools`,
@@ -221,14 +221,14 @@ line, then per-source sections. Binary B:783472–783478 (renderer), B:756001 (c
   `Memory files`, `Skills`, `Messages`, then `Free space`, then `Autocompact buffer` (or `Compact buffer`
   when auto-compaction is not configured). Deferred categories do not count toward the used total
   (Binary B:756001).
-- `Auto-compact window:  <N> tokens` appears only when the window is not the automatic default:
+- `Auto-compact window: <N> tokens` appears only when the window is not the automatic default:
   `auto (N tokens)` (server-tuned), `N tokens (default for an unrecognized model)`, or
   `raised from N to M tokens in this conversation, to fit what loads with every request`
-  (Binary B:783476). Observed `Auto-compact window:  1m tokens` on the gateway.
+  (Binary B:783476). Observed `Auto-compact window: 1m tokens` on the gateway.
 - Detail sections: `MCP tools · /mcp` (with `(loaded on-demand)`, `Loaded`, `Available`),
-  `Custom agents · .claude/agents/` (grouped `Project`, `User`, `Plugin`, `Built-in`, `Managed`),
+  `Custom agents · (grouped `Project`, `User`, `Plugin`, `Built-in`, `Managed`),
   `Memory files · /memory` (`<path>: N tokens`), `Skills · /skills` (grouped by source, `~N tokens`)
-  (Observed cap tui/memory/12).
+  (Observed cap ).
 - `Suggestions`: `Context is N% full`; `<Tool> results using N tokens (x%)` with advice (Read, Grep,
   Bash, WebFetch, file reads); `Memory files using N tokens (x%)` + `Largest: … Use /memory to review and
   prune stale entries.`; `Auto-compact is off. Run /compact to free space, or turn it on in /config.`;
@@ -251,16 +251,16 @@ line, then per-source sections. Binary B:783472–783478 (renderer), B:756001 (c
 ### 2.4 `/status`: usage-related parts
 
 The Status tab rows are version, session name/id/kind, cwd, auth token or login method, base URL, model,
-setting sources, managed settings, features (Observed cap tui/25). No usage numbers are on this tab; its
+setting sources, managed settings, features (Observed cap ). No usage numbers are on this tab; its
 usage relevance is that the same dialog holds the Usage and Stats tabs (←/→) and that it identifies the
 billing account (Login method / Organization rows for subscribers; `Auth token: ANTHROPIC_AUTH_TOKEN`,
 `Anthropic base URL:` on the gateway). The welcome header carries the billing label: `API Usage Billing`
 for API keys, `Claude Pro/Max/Team/Enterprise` for subscriptions, the provider name for cloud providers
-(Observed cap tui/03; Binary B:766087, B:749252).
+(Observed cap; Binary B:766087, B:749252).
 
 ### 2.5 Spinner token count
 
-Observed (cap tui/60, many captures): `✽ Unfurling… (20s · ↓ 1.8k tokens · thinking with xhigh effort)`.
+Observed (cap, many captures): `✽ Unfurling… (20s · ↓ 1.8k tokens · thinking with xhigh effort)`.
 Documented (costs, "Read the token count beside the spinner"):
 
 - A live, approximate count of the **output** the current turn has produced: streamed text, tool calls,
@@ -358,8 +358,8 @@ Binary B:751963; Documented costs, interactive-mode:
 
 | Surface | Content | Evidence |
 |---|---|---|
-| Agent panel row | `◯ <type> <activity> … <elapsed> · ↓ <tokens> tokens` per subagent | Observed (cap tui/messaging/02, /09, /17) |
-| Subagent result envelope (model-visible) | `<usage><subagent_tokens>…</subagent_tokens><tool_uses>…</tool_uses><duration_ms>…</duration_ms></usage>` | Observed (cap tui/messaging/21) |
+| Agent panel row | `◯ <type> <activity> … <elapsed> · ↓ <tokens> tokens` per subagent | Observed (cap, /09, /17) |
+| Subagent result envelope (model-visible) | `<usage><subagent_tokens>…</subagent_tokens><tool_uses>…</tool_uses><duration_ms>…</duration_ms></usage>` | Observed (cap ) |
 | Goal panel | `1m · 1 turn · 1k tokens` | Observed (cap cc/23) |
 | `/skills`, `/plugin` | `~N tokens` per skill, `t` sorts by tokens | Observed (T-MEM-01, T-PLUG-06) |
 | `/model` picker | Per-model prices; mid-conversation switch warns about cache cost | Observed (T-MISC-01); CMD-06 |
@@ -469,7 +469,7 @@ CMD-44), G33 (the content of CC's cost warning was not found, so there is nothin
 
 ## 4. Proposed requirement rows
 
-Format as in `docs/tui/research/requirements.md`. Suggested new evidence abbreviation for the legend:
+Format as in. Suggested new evidence abbreviation for the legend:
 `USG §n` = `research/usage.md`, section n (Claude Code 2.1.335 usage study). Class `binary` is the class
 added with the effort study. Refined rows keep their ID and give the full new text; new IDs continue
 after the highest in use on `main` at `06c4d90` (CMD-56, REND-23, SESS-22, CFG-10, HEAD-21, EXT-23).
@@ -478,15 +478,15 @@ after the highest in use on `main` at `06c4d90` (CMD-56, REND-23, SESS-22, CFG-1
 
 | ID | Requirement | Evidence | Class | Applicability | Pri | Side |
 |---|---|---|---|---|---|---|
-| CMD-14 | `/usage` opens the settings dialog (CMD-05) on its `Usage` tab (SESS-13). Hidden aliases, not listed in the `/` menu but run when typed in full: `/cost` opens the same tab with the session block first; `/stats` opens the `Stats` tab (SESS-24). All three open while a turn runs (CMD-51). | PM2.3/14; T-CMD-01; T-MISC-01; cap tui/25; USG §1 | observed | applicable | P1 | both |
+| CMD-14 | `/usage` opens the settings dialog (CMD-05) on its `Usage` tab (SESS-13). Hidden aliases, not listed in the `/` menu but run when typed in full: `/cost` opens the same tab with the session block first; `/stats` opens the `Stats` tab (SESS-24). All three open while a turn runs (CMD-51). | PM2.3/14; T-CMD-01; T-MISC-01; cap; USG §1 | observed | applicable | P1 | both |
 | CMD-51 | `/status`, `/tasks`, `/usage` (with `/cost` and `/stats`), `/model`, `/effort` and `/autocompact` open while a turn runs, without waiting for it. Other commands wait for the turn end (COMP-31); in CC this includes `/context`. | PM2.3/51; FI §2.3 (immediate commands); MSG D44; USG §1 | documented | adapted: `/context` may also open at once in agt, since it only reads daemon state | P1 | TUI |
-| SESS-12 | `/context [all]` prints a transcript block (not a dialog): header `Context usage`; a 20×10 glyph grid (`⛁` cell ≥70% full, `⛀` part full, `⛶` free, `⛝` buffer) beside the model name, the headline `<used>/<window> tokens (<pct>%)` (CC: `22.2k/1m tokens (2%)`) and `Estimated tokens by category`: one row per non-empty category `<name>: <tokens> (<pct>%)` in the order system prompt, system tools, MCP tools, MCP server instructions, deferred MCP tools, deferred system tools, custom agents, instructions (per file), memory, skills, messages, then `Free space` and a dim `Autocompact buffer` (`Compact buffer` when auto-compaction is off). Deferred categories do not count toward the used total. `Auto-compact window:  <N> tokens` is shown when the window is not the default, with its source (configured, default for an unknown model, raised to fit what loads every request). Detail sections follow: MCP tools by server (`/mcp`, loaded vs available), custom agents grouped by source, instruction and memory files with tokens (`/memory`), skills grouped by source with `~N tokens` (`/skills`). `Suggestions` follow: context N% full, large tool results by tool, memory files using N tokens (largest named), auto-compaction off or about to run, and an over-limit line naming how far over and which command frees space. In fullscreen the detail sections collapse to a count line (`N MCP tools · N agents · N memory files · N skills`) and `/context all to expand`; `all` expands them. Values come from daemon per-category accounting, labelled as estimates; the used total and percentage use the last model call's reported input tokens when available. | PM2.7/12, PM2.3/13; UX §12.2; T-MEM-01; MEM §4.11; cap tui/28, tui/memory/12; USG §2.3 | observed | adapted: instruction and memory categories added; agt category names | P1 | both |
+| SESS-12 | `/context [all]` prints a transcript block (not a dialog): header `Context usage`; a 20×10 glyph grid (`⛁` cell ≥70% full, `⛀` part full, `⛶` free, `⛝` buffer) beside the model name, the headline `<window> tokens (<pct>%)` (CC: `22.2k/1m tokens (2%)`) and `Estimated tokens by category`: one row per non-empty category `<name>: <tokens> (<pct>%)` in the order system prompt, system tools, MCP tools, MCP server instructions, deferred MCP tools, deferred system tools, custom agents, instructions (per file), memory, skills, messages, then `Free space` and a dim `Autocompact buffer` (`Compact buffer` when auto-compaction is off). Deferred categories do not count toward the used total. `Auto-compact window: <N> tokens` is shown when the window is not the default, with its source (configured, default for an unknown model, raised to fit what loads every request). Detail sections follow: MCP tools by server (`/mcp`, loaded vs available), custom agents grouped by source, instruction and memory files with tokens (`/memory`), skills grouped by source with `~N tokens` (`/skills`). `Suggestions` follow: context N% full, large tool results by tool, memory files using N tokens (largest named), auto-compaction off or about to run, and an over-limit line naming how far over and which command frees space. In fullscreen the detail sections collapse to a count line (`N MCP tools · N agents · N memory files · N skills`) and `/context all to expand`; `all` expands them. Values come from daemon per-category accounting, labelled as estimates; the used total and percentage use the last model call's reported input tokens when available. | PM2.7/12, PM2.3/13; UX §12.2; T-MEM-01; MEM §4.11; cap,; USG §2.3 | observed | adapted: instruction and memory categories added; agt category names | P1 | both |
 | SESS-13 | `/usage`, `Usage` tab, session block titled `Session`: two aligned columns, falling back to dim plain lines when narrow. `Estimated cost:` (`$` with 2 decimals above $0.50, else 4; `(unpriced: <models>)` when some model has no price, and `(configured rates)` when a price override applies; the line is `unpriced` when no model is priced, never `$0`); `Total duration (API):` and `Total duration (wall):`; `Total code changes:` `N lines added, N lines removed` (marked partial when some writes are uncounted, omitted when unknown); `Usage by model:` one row per model `<model>: N input, N output, N cache read, N cache write ($x)` with input excluding cache reads and writes; the prompt-cache line (SESS-20); then a child-session breakdown (an agt addition). With no usage yet the block says so instead of showing zeros. Totals cover the session and its child sessions, start at zero for a new session (`/clear`), and survive resume, reattach and other clients because the daemon stores them. The block refreshes from `usage.recorded` while open (CC shows a snapshot taken when the tab opens). Only daemon-reported values are shown (ARCH-04). Plan bars are SESS-14, provider limits SESS-26, attribution SESS-25, prices SESS-27. | PM2.7/13, PM2.3/14; T-MISC-01; FI §2.13; SUB A39; USG §2.1.1 | observed | adapted: plan-limit, credit and attribution blocks moved to SESS-14/25/26; unpriced instead of list-price estimates | P1 | both |
 | SESS-14 | Plan-limit display: bars `Current session` (5-hour window), `Current week (all models)`, `Current week (Sonnet only)` and other per-model limits with `N% used` and `Resets <time>`; credit rows; the usage-credits row (`Unlimited`, `$X spent`, `/usage-credits to …`); last-known bars on fetch failure with `r` to retry; rate-limit warnings (`You've used N% of your 5-hour limit · resets <time>`, `Approaching your 5-hour usage limit — … wrap up the current step.`). | PM2.7/14; FI §2.13; USG §2.1.3, §2.9 | binary | n.a.: Anthropic subscription feature (no Anthropic account in agt); agt shows provider-reported limits only (SESS-26) and cost from its own price table (SESS-27); provider rate-limit retries are REND-17 | P3 | — |
-| SESS-20 | Prompt-cache line in the `/usage` session block, main conversation only: `Prompt cache (main):   N requests · X% of input tokens from cache · <misses> · <rebuilds> · <state>`. Misses: `no misses` or `N misses (last <dur> ago — likely cause: <cause>, <N> tokens re-cached)`, where a miss is a request that re-processed more than 5% and at least 2,000 tokens it could have read from cache, not explained by compaction; causes the daemon can detect (system prompt changed `(+N chars)`, tool definitions changed `(+a/-r)`, model changed, effort changed, earlier messages changed, TTL expired). `N expected rebuilds (compaction or tool-result clearing)` only when >0. State: `warm (<ttl> TTL, last activity <dur> ago)`, `cold — idle <dur>, next turn re-caches ~N tokens`, or `no prompt caching reported by the provider`; warm/cold only when the cache TTL is known (provider default or configured), otherwise the state part is omitted. Computed by the daemon from provider cache-token fields. The same data is the status line `prompt_cache` object (CFG-08) and may feed a footer segment. | PM2.7/21; T-MISC-01; USG §2.1.2, §2.8 | observed | adapted: warm/cold only with a known TTL (OpenAI-compatible providers report cached tokens but no TTL) | P3 | both |
+| SESS-20 | Prompt-cache line in the `/usage` session block, main conversation only: `Prompt cache (main): N requests · X% of input tokens from cache · <misses> · <rebuilds> · <state>`. Misses: `no misses` or `N misses (last <dur> ago — likely cause: <cause>, <N> tokens re-cached)`, where a miss is a request that re-processed more than 5% and at least 2,000 tokens it could have read from cache, not explained by compaction; causes the daemon can detect (system prompt changed `(+N chars)`, tool definitions changed `(+a/-r)`, model changed, effort changed, earlier messages changed, TTL expired). `N expected rebuilds (compaction or tool-result clearing)` only when >0. State: `warm (<ttl> TTL, last activity <dur> ago)`, `cold — idle <dur>, next turn re-caches ~N tokens`, or `no prompt caching reported by the provider`; warm/cold only when the cache TTL is known (provider default or configured), otherwise the state part is omitted. Computed by the daemon from provider cache-token fields. The same data is the status line `prompt_cache` object (CFG-08) and may feed a footer segment. | PM2.7/21; T-MISC-01; USG §2.1.2, §2.8 | observed | adapted: warm/cold only with a known TTL (OpenAI-compatible providers report cached tokens but no TTL) | P3 | both |
 | REND-13 | Turn summary: a dim line after each turn with a literal verb, the duration and the wall-clock completion time (CC: `✻ Worked for 10s · done 12:58 PM`). It adds `· N shell(s) still running` / `· N monitor still running` while background work is alive, and is replaced by `Waiting for N background agent(s) to finish` while children the turn started are still running. Tokens and cost of the turn are appended when the daemon reports them (an agt addition: CC's line carries neither). A config key hides the line (CC `showTurnDuration`). | PM2.5/11; UX §8.1; T-BG-01; T-MON-01; USG §2.6 | observed | adapted: own verb and glyph; tokens/cost added only when reported (ARCH-04) | P1 | both |
 | REND-14 | Activity line above the composer while a turn runs: a spinner, a literal label (`waiting for model`, `responding`, `reasoning`, `running <tool>`, `recovering runtime`, `reconnecting`) and `(<elapsed> · ↓ N tokens)`. `↓ N tokens` is the approximate output of the current turn so far (text, tool-call input, reasoning, and foreground child sessions), reset at each turn start and after compaction, hidden until output arrives, when the row is too narrow, and in screen-reader mode. CC derives it on the client from streamed characters ÷ 4; in agt the figure comes from the daemon (live usage, or a daemon-side estimate from streamed deltas marked approximate) so every client agrees, and is omitted when the daemon provides neither (D19). Running hooks show `(<hook status>… n/m)`. Nothing spins while the session waits on a person. | UX §8.3; AN#1–#7, §8.4–8.5, §8.9; FI §2.16 (hook status); USG §2.5 | observed | adapted: literal labels instead of random gerunds and tips (UX §15.1); token figure from the daemon | P0* | both |
-| CFG-07 | Custom status line: config `statusLine {type: command, command, padding, refreshInterval}`. The command receives session JSON on stdin; its stdout (sanitised; ANSI colours and OSC 8 links allowed) takes one row between the composer and the built-in footer, which stays (the `? for shortcuts` hint is dropped). It runs at session start and attach, and again on each assistant message, compaction end, permission-mode change, vim-mode change, a `refreshInterval` tick (≥1 s), a rate-limit window reaching `resets_at` and a warm prompt cache reaching `expires_at`; updates are debounced 300 ms (a changed command runs at once), a newer update cancels a running script, and each run has a timeout. It is hidden during help and permission prompts, and project-scope commands run only after trust. Errors appear in the status log. | PM2.9/12, PM2.3/33; T-STATUS-01; UX §12.3; cap tui/50; USG §2.8 | observed | applicable | P2 | TUI |
+| CFG-07 | Custom status line: config `statusLine {type: command, command, padding, refreshInterval}`. The command receives session JSON on stdin; its stdout (sanitised; ANSI colours and OSC 8 links allowed) takes one row between the composer and the built-in footer, which stays (the `? for shortcuts` hint is dropped). It runs at session start and attach, and again on each assistant message, compaction end, permission-mode change, vim-mode change, a `refreshInterval` tick (≥1 s), a rate-limit window reaching `resets_at` and a warm prompt cache reaching `expires_at`; updates are debounced 300 ms (a changed command runs at once), a newer update cancels a running script, and each run has a timeout. It is hidden during help and permission prompts, and project-scope commands run only after trust. Errors appear in the status log. | PM2.9/12, PM2.3/33; T-STATUS-01; UX §12.3; cap; USG §2.8 | observed | applicable | P2 | TUI |
 | CFG-08 | Status line JSON carries real values only: `session_id`, `cwd`, `model {id, display_name}`, `effort.level`, `workspace {current_dir, project_dir, added_dirs}`, `version`, `output_style.name`, `cost {total_cost_usd, total_duration_ms, total_api_duration_ms, total_lines_added, total_lines_removed}` (session totals; `total_cost_usd` omitted while unpriced), `context_window {total_input_tokens, total_output_tokens, context_window_size, current_usage {input_tokens, output_tokens, cache_creation_input_tokens, cache_read_input_tokens}, used_percentage, remaining_percentage}` from the **last** model call (input includes cache reads and writes; the percentage is input-only ÷ window, rounded and clamped; the percentages and `current_usage` are absent before the first call and after compaction until the next call), `prompt_cache {…}` when SESS-20 data exists, `rate_limits` only when the provider reports limits (SESS-26), and vim mode; plus agt fields (session state, permission mode, pending approvals, daemon connection). Absent data is omitted. | PM2.9/23; T-STATUS-01; FI §2.17; USG §2.8 | observed | adapted: agt fields added; `rate_limits` only provider-reported; no `exceeds_200k_tokens` (an Anthropic pricing threshold) | P2 | TUI |
 | HEAD-01 | `-p "<prompt>"` (or the prompt on stdin) runs non-interactively through the daemon and exits. Output formats: `text` (the answer only); `json` (one object with `result`, `session_id`, `is_error`, `num_turns`, `duration_ms`, `duration_api_ms`, `total_cost_usd` (omitted when unpriced), `usage` (main-loop input, output, cache-read and cache-write tokens) and `model_usage` per model (the same counts, cost, context window and cost basis), including child sessions in `total_cost_usd` and `model_usage`); `stream-json` (NDJSON events). There is no trust dialog (LAUNCH-07). | PM2.10/01; T-HEAD-01; FI §2.19; USG §2.11 | observed | adapted: snake_case `model_usage`; cost omitted when unpriced (ARCH-04) | P0 | CLI |
 
@@ -508,7 +508,7 @@ after the highest in use on `main` at `06c4d90` (CMD-56, REND-23, SESS-22, CFG-1
 
 Checked on `main` at `06c4d90` and on TUI-4's unmerged branch `origin/worktree-agent-a7f64b7d0ae6dec58`.
 
-**Daemon, on `main`** (`docs/protocol/models.md`, `docs/protocol/history.md`):
+**Daemon, on `main`** (, ):
 
 - `session.usage {session_id, include_children?}` returns several kinds of figures:
   - token counts: `totals`, `by_model[]` and `by_turn[]` (the latest 500), each with disjoint `input`, `output`, `cache_read` and `cache_write` counts;
@@ -527,7 +527,7 @@ Checked on `main` at `06c4d90` and on TUI-4's unmerged branch `origin/worktree-a
   It does not separate MCP tools, deferred tools, skills or agents.
 - Nothing reports cache TTL, warm/cold state, misses or the last activity time.
 - Nothing reports provider rate-limit headers.
-- `/metrics` exists (`internal/server/http.go`) but carries no token or cost series.
+- `/metrics` exists but carries no token or cost series.
 
 **TUI**:
 
@@ -539,7 +539,7 @@ Checked on `main` at `06c4d90` and on TUI-4's unmerged branch `origin/worktree-a
 - The footer shows `<model> · ctx N%`, computed from `last_input_tokens`. There is no `until auto-compact` notice.
 - The status line command and JSON work (CFG-07 and CFG-08 are marked done on the branch).
 - The turn summary uses `Working`/`Worked` and shows no tokens.
-- **Headless:** `agt-tui -p` prints text only. `--output-format json` and `stream-json` are refused (`cmd/agt-tui/headless.go:37`, D15).
+- **Headless:** `agt-tui -p` prints text only. `--output-format json` and `stream-json` are refused (`:37`, D15).
 
 | ID | Suggested status | One-line note |
 |---|---|---|

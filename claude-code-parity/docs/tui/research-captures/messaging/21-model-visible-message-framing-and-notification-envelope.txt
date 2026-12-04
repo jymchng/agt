@@ -33,8 +33,8 @@
   The raw ListAgents result, with internal identifiers redacted:
 
   Subagents (2):
-    [redacted]  ·  general-purpose  ·  running  ·  started 38s ago
-    [redacted]  ·  general-purpose  ·  completed  ·  started 29s ago
+    [redacted] · general-purpose · running · started 38s ago
+    [redacted] · general-purpose · completed · started 29s ago
 
 ✻ Baked for 32s · done 7:08 AM
 

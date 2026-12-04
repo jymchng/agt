@@ -2,23 +2,23 @@ Agent Hub (`claude agents --cwd <project>`), 160x50, one row for the owner's ses
 running ~16 background agents). Session name kept; row text replaced. Rows between the header and the
 dispatch input are blank and are elided with `...`. No subagent rows, badges or counters exist.
 
- ▐▛███▛█   Claude Code v2.1.333
-▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~/<project>
- ▝▝   ▝▝   1 working
+ ▐▛███▛█ Claude Code v2.1.333
+▝▜██████▀ New sessions: Opus 5.5 · medium effort · <project>
+ ▝▝ ▝▝ 1 working
 
   Needs input
   Sessions that have a question or need your decision land here
 
   Working
   Sessions at work, even after you exit. New ones default to a git worktree
-❯ ✢ agt          <row summary: one sentence about what the session is doing>                                                                       16h
+❯ ✢ agt <row summary: one sentence about what the session is doing> 16h
 
   Completed
   Finished sessions wait here for you to review
 
 
 
-  ...
+...
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ❯ describe a task for a new session
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

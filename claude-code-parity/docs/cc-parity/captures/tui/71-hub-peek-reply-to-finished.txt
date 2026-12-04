@@ -1,11 +1,11 @@
 
 Claude Code v2.1.333
 New sessions: gpt-6-luna · high effort
-~/.cache/agt-ux-research/sandbox
+
 1 completed
 
   Completed
-❯ ✻ agt-ux-probe directory listing  6                       58s
+❯ ✻ agt-ux-probe directory listing 6 58s
 
 
 
@@ -23,8 +23,8 @@ New sessions: gpt-6-luna · high effort
 
 
 ╭───────────────────────────────────────────────────────────────╮
-│ 6                                                             │
-│                                                               │
-│ ❯ reply                                                       │
+│ 6 │
+│ │
+│ ❯ reply │
 ╰───────────────────────────────────────────────────────────────╯
   enter to open · space to close · ctrl+x to remove

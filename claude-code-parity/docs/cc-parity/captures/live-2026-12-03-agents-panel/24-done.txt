@@ -9,9 +9,9 @@
 
 ● Bash(cat <task output path>
       /bqyjeo3hl.output; pgrep -fa "sleep 150")
-  ⎿  310653 /bin/bash -c source /home/<user>/.claude/shell-snapshots/snapshot-bash-1796275820405-r75agl.sh 2>/dev
-     /null || true && \builtin shopt -u extglob 2>/dev/null || true && { \builtin unalias -- 'which'; \builtin unse
-     t -f -- 'which'; } >/dev/null 2>&1 || true && { \builtin unalias -- 'unsetenv'; \builtin unset -f -- 'unsetenv
+  ⎿  310653 -c source 2>/dev
+     /null | | true && \builtin shopt -u extglob 2>/dev/null | | true && { \builtin unalias -- 'which'; \builtin unse
+     t -f -- 'which'; } >/dev/null 2>&1 | | true && { \builtin unalias -- 'unsetenv'; \builtin unset -f -- 'unsetenv
      … +24 lines (ctrl+o to expand)
   ⎿  Allowed by auto mode
 
@@ -19,7 +19,7 @@
 
 ● Bash(until [ -f <task output path>
       a/tasks/bqyjeo3hl.output ] && ! kill -0 310661…)
-  ⎿  57 <sandbox>/proj/calc.py
+  ⎿  57 
   ⎿  (timeout 3m)
   ⎿  Allowed by auto mode
 
@@ -31,8 +31,8 @@
   ⏵⏵ auto mode on (shift+tab to cycle) · ← 3 agents · ↓ to manage
 
   ◯ main
-  ● general-purpose  Checking background sleep status                                          3m 29s · ↓ 66.2k tokens
-  ◯ general-purpose  Checking python3 version output                                           4m 33s · ↓ 63.0k tokens
+  ● general-purpose Checking background sleep status 3m 29s · ↓ 66.2k tokens
+  ◯ general-purpose Checking python3 version output 4m 33s · ↓ 63.0k tokens
 
 
 

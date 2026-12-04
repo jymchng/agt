@@ -19,7 +19,7 @@
   Mentions
   Files, directories, plugins, skills and tasks
 
-   All Results   Filesystem Only   Plugins
+   All Results Filesystem Only Plugins
 
   Type to search mentions
 
@@ -29,4 +29,4 @@
 
 › @
 
-  GPT-6-Luna default fast · ~/.cache/agt-tui-research/sandbox-codex · say hello
+  GPT-6-Luna default fast · · say hello

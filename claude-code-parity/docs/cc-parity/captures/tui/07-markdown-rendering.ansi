@@ -18,16 +18,16 @@
 
   [2m▎[0m [3mThis is a blockquote.[0m
 
-  [94m]8;id=ags5vy;https://example.com\Visit Example[39m]8;;\
+  [94m]8;id=ags5vy;https://example.com\Visit Example[39m]8;\
 
   ┌────────┬──────┬───────────┐
-  │  Name  │ Type │  Status   │
+  │ Name │ Type │ Status │
   ├────────┼──────┼───────────┤
-  │ Cedar  │ Tree │ Active    │
+  │ Cedar │ Tree │ Active │
   ├────────┼──────┼───────────┤
   │ Salmon │ Fish │ Migrating │
   ├────────┼──────┼───────────┤
-  │ Falcon │ Bird │ Soaring   │
+  │ Falcon │ Bird │ Soaring │
   └────────┴──────┴───────────┘
 
   ---

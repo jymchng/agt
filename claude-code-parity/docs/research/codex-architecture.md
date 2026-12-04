@@ -16,11 +16,11 @@ Upstream evolves quickly. Re-verify before copying any wire detail into `agt-pro
 | S1 | https://openai.com/index/unlocking-the-codex-harness/ | yes | Architecture article (App Server, primitives, client topologies). Read through a summarising fetch, not raw HTML. |
 | S2 | https://developers.openai.com/codex/app-server | yes | Full app-server documentation, downloaded and searched as text. |
 | S3 | https://raw.githubusercontent.com/openai/codex/main/codex-rs/app-server/README.md | yes | On `main` this file is a feature-notes document (managed checkpoints, thread search, errors), not the introductory protocol README. Used only for facts it states. |
-| S4 | `codex-rs/protocol/src/protocol.rs` (openai/codex, main) | yes | Core session protocol types (`Op`, `EventMsg`, `AskForApproval`, `SandboxPolicy`). |
-| S5 | `codex-rs/thread-store/README.md` | yes | Storage boundary for threads. |
-| S6 | `codex-rs/exec-server/README.md` | yes | JSON-RPC subprocess server. Output was truncated at about 1.8 KB; later sections not read. |
-| S7 | `codex-rs/app-server-protocol/src/rpc.rs`, `Cargo.toml` | yes | Hand-written JSON-RPC envelope types. |
-| S8 | `codex-rs/Cargo.toml` (workspace) | yes | Dependency choices. |
+| S4 | (openai/codex, main) | yes | Core session protocol types (`Op`, `EventMsg`, `AskForApproval`, `SandboxPolicy`). |
+| S5 | | yes | Storage boundary for threads. |
+| S6 | | yes | JSON-RPC subprocess server. Output was truncated at about 1.8 KB; later sections not read. |
+| S7 |, `Cargo.toml` | yes | Hand-written JSON-RPC envelope types. |
+| S8 | (workspace) | yes | Dependency choices. |
 | S9 | GitHub REST API: repo metadata and `codex-rs` directory listing | yes | Licence Apache-2.0, language Rust, crate names. |
 
 Not reached: nothing required was unreachable. Not read: the Codex source of the message
@@ -79,7 +79,7 @@ flowchart LR
 
 | Claim | Source | Status |
 |---|---|---|
-| **Thread**: durable conversation container; can be created, resumed, forked, archived; persisted history lets clients reconnect. **Turn**: one unit of agent work from user input to completion. **Item**: typed input/output unit (user message, agent message, command execution, file change, MCP tool call, reasoning, ...). | S1, S2 | Verified |
+| **Thread**: durable conversation container; can be created, resumed, forked, archived; persisted history lets clients reconnect. **Turn**: one unit of agent work from user input to completion. **Item**: typed input/output unit (user message, agent message, command execution, file change, MCP tool call, reasoning,...). | S1, S2 | Verified |
 | Item lifecycle: `item/started`, zero or more `item/*/delta`, `item/completed`. Turn lifecycle ends with `turn/completed` carrying a status (including `interrupted`). | S1, S2 | Verified |
 | `ThreadItem` is a tagged union; `commandExecution` has `{id, command, cwd, status, commandActions, aggregatedOutput?, exitCode?, durationMs?}`; `fileChange` has `{id, changes[{path, kind, diff}], status}`. | S2 | Verified |
 | `turn/start` accepts per-turn overrides (cwd, approval policy, sandbox policy, model, effort, output schema). | S2 | Verified |
@@ -95,7 +95,7 @@ Verified method names (S2, S3):
 | Thread reading | `thread/read` (metadata, no subscribe), `thread/list`, `thread/loaded/list`, `thread/turns/list`, `thread/items/list` (paged persisted items), `thread/unsubscribe` |
 | Turn control | `turn/start`, `turn/steer` (append input to in-flight turn), `turn/interrupt` (success `{}`; turn ends `interrupted`) |
 | Side operations | `review/start`, `command/exec` (single sandboxed command, no thread), `thread/shellCommand` (user shell command, runs **outside** the thread sandbox with full access) |
-| Config and catalog | `model/list`, `config/read`, `config/value/write`, `config/batchWrite` |
+| Config and catalog | `model/list`,, |
 
 Notifications (S2): `thread/started`, `thread/closed`, `thread/status/changed`
 (payload includes `activeFlags` such as `waitingOnApproval`), `thread/archived`, `turn/*`,

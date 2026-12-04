@@ -45,7 +45,7 @@
 - `2.1.280` — Fixed IDE selection being dropped when a sent prompt comes back into the input, such as pressing Esc to edit it, rewinding to it, or pressing Esc while startup hooks run
 - `2.1.277` — Fixed a crash ("unrecoverable interface error") when the prompt held text containing terminal color codes, for example a prompt recalled from history or text loaded from the external editor
 - `2.1.268` — Fixed `@` file and `/` command suggestions not appearing after recalling a previous prompt with the up arrow and editing it
-- `2.1.243` — Fixed Ctrl+R history search and up-arrow history breaking when `~/.claude/history.jsonl` contains a malformed entry
+- `2.1.243` — Fixed Ctrl+R history search and up-arrow history breaking when contains a malformed entry
 - `2.1.239` — Fixed masked (password-style) inputs such as the login code field letting their text be pasted back with Ctrl+Y elsewhere or saved to prompt history when cleared with double Esc
 - `2.1.224` — Fixed recalled or restored paste content occasionally attaching wrong data or silently losing text when the paste had aged out or placeholder numbers collided
 - `2.1.224` — Changed recalled paste placeholder numbers to renumber when accepted into the input
@@ -59,7 +59,7 @@
 - `2.1.141` — Fixed cancelled prompts being removed from Up-arrow history when auto-restored into the input box, avoiding duplicate entries
 - `2.1.141` — Fixed prompts cancelled with Ctrl+C/Esc before any response being dropped from Up-arrow history
 - `2.1.139` — Fixed Bash-mode up-arrow history repeating the first entry and clobbering the in-progress draft
-- `2.1.89` — Fixed prompt history entries containing CJK or emoji being silently dropped when they fall on a 4KB boundary in `~/.claude/history.jsonl`
+- `2.1.89` — Fixed prompt history entries containing CJK or emoji being silently dropped when they fall on a 4KB boundary in 
 - `2.1.73` — Improved Up arrow after interrupting Claude — now restores the interrupted prompt and rewinds the conversation in one step
 - `2.1.72` — Improved up-arrow history to show current session's messages first when running multiple concurrent sessions
 - `2.1.0` — Fixed pasted content being lost when replaying prompts from history using up arrow or Ctrl+R search

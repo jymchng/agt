@@ -10,7 +10,7 @@
 [48;5;237m❯ run the shell command: for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do echo tick $i; sleep 1; done
 
 [38;5;114m[49m●[39m [1mBash[0m(for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do echo tick $i; sleep 1; done)
-  [38;5;246m⎿[39m  [38;5;246mCompleted (exit code 0)[39m
+  [38;5;246m⎿[39m [38;5;246mCompleted (exit code 0)[39m
 
 [38;5;231m●[39m Started the command in the background (process ID [38;5;153mprc_f3632628b79cb919d8a9fad9[39m). Its output will be available via
   [38;5;153mprocess_output[39m.
@@ -27,7 +27,7 @@
   sleep 1; done
 
 [38;5;246m[49m [39m [1mBash[0m(for i in $(seq 1 25); do echo tick $i; sleep 1; done)
-  [38;5;246m⎿[39m  [38;5;246mRunning… (5s)[39m
+  [38;5;246m⎿[39m [38;5;246mRunning… (5s)[39m
      tick 3
      tick 4
      tick 5
@@ -37,4 +37,4 @@
 [38;5;244m───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0713 ─
 [38;5;246m❯[39m
 [38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[39m  [38;5;211m⏵⏵ bypass permissions on[38;5;246m · esc to interrupt[39m                                                               [38;5;246mgpt-6-luna[39m
+[39m [38;5;211m⏵⏵ bypass permissions on[38;5;246m · esc to interrupt[39m [38;5;246mgpt-6-luna[39m

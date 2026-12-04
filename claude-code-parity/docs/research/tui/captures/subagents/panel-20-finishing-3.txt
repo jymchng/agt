@@ -1,5 +1,5 @@
-▝▜██████▀  Sonnet 5 · API Usage Billing
- ▝▝   ▝▝   ~/.cache/agt-ux-panel/sandbox
+▝▜██████▀ Sonnet 5 · API Usage Billing
+ ▝▝ ▝▝   
 
 ▎ Auto mode is now Claude Code's default permission mode.
 ▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and
@@ -36,5 +36,5 @@
   ⏸ manual mode on · 1 monitor · ↓ to manage
 
   ◯ main
-  ◯ general-purpose  waiting on 1 monitor · Sleep then reply DONE · since 6:30 AM
-  ● general-purpose  Sleep then reply DONE                                                     5m 18s · ↓ 14.2k tokens
+  ◯ general-purpose waiting on 1 monitor · Sleep then reply DONE · since 6:30 AM
+  ● general-purpose Sleep then reply DONE 5m 18s · ↓ 14.2k tokens

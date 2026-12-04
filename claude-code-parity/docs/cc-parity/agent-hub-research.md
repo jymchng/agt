@@ -3,13 +3,12 @@
 - Status: **complete.** Sections 1-12 come from two passes without a model-backed agent; the third
   pass (§13) used an isolated hub with a working gateway and verified the items formerly listed
   as unverified (status in §11). Continuation notes:
-  `docs/research/tui/handoff/agent-hub-handoff.md`
+  
 - Date: 2026-12-01
 - Scope: the Claude Code 2.1.333 "agent view" opened by `claude agents`, its relationship to the
   conversation TUI, its features, keymap and animations, and a design for the equivalent in agt
   (§10)
-- Related: `docs/tui/ux-research.md`, `docs/tui/animation-research.md`, `docs/tui/design.md`,
-  `docs/tui/keybindings.md`, `docs/api/requests.md`, `docs/api/events.md`
+- Related:,,
 
 Labels: **[Observed]** seen in this study; **[Documented]** official documentation only
 (<https://code.claude.com/docs/en/agent-view>, read in full, plus the pages it links: keybindings,
@@ -38,7 +37,7 @@ claude agents --model gpt-6-luna
 Conversation sessions used for the "←" flow were started with the PRD 07 §2.1 command unchanged
 (`claude --model gpt-6-luna` with the same six variables). Everything ran in panes of a dedicated
 tmux 3.6 server (`tmux -L agt-ux`, harness `CLAUDE*` variables scrubbed, 120x40 unless stated),
-working directory `/root/.cache/agt-ux-research/sandbox`. The server was killed at the end.
+working directory. The server was killed at the end.
 
 **[Observed]** Options listed by `claude agents --help`: `--add-dir`, `--agent`, `--all` (with
 `--json`), `--allow-dangerously-skip-permissions`, `--cwd <path>` (show only sessions started
@@ -140,7 +139,7 @@ Shell jobs do not need a model and ran normally.
 - `Ctrl+T` on a row moved it to a `Pinned` group above everything else; the selection stayed on
   the moved row. A second press unpins. **[Observed]**
 - Directory view (`Ctrl+S`): groups become directories and each row's activity gains a state word
-  (`Done ·`, `Failed ·`). The choice persists (`fleetViewGroupMode` in `~/.claude.json`).
+  (`Done ·`, `Failed ·`). The choice persists (`fleetViewGroupMode` in ).
 - Find (`Ctrl+F`): the input becomes `⌕ n:<text>` and the list filters as you type.
 - `Tab` on an empty input opens a popup above the input listing **agent definitions** (two-line
   entries: `@plugin:agent-name`, source and description, selection marker on the first). It is the
@@ -174,7 +173,7 @@ Shell jobs do not need a model and ran normally.
 |---|---|---|---|
 | Dispatch a prompt | New session row in `Working` about 100 ms after Enter, `starting…`; selection jumps to it. Prompts under four characters are rejected (`Too short`). Pasted text over 800 characters or three lines collapses to `[Pasted text #N]`; images can be pasted | Type, `Enter` | Observed (the session then stopped, §1.3); rest Documented |
 | Dispatch grammar | First word naming a custom agent, or `@agent`, runs that agent as the main agent; `@repo` runs in a repository under the launch directory or a registered worktree (typing `@` lists targets); `/skill` suggestions; `#123` or a pull-request URL selects the session already working on it; `!cmd` runs a shell job; `/model /effort /fast` set defaults; `/resume` opens a picker of past sessions (including deleted rows); `/login`, `/exit` run in the hub | in the input | Documented; `!` Observed |
-| Dispatch isolation | A dispatched session starts in the working directory and moves into its own git worktree under `.claude/worktrees/` before its first edit (skipped for sessions backgrounded with "←", inside an existing linked worktree, non-git directories without a creation hook, or when `worktree.bgIsolation` is `none`). Sessions commit, push their own branch (never main) and may open a draft pull request when done; deleting the row removes the worktree it created (uncommitted changes lost; refused for unpushed commits unless forced) | automatic | Documented |
+| Dispatch isolation | A dispatched session starts in the working directory and moves into its own git worktree under before its first edit (skipped for sessions backgrounded with "←", inside an existing linked worktree, non-git directories without a creation hook, or when `worktree.bgIsolation` is `none`). Sessions commit, push their own branch (never main) and may open a draft pull request when done; deleting the row removes the worktree it created (uncommitted changes lost; refused for unpushed commits unless forced) | automatic | Documented |
 | Dispatch a shell job | Input switches to shell mode (`!` prefix, footer `! for shell mode`); runs under the supervisor in the hub's directory; row shows the last output line live; output kept in memory only; row and output are cleaned up about five minutes after exit; never restarted automatically | `!` then command, `Enter` | Observed; cleanup Documented |
 | Parallel jobs | Many jobs at once, one row each | — | Observed (nine at once) |
 | Job failure | Glyph becomes a coloured dot; activity `exit 3 — <last line>`; row moves to `Completed` | — | Observed |
@@ -198,7 +197,7 @@ Shell jobs do not need a model and ran normally.
 | Row summaries | One-line summary per row from a small model: while working the text updates at most every 15 s from the session's own recent output (no model call), the model writes a fresh summary at turn end and rewrites it every few minutes during a long turn; billed through the normal provider | | Documented |
 | Pull-request status | `#N` / `!N` label from `gh` / `glab` output, colour = state (yellow waiting or failing checks, green passed, purple merged, grey draft or closed); `3 PRs` when several | | Documented |
 | Remote surfaces | Agent view runs sessions on this machine and is local; Remote Control (`claude remote-control`, `--remote-control`) connects claude.ai/code or the mobile app to a *foreground* local session and is unavailable with a custom `ANTHROPIC_BASE_URL` gateway; cloud "projects" run on the provider's infrastructure; cross-session messaging lets one session message another (never answering approvals) | | Documented |
-| Machine-readable list | `claude agents --json [--all] [--cwd]`: keys `cwd`, `id`, `kind`, `name`, `pid`, `sessionId`, `startedAt`, `state`, `status`, `waitingFor` (values `permission prompt`, `input needed`, `sandbox request`, `worker request`, `dialog open`). `~/.claude/jobs/*` is not a stable interface | CLI | Observed (keys); values Documented |
+| Machine-readable list | `claude agents --json [--all] [--cwd]`: keys `cwd`, `id`, `kind`, `name`, `pid`, `sessionId`, `startedAt`, `state`, `status`, `waitingFor` (values `permission prompt`, `input needed`, `sandbox request`, `worker request`, `dialog open`). is not a stable interface | CLI | Observed (keys); values Documented |
 | Management CLI | `attach`, `logs`, `stop`, `respawn [--all]`, `rm`, `daemon status\|logs\|stop` | CLI | `rm`, `stop` Observed; rest `--help` and Documented |
 | Settings | `disableAgentView` / `CLAUDE_CODE_DISABLE_AGENT_VIEW` turn the feature off; `defaultToAgentsView`; `leftArrowOpensAgents`; `prefersReducedMotion`; `preferredNotifChannel` | | Documented |
 
@@ -283,7 +282,7 @@ bindings on the same key. agt's equivalent is the `screen:agents` scope (§10.6)
 
 Measured as in `animation-research.md` (same host, same limits: writes fall on a ~100 ms grid and
 single intervals carry up to ~100 ms of jitter; load average 12–15). Raw recordings are in
-`/root/.cache/agt-ux-research/anim/` (outside the repository).
+ (outside the repository).
 
 | Animation | Measurement | Evidence |
 |---|---|---|
@@ -316,7 +315,7 @@ No synchronized-output sequences under tmux 3.6.
 | Question | Claude Code | Evidence |
 |---|---|---|
 | Who runs background work? | A per-user supervisor, `claude daemon run`, parent PID 1, plus `claude bg-pty-host` children that own each job's pseudo-terminal. It is started on demand and exits when no client is connected and nothing runs | Observed (process list, `--help`) |
-| Where does state live? | `~/.claude/daemon.status.json`, `daemon/roster.json`, and one directory per job under `~/.claude/jobs/<id>/` (`state.json`, `tmp/`); with `CLAUDE_CONFIG_DIR` the supervisor uses that directory and is a separate instance | Observed / Documented |
+| Where does state live? |, and one directory per job under (`state.json`, `tmp/`); with `CLAUDE_CONFIG_DIR` the supervisor uses that directory and is a separate instance | Observed / Documented |
 | Does work survive closing the hub? | Shell jobs kept running and their rows were present in a second hub; entries remained in `--json` after every hub was closed | Observed |
 | Do two terminals show the same entries? | Yes: the hub opened directly and the hub reached with "←" in another pane listed the same rows and counts | Observed |
 | Is the environment of the launching terminal used? | No for the supervisor: jobs inherit the supervisor's environment, which is why the gateway was missing (§1.3). **[Documented]** `PATH` and a gateway base URL are forwarded from the dispatching shell only in narrow cases, never persisted | Observed / Documented |
@@ -391,7 +390,7 @@ stateDiagram-v2
    from that conversation returns to the hub (the stack remembers the origin, as `/back` does for
    child sessions). A hub opened this way takes `--workspace <path>` and `--project <id>` to scope
    the list (the equivalent of `--cwd`); the machine-readable list is already served by
-   `agt session list --json` (`docs/api/cli-output.md`).
+   `agt session list --json`.
 8. **Two clients, one state.** Because attachments are not ownership, the same session can be open
    in this hub's conversation on one machine and listed in another client's hub; both see the
    same status and decisions. Nothing in the hub requires that a client "owns" a row.
@@ -459,9 +458,9 @@ Rules:
 ### 10.4 Row layout and where each column comes from
 
 ```
-▎ ⠙ fix flaky checkout test            ● 2   running cargo test --workspace         ↳3   $0.42   4m
-  ▲ migrate billing schema            ● 0   waiting for approval: run psql …  approval ×2        9m
-  ○ release notes draft               ● 0   done: 3 files changed                                  2h
+▎ ⠙ fix flaky checkout test ● 2 running cargo test --workspace ↳3 $0.42 4m
+  ▲ migrate billing schema ● 0 waiting for approval: run psql … approval ×2 9m
+  ○ release notes draft ● 0 done: 3 files changed 2h
 ```
 
 | Column | Source (today) | Source (with the additions in §10.12) |
@@ -674,13 +673,13 @@ silent for 5 s stops painting; an ordering test that rows do not move when their
 
 ### 10.12 Daemon and protocol additions needed for parity
 
-Each is additive within protocol version 1 (`docs/api/compatibility.md`) unless noted. "Today"
+Each is additive within protocol version 1 unless noted. "Today"
 states what the repository has now (checked against `agt-protocol` and the handlers in
 `agt-server`).
 
 | # | Capability | Today | Proposed addition | Needed for |
 |---|---|---|---|---|
-| 1 | **Daemon-wide durable feed** instead of polling | `session.subscribe` needs a `session_id`; `docs/architecture/tui.md` lists "no server-wide notification stream" as a gap | A per-principal feed with its own sequence and replay: `feed.subscribe { after_sequence, filter }`, `feed.replay`, events `feed.session_status_changed`, `feed.approval_requested/decided`, `feed.session_created/archived`, `feed.attention_changed` carrying `(session_id, revision, status)`. Durable like session events (cursor, expiry, snapshot rule), only state transitions, no deltas | Hub freshness without polling; mobile and other clients; notification dedupe |
+| 1 | **Daemon-wide durable feed** instead of polling | `session.subscribe` needs a `session_id`; lists "no server-wide notification stream" as a gap | A per-principal feed with its own sequence and replay: `feed.subscribe { after_sequence, filter }`, `feed.replay`, events `feed.session_status_changed`, `feed.approval_requested/decided`, `feed.session_created/archived`, `feed.attention_changed` carrying `(session_id, revision, status)`. Durable like session events (cursor, expiry, snapshot rule), only state transitions, no deltas | Hub freshness without polling; mobile and other clients; notification dedupe |
 | 2 | **Cross-session pending approvals** | `permission.list` requires `session_id` (`-32003` otherwise) | Make `session_id` optional: lists approvals of every session the principal can observe, `status` filter, stable sort by `created_at`; plus `feed.approval_requested` | Needs-you group without per-session calls; Alt+a approvals overlay |
 | 3 | **Attention and unseen state per principal** | `Attachment.last_acknowledged_sequence` exists per attachment; `Session.last_event_sequence`; nothing aggregates | `Session.attention { kind: none\|approval\|input\|failed\|finished, since, pending_approvals }` computed by the daemon; `session.mark_seen { session_id, sequence }` storing a per-principal `last_seen_sequence`; `session.list` returns `unseen_events` and supports a filter `needs_attention` | Failed-or-finished-unseen routing, counts line, footer hint, identical numbers in every client |
 | 4 | **Pin, order and grouping persisted** | None; `Session.tags` and `metadata` are shared and need editor access | Per-principal preferences: `preference.get` / `preference.set` (keys such as `hub.pins`, `hub.order`, `hub.group_mode`), or `session.annotate { pinned, sort_key }` stored per principal; sync through the feed | Pinned group and manual order identical on every client |
@@ -700,7 +699,7 @@ states what the repository has now (checked against `agt-protocol` and the handl
 
 | Phase | Ships | Depends on | Exit criteria |
 |---|---|---|---|
-| 0 | `agents` route and screen; `agt agents`; `Left` flow with confirm hint; rows from `session.list`; groups and glyphs from `Session.status`; peek via `item.list`; reply via `turn.steer` / `turn.start`; approve/reject from peek via `permission.*` (per waiting session); dispatch via `session.create` + `turn.start`; rename, interrupt, archive; client-local pin, order and unseen; poll cadence and diffs; notifications from poll diffs; animation and cost tests of §10.10; snapshots at four sizes; two-TUI convergence test (approval decided in one, row leaves `Needs you` in the other) | Existing protocol only | Hub works against the in-tree daemon end to end; idle hub paints nothing; no key bound twice; `docs/tui/keybindings.md` regenerated |
+| 0 | `agents` route and screen; `agt agents`; `Left` flow with confirm hint; rows from `session.list`; groups and glyphs from `Session.status`; peek via `item.list`; reply via `turn.steer` / `turn.start`; approve/reject from peek via `permission.*` (per waiting session); dispatch via `session.create` + `turn.start`; rename, interrupt, archive; client-local pin, order and unseen; poll cadence and diffs; notifications from poll diffs; animation and cost tests of §10.10; snapshots at four sizes; two-TUI convergence test (approval decided in one, row leaves `Needs you` in the other) | Existing protocol only | Hub works against the in-tree daemon end to end; idle hub paints nothing; no key bound twice; regenerated |
 | 1 | Activity line, usage, child count, `needs_attention` filter, workspace path filter, `permission.list` without session id, offered scopes | Items 2, 8, 9, 11, 12, 14 | Per-row calls disappear; activity column filled for every row; peek shows real scopes |
 | 2 | Feed with replay, per-principal attention and seen markers, server-side pins and order, notification routing | Items 1, 3, 4, 13, 15 | No polling in steady state; counts agree across two clients; reconnect replays feed events exactly; notifications deduplicated across clients |
 | 3 | Worktree-isolated dispatch, shell-job rows, `waiting_for_input` replies, daemon titles | Items 5, 6, 7, 10 | `/isolate worktree` default for git workspaces; `!` jobs visible in every client |
@@ -843,9 +842,9 @@ the project owner started with its own supervisor and verified everything below 
   session; text arrives in blocks; `/compact` fails.
 - Platform: Linux, tmux 3.6, `tmux-256color`, a 65x30 window in the third pass (120x40 earlier);
   host load average 12-15, so single intervals carry up to a second of jitter.
-- Configuration state (earlier passes): `~/.claude/settings.json` sha256 `3634f3e2…` at start and
+- Configuration state (earlier passes): sha256 `3634f3e2…` at start and
   end; a hash taken once mid-pass showed an extra `editorMode` key and had reverted. The third pass
-  did not touch `~/.claude` at all.
+  did not touch at all.
 
 ---
 
@@ -857,8 +856,8 @@ the project owner started with its own supervisor and verified everything below 
   Run agents in parallel, remote control, cross-session messaging, sessions, worktrees,
   accessibility, sub-agents ("observe and steer running forks").
 - `claude agents|attach|logs|stop|respawn|rm|daemon --help` (Claude Code 2.1.333).
-- agt: `docs/api/requests.md`, `docs/api/events.md`, `docs/architecture/{multi-client-architecture,
-  application-services,daemon,tui}.md`, `docs/tui/{design,keybindings}.md` (as on `main`), and the
+- agt:, `,
+  application-services`, `` (as on `main`), and the
   source of `agt-protocol` (`dto/session.rs`, `methods/session.rs`, `methods/permission.rs`,
   `methods/process.rs`) and `agt-server` (`permission` handler, `mapping/session.rs`) as on
   `main`.
@@ -896,7 +895,7 @@ later numbers cited below.
   as its activity, runs, and comes back to `Completed` with the answer as activity
   (`71-hub-peek-reply-to-finished.txt`, `72-…`). Same row identity, no new row.
 - **[Observed] Worktree isolation.** The `note.txt` probe did not write into the sandbox working
-  tree; the agent created a linked worktree `sandbox/.claude/worktrees/add-note-file` on branch
+  tree; the agent created a linked worktree `sandbox/ on branch
   `worktree-add-note-file` (listed `locked`) and wrote there, finishing with `note.txt is ready on
   branch worktree-add-note-file.` This matches the Documented default isolation. **No permission
   prompt appeared** for creating a file in the worktree, so this probe did not exercise the
@@ -918,7 +917,7 @@ the footer; the five presses displayed `auto mode on`, `accept edits on`, `plan 
 `auto mode on`, `manual mode on · ? for shortcuts`. In `manual` the next probe (`write a file
 perm-test.txt …`) first got `Write(perm-test.txt) ⎿ Couldn't write file`, then the agent said
 "The workspace requires background edits to be isolated", ran `Creating worktree` (switched to
-branch `worktree-refactored-churning-pearl` under the sandbox's `.claude/worktrees/`), and the
+branch `worktree-refactored-churning-pearl` under the sandbox's ), and the
 second `Write` produced the permission dialog (`74-attached-permission-prompt-write.txt`):
 
 ```
@@ -935,9 +934,9 @@ second `Write` produced the permission dialog (`74-attached-permission-prompt-wr
 | Surface | What it shows | Capture |
 |---|---|---|
 | Hub, before the supervisor catches up | After `Ctrl+Z` from the attached view the row stayed in `Completed` with its old activity for about 5-8 s, then moved to `Needs input` | — |
-| Hub row | Group `Needs input`; counts line `1 awaiting input · 3 completed`; terminal title `1 awaiting input · claude agents`; activity `approve Write: /root/…`; glyph `✻` in colour 256-220 (yellow), name bold, activity grey 246, selection marker colour 153; age is the **time since the session was created** (`17m`), not since the wait began | `75-hub-needs-input-row.txt` |
+| Hub row | Group `Needs input`; counts line `1 awaiting input · 3 completed`; terminal title `1 awaiting input · claude agents`; activity `approve Write: …`; glyph `✻` in colour 256-220 (yellow), name bold, activity grey 246, selection marker colour 153; age is the **time since the session was created** (`17m`), not since the wait began | `75-hub-needs-input-row.txt` |
 | Peek on the row | The full subject (`approve Write: <absolute path>`) and `waiting 5m`; **the reply input is replaced by `❯ enter to open and answer`**; footer `enter to open · space to close · ctrl+x to remove` | `76-hub-needs-input-peek-cannot-answer.txt` |
-| Job state file (`jobs/<id>/state.json`) | `state: working`, `tempo: blocked`, `detail: Writing perm-test.txt` (the model-written summary) | — |
+| Job state file (`jobs/`) | `state: working`, `tempo: blocked`, `detail: Writing perm-test.txt` (the model-written summary) | — |
 
 So a permission prompt **cannot be answered from the peek; attach is required** (confirmed, as
 documented). Answering: `Enter` on the row (footer `enter to open`), the attached view paints
@@ -982,7 +981,7 @@ Probe: an agent told to use `AskUserQuestion` before writing a file.
 
 Captures: `research-captures/subagents/isolated-hub/01…08`. Probe prompts asked for parallel subagents, a
 background subagent and a nested one. Facts come from the screen and from the session's own files
-under the isolated config (`projects/<cwd>/<session>/subagents/agent-<id>.meta.json`, internal and
+under the isolated config (`projects/<id>.meta.json`, internal and
 not a stable interface).
 
 **Spawning needs a permission mode other than `auto` here [Observed].** In `auto` mode the first
@@ -1001,16 +1000,16 @@ request spawned subagents.
 - Meta fields: `agentType` (`claude` or `general-purpose`), `description`, `toolUseId`,
   `spawnDepth`, `requestShape`, `model`, `parentAgentId` for nested agents, `finished`.
 - While running, a **task panel is drawn under the composer footer** (two rows are visible in the
-  captures): `● main` and `◯ claude  Describe requested files  14s · ↑ 7.6k tokens`. The row
+  captures): `● main` and `◯ claude Describe requested files 14s · ↑ 7.6k tokens`. The row
   carries an elapsed counter and a token counter with an arrow (`↑ 7.6k`, then `↓ 7.6k` after
   the first response), updated about every 5 s in the screen samples. The footer gains `· …`
   (cut) to make room.
 - The main spinner line shows its own counters: `Blanching… (24s · ↓ 285 tokens)`, later `(33s ·
   ↓ 292 tokens · thinking)`, `(39s · ↓ 436 tokens · thought for 7s)`; the spinner word changes per
-  turn (`Burrowing`, `Mulling`, `Zesting`, `Blanching`, ...), the glyph cycles `✢ ✶ ✻ * · ✽`.
+  turn (`Burrowing`, `Mulling`, `Zesting`, `Blanching`,...), the glyph cycles `✢ ✶ ✻ * · ✽`.
 - `↓` on an empty composer moves focus into the panel (`↑/↓ to select`); on a row the hint is
   `enter to view · x to stop`. A nested subagent is **not a separate row**: the parent entry reads
-  `claude (+1)  waiting on 1 subagent · Describe requested f…` (`05-…`, `06-…`).
+  `claude (+1) waiting on 1 subagent · Describe requested f…` (`05-…`, `06-…`).
 - Completion: a transcript line `● Agent "List docs directory" finished · 12m 12s` followed by
   the agent's result text, then the parent continues (`07-…`). The parent's end line is `✻ Baked
   for 12m 59s · done 9:21 PM`. A task-notification message enters the parent's conversation when a
@@ -1029,7 +1028,7 @@ depth 2 (deeper not tried).
 **Subagent permission prompts bubble up to the parent [Observed]** (`02-…`, `03-…`, `04-…`). A
 subagent's `Bash` call needed approval under `accept edits`. The prompt appeared in the parent
 session's attached view with the header `Bash command · from the claude agent` and options
-`1. Yes  2. Yes, and switch to auto mode  3. No`. In the hub the parent row first showed `Working`
+`1. Yes 2. Yes, and switch to auto mode 3. No`. In the hub the parent row first showed `Working`
 with the activity `approve Bash: if [ -d…` (spinner still turning), and 8-20 s later moved to
 `Needs input` (the same lag as in §13.2). The peek showed the full command and `waiting 5m`
 with `enter to open and answer`. The subagent waited 12 minutes for the answer without failing
@@ -1108,7 +1107,7 @@ only because fewer rows were active at any instant.
   selection followed; the order then stayed fixed across later updates (a manual order exists,
   unlike the automatic order of `Working` rows).
 - **Subagent counters while a background agent runs [Observed, recording p9-sub3, host loaded].**
-  The task-panel row `claude  Summarize long.txt chunks` changed its right-hand text at intervals
+  The task-panel row `claude Summarize long.txt chunks` changed its right-hand text at intervals
   of 1.2-6.8 s (median 4.4 s): elapsed (`0s`, `14s`, `15s`, `20s`, `27s`, `30s`, `32s`), and after
   about 30 s a token counter (`34s · ↓ 7.7k tokens`). The parent's spinner line updated its
   elapsed and token counters at similar steps (`17s`, `23s`, `25s`, `28s`, `29s`, then
@@ -1170,4 +1169,4 @@ only because fewer rows were active at any instant.
 - **Not observed:** reopening the hub in the same configuration (not allowed to start a second
   Claude Code process), so which rows and states a reopened hub shows is **Documented** only:
   background sessions and their names, pins and groups are restored from `jobs/` and
-  `daemon/roster`, and a session that was waiting on the user stays under `Needs input`.
+, and a session that was waiting on the user stays under `Needs input`.

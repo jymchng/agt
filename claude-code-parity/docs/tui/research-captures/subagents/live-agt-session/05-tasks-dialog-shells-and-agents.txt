@@ -11,44 +11,44 @@ the 50-row screen, so the top is scrolled out (`↑ N more` appears at the edges
   36 background tasks
 
     Shells
-    ● <shell command>…                                      running · general-purpose subagent
-    ● <shell command>…                                      running · general-purpose subagent
-  ❯ ● <shell command>…                                      running · general-purpose subagent
-    ● <shell command>…                                      running · general-purpose subagent
-    ● <shell command>…                                      running · general-purpose subagent
-    ● <shell command>…                                      running · general-purpose subagent
-    ● <shell command>…                                      running · general-purpose subagent
-    ● <shell command>…                                      running · general-purpose subagent
-    ● <shell command>…                                      running · general-purpose subagent
-    ● <shell command>…                                      running · general-purpose subagent
-    ● <shell command>…                                      running · general-purpose subagent
-    ● <shell command>…                                      running · general-purpose subagent
-    ● <shell command>…                                      running · general-purpose subagent
-    ● <shell command>…                                      running · general-purpose subagent
-    ● <shell command>…                                      running · fork subagent
-    ● <shell command>…                                      running · general-purpose subagent
-    ● <shell command>…                                      running · general-purpose subagent
-    ● <shell command>…                                      running · general-purpose subagent
-    ● <shell command>…                                      running · general-purpose subagent
-    ● <shell command>…                                      running · general-purpose subagent
-    ● <shell command>…                                      running · general-purpose subagent
-    ● <shell command>…                                      running · general-purpose subagent
+    ● <shell command>… running · general-purpose subagent
+    ● <shell command>… running · general-purpose subagent
+  ❯ ● <shell command>… running · general-purpose subagent
+    ● <shell command>… running · general-purpose subagent
+    ● <shell command>… running · general-purpose subagent
+    ● <shell command>… running · general-purpose subagent
+    ● <shell command>… running · general-purpose subagent
+    ● <shell command>… running · general-purpose subagent
+    ● <shell command>… running · general-purpose subagent
+    ● <shell command>… running · general-purpose subagent
+    ● <shell command>… running · general-purpose subagent
+    ● <shell command>… running · general-purpose subagent
+    ● <shell command>… running · general-purpose subagent
+    ● <shell command>… running · general-purpose subagent
+    ● <shell command>… running · fork subagent
+    ● <shell command>… running · general-purpose subagent
+    ● <shell command>… running · general-purpose subagent
+    ● <shell command>… running · general-purpose subagent
+    ● <shell command>… running · general-purpose subagent
+    ● <shell command>… running · general-purpose subagent
+    ● <shell command>… running · general-purpose subagent
+    ● <shell command>… running · general-purpose subagent
 
     Background agents
-    ● Research: <task>                                      running · Sonnet 5.5
-    ● Research: <task>                                      running · Sonnet 5.5
-    ● Research: <task>                                      running · Sonnet 5.5
-    ● Research: <task>                                      running · Opus 5.5
-    ● Impl: <task>                                          running · Opus 5.5
-    ● Impl: <task>                                          running · Opus 5.5
-    ● Impl: <task>                                          running · Opus 5.5
-    ● Impl: <task>                                          running · Opus 5.5
-    ● Impl: <task>                                          running · Opus 5.5
-    ● Impl: <task>                                          running · Opus 5.5
-    ● Impl: <task>                                          running · Opus 5.5
-    ● Research: <task>                                      running · Sonnet 5.5
-    ● Impl: <task>                                          running · Opus 5.5
-    ● Impl: <task>                                          running · Opus 5.5
+    ● Research: <task> running · Sonnet 5.5
+    ● Research: <task> running · Sonnet 5.5
+    ● Research: <task> running · Sonnet 5.5
+    ● Research: <task> running · Opus 5.5
+    ● Impl: <task> running · Opus 5.5
+    ● Impl: <task> running · Opus 5.5
+    ● Impl: <task> running · Opus 5.5
+    ● Impl: <task> running · Opus 5.5
+    ● Impl: <task> running · Opus 5.5
+    ● Impl: <task> running · Opus 5.5
+    ● Impl: <task> running · Opus 5.5
+    ● Research: <task> running · Sonnet 5.5
+    ● Impl: <task> running · Opus 5.5
+    ● Impl: <task> running · Opus 5.5
 
       Earlier in this session (78)
 

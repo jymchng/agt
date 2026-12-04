@@ -3,20 +3,20 @@
 - Status: desk study (documentation, changelog, issues, earlier captures) plus a code reading of
   agt's composer. No Claude Code session was started or touched for this document. Cells that
   need a hands-on observation are listed in section 6 with the probe that settles them
-  (`scripts/research/probe-composer-keys.sh`, owner-run).
+  (, owner-run).
 - Date: 2026-12-03. Claude Code versions: captures were taken on `2.1.333`; the documentation and
   changelog read here describe `2.1.335`. agt: integration wave 2 (`3de57f0`).
 - Audience: the engineer who implements the composer behaviour. Every row has an ID (`U1`, `D3`,
-  `E2`, ...) that tests and probes can cite.
+  `E2`,...) that tests and probes can cite.
 - Companion files: [changelog extract](source-notes/claude-code-composer-keys-changelog-extract.md)
-  (verbatim; 158 entries, some listed under two themes), [probe script](../../../scripts/research/probe-composer-keys.sh), parity
-  rows in [`../../tui/claude-code-parity.md`](../../tui/claude-code-parity.md) section 2.2.
+  (verbatim; 158 entries, some listed under two themes), probe script, parity
+  rows in section 2.2.
 
 ## 1. Evidence labels and sources
 
 | Label | Meaning |
 |---|---|
-| **Observed** | Seen in a real Claude Code pane. Evidence is a capture in `docs/tui/research-captures/` (cited by number) or the UX study. |
+| **Observed** | Seen in a real Claude Code pane. Evidence is a capture in (cited by number) or the UX study. |
 | **Documented** | Stated by the official documentation (URL and section) or by the official changelog (version). The changelog is first-party release notes, so a bullet is Documented, but it describes a fix, not the whole behaviour. |
 | **Claim** | A statement in a GitHub issue or comment (by users, or by a Claude Code maintainer in a comment). Not verified. |
 | **Inferred** | Reasoned from the evidence above. Each has a reason. Treat as a hypothesis until a probe confirms it. |
@@ -37,9 +37,9 @@ Sources read (all fetched 2026-12-03):
   (Up/Down skipped cursor movement on wrapped input before 2.1.169), #6275 (Up loses the draft,
   fixed by 2.1.20), #102146 (VS Code extension only: Up over a multi-line draft replaces it),
   #112617 (the transcript's `queue-operation` records `enqueue`, `popAll`, `remove`).
-- Earlier evidence in this repository: `docs/tui/ux-research.md` sections 7, 11.3, 11.4 (captures
-  `21-queued-input.txt`, `22-interrupt-then-queued-sent.txt`), `docs/research/tui/claude-code-tui-features.md`,
-  `docs/tui/claude-code-hands-on-journal.md` (T-COMPOSER-01).
+- Earlier evidence in this repository: sections 7, 11.3, 11.4 (captures
+  `21-queued-input.txt`, `22-interrupt-then-queued-sent.txt`),
+   (T-COMPOSER-01).
 
 Not done, by rule: no agent attached to, or sent keys to, a live Claude Code session, and no
 Claude Code was launched with another config (lessons-learned section 4).
@@ -94,7 +94,7 @@ Everything in the state table follows from these rules. Each is labelled.
 
 Reading guide. "Row 1" is the first visual row. "Browsing" means a history entry is displayed. The
 agt column states what the code does today, with `file:line` relative to
-`crates/agt-tui/src/`; it was read from the code, not from the docs. `Δ` points at the
+; it was read from the code, not from the docs. `Δ` points at the
 difference list in section 5; `=` means agt matches.
 
 ### 3.1 Up
@@ -130,7 +130,7 @@ difference list in section 5; `=` means agt matches.
 |---|---|---|---|---|---|---|---|
 | D1 | empty, not browsing | none | n/a | With background work or agents listed in the footer: Down focuses the footer counter or switcher. Otherwise nothing. | O UX 7 key table ("Down, Composer, background work exists"); D changelog 2.1.84, 2.1.284, 2.1.314 | | = |
 | D2 | empty | 1+ messages | n/a | Down has no queue function (the docs list only Up). Same as D1. | D by omission; I | | = |
-| D3 | draft, 2+ rows | any | row 1 .. n-1 | Cursor moves down one visual row, goal column kept. | D Up/Down row | | 8, 9 |
+| D3 | draft, 2+ rows | any | row 1.. n-1 | Cursor moves down one visual row, goal column kept. | D Up/Down row | | 8, 9 |
 | D4 | draft | any | last row, not browsing | Nothing (I). With a draft the footer is not focused (I: the footer rows say Down focuses the counter on an empty composer; behaviour with a draft in the middle of typing: probe M4). | I; U for footer with text | | = |
 | D5 | browsing | any | last row | Next newer entry. Past the newest: the original draft is back and the `History n/m` rule disappears. Cursor position after the restore: Unknown (probe H2). | D changelog 2.1.20 (draft kept); O rule; U cursor | | 11, 13 |
 | D6 | browsing, entry edited | any | last row | Edit stays attached (see U10). | D changelog 2.1.149 | | 10 |
@@ -199,7 +199,7 @@ Priority buckets are the matrix's: P0 core, P1 common, P2 nice, P3 rare.
 |---|---|---|---|---|
 | 1 | Take back pulls only the newest queued input (`pop_back`); older inputs stay queued. Alt+Up has the same limit and refuses when a draft exists. | U2, U22 | | P1 |
 | 2 | Take back is possible only with an empty composer. Claude Code takes back from the first row with a draft present and puts the queued text ahead of the draft. | U6, U12 | | P1 |
-| 3 | The composer placeholder stays `Message agt, ...` while inputs are queued. | E1 | | P2 |
+| 3 | The composer placeholder stays `Message agt,...` while inputs are queued. | E1 | | P2 |
 | 4 | Esc moves every queued input back into the composer (after the draft) and interrupts; nothing is sent. Claude Code 2.1.333 and the docs interrupt, keep the queue and send it; the draft is untouched. | E2, E3 | | P1 |
 | 5 | Queued inputs run as one turn each, after the turn; no delivery inside the running turn. Claude Code delivers when the tool calls finish and merges all queued messages (newline-joined) into one message. | E6 | | P2 |
 | 6 | Send now (`Ctrl+Enter`, `Alt+S`) steers the draft, or only the first queued input. | E5 | | P2 |
@@ -226,8 +226,7 @@ Priority buckets are the matrix's: P0 core, P1 common, P2 nice, P3 rare.
 
 ## 6. Unresolved cells and the probes that settle them
 
-Each probe is a step in `scripts/research/probe-composer-keys.sh`; the output lands in
-`docs/tui/research-captures/composer-keys/`.
+Each probe is a step in; the output lands in
 
 | Cell | Question | Probe | Expected, from the docs |
 |---|---|---|---|

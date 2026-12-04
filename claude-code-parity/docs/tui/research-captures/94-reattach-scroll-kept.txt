@@ -1,4 +1,4 @@
- ▝▝   ▝▝   @claude · ~/.cache/agt-ux-research/sandbox
+ ▝▝ ▝▝ @claude · 
 
 ⚠ Cross-session messaging is off: its socket directory could not
   be set up: '/tmp' is not owned by you or root (owner 1000:1000,

@@ -9,9 +9,9 @@
   Read 1 file
 › Message from @gamma-ready-response: ord-3 (ctrl+o to expand)
   Thought for 35s, read 1 file
-● beta-final2: 1) “ord-1” — labelled from="uds:/tmp/cc-socks/895442.sock" from-name="gamma ready response"
-  from-mode="prompting"; 2) “ord-2” — labelled from="uds:/tmp/cc-socks/895442.sock" from-name="gamma ready response"
-  from-mode="prompting"; 3) “ord-3” — labelled from="uds:/tmp/cc-socks/895442.sock" from-name="gamma ready response"
+● beta-final2: 1) “ord-1” — labelled from="uds:" from-name="gamma ready response"
+  from-mode="prompting"; 2) “ord-2” — labelled from="uds:" from-name="gamma ready response"
+  from-mode="prompting"; 3) “ord-3” — labelled from="uds:" from-name="gamma ready response"
   from-mode="prompting".
 ✻ Cooked for 1m 45s · done 7:54 AM
 ※ recap: The current task was to read long.txt twelve times and list cross-session messages received during the reads;

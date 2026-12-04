@@ -3,19 +3,19 @@
 - Status: **complete for this study (2026-12-01, two researchers).** 51 hands-on trials, 110 web-survey
   rows and 96 official documentation pages (digested in `handoff/digest-*.md`, verified) back the rows.
   Remaining `Not exercised` marks are listed in §6.
-- Subject: Claude Code 2.1.333 (`/root/.local/bin/claude`), terminal UI and the CLI surface around it
+- Subject: Claude Code 2.1.333, terminal UI and the CLI surface around it
 - Purpose: complete feature inventory as input to the agt TUI parity matrix
-  (`docs/tui/claude-code-parity.md`)
-- Related: `docs/tui/ux-research.md` (static UX study), `docs/tui/animation-research.md` (motion
-  study), `docs/tui/claude-code-hands-on-journal.md` (trial log for this study)
+  
+- Related: (static UX study), (motion
+  study), (trial log for this study)
 
 ## 1. Method and evidence labels
 
 | Label | Meaning |
 |---|---|
-| `Observed (UX §n)` | Seen in the first hands-on study; cite is a section of `docs/tui/ux-research.md` |
-| `Observed (Anim §n)` | Measured in `docs/tui/animation-research.md` |
-| `Observed-new (T-…)` | Seen in this study; the id is a trial in `docs/tui/claude-code-hands-on-journal.md` |
+| `Observed (UX §n)` | Seen in the first hands-on study; cite is a section of |
+| `Observed (Anim §n)` | Measured in |
+| `Observed-new (T-…)` | Seen in this study; the id is a trial in |
 | `Documented (slug)` | Stated by official documentation only; `slug` is the page under `https://code.claude.com/docs/en/<slug>` (fetched 2026-12-01). Per-key detail is in `handoff/digest-extensions-partial.md` and `handoff/digest-platform-partial.md`, whose sections were verified against the live pages on 2026-12-01 |
 | `Help` | Printed by `claude --help` or a subcommand's `--help` on 2.1.333 (trial T-CLI-01 / T-PLUG-02) |
 | `Claim (S#)` | Stated by a blog or issue only; `S#` is a row in `handoff/survey-sources.md`. Not verified |
@@ -46,8 +46,8 @@ below 2.1.333 unless noted. Blog claims refer to the version given in the source
 | Interactive start | Starts the TUI in the current directory | `claude [prompt]` | Observed (UX §1) |
 | First-run theme picker | Theme choice with live diff preview; persists `theme` | first launch | Observed (UX §1.5, capture 01) |
 | Workspace trust dialog | Asks before loading project configuration; default **No, exit** | first launch in a directory | Observed (UX §10.2) |
-| Trust dialog lists project risk | When the folder has `.claude/settings.json`, the dialog enumerates pre-approved permissions (`Bash(make test)`) and says the folder configures hooks, and that trusting loads `.claude/settings.json` and `.mcp.json` | same | Observed-new (T-LAUNCH-01, capture `01-trust-dialog-project-config.txt`) |
-| Project MCP server approval | Second dialog per new `.mcp.json` server: use this / use this and all future / continue without (default: continue without). Choice saved to project `.claude/settings.local.json` (`enabledMcpjsonServers`) | first launch after `.mcp.json` appears | Observed-new (T-MCP-01, capture 02) |
+| Trust dialog lists project risk | When the folder has, the dialog enumerates pre-approved permissions (`Bash(make test)`) and says the folder configures hooks, and that trusting loads and `.mcp.json` | same | Observed-new (T-LAUNCH-01, capture `01-trust-dialog-project-config.txt`) |
+| Project MCP server approval | Second dialog per new `.mcp.json` server: use this / use this and all future / continue without (default: continue without). Choice saved to project (`enabledMcpjsonServers`) | first launch after `.mcp.json` appears | Observed-new (T-MCP-01, capture 02) |
 | Trust skipped when non-interactive | `-p` or non-TTY stdout skips the trust dialog | `claude -p` | Help |
 | Welcome header | Three-row header: version, model + effort + billing type, working directory; scrolls away | launch | Observed (UX §6, §12.1) |
 | Start-up warnings row | Footer second row, e.g. connector warning, tmux focus-events hint | launch | Observed (UX §12.1) |
@@ -88,7 +88,7 @@ below 2.1.333 unless noted. Blog claims refer to the version given in the source
 | Full repaint mode | Repaint every cell per frame for broken terminals | `CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT=1` | Documented (fullscreen) |
 | Focus view | Shows only last prompt, one-line tool summary with diffstats, final response; persists. `/focus` prints `Focus view enabled` | `/focus` | Observed-new (T-FS-01, effect small on a one-read turn); Documented (fullscreen, commands). Claim (S38): fullscreen only |
 | Side diff panel | Panel beside the conversation listing changed files and diffs; auto-opens ≥144 columns | `/diff` in fullscreen | Documented (interactive-mode) |
-| Mod panes and above-prompt band | Regions drawn by plugins ("mods"): band above the prompt, side/above panes; details in §2.16 | plugin | Documented (plugins/mods/*); Digest (extensions §4) |
+| Mod panes and above-prompt band | Regions drawn by plugins ("mods"): band above the prompt, side/above panes; details in §2.16 | plugin | Documented; Digest (extensions §4) |
 | Response width cap | Wraps prose (not tables or code) at N columns, minimum 40, in wide terminals | setting (see platform digest, terminal section) | Documented (terminal-config); Digest (platform, terminal) |
 | Resize | One repaint ~310 ms after resize; classic re-wraps visible conversation | terminal resize | Observed (UX §8.3, Anim §4.9) |
 | Redraw | Force full redraw | Ctrl+L (`chat:clearInput`), Cmd+K | Documented (interactive-mode) |
@@ -109,11 +109,11 @@ below 2.1.333 unless noted. Blog claims refer to the version given in the source
 | Stash | Stash and restore draft incl. cursor, pastes, input mode; right-aligned toast `draft stashed` | Ctrl+S | Observed (UX §11.3); Observed-new (T-COMPOSER-01); Documented (interactive-mode) |
 | Kill-ring toast | Ctrl+U shows toast `ctrl+y to paste deleted text` | Ctrl+U | Observed-new (T-COMPOSER-01) |
 | Reverse search (classic) | Inline: footer shows `search prompts: <query>`, composer shows the match | Ctrl+R | Observed-new (T-COMPOSER-01) |
-| Paste collapse | Large paste becomes `[Pasted text #N +M lines]` with toast `paste again to expand`; threshold >800 chars or >3 lines; full text kept under `~/.claude/paste-cache/`; the model sees it marked as pasted | bracketed paste | Observed (UX §11.6); Observed-new (T-COMPOSER-01); Documented (terminal-config) |
+| Paste collapse | Large paste becomes `[Pasted text #N +M lines]` with toast `paste again to expand`; threshold >800 chars or >3 lines; full text kept under; the model sees it marked as pasted | bracketed paste | Observed (UX §11.6); Observed-new (T-COMPOSER-01); Documented (terminal-config) |
 | Image paste | Inserts `[Image #N]` chip; attachment navigation keys | Ctrl+V (Alt+V on Windows/WSL) | Documented (interactive-mode, keybindings). Not exercised |
 | Invisible-character stripping | Removes zero-width/bidi/tag characters from pasted prompts with a notice | automatic | Documented (interactive-mode) |
 | `/` command completion | Two-column list; fuzzy/prefix; Tab accepts; mid-prompt completion with ghost text | `/` | Observed (UX §11.5); Documented (interactive-mode) |
-| `@` mentions | Files and directories (`+`), agents (`*`), MCP resources (`◇ server:uri  description`), other live sessions | `@` | Observed (UX §11.5); Observed-new (T-MCP-04) |
+| `@` mentions | Files and directories (`+`), agents (`*`), MCP resources (`◇ server:uri description`), other live sessions | `@` | Observed (UX §11.5); Observed-new (T-MCP-04) |
 | `!` shell mode | Runs a shell command directly; prompt glyph becomes `!`, footer `! for shell mode`; result `! cmd` / `⎿ output`; no permission prompt; output enters context and a model turn follows; Tab history completion; path completion | `!` at start | Observed (UX §6, §9.1); Observed-new (T-BANG-01); Documented (interactive-mode) |
 | `#` memory shortcut | Removed in current versions; asking Claude to "remember" writes auto memory instead | — | Claim (S50); absent from Documented (interactive-mode) quick-commands table; Documented (memory). Typing `#` was not tried |
 | `:` emoji shortcodes | `:name:` replaced by emoji; popup after two characters | `:` | Documented (interactive-mode) |
@@ -144,7 +144,7 @@ Source: Documented (commands), 127 rows. "Menu" = present in the `/` list of thi
 |---|---|---|
 | `/add-dir <path>` | Add a working directory | yes |
 | `/advisor [model\|off]` | Second-model advisor tool | no |
-| `/agents` | Prints a reminder to ask Claude or edit `.claude/agents/` (interactive UI removed after 2.1.197) | no |
+| `/agents` | Prints a reminder to ask Claude or edit (interactive UI removed after 2.1.197) | no |
 | `/artifact-capabilities`, `/artifact-diagramming` (S), `/artifacts` | Artifact references and listing | no |
 | `/auto-mode-setup` | Draft `autoMode.environment` entries | yes |
 | `/autocompact [auto\|tokens]` | Set the auto-compact window | yes |
@@ -240,8 +240,8 @@ Mechanisms around commands:
 
 | Feature | What it does | How invoked | Evidence |
 |---|---|---|---|
-| Custom command file | `.claude/commands/<name>.md` with `description`, `argument-hint`; `$ARGUMENTS` substituted; listed with `(project)` suffix | `/name args` | Observed-new (T-CMD-02) |
-| Skill | `.claude/skills/<name>/SKILL.md`; model loads it when the description matches; shown as `● Skill(name)` / `⎿ Loaded skill`; also runnable as `/name` | natural language or `/name` | Observed-new (T-SKILL-01) |
+| Custom command file | <name>.md` with `description`, `argument-hint`; `$ARGUMENTS` substituted; listed with `(project)` suffix | `/name args` | Observed-new (T-CMD-02) |
+| Skill |; model loads it when the description matches; shown as `● Skill(name)` / `⎿ Loaded skill`; also runnable as `/name` | natural language or `/name` | Observed-new (T-SKILL-01) |
 | Skill stacking | Up to six skills at the start of one message | `/a /b text` | Documented (commands) |
 | MCP prompts as commands | Listed as `/server:prompt (MCP)` with argument list; real name is `/mcp__server__prompt` | `/` menu + Tab | Observed-new (T-MCP-02) |
 | Plugin commands | Namespaced `/plugin:name` | `/plugin:name` | Observed (UX §11.5); Help (T-PLUG-01) |
@@ -262,7 +262,7 @@ Observed output of commands run in round 2 (all Observed-new, trial ids in brack
 | `/config` | Searchable settings list (38 rows; names in §2.13); search box focused on open; Space toggles, Left/Right adjusts enums; tabs `Status Config Usage Stats` (T-CFG-01) |
 | `/theme` | Seven built-in choices + `New custom theme…`; live diff preview with syntax-theme line (T-THEME-01, capture 15) |
 | `/memory` | Auto-memory toggle, project and user instruction files, open auto-memory folder (T-MEM-01) |
-| `/mcp` | `MCP servers · N servers · Project MCPs (<path>) · ✔ <name>  N tool` (T-MCP-05) |
+| `/mcp` | `MCP servers · N servers · Project MCPs (<path>) · ✔ <name> N tool` (T-MCP-05) |
 | `/skills` | Rows with `~N tokens`, `locked by plugin`, `user-only`; `t` sorts by tokens (T-MEM-01) |
 | `/context` | Category list with per-skill token estimates grouped by source (T-MEM-01) |
 | `/permissions` | Tabs `Recently blocked`, `Allow`, `Ask`, `Deny`, `Auto mode`, `Workspace`; search; `Add a new rule…` (T-PERM-01) |
@@ -281,12 +281,12 @@ Observed output of commands run in round 2 (all Observed-new, trial ids in brack
 | `/sandbox` | Tabs `Sandbox`, `Dependencies`: ripgrep, bubblewrap, socat, seccomp filter with install hints (T-MISC-01) |
 | `/help` | Shortcut columns and link (T-MISC-01) |
 | `/plugin` | Five tabs; Discover lists thousands of catalogue entries; Installed groups by scope with skills; plugin detail with actions (T-PLUG-06, capture 21) |
-| `/keybindings` | Opens `~/.claude/keybindings.json` in `vi` inside the session (T-KEY-01) |
+| `/keybindings` | Opens in `vi` inside the session (T-KEY-01) |
 | `/tui`, `/focus` | Setting write + in-place relaunch; `Focus view enabled` (T-FS-01) |
 
 ### 2.5 Keybindings
 
-Defaults observed in the first study are in `docs/tui/ux-research.md` §7 (57 rows, 40 pressed).
+Defaults observed in the first study are in §7 (57 rows, 40 pressed).
 Additions and the customisation mechanism, from Documented (interactive-mode, keybindings):
 
 | Key | Context | Action (`namespace:action`) | Evidence |
@@ -309,7 +309,7 @@ Additions and the customisation mechanism, from Documented (interactive-mode, ke
 | Ctrl+X Enter | Chat | `chat:queueSubmit` | Documented |
 | Ctrl+Enter, Ctrl+X Ctrl+S | Chat | `chat:sendNow` | Documented |
 | Ctrl+J | Chat | `chat:newline` | Observed (UX §7) |
-| Ctrl+_ , Ctrl+Shift+- | Chat | `chat:undo` | Observed (UX §7) |
+| Ctrl+_, Ctrl+Shift+- | Chat | `chat:undo` | Observed (UX §7) |
 | Ctrl+G, Ctrl+X Ctrl+E | Chat | `chat:externalEditor` | Documented |
 | Ctrl+S | Chat | `chat:stash` | Observed (UX §7) |
 | Ctrl+V (Alt+V) | Chat | `chat:imagePaste` | Documented |
@@ -341,7 +341,7 @@ Additions and the customisation mechanism, from Documented (interactive-mode, ke
 
 | Mechanism | Detail | Evidence |
 |---|---|---|
-| Keybindings file | `~/.claude/keybindings.json`: `bindings` array of `{context, bindings: {keystroke: action\|null}}`; hot-reloaded; opened with `/keybindings`; JSON schema published | Documented (keybindings) |
+| Keybindings file | : `bindings` array of `{context, bindings: {keystroke: action\|null}}`; hot-reloaded; opened with `/keybindings`; JSON schema published | Documented (keybindings) |
 | Contexts (27) | Global, Chat, Autocomplete, Settings, Confirmation, Tabs, Help, Transcript, HistorySearch, Task, ThemePicker, Attachments, Footer, MessageSelector, DiffDialog, DiffPanel, ModelPicker, EffortSlider, Select, Plugin, AbovePrompt, AbovePromptInput, AbovePromptSelect, Pane, PaneField, Agents, Scroll | Documented (keybindings) |
 | Chords | Two-stroke chords on a prefix (default prefix Ctrl+X); a chord reserves its prefix | Documented (keybindings) |
 | Unbind | Set the keystroke to `null` | Documented (keybindings) |
@@ -349,7 +349,7 @@ Additions and the customisation mechanism, from Documented (interactive-mode, ke
 | Not remappable | Text-editing keys (Ctrl+A/E/K/U/W/Y, Alt+B/F/D) and vim keys | Documented (interactive-mode) |
 | Bare-letter bindings | Still type in text fields | Documented (keybindings) |
 | Validation | Observed: a binding on a reserved key (`ctrl+x ctrl+h`) did nothing and no message appeared in the session | Observed-new (T-KEY-01). Documented (keybindings) lists a validator in the docs; not exercised |
-| Hot reload | Creating `~/.claude/keybindings.json` activated `alt+h` → `command:status` and chord `ctrl+x ctrl+u` → `command:hooks` without restart; deleting the file removed them | file | Observed-new (T-KEY-01) |
+| Hot reload | Creating activated `alt+h` → `command:status` and chord `ctrl+x ctrl+u` → `command:hooks` without restart; deleting the file removed them | file | Observed-new (T-KEY-01) |
 
 ### 2.6 Conversation rendering and streaming
 
@@ -397,8 +397,8 @@ emphasis, grouping of reads/searches/thinking into one line, live tail for runni
 | Monitor line | `● Monitor(description)` / `⎿ Monitor started · task <id> · timeout 1m` | automatic | Observed-new (T-MON-01) |
 | Task checklist | To-do list in the status area, up to five visible, persists across compaction | Ctrl+T | Documented (interactive-mode). Empty on this model (UX §7) |
 | Subagent line | `● <agent>(<description>)` / `⎿ Backgrounded agent (↓ to manage · ctrl+o to expand)`; turn summary `Waiting for 1 background agent to finish`; `● Agent "<description>" finished · 12s` | automatic | Observed-new (T-AGENT-01, capture 22) |
-| Agent list while a subagent waits on a shell | Footer lists `● main` / `◯ <agent>  waiting on 1 shell · <last action> · since <time>` | automatic | Observed-new (T-BG-04, capture 26) |
-| Path-scoped rule load line | `⎿ Loaded .claude/rules/python.md` when a matching file is read | automatic | Observed-new (T-PLAN-01) |
+| Agent list while a subagent waits on a shell | Footer lists `● main` / `◯ <agent> waiting on 1 shell · <last action> · since <time>` | automatic | Observed-new (T-BG-04, capture 26) |
+| Path-scoped rule load line | `⎿ Loaded when a matching file is read | automatic | Observed-new (T-PLAN-01) |
 | Questions to the user | `AskUserQuestion` dialog with a checkbox title (`☐ Function name`), options with descriptions, `Type something.`, `Chat about this` | model tool | Observed-new (T-PLAN-01, capture 27) |
 | Scheduled task line | `CronCreate(<cron>: <prompt>)` / `⎿ Scheduled <id> (Every minute, next run <time>)` | `/loop` | Observed-new (T-LOOP-01) |
 | Built-in tool list | About 60 named tools; summarised in §2.20 | — | Documented (tools-reference); Digest (extensions §12) |
@@ -423,7 +423,7 @@ emphasis, grouping of reads/searches/thinking into one line, live tail for runni
 | Prompt options in manual mode | Bash: `Yes` / `Yes, and don't ask again for: <cmd>` / `Yes, and switch to auto mode` / `No`; header tip "auto mode handles these prompts for you". File writes: `Yes` / `Yes, and switch to accept edits … for this session (shift+tab)` / `No`. Hint `Esc to cancel · Tab to amend`; while a background agent runs `ctrl+x ctrl+k twice to stop background agents` | automatic | Observed-new (T-BG-01, T-EDIT-01) |
 | Permission prompt for a subagent | Title `Bash command · from the line-counter agent` | automatic | Observed-new (T-BG-04) |
 | Hook blocks a tool | `⎿ Error: PreToolUse:Bash hook error: [<command>]: <stderr>`; no permission prompt | hook exit 2 | Observed-new (T-HOOK-02, capture 14) |
-| "Don't ask again" persistence | Writes a rule to project `.claude/settings.local.json` | prompt option | Observed (UX §10.2) |
+| "Don't ask again" persistence | Writes a rule to project | prompt option | Observed (UX §10.2) |
 | Sandboxing | OS-level Bash sandbox (bubblewrap on Linux, Seatbelt on macOS), network through a proxy with domain rules; `/sandbox` menu with `Sandbox` and `Dependencies` tabs; auto-allow mode | `/sandbox` | Observed-new (T-MISC-01: dependency tab); Documented (sandboxing); Claim (S52); Digest (extensions §8) |
 | Deny with comment / amend | Tab turns Yes/No into a comment field | Tab | Observed (UX §10.3) |
 | Subagent attribution | `· from the <name> agent` in the title | automatic | Observed (UX §9.4) |
@@ -435,9 +435,9 @@ emphasis, grouping of reads/searches/thinking into one line, live tail for runni
 | Enter / leave | Shift+Tab, `/plan [description]`, `--permission-mode plan`, `defaultMode: plan` | — | Observed (UX §10.4); Documented (permission-modes) |
 | Behaviour | Reads and explores, writes a plan, does not edit; shell commands classifier-reviewed or prompted | — | Documented (permission-modes) |
 | Approval dialog | `Ready to code?` with plan as markdown; options: yes + auto mode / yes + manual edits / keep planning; Ctrl+G edits plan in editor; optional "clear context" option (`showClearContextOnPlanAccept`) | automatic | Observed (UX §10.4, capture 47); Documented |
-| Plan file | Stored under `~/.claude/plans/` | — | Observed (UX §1.5) |
+| Plan file | Stored under | — | Observed (UX §1.5) |
 | Title from plan | Accepting names the session | automatic | Documented (sessions) |
-| Planning header | While planning the footer area shows `Planning: ~/.claude/plans/<name>.md`; questions arrive as a dialog (see §2.8) | automatic | Observed-new (T-PLAN-01) |
+| Planning header | While planning the footer area shows `Planning: <name>.md`; questions arrive as a dialog (see §2.8) | automatic | Observed-new (T-PLAN-01) |
 | Auto classifier during plan | Setting `Use auto mode during plan` (on by default) makes plan-mode subagent launches subject to the auto-mode check; on a gateway each one prompts with default `No` | `/config` | Observed-new (T-PLAN-01) |
 | Model split for planning | `opusplan` alias: plan with one model, execute with another | `/model opusplan` | Documented (model-config); Digest (platform, model). Not exercised |
 
@@ -474,8 +474,8 @@ emphasis, grouping of reads/searches/thinking into one line, live tail for runni
 | Targeted summarise | From/up to a chosen message | rewind menu | Documented (checkpointing) |
 | Project memory | `CLAUDE.md` in the project loaded at start | file | Observed-new (T-LAUNCH-01: session started with a project `CLAUDE.md`; effect on answers not tested) |
 | Memory dialog | Auto-memory switch, project and user instruction files, open the auto-memory folder | `/memory` | Observed-new (T-MEM-01) |
-| Instruction files | `CLAUDE.md` (managed, user, project, local), ancestors loaded at launch, subdirectory files loaded lazily with a `Loaded` line, `@path` imports (depth 4), `.claude/rules/*.md` with optional `paths:` globs; `AGENTS.md` read only when no CLAUDE.md exists | files | Observed-new (T-PLAN-01: path rule loaded on read); Documented (memory); Digest (extensions §11) |
-| Auto memory | Claude-written notes (`MEMORY.md` index + topic files) under `~/.claude/projects/<project>/memory/`; messages like `Saved 2 memories`; first 200 lines or 25 KB load at start | automatic; `/memory` toggle | Documented (memory); toggle Observed-new (T-MEM-01) |
+| Instruction files | `CLAUDE.md` (managed, user, project, local), ancestors loaded at launch, subdirectory files loaded lazily with a `Loaded` line, `@path` imports (depth 4), *.md` with optional `paths:` globs; `AGENTS.md` read only when no CLAUDE.md exists | files | Observed-new (T-PLAN-01: path rule loaded on read); Documented (memory); Digest (extensions §11) |
+| Auto memory | Claude-written notes (`MEMORY.md` index + topic files) under; messages like `Saved 2 memories`; first 200 lines or 25 KB load at start | automatic; `/memory` toggle | Documented (memory); toggle Observed-new (T-MEM-01) |
 | `/init`, `/import`, `/doctor prompt-audit` | Generate or audit instruction files; import other agents' config | commands | Documented (memory); `/init` listed as a skill in the menu (T-CMD-01) |
 
 ### 2.13 Cost, usage, status
@@ -493,7 +493,7 @@ emphasis, grouping of reads/searches/thinking into one line, live tail for runni
 | Feature | What it does | How invoked | Evidence |
 |---|---|---|---|
 | Subagent lifecycle, switcher, transcript view, attribution | See first study | automatic; Down | Observed (UX §9.4) |
-| Project subagent file | `.claude/agents/<name>.md` (name, description, tools); the model delegates when asked; runs as a background agent with a completion notice; a plugin may contribute agents | file | Observed-new (T-AGENT-01, capture 22); Documented (sub-agents) |
+| Project subagent file | <name>.md` (name, description, tools); the model delegates when asked; runs as a background agent with a completion notice; a plugin may contribute agents | file | Observed-new (T-AGENT-01, capture 22); Documented (sub-agents) |
 | Background shell | `Running in the background (↓ to manage)`; footer counter; list; detail with live output; `x` stops | model choice; Ctrl+B | Observed (UX §9.3) |
 | Auto-background on timeout | Command reaching its timeout moves to background (not `sleep`) | automatic | Documented (interactive-mode) |
 | Limits | 5 GB output cap; memory-pressure reaping when idle 30 min; cleaned up at exit; no time limit in attended sessions | automatic | Documented (interactive-mode) |
@@ -531,30 +531,30 @@ emphasis, grouping of reads/searches/thinking into one line, live tail for runni
 | Stop by user | `x` in list or detail; `● Task "<description>" was stopped by the user` appended at the next turn boundary | `x` | Observed-new (T-MON-02, capture 09) |
 | Stop by model | `TaskStop` tool (transcript label `Stop Task`); not exercised. `CronDelete` for scheduled tasks was exercised (T-LOOP-01) | prompt | Documented (tools-reference) |
 | WebSocket source | `ws` input instead of `command`; text frames are events; private addresses denied | tool input | Documented (tools-reference) |
-| Plugin monitors | `monitors/monitors.json` entries (`name`, `command`, `description`, `when`) start with the session or on skill invoke; interactive sessions only | plugin | Documented (plugins/components, plugins/manifest-reference). `claude plugin validate` lists them (T-PLUG-01) |
+| Plugin monitors | `monitors/monitors.json` entries (`name`, `command`, `description`, `when`) start with the session or on skill invoke; interactive sessions only | plugin | Documented (, ). `claude plugin validate` lists them (T-PLUG-01) |
 | Typing while an event arrives | Not isolated | — | Not exercised |
 
 ### 2.16 Hooks, skills, plugins, MCP
 
 | Feature | What it does | How invoked | Evidence |
 |---|---|---|---|
-| Hooks in project settings | `hooks.<Event>[].{matcher, hooks[].{type: command, command}}` in `.claude/settings.json`; receive JSON on stdin | file | Observed-new (T-HOOK-01) |
+| Hooks in project settings | `hooks.<Event>[].{matcher, hooks[].{type: command, command}}` in; receive JSON on stdin | file | Observed-new (T-HOOK-01) |
 | Events seen firing | `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `Notification`, `Stop` | automatic | Observed-new (T-HOOK-01) |
 | Hook status in spinner | Hook status text with `n/m` counter inside the spinner parentheses | automatic | Observed (UX §1.4) |
 | `/hooks` dialog | Read-only list with `[User]`, `[Project]`, `[Plugin]` labels; detail view; no editing | `/hooks` | Observed-new (T-HOOK-02, capture 14) |
 | Hook events and types | 33 events (full table in §2.21); handler types `command`, `http`, `mcp_tool`, `prompt`, `agent`; exit 2 blocks on blocking events; JSON decisions; `async`; `onFailure` | settings | Documented (hooks); Digest (extensions §1) |
 | Hook payload extras seen | `SessionStart` on relaunch adds `context_tokens`, `estimated_cache_write_usd`, `prompt_cache_likely_expired`, `seconds_since_last_response`, `session_title`; `Stop` carries `background_tasks`, `session_crons`, `last_assistant_message`; `PostToolUse` carries `tool_response`, `duration_ms` | automatic | Observed-new (T-BG-01, T-FS-01) |
-| Plugin contents | Manifest `.claude-plugin/plugin.json` (only `name` required); `skills/`, `commands/`, `agents/`, `hooks/hooks.json`, `monitors/monitors.json`, `output-styles/`, themes, workflows, `bin/` executables, MCP and LSP servers | directory layout | Documented (plugins/components); Help (T-PLUG-01) |
+| Plugin contents | Manifest `.claude-plugin/plugin.json` (only `name` required); `skills/`, `commands/`, `agents/`, `hooks/hooks.json`, `monitors/monitors.json`, `output-styles/`, themes, workflows, `bin/` executables, MCP and LSP servers | directory layout | Documented; Help (T-PLUG-01) |
 | Namespacing | `plugin:skill`, `plugin:command`, `plugin:agent`, `plugin:style` | automatic | Help (T-PLUG-01: validator "Provides" list) |
 | Marketplace | `.claude-plugin/marketplace.json` (`name`, `owner`, `plugins[].{name, source, description}`) | file | Help (T-PLUG-01: validation passed with warnings) |
 | Plugin CLI | `configure`, `details`, `disable`, `enable`, `eval`, `init`, `install`, `list`, `marketplace {add,list,remove,update}`, `prune`, `restore-set-aside`, `tag`, `test`, `uninstall`, `update`, `validate` | `claude plugin …` | Help (T-PLUG-02) |
 | Scopes | Install `--scope user\|project\|local` (default user); marketplace add `--scope user\|project\|local` | CLI | Help (T-PLUG-02) |
 | Session-only plugin | Load from a directory, zip or URL without installing | `--plugin-dir`, `--plugin-url` | Help. Not exercised |
-| Project-scope install lifecycle | `marketplace add <dir> --scope project` (declared in project settings; also written to the user's marketplace registry) → `install <p>@<m> --scope project` (copied into `~/.claude/plugins/cache/<m>/<p>/<version>/`) → `/reload-plugins` → `disable` → `uninstall` (cache copy left with `.orphaned_at`) → `marketplace remove` | CLI | Observed-new (T-PLUG-04, T-PLUG-07) |
+| Project-scope install lifecycle | `marketplace add <dir> --scope project` (declared in project settings; also written to the user's marketplace registry) → `install <p>@<m> --scope project` (copied into ) → `/reload-plugins` → `disable` → `uninstall` (cache copy left with `.orphaned_at`) → `marketplace remove` | CLI | Observed-new (T-PLUG-04, T-PLUG-07) |
 | Plugin command, skill, agent, hook, monitor, output style at runtime | All six worked from a project-scope plugin; `/plugin` detail lists commands, agents, skills, hooks but not monitors or output styles | plugin | Observed-new (T-PLUG-05, T-PLUG-06, capture 21) |
 | Validator | Lists what a plugin provides, undeclared network hosts, and plugin-directory submission problems (README length, licence, icon) | `claude plugin validate <path>` | Observed-new (T-PLUG-01, capture 08) |
-| `/plugin` UI | Tabs Discover (catalogue with install counts, `ctrl+s` marketplace filter), Installed (scope groups, skills with `~N tok · never used`), Built-in, Marketplaces, Errors; detail actions Disable / Favourite / Mark for update / Update now / Uninstall; `Space` toggles, `f` favourites | `/plugin` | Observed-new (T-PLUG-06, capture 21); Documented (plugins/install) |
-| Plugin mods | Plugins can register UI mods (`register(on)` module under `hooks/`; `$.ui.toast`, panes, above-prompt band; plugin `tool.check`) | plugin | Documented (plugins/mods/*); Claim (S39). Not exercised |
+| `/plugin` UI | Tabs Discover (catalogue with install counts, `ctrl+s` marketplace filter), Installed (scope groups, skills with `~N tok · never used`), Built-in, Marketplaces, Errors; detail actions Disable / Favourite / Mark for update / Update now / Uninstall; `Space` toggles, `f` favourites | `/plugin` | Observed-new (T-PLUG-06, capture 21); Documented |
+| Plugin mods | Plugins can register UI mods (`register(on)` module under `hooks/`; `$.ui.toast`, panes, above-prompt band; plugin `tool.check`) | plugin | Documented; Claim (S39). Not exercised |
 | Plugin security | Hooks and bundled executables run with the user's rights; no central signing; injected marketplace plugins can rewrite permissions | — | Claim (S12, S13, S14). Validator warns on undeclared hosts (T-PLUG-01) |
 | MCP project server | `.mcp.json` `mcpServers.<name>.{command,args}`; approval dialog; tools, prompts and resources surfaced | file | Observed-new (T-MCP-01…04) |
 | `/mcp` panel | Server list with status, tool counts; Enter opens detail; reconnect, enable/disable, OAuth sign-in | `/mcp` | Observed-new (T-MCP-05); Documented (mcp) |
@@ -567,8 +567,8 @@ emphasis, grouping of reads/searches/thinking into one line, live tail for runni
 |---|---|---|---|
 | Custom status line | `statusLine: {type: command, command}`; row between composer and built-in footer; works at project scope after trust | settings | Observed (UX §12.3); Observed-new (T-STATUS-01) |
 | Status line input | JSON on stdin; fields seen: `session_id`, `transcript_path`, `cwd`, `effort.level`, `model.{id,display_name}`, `workspace.{current_dir,project_dir,added_dirs}`, `version`, `output_style.name`, `cost.{total_cost_usd,total_duration_ms,total_api_duration_ms,total_lines_added,total_lines_removed}`, `context_window.{total_input_tokens,total_output_tokens,context_window_size,current_usage,used_percentage,remaining_percentage}`, `exceeds_200k_tokens`, `fast_mode`, `thinking.enabled` | automatic | Observed-new (T-STATUS-01). `used_percentage` was null before the first response |
-| Output styles | Built-ins Default, Proactive, Concise, Explanatory, Learning; custom `.claude/output-styles/<name>.md` (frontmatter `name`, `description`, `keep-coding-instructions`); plugin styles listed as `plugin:name`; choice saved as `outputStyle` in project local settings | `/output-style [style]` | Observed-new (T-STYLE-01); Documented (output-styles) |
-| Themes | auto, dark, light, daltonized, ANSI-only variants, custom themes as JSON under `~/.claude/themes/` (base preset + token overrides: about 70 colour tokens incl. diff, mode, subagent and shimmer colours) | `/theme` | Observed (UX capture 01); Observed-new (T-THEME-01, capture 15); Documented (terminal-config); Digest (platform, terminal) |
+| Output styles | Built-ins Default, Proactive, Concise, Explanatory, Learning; custom <name>.md` (frontmatter `name`, `description`, `keep-coding-instructions`); plugin styles listed as `plugin:name`; choice saved as `outputStyle` in project local settings | `/output-style [style]` | Observed-new (T-STYLE-01); Documented (output-styles) |
+| Themes | auto, dark, light, daltonized, ANSI-only variants, custom themes as JSON under (base preset + token overrides: about 70 colour tokens incl. diff, mode, subagent and shimmer colours) | `/theme` | Observed (UX capture 01); Observed-new (T-THEME-01, capture 15); Documented (terminal-config); Digest (platform, terminal) |
 
 ### 2.18 Terminal integration, notifications, accessibility, diagnostics
 
@@ -584,10 +584,10 @@ emphasis, grouping of reads/searches/thinking into one line, live tail for runni
 | Animations | Spinner loop, shimmer, pulse, blink, tickers, single-frame transitions | automatic | Observed (Anim §2–§5) |
 | Suspend | Suspend to shell | Ctrl+Z | Documented |
 | Doctor | Setup checkup | `/doctor`, `claude doctor` | Documented; Help |
-| Debug log | `~/.claude/debug/<session-id>.txt` | `/debug`, `--debug`, `--debug-file` | Documented (checkpointing, interactive-mode); Help |
+| Debug log | `<session-id>.txt` | `/debug`, `--debug`, `--debug-file` | Documented (checkpointing, interactive-mode); Help |
 | Feedback | Consent screen | `/feedback`, `/bug` | Documented (commands) |
 | Update | `claude update`; `/restart` applies an installed update; release notes picker | — | Help; Documented (commands) |
-| Purge project data | Deletes a project's transcripts, tasks, file history and its entry in `~/.claude.json` | `claude purge [path]` | Help |
+| Purge project data | Deletes a project's transcripts, tasks, file history and its entry in | `claude purge [path]` | Help |
 
 ### 2.19 Headless and other surfaces
 
@@ -634,18 +634,18 @@ Source: Documented (hooks); Digest (extensions §1.2, verified). `Observed-new` 
 
 | Surface | Format | Evidence |
 |---|---|---|
-| Skill | `.claude/skills/<name>/SKILL.md`, frontmatter `name`, `description`, `when_to_use`, `argument-hint`, `arguments`, `disable-model-invocation`, `user-invocable`, `allowed-tools`, `disallowed-tools`, `model`, `effort`, `context: fork`, `agent`, `background`, `hooks`, `paths`, `shell`; `` !`cmd` `` injection and `$ARGUMENTS`; live reload; listing capped at 1 536 characters per description | Observed-new (T-SKILL-01); Documented (skills); Digest (extensions §2); Claim (S48) |
-| Custom command | `.claude/commands/<name>.md` (subdirectory becomes `dir:name`); merged into skills | Observed-new (T-CMD-02) |
-| Subagent | `.claude/agents/<name>.md`, frontmatter `name`, `description`, `tools`, `disallowedTools`, `model`, hooks, memory, isolation | Observed-new (T-AGENT-01); Documented (sub-agents); Digest (extensions §6) |
-| Output style | `.claude/output-styles/<name>.md` | Observed-new (T-STYLE-01) |
-| Rule file | `.claude/rules/*.md`, optional `paths:` globs | Observed-new (T-PLAN-01) |
+| Skill |, frontmatter `name`, `description`, `when_to_use`, `argument-hint`, `arguments`, `disable-model-invocation`, `user-invocable`, `allowed-tools`, `disallowed-tools`, `model`, `effort`, `context: fork`, `agent`, `background`, `hooks`, `paths`, `shell`; !`cmd` injection and `$ARGUMENTS`; live reload; listing capped at 1 536 characters per description | Observed-new (T-SKILL-01); Documented (skills); Digest (extensions §2); Claim (S48) |
+| Custom command | <name>.md` (subdirectory becomes `dir:name`); merged into skills | Observed-new (T-CMD-02) |
+| Subagent | <name>.md`, frontmatter `name`, `description`, `tools`, `disallowedTools`, `model`, hooks, memory, isolation | Observed-new (T-AGENT-01); Documented (sub-agents); Digest (extensions §6) |
+| Output style | <name>.md` | Observed-new (T-STYLE-01) |
+| Rule file | *.md`, optional `paths:` globs | Observed-new (T-PLAN-01) |
 | Status line | `statusLine.command` (+ `padding`, `refreshInterval`, `hideVimModeIndicator`); stdin JSON, stdout rows, ANSI and OSC 8 allowed, updates debounced 300 ms | Observed-new (T-STATUS-01); Documented (statusline); Digest (extensions §10) |
-| Theme | `~/.claude/themes/<slug>.json` (`base`, `overrides`) | Documented (terminal-config) |
-| Keybindings | `~/.claude/keybindings.json` | Observed-new (T-KEY-01) |
+| Theme | `<slug>.json` (`base`, `overrides`) | Documented (terminal-config) |
+| Keybindings | | Observed-new (T-KEY-01) |
 | Hook | `hooks` in any settings file, plugin `hooks/hooks.json`, skill/subagent frontmatter | Observed-new (T-HOOK-01, T-PLUG-05) |
 | Plugin | `.claude-plugin/plugin.json` + component directories; marketplace `.claude-plugin/marketplace.json` | Observed-new (T-PLUG-01, T-PLUG-04…07) |
-| Mod (UI plugin) | Plugin whose `hooks/hooks.json` points to a JS module exporting `register(on)`; reviewable with `claude plugin validate` before install; unsandboxed; built-in guard prevents approving denied calls | Documented (plugins/mods/*); Digest (extensions §4); Claim (S39) |
-| MCP | `.mcp.json` (project), `~/.claude.json` (local/user), plugin `.mcp.json` | Observed-new (T-MCP-01…05) |
+| Mod (UI plugin) | Plugin whose `hooks/hooks.json` points to a JS module exporting `register(on)`; reviewable with `claude plugin validate` before install; unsandboxed; built-in guard prevents approving denied calls | Documented; Digest (extensions §4); Claim (S39) |
+| MCP | `.mcp.json` (project), (local/user), plugin `.mcp.json` | Observed-new (T-MCP-01…05) |
 
 ### 2.23 Permission rule syntax (summary)
 
@@ -655,7 +655,7 @@ Source: Documented (permissions); Digest (extensions §13); behaviours confirmed
 |---|---|
 | Order | deny, then ask, then allow; first match wins; a deny anywhere beats an allow elsewhere |
 | Forms | `Tool` or `Tool(specifier)`; bare `Bash` removes the tool; `Bash(npm run *)` wildcards (space before `*` matters); compound commands must have every part allowed; wrappers such as `timeout`, `nohup` stripped |
-| Files | `Read(path)`, `Edit(path)` with gitignore-style anchors (`//` absolute, `~/`, `/` relative to settings source, `./` cwd); `Edit` rules also cover Write and NotebookEdit |
+| Files | `Read(path)`, `Edit(path)` with gitignore-style anchors (`//` absolute, `/` relative to settings source, `./` cwd); `Edit` rules also cover Write and NotebookEdit |
 | Web and MCP | `WebFetch(domain:example.com)`, `mcp__server`, `mcp__server__tool`, `mcp__*` (deny/ask only) |
 | Other | `Agent(Explore)`, `Cd(path)` for `/cd`, parameter rules `Tool(param:value)` |
 | Persistence | "Don't ask again" for Bash writes a per-repository rule into project local settings; file edits last the session |
@@ -665,21 +665,21 @@ Source: Documented (permissions); Digest (extensions §13); behaviours confirmed
 
 ### 2.24 Settings and environment variables that change the UI
 
-About 176 settings keys and 170 environment variables are tabulated in `handoff/digest-platform-partial.md` ("Settings keys that affect the TUI", "Environment variables that affect the TUI"). Settings seen in the live `/config` list (Observed-new T-CFG-01): Auto-compact, Idle compaction, Continue automatically at usage limit, Switch models when a message is flagged, Show tips, Reduce motion, Thinking mode, Session recap, Rewind code (checkpoints), Dynamic workflows, Ultracode keyword trigger, Dynamic workflow size, Verbose output, Terminal progress bar, Show turn duration, Time format, Default permission mode, Worktree base ref, Use auto mode during plan, Respect .gitignore in file picker, Skip the /copy picker, Open agents view by default, Editor mode, Show last response in external editor (plus 14 rows not paged through). The variables of the mandated launch command are explained by Documented (env-vars): gateway base URL and token, small-fast model, auto-compact window, disabling non-essential traffic and non-streaming fallback.
+About 176 settings keys and 170 environment variables are tabulated in `handoff/digest-platform-partial.md` ("Settings keys that affect the TUI", "Environment variables that affect the TUI"). Settings seen in the live `/config` list (Observed-new T-CFG-01): Auto-compact, Idle compaction, Continue automatically at usage limit, Switch models when a message is flagged, Show tips, Reduce motion, Thinking mode, Session recap, Rewind code (checkpoints), Dynamic workflows, Ultracode keyword trigger, Dynamic workflow size, Verbose output, Terminal progress bar, Show turn duration, Time format, Default permission mode, Worktree base ref, Use auto mode during plan, Respect.gitignore in file picker, Skip the /copy picker, Open agents view by default, Editor mode, Show last response in external editor (plus 14 rows not paged through). The variables of the mandated launch command are explained by Documented (env-vars): gateway base URL and token, small-fast model, auto-compact window, disabling non-essential traffic and non-streaming fallback.
 
 ### 2.25 Settings storage observed
 
 | What | Where it was written | Evidence |
 |---|---|---|
-| Vim mode | top-level `editorMode` in `~/.claude/settings.json` | Observed-new (T-CFG-01) |
-| Renderer | top-level `tui` in `~/.claude/settings.json` (`fullscreen`, `default`) | Observed-new (T-FS-01) |
-| Output style | `outputStyle` in the project's `.claude/settings.local.json` | Observed-new (T-STYLE-01) |
-| "Don't ask again" | `permissions.allow` in project `.claude/settings.local.json` | Observed-new (T-BG-01…) |
+| Vim mode | top-level `editorMode` in | Observed-new (T-CFG-01) |
+| Renderer | top-level `tui` in (`fullscreen`, `default`) | Observed-new (T-FS-01) |
+| Output style | `outputStyle` in the project's | Observed-new (T-STYLE-01) |
+| "Don't ask again" | `permissions.allow` in project | Observed-new (T-BG-01…) |
 | Project MCP approval | `enabledMcpjsonServers` in project local settings | Observed-new (T-MCP-01) |
-| Project marketplace | `extraKnownMarketplaces` (and enabled plugin) in project `.claude/settings.json`, plus the user plugin registries | Observed-new (T-PLUG-04) |
+| Project marketplace | `extraKnownMarketplaces` (and enabled plugin) in project, plus the user plugin registries | Observed-new (T-PLUG-04) |
 | Theme | `theme` in the user settings (seen, unchanged) | Observed-new (T-THEME-01) |
-| Per-project state | `~/.claude.json` `projects[<path>]` (trust, last cost, last session id, FPS metrics) | Observed-new (journal §4) |
-| Plans | `~/.claude/plans/<generated-name>.md` | Observed-new (T-PLAN-01) |
+| Per-project state | `projects[<path>]` (trust, last cost, last session id, FPS metrics) | Observed-new (journal §4) |
+| Plans | `<generated-name>.md` | Observed-new (T-PLAN-01) |
 
 ---
 
@@ -747,7 +747,7 @@ About 176 settings keys and 170 environment variables are tabulated in `handoff/
 
 ## 5. Mapping hints for agt
 
-See `docs/tui/claude-code-parity.md` for the row-by-row matrix. Summary:
+See for the row-by-row matrix. Summary:
 
 | Feature | |
 |---|---|

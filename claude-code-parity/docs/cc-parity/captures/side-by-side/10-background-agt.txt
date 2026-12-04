@@ -1,16 +1,16 @@
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:58Z. Background shell started; footer pill
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
- ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
-▀▀▀  ▄▀ ▀▄ ▀  ▀
+▄▀▀▀ ▀▄ ▄▀ █ agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
+ ▀▀▄ █ █▀▀▄ 
+▀▀▀ ▄▀ ▀▄ ▀ ▀
 
 
 ❯ run the shell command: sleep 30 && echo finished
 
 ● Bash(sleep 30 && echo finished)
-  ⎿  Error: context canceled
+  ⎿ Error: context canceled
 
-  ⎿  Interrupted · What should the agent do instead?
+  ⎿ Interrupted · What should the agent do instead?
 
 ❯ after the interrupt, say hello
 
@@ -22,7 +22,7 @@
   started
 
 ● Bash(sleep 45 && echo bg-done)
-  ⎿  Running in the background (↓ to manage)
+  ⎿ Running in the background (↓ to manage)
 
 ● Started sleep 45 && echo bg-done in the background.
 
@@ -39,20 +39,20 @@
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0655 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ bypass permissions on · 1 shell ↓ to manage · ? for shortcuts                                          gpt-6-luna
+  ⏵⏵ bypass permissions on · 1 shell ↓ to manage · ? for shortcuts gpt-6-luna
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:59Z. Down from the empty composer (footer pill focus)
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
- ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
-▀▀▀  ▄▀ ▀▄ ▀  ▀
+▄▀▀▀ ▀▄ ▄▀ █ agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
+ ▀▀▄ █ █▀▀▄ 
+▀▀▀ ▄▀ ▀▄ ▀ ▀
 
 
 ❯ run the shell command: sleep 30 && echo finished
 
 ● Bash(sleep 30 && echo finished)
-  ⎿  Error: context canceled
+  ⎿ Error: context canceled
 
-  ⎿  Interrupted · What should the agent do instead?
+  ⎿ Interrupted · What should the agent do instead?
 
 ❯ after the interrupt, say hello
 
@@ -64,7 +64,7 @@
   started
 
 ● Bash(sleep 45 && echo bg-done)
-  ⎿  Running in the background (↓ to manage)
+  ⎿ Running in the background (↓ to manage)
 
 ● Started sleep 45 && echo bg-done in the background.
 
@@ -81,20 +81,20 @@
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0655 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ bypass permissions on ·  1 shell  enter to view tasks · ? for shortcuts                                gpt-6-luna
+  ⏵⏵ bypass permissions on · 1 shell enter to view tasks · ? for shortcuts gpt-6-luna
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:59Z. Enter on the focused pill
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
- ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
-▀▀▀  ▄▀ ▀▄ ▀  ▀
+▄▀▀▀ ▀▄ ▄▀ █ agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
+ ▀▀▄ █ █▀▀▄ 
+▀▀▀ ▄▀ ▀▄ ▀ ▀
 
 
 ❯ run the shell command: sleep 30 && echo finished
 
 ● Bash(sleep 30 && echo finished)
-  ⎿  Error: context canceled
+  ⎿ Error: context canceled
 
-  ⎿  Interrupted · What should the agent do instead?
+  ⎿ Interrupted · What should the agent do instead?
 
 ❯ after the interrupt, say hello
 
@@ -106,7 +106,7 @@
   started
 
 ● Bash(sleep 45 && echo bg-done)
-  ⎿  Running in the background (↓ to manage)
+  ⎿ Running in the background (↓ to manage)
 
 ● Started sleep 45 && echo bg-done in the background.
 
@@ -120,7 +120,7 @@
   Background
   1 shell
 
-  ❯ ● sleep 45 && echo bg-done                             running
+  ❯ ● sleep 45 && echo bg-done running
     Earlier in this session (0)
 
   ↑/↓ to navigate · x to stop · Enter to view · Esc to close
@@ -130,9 +130,9 @@
 ❯ run the shell command: sleep 30 && echo finished
 
 ● Bash(sleep 30 && echo finished)
-  ⎿  Error: context canceled
+  ⎿ Error: context canceled
 
-  ⎿  Interrupted · What should the agent do instead?
+  ⎿ Interrupted · What should the agent do instead?
 
 ❯ after the interrupt, say hello
 
@@ -144,7 +144,7 @@
   started
 
 ● Bash(sleep 45 && echo bg-done)
-  ⎿  Completed (exit code 0)
+  ⎿ Completed (exit code 0)
 
 ● Started sleep 45 && echo bg-done in the background.
 
@@ -155,30 +155,30 @@
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   sleep 45 && echo bg-done
   shell
-  Status:   done
-  Runtime:  44s
-  Command:  sleep 45 && echo bg-done
+  Status: done
+  Runtime: 44s
+  Command: sleep 45 && echo bg-done
 
   Output
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-  │ bg-done                                                                                                            │
+  │ bg-done │
   ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   Showing 1 line
 
   ← to go back · Enter/Space to close · Esc to close
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:00Z. After closing the detail; did the completion start a turn?
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
- ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
-▀▀▀  ▄▀ ▀▄ ▀  ▀
+▄▀▀▀ ▀▄ ▄▀ █ agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
+ ▀▀▄ █ █▀▀▄ 
+▀▀▀ ▄▀ ▀▄ ▀ ▀
 
 
 ❯ run the shell command: sleep 30 && echo finished
 
 ● Bash(sleep 30 && echo finished)
-  ⎿  Error: context canceled
+  ⎿ Error: context canceled
 
-  ⎿  Interrupted · What should the agent do instead?
+  ⎿ Interrupted · What should the agent do instead?
 
 ❯ after the interrupt, say hello
 
@@ -190,7 +190,7 @@
   started
 
 ● Bash(sleep 45 && echo bg-done)
-  ⎿  Completed (exit code 0)
+  ⎿ Completed (exit code 0)
 
 ● Started sleep 45 && echo bg-done in the background.
 
@@ -207,19 +207,19 @@
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0655 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ bypass permissions on · ? for shortcuts                                                                gpt-6-luna
+  ⏵⏵ bypass permissions on · ? for shortcuts gpt-6-luna
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:00Z. /tasks with nothing running
 # ---- screen ----
- ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
-▀▀▀  ▄▀ ▀▄ ▀  ▀
+ ▀▀▄ █ █▀▀▄ 
+▀▀▀ ▄▀ ▀▄ ▀ ▀
 
 
 ❯ run the shell command: sleep 30 && echo finished
 
 ● Bash(sleep 30 && echo finished)
-  ⎿  Error: context canceled
+  ⎿ Error: context canceled
 
-  ⎿  Interrupted · What should the agent do instead?
+  ⎿ Interrupted · What should the agent do instead?
 
 ❯ after the interrupt, say hello
 
@@ -231,7 +231,7 @@
   started
 
 ● Bash(sleep 45 && echo bg-done)
-  ⎿  Completed (exit code 0)
+  ⎿ Completed (exit code 0)
 
 ● Started sleep 45 && echo bg-done in the background.
 
@@ -253,14 +253,14 @@
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:27Z. HEAD: running command with live output (before Ctrl+B)
 # ---- screen ----
 ● Agent "Count calc.py functions" finished · 7s
-  ⎿  3 — counted the three top-level `def` statements in `calc.py`.
+  ⎿ 3 — counted the three top-level `def` statements in `calc.py`.
 
 ● The count remains 3 functions in calc.py and 4 test methods in test_calc.py.
 
 ✻ Soldered for 2s · done 7:14 AM
 
 ● Agent "Count test methods" finished · 3s
-  ⎿  4 — counted methods named `test_*` in `test_calc.py`.
+  ⎿ 4 — counted methods named `test_*` in `test_calc.py`.
 
 ● Confirmed again: 3 functions in calc.py and 4 test methods in test_calc.py.
 
@@ -275,7 +275,7 @@
 ❯ run the shell command: for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do echo tick $i; sleep 1; done
 
 ● Bash(for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do echo tick $i; sleep 1; done)
-  ⎿  Completed (exit code 0)
+  ⎿ Completed (exit code 0)
 
 ● Started the command in the background (process ID prc_f3632628b79cb919d8a9fad9). Its output will be available via
   process_output.
@@ -291,18 +291,18 @@
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0713 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ bypass permissions on · ? for shortcuts                                                                gpt-6-luna
+  ⏵⏵ bypass permissions on · ? for shortcuts gpt-6-luna
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:27Z. HEAD: after Ctrl+B Ctrl+B
 # ---- screen ----
 ● Agent "Count calc.py functions" finished · 7s
-  ⎿  3 — counted the three top-level `def` statements in `calc.py`.
+  ⎿ 3 — counted the three top-level `def` statements in `calc.py`.
 
 ● The count remains 3 functions in calc.py and 4 test methods in test_calc.py.
 
 ✻ Soldered for 2s · done 7:14 AM
 
 ● Agent "Count test methods" finished · 3s
-  ⎿  4 — counted methods named `test_*` in `test_calc.py`.
+  ⎿ 4 — counted methods named `test_*` in `test_calc.py`.
 
 ● Confirmed again: 3 functions in calc.py and 4 test methods in test_calc.py.
 
@@ -317,7 +317,7 @@
 ❯ run the shell command: for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do echo tick $i; sleep 1; done
 
 ● Bash(for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do echo tick $i; sleep 1; done)
-  ⎿  Completed (exit code 0)
+  ⎿ Completed (exit code 0)
 
 ● Started the command in the background (process ID prc_f3632628b79cb919d8a9fad9). Its output will be available via
   process_output.
@@ -333,7 +333,7 @@
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0713 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ bypass permissions on · ? for shortcuts                                                                gpt-6-luna
+  ⏵⏵ bypass permissions on · ? for shortcuts gpt-6-luna
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:28Z. HEAD: foreground command with live output
 # ---- screen ----
 
@@ -348,7 +348,7 @@
 ❯ run the shell command: for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do echo tick $i; sleep 1; done
 
 ● Bash(for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do echo tick $i; sleep 1; done)
-  ⎿  Completed (exit code 0)
+  ⎿ Completed (exit code 0)
 
 ● Started the command in the background (process ID prc_f3632628b79cb919d8a9fad9). Its output will be available via
   process_output.
@@ -365,7 +365,7 @@
   sleep 1; done
 
   Bash(for i in $(seq 1 25); do echo tick $i; sleep 1; done)
-  ⎿  Running… (5s)
+  ⎿ Running… (5s)
      tick 3
      tick 4
      tick 5
@@ -375,10 +375,10 @@
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0713 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ bypass permissions on · esc to interrupt                                                               gpt-6-luna
+  ⏵⏵ bypass permissions on · esc to interrupt gpt-6-luna
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:28Z. HEAD: after Ctrl+B Ctrl+B on the running command
 # ---- screen ----
-  ⎿  4 — counted methods named `test_*` in `test_calc.py`.
+  ⎿ 4 — counted methods named `test_*` in `test_calc.py`.
 
 ● Confirmed again: 3 functions in calc.py and 4 test methods in test_calc.py.
 
@@ -393,7 +393,7 @@
 ❯ run the shell command: for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do echo tick $i; sleep 1; done
 
 ● Bash(for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do echo tick $i; sleep 1; done)
-  ⎿  Completed (exit code 0)
+  ⎿ Completed (exit code 0)
 
 ● Started the command in the background (process ID prc_f3632628b79cb919d8a9fad9). Its output will be available via
   process_output.
@@ -410,11 +410,11 @@
   sleep 1; done
 
 ● Bash(for i in $(seq 1 25); do echo tick $i; sleep 1; done)
-  ⎿  Moved to the background (↓ to manage)
+  ⎿ Moved to the background (↓ to manage)
 
 ✢ Tailing… (12s · ↓ 38 tokens)
 
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0713 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ bypass permissions on · esc to interrupt · 1 shell ↓ to manage              Moved to the background · ↓ to manage
+  ⏵⏵ bypass permissions on · esc to interrupt · 1 shell ↓ to manage Moved to the background · ↓ to manage

@@ -1,16 +1,16 @@
 # Claude Code ↔ agt parity matrix
 
 - Status: **complete for this study (2026-12-01).** One row per Claude Code feature found by the study; counts and work packages in §4.
-- Inventory behind the rows: `docs/research/tui/claude-code-tui-features.md`
-- Trials: `docs/tui/claude-code-hands-on-journal.md` (ids `T-…`)
-- Web survey: `docs/research/tui/handoff/survey-sources.md` (ids `S#`)
-- agt facts: `docs/research/tui/source-notes/agt-status-facts.md` (code read on `main`, 2026-12-01)
+- Inventory behind the rows: 
+- Trials: (ids `T-…`)
+- Web survey: (ids `S#`)
+- agt facts: (code read on `main`, 2026-12-01)
 
 ## 1. How to read this
 
-**Evidence**: `T-…` = observed in a hands-on trial; `UX §n` / `Anim §n` = `docs/tui/ux-research.md` / `docs/tui/animation-research.md`; `Doc(slug)` = official page `https://code.claude.com/docs/en/<slug>` (digests in `docs/research/tui/handoff/`); `Help` = `claude --help`; `Claim(S#)` = blog or issue only, unverified.
+**Evidence**: `T-…` = observed in a hands-on trial; `UX §n` / `Anim §n` = /; `Doc(slug)` = official page `https://code.claude.com/docs/en/<slug>` (digests in ); `Help` = `claude --help`; `Claim(S#)` = blog or issue only, unverified.
 
-**agt today** is judged against `main` (code, `docs/tui/design.md`, `docs/tui/keybindings.md`, `docs/api/implementation-status.md`, `prds/02-wave-plan.md`):
+**agt today** is judged against `main` (code,, ):
 
 | Value | Meaning |
 |---|---|
@@ -296,7 +296,7 @@ agt's commands on `main` (design §7): `/help /sessions /resume /approvals /task
 | Cloud scheduled tasks | Doc(scheduled-tasks) | | | P3 |
 | `/goal`: evaluator checks a condition after every turn | T-GOAL-01 | | | P2 |
 | Subagents: foreground and background, switcher, child transcript | T-AGENT-01 | | | P1 · owner requirement |
-| Subagent file definitions (`.claude/agents/*.md`) | T-AGENT-01 | | | P1 |
+| Subagent file definitions (*.md`) | T-AGENT-01 | | | P1 |
 | Subagent outlives its turn while it waits on a shell | T-BG-04 | | | P2 |
 | Agent teams | Doc(agent-teams) | | | P3 |
 | Workflows (`/workflows`, `/batch`, `/deep-research`) | Doc(workflows) | | | P3 |
@@ -307,7 +307,7 @@ agt's commands on `main` (design §7): `/help /sessions /resume /approvals /task
 |---|---|---|---|---|
 | Instruction files: `CLAUDE.md` chain, rules with `paths:`, `@` imports, `AGENTS.md` fallback | T-PLAN-01, Doc(memory) | | | P1 · project context |
 | Auto memory (Claude-written notes) | T-MEM-01 | | | P2 |
-| User-level `~/.agt` instructions | Doc(memory) | | | P1 |
+| User-level instructions | Doc(memory) | | | P1 |
 | Hooks: lifecycle events with command handlers that can block or add context | T-HOOK-01, T-HOOK-02 | | | P2 · power users, security surface |
 | Hook handler types `http`, `prompt`, `agent`, `mcp_tool` | Doc(hooks) | | | P3 |
 | Skills: `SKILL.md`, model-loaded by description, `/name` | T-SKILL-01 | | | P1 |
@@ -324,7 +324,7 @@ agt's commands on `main` (design §7): `/help /sessions /resume /approvals /task
 | `/reload-plugins` without restart; plugin monitors start on reload | T-PLUG-05 | | | P3 |
 | Plugin validator listing provided components and undeclared hosts | T-PLUG-01 | | | P3 |
 | Session-only plugin (`--plugin-dir`) | Help | | | P3 |
-| Mods: UI extensions (band above prompt, panes) with built-in guard | Doc(plugins/mods/*) | | | P3 |
+| Mods: UI extensions (band above prompt, panes) with built-in guard | Doc | | | P3 |
 | Plugin supply-chain controls (trust prompt, no auto-approve, allow-list) | Claim(S12–S14) | | | P1 when plugins land |
 | Bundled skills (`/code-review`, `/simplify`, `/run`, …) | T-CMD-01 | | | P3 |
 | Custom status line fields: model, context, cost, vim mode | T-STATUS-01 | | | P2 |
@@ -423,7 +423,7 @@ Order is by dependency and user value. "Daemon first" means the TUI row stays `u
 | **WP6 Transcript and composer ergonomics (TUI only)** | **done (2026-12-02):** click to expand; `/copy` with OSC 52; transcript search and prompt jumps; reverse-search scope cycling; per-workspace history with a host store; stash; external editor (Ctrl+G); vim mode; `?` shortcuts panel and state hints; mouse on by default; kill-ring cycle; `(ctrl+o to expand)` hints; detailed-view stamps; queue take-back with Up/Esc. **Open:** live tool-output tail already renders durable `tool.execution.output` (the `stream.notify` channel is daemon work, WP5); drag selection and copy on select; session picker preview and rename (`/rename` needs a `session.update` request in the client runner); resume dialogs; todo checklist (daemon item kind); `!` shell mode (daemon, WP2); `#` memory (n.a.) | TUI | P0 (tail, wheel, picker), P1 |
 | **WP7 Customisation wiring** | pass `TuiConfig` from the config file to the TUI (`HOOK(tui-config)`); theme picker and theme files; keybindings file with hot reload and warnings; `/keybindings`; read-write `/config`; custom command files shared through the daemon; user status command | CLI + TUI (+ daemon for commands) | P1 |
 | **WP8 Headless and launch flags** | `agt -p` with `--output-format text|json|stream-json`, `--model`, `--permission-mode`, `--resume/--continue`; open the TUI on a session; stream mapping; print mode waits for background work | CLI | P0 (`-p`, resume), P1 |
-| **WP9 Agents** | model-facing delegate tool and `agent.delegate`; child result to parent; per-child usage; file-based agent definitions; agent hub screen (see `docs/tui/agent-hub-research.md`); steer honoured by the runner | Daemon + TUI | P1 |
+| **WP9 Agents** | model-facing delegate tool and `agent.delegate`; child result to parent; per-child usage; file-based agent definitions; agent hub screen (see ); steer honoured by the runner | Daemon + TUI | P1 |
 | **WP10 Ecosystem** | skills registry and `/skills` (`agt-skills`); MCP client and `/mcp` with per-server approval (`agt-mcp`); instruction and plugin trust rules defined before plugins land | Daemon + TUI | P1 (skills, MCP); hooks, output styles, plugins P2 |
 
 ### 4.4 Daemon capabilities required

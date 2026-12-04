@@ -14,7 +14,7 @@
 
 ✻ Cogitated for 6s · done 5:49 PM
 
-❯ Use the Monitor tool to watch the command: bash tools/ticker.sh 5 4   -- after starting it, stop and wait; when each
+❯ Use the Monitor tool to watch the command: bash 5 4 -- after starting it, stop and wait; when each
   event arrives reply with one short line.
 
   Thought for 6s (ctrl+o to expand)
@@ -27,13 +27,13 @@
  Monitor
  ticker events
 ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
- bash tools/ticker.sh 5 4
+ bash 5 4
 ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
  This command requires approval
 
  Do you want to proceed?
  ❯ 1. Yes
-   2. Yes, and don't ask again for Bash(bash tools/ticker.sh 5 4)
+   2. Yes, and don't ask again for Bash(bash 5 4)
    3. No
 
  Esc to cancel · Tab to amend

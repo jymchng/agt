@@ -5,9 +5,9 @@ terminal emulator: one line per frame of the status line, where {N} is the 256-c
 index in effect, {-} the default colour and +b bold; t is seconds after submit.
 
 === 1. Start-up: terminal modes requested in the first paint (logo and text omitted) ===
-\e7\e[r\e8\e[?25h                                   (13 bytes, 2.1 s before the first paint)
-\e[?25l\e[?2004h\e[?2031h\e[?1004h\e[<u\e[>5u\e[>4;2m\e]0;<title>\a ...   (start of a 1374-byte paint)
-... \e[?2026$p\e[c                                   (end of the third paint: capability queries)
+\e7\e[r\e8\e[?25h (13 bytes, 2.1 s before the first paint)
+\e[?25l\e[?2004h\e[?2031h\e[?1004h\e[<u\e[>5u\e[>4;2m\e]0;<title>\a... (start of a 1374-byte paint)
+... \e[?2026$p\e[c (end of the third paint: capability queries)
 
 === 2. Spinner glyph step: 55 bytes ===
 \e[2D\e[4B\r\e[7A\e[38;5;174m<glyph>\e[39m\r\r\n\r\n\r\n\r\n\r\n\r\n\r\n\e[2C\e[4A
@@ -35,17 +35,17 @@ index in effect, {-} the default colour and +b bold; t is seconds after submit.
 \e[2D\e[5B\e[2K\e[G\e[1A\r\e[101C\e[2A\e[38;5;246m<hint text>\r\e[2B\e[39m\e[K\e[2C\e[4A
 
 === 8. Resize: start of the single 4022-byte repaint ===
-\e[2D\e[3B\e[H\e[2K\e[1B\e[2K\e[1B\e[2K\e[1B\e[2K ... (one "\e[2K\e[1B" per row) ... \e[H <rows repainted>
+\e[2D\e[3B\e[H\e[2K\e[1B\e[2K\e[1B\e[2K\e[1B\e[2K... (one "\e[2K\e[1B" per row)... \e[H <rows repainted>
 
 === 9. Focus change (tmux focus-events on, client attached) ===
-\e[?2004h\e[<u\e[>5u ... (28 bytes: input modes re-asserted; the same 28 bytes follow many key presses)
+\e[?2004h\e[<u\e[>5u... (28 bytes: input modes re-asserted; the same 28 bytes follow many key presses)
 then a 35-byte frame that erases the composer's reverse-video cursor cell (focus lost)
 or a 42-byte frame that draws it again (focus regained).
 
 === Sequences never seen in any recording ===
-synchronized output  \e[?2026h / \e[?2026l   (only the DECRQM query \e[?2026$p at start-up)
-alternate screen     \e[?1049h
-scroll regions       beyond the single reset \e[r at start-up
-cursor shape         \e[N q   (DECSCUSR)
-truecolour SGR       38;2;R;G;B / 48;2;R;G;B   (all colour was 256-colour indexed)
-progress OSC         \e]9;4;...
+synchronized output \e[?2026h / \e[?2026l (only the DECRQM query \e[?2026$p at start-up)
+alternate screen \e[?1049h
+scroll regions beyond the single reset \e[r at start-up
+cursor shape \e[N q (DECSCUSR)
+truecolour SGR 38;2;R;G;B / 48;2;R;G;B (all colour was 256-colour indexed)
+progress OSC \e]9;4;...

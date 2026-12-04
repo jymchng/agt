@@ -6,16 +6,16 @@
 
 ● Update(calc.py)
   ⎿  Added 4 lines
-      13      return a * b
+      13 return a * b
       14
       15
       16 +def mod(a, b):
-      17 +    return a % b
+      17 + return a % b
       18 +
       19 +
-      20  def div(a, b):
-      21      if b == 0:
-      22          raise ZeroDivisionError("division by zero")
+      20 def div(a, b):
+      21 if b == 0:
+      22 raise ZeroDivisionError("division by zero")
 
 ● Write(scratch.txt)
   ⎿  Wrote 3 lines to scratch.txt

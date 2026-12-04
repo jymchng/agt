@@ -1,8 +1,8 @@
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:38Z. Edit permission prompt for calc.py
 # ---- screen ----
 ● Bash(python3 -m unittest)
-  ⎿  Error: Exit code 1
-     .FE
+  ⎿ Error: Exit code 1
+.FE
      ======================================================================
      ERROR: test_average_empty (test_calc.CalcTest.test_average_empty)
      … +23 lines (ctrl+o to expand)
@@ -19,16 +19,16 @@
   Read 1 file (ctrl+o to expand)
 
 ● Update(calc.py)
-  ⎿  Waiting for approval…
+  ⎿ Waiting for approval…
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  Edit file
  calc.py
 ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
- 1 +    if not values:
- 2 +        return 0.0
- 3 +    return sum(values) / len(values)
- 1 -    return sum(values) // len(values)
+ 1 + if not values:
+ 2 + return 0.0
+ 3 + return sum(values) / len(values)
+ 1 - return sum(values) // len(values)
 ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
  matched config rule for write-effect tools · expires in 4m 56s
 
@@ -44,8 +44,8 @@
 # ---- screen ----
 
 ● Bash(python3 -m unittest)
-  ⎿  Error: Exit code 1
-     .FE
+  ⎿ Error: Exit code 1
+.FE
      ======================================================================
      ERROR: test_average_empty (test_calc.CalcTest.test_average_empty)
      … +23 lines (ctrl+o to expand)
@@ -62,14 +62,14 @@
   Read 1 file (ctrl+o to expand)
 
 ● Update(calc.py)
-  ⎿  Added 3 lines, removed 1 line
-      1 -    return sum(values) // len(values)
-      1 +    if not values:
-      2 +        return 0.0
-      3 +    return sum(values) / len(values)
+  ⎿ Added 3 lines, removed 1 line
+      1 - return sum(values) // len(values)
+      1 + if not values:
+      2 + return 0.0
+      3 + return sum(values) / len(values)
 
 ● Bash(python3 -m unittest)
-  ⎿  ...
+  ⎿...
      ----------------------------------------------------------------------
      Ran 3 tests in 0.000s
      … +2 lines (ctrl+o to expand)
@@ -81,4 +81,4 @@
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0616 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ? for shortcuts                                                                                           gpt-6-luna
+  ? for shortcuts gpt-6-luna

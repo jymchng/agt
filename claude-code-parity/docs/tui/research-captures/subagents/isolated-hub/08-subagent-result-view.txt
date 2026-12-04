@@ -24,7 +24,7 @@
 
 ✻ Brewed for 4m 5s · done 9:36 PM
 
-──────────────────────────────────────── docs .claude inventory ─
+──────────────────────────────────────── docs.claude inventory ─
 ❯ 
 ─────────────────────────────────────────────────────────────────
   ⏵⏵ accept edits on (shift+tab to cycle)

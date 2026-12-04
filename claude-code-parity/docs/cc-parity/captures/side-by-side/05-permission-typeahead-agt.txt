@@ -1,14 +1,14 @@
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:20Z. HEAD build: prompt shown; next the user types 'thanks, also say hi' + Enter, meant for the composer
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-580e7d4 · agtd v0.1.0-580e7d4
- ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
-▀▀▀  ▄▀ ▀▄ ▀  ▀
+▄▀▀▀ ▀▄ ▄▀ █ agt v0.1.0-580e7d4 · agtd v0.1.0-580e7d4
+ ▀▀▄ █ █▀▀▄ 
+▀▀▀ ▄▀ ▀▄ ▀ ▀
 
 
 ❯ run the shell command: echo approved-by-typeahead > typeahead.txt
 
 ● Bash(echo approved-by-typeahead > typeahead.txt)
-  ⎿  Waiting for approval…
+  ⎿ Waiting for approval…
 
 
 
@@ -42,15 +42,15 @@
  Esc to cancel · Tab to amend
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:20Z. 3 s after typing 'thanks, also say hi' + Enter
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-580e7d4 · agtd v0.1.0-580e7d4
- ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
-▀▀▀  ▄▀ ▀▄ ▀  ▀
+▄▀▀▀ ▀▄ ▄▀ █ agt v0.1.0-580e7d4 · agtd v0.1.0-580e7d4
+ ▀▀▄ █ █▀▀▄ 
+▀▀▀ ▄▀ ▀▄ ▀ ▀
 
 
 ❯ run the shell command: echo approved-by-typeahead > typeahead.txt
 
 ● Bash(echo approved-by-typeahead > typeahead.txt)
-  ⎿  Not run · rejected
+  ⎿ Not run · rejected
 
 
 
@@ -81,4 +81,4 @@
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0720 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ? for shortcuts                                                                                           gpt-6-luna
+  ? for shortcuts gpt-6-luna

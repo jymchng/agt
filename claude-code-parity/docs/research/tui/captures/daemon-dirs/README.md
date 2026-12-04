@@ -1,6 +1,6 @@
 # Claude Code daemon and socket directory captures (2.1.335)
 
-Raw evidence saved by the coordinator after the study agent stopped on an error (2026-12-03), before the study was written. Isolated launch under `~/.cache/agt-ux-daemondir`, with its own `CLAUDE_CONFIG_DIR` and `env -i`.
+Raw evidence saved by the coordinator after the study agent stopped on an error (2026-12-03), before the study was written. Isolated launch under, with its own `CLAUDE_CONFIG_DIR` and `env -i`.
 
 | Folder or file | Scenario |
 |---|---|
@@ -11,6 +11,6 @@ Raw evidence saved by the coordinator after the study agent stopped on an error 
 | `D-claudetmpdir-only/` | `CLAUDE_CODE_TMPDIR` only |
 | `launch.sh`, `ext.py` | The launch and extraction helpers used |
 
-Key line (`A-xdgroot-notmpdir/debug.log`): `sockets directory /run/user/0/cc-socks refused (EACCES …); trying the per-uid fallback /tmp/cc-socks-1000`, then `refusing to bind — cross-session messaging is OFF … owned by another user (owner 0:0, mode 0700)`.
+Key line (`A-xdgroot-notmpdir/debug.log`): `sockets directory /run/user/0/cc-socks refused (EACCES …); trying the per-uid fallback `, then `refusing to bind — cross-session messaging is OFF … owned by another user (owner 0:0, mode 0700)`.
 
 The 90 MB `binstrings.txt` (strings of the Claude Code binary) is not committed.

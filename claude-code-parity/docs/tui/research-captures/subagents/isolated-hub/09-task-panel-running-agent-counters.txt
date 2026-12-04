@@ -21,10 +21,10 @@
   ⎿  Tip: Use /btw to ask a side question without interrupting
      Claude
 
-──────────────────────────────────────── docs .claude inventory ─
+──────────────────────────────────────── docs.claude inventory ─
 ❯ 
 ─────────────────────────────────────────────────────────────────
   ⏵⏵ accept edits on (shift+tab to cycle) · esc to interrupt ·…
 
   ● main
-  ◯ claude  Summarize long.txt chunks                       15s
+  ◯ claude Summarize long.txt chunks 15s

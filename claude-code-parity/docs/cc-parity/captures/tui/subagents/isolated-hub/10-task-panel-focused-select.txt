@@ -21,10 +21,10 @@
 
 · Slithering… (1m 7s · ↓ 302 tokens)
 
-──────────────────────────────────────── docs .claude inventory ─
+──────────────────────────────────────── docs.claude inventory ─
 ❯ 
 ─────────────────────────────────────────────────────────────────
   ↑/↓ to select
 
 ❯ ● main
-  ◯ claude  Summarize long.txt chunks                       30s
+  ◯ claude Summarize long.txt chunks 30s

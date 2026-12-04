@@ -6,16 +6,16 @@
 ● claude(Read README and message critic)
 ● claude(Wait and message researcher)
   Thought for 15s
-  ⎿  notify_when_idle is only supported for Claude sessions on this machine in this release (not teammates,
+  ⎿ notify_when_idle is only supported for Claude sessions on this machine in this release (not teammates,
      subagents, Remote Control or cloud sessions).
 
 ✢ Catapulting… (1m 1s · ↓ 843 tokens)
-  ⎿  ◻ Read README and message critic
+  ⎿ ◻ Read README and message critic
      ◻ Wait for researcher and reply
 
 ────────────────────────────────────────────────────────────────────────────────────────────── <session> ─
   ⏸ manual mode on · ← 1 agent · esc to interrupt · ctrl+t to hide tasks · ↓ to manage
 
   ● main
-  ◯ tm-researcher  Read README and message critic                                                                 idle
-  ◯ tm-critic      Wait and message researcher                                                                    idle
+  ◯ tm-researcher Read README and message critic idle
+  ◯ tm-critic Wait and message researcher idle

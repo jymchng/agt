@@ -1,22 +1,22 @@
 # Observed (isolated hub, attached background session, 120 columns). Scrubbed.
 
 
-     Auto-compact window:  1m tokens
+     Auto-compact window: 1m tokens
 
-     Custom agents · .claude/agents/
+     Custom agents ·
 
      Project
      └ memprobe-agent: 34 tokens
 
      Memory files · /memory
      ├ CLAUDE.md: 69 tokens
-     ├ docs/memprobe-style.md: 44 tokens
-     ├ docs/memprobe-depth2.md: 30 tokens
-     ├ docs/memprobe-depth3.md: 30 tokens
-     ├ docs/memprobe-depth4.md: 30 tokens
-     ├ .claude/rules/always-memprobe.md: 34 tokens
+     ├ : 44 tokens
+     ├ : 30 tokens
+     ├ : 30 tokens
+     ├ : 30 tokens
+     ├: 34 tokens
      ├ CLAUDE.local.md: 27 tokens
-     └ ~/.cache/agt-ux-research/claude-config/projects/-root--cache-agt-ux-research-sandbox/memory/MEMORY.md: 36
+     └ : 36
        tokens
 
      Skills · /skills

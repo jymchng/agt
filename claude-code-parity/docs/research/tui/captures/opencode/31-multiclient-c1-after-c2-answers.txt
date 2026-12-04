@@ -1,10 +1,10 @@
-   Single-word reply request     • Shell echo output request     +
+   Single-word reply request • Shell echo output request +
 
-  ┃                                                                                                 Shell echo output request
-  ┃  run echo hi with the shell tool and report the output
-  ┃                                                                                                 Context
+  ┃ Shell echo output request
+  ┃ run echo hi with the shell tool and report the output
+  ┃ Context
                                                                                                     5,630 tokens
-     + 1 command                                                                                    3% used
+     + 1 command 3% used
 
      Output: hi
 
@@ -13,7 +13,7 @@
   ┃
   ┃
   ┃
-  ┃  Build · gpt-6-luna Local Gateway
+  ┃ Build · gpt-6-luna Local Gateway
   ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-  /tmp/agt-oc-sandbox:main                                          5.6K (3%)  ctrl+p commands    /tmp/agt-oc-sandbox:main
+  :main 5.6K (3%) ctrl+p commands :main
 

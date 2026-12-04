@@ -19,19 +19,19 @@
   Mentions
   Files, directories, plugins, skills and tasks
 
-   All Results   Filesystem Only   Plugins
+   All Results Filesystem Only Plugins
 
   gre
 
 [user-installed skill row elided]
-  greet.py                 src/                                                                                   File
-  refs                     .git/                                                                                  Dir
-  heads                    .git/refs/                                                                             Dir
-  main                     .git/refs/heads/                                                                       File
-  tags                     .git/refs/                                                                             Dir
+  greet.py File
+  refs Dir
+  heads Dir
+  main File
+  tags Dir
 ↓
   enter/tab insert · esc close · ↑/↓ select · ←/→ filter
 
 › @gre
 
-  GPT-6-Luna default fast · ~/.cache/agt-tui-research/sandbox-codex · say hello
+  GPT-6-Luna default fast · · say hello

@@ -7,23 +7,23 @@ what to do now.
 
 Related records:
 
-- [`prds/02-wave-plan.md`](../../prds/02-wave-plan.md): the plan and its dated status and decision log.
-- [`docs/research/README.md`](../research/README.md): index of every study.
-- [`docs/tui/claude-code-parity.md`](../tui/claude-code-parity.md): the parity matrix (WP1–WP12).
+- : the plan and its dated status and decision log.
+- : index of every study.
+- : the parity matrix (WP1–WP12).
 
 ## 1. Owner decisions that shape the design
 
 | Decision | Consequence |
 |---|---|
 | **Feature parity with Claude Code is the top priority.** | Parity work packages (WP1–WP12) are scheduled first. Wave 7 (workflows) is deferred. |
-| **The final parity gate is visual.** The agt TUI runs side by side with Claude Code in tmux, row by row through the parity matrix. | Unit tests are not enough. `docs/tui/parity-verification.md` will hold the captures and verdicts. |
+| **The final parity gate is visual.** The agt TUI runs side by side with Claude Code in tmux, row by row through the parity matrix. | Unit tests are not enough. will hold the captures and verdicts. |
 | **Every session is equivalent to every other session.** Subagents, child sessions and child workflows are never narrowed, attenuated or clamped against their parent: not tool permissions, permission mode or budgets. A child inherits what it leaves unset and keeps what it sets. This is not a security issue. | The attenuation fix was reverted. Budget clamps in `spawn_child`, `overlay_on` and the delegation adapter were removed. Every mention of narrowing was removed from the PRDs and docs. Depth, concurrency and fan-out limits remain, as resource limits. An agent type's own tool set (built-in `explore`/`plan`, custom `tools:`) remains, as in Claude Code. |
 | **Skills `allowed-tools` follows Claude Code.** The listed tools are pre-approved while the skill is active; they never restrict the turn. | Deny rules and the user's permission mode still win. The pre-approval is auditable as policy source `skill`. |
 | **Modified skills warn, not block.** The default `IntegrityPolicy` is `Warn`. | A skill whose files no longer match `skills-lock.json` shows `modified` and stays usable. |
 | **No agenthicc recommendation is adopted.** The agenthicc study was deleted. | Do not cite agenthicc or reintroduce "lessons from agenthicc". |
 | **tmux integration was removed from the product.** | tmux is used only as a research and verification harness. |
 | **Research and study agents use Sonnet; implementation agents use Opus.** | Set this per agent. When the model changes mid-run, agents first write a handoff summary. |
-| **Record every research finding in the repository and push after every commit.** | Scratch directories under `/root/.cache` are not authoritative. Source notes, captures and evidence are committed. |
+| **Record every research finding in the repository and push after every commit.** | Scratch directories under are not authoritative. Source notes, captures and evidence are committed. |
 
 ## 2. Parallel development and integration
 
@@ -37,7 +37,7 @@ Related records:
 - Expect conflicts in these shared hot spots:
   - protocol method and event-count tests;
   - `Method::ALL` coverage in `agt-client`;
-  - the server status table and `docs/api/implementation-status.md`;
+  - the server status table and;
   - the event payload inventory;
   - daemon composition (`compose/stack.rs` after the worker split);
   - the `Services` facade and `Ports`;
@@ -88,7 +88,7 @@ GitHub push protection rejected test fixtures containing token-shaped literals, 
   - `supervisor_restart`
 
   Report them, rerun them alone, and never weaken them. Making them deterministic is on the hardening list.
-- **Coverage.** cargo-tarpaulin 0.35 with the LLVM engine works. Per-crate runs need `--include-files 'crates/<c>/*'`. Do not set `workspace` or `packages` in `tarpaulin.toml`, because command-line `-p` then stops working.
+- **Coverage.** cargo-tarpaulin 0.35 with the LLVM engine works. Per-crate runs need `--include-files ''`. Do not set `workspace` or `packages` in `tarpaulin.toml`, because command-line `-p` then stops working.
 - **Minimum Rust version.** `sqlx` 0.9 needs Rust 1.94, so the declared 1.90 never worked. Measure the minimum version in CI rather than assuming it.
 
 ## 4. Safety and operations incidents
@@ -101,7 +101,7 @@ Rule now: no agent opens, attaches to, peeks at, or sends keys to the owner's re
 ### 4.2 The isolated research hub
 The isolated hub runs in tmux server `agt-ux`, window `ux:hub`, launched by the owner with:
 ```
-CLAUDE_CONFIG_DIR=/root/.cache/agt-ux-research/claude-config
+CLAUDE_CONFIG_DIR=
 ANTHROPIC_BASE_URL=http://127.0.0.1:18765
 ANTHROPIC_AUTH_TOKEN=unused
 ANTHROPIC_SMALL_FAST_MODEL=gpt-6-luna
@@ -109,7 +109,7 @@ CLAUDE_CODE_AUTO_COMPACT_WINDOW=1050000
 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1
 CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1
-CLAUDE_CODE_TMPDIR=/root/.cache/agt-ux-research/tmp
+CLAUDE_CODE_TMPDIR=
 claude agents --model gpt-6-luna
 ```
 
@@ -119,7 +119,7 @@ What we learnt running it:
 - Cross-session messaging needs a writable socket directory. With `/tmp` owned by another user, sessions started without an inbox. `CLAUDE_CODE_TMPDIR` fixes this.
 - Sessions dispatched from the hub start in `auto` mode, which fails through the gateway. Probes switch to `manual` or `accept edits` with Shift+Tab inside an attached session.
 - Probes are prefixed `agt-ux-probe:` and removed afterwards. Removal keys are sometimes refused by the permission classifier; the owner then clears the probes.
-- Owner settings stay untouched. Studies report the `sha256sum ~/.claude/settings.json` before and after.
+- Owner settings stay untouched. Studies report the `sha256sum ` before and after.
 
 ### 4.3 Permission classifier denials
 - Denials such as "Undermining Oversight" or "Security Weaken" appeared for:
@@ -138,15 +138,15 @@ What we learnt running it:
 
 | Area | Finding | Study |
 |---|---|---|
-| TUI layout and motion | Conversation-first layout. One shared animation clock; idle means zero paints. Spinner glyph cycle about 1.4 s. | `docs/tui/ux-research.md`, `docs/tui/animation-research.md` |
-| Agent Hub | `claude` opens a conversation; `←` on an empty composer backgrounds it and shows the hub. Groups: Needs input, Working, Completed. Subagents are not hub rows. Peek reply steers. Attaching to a permission prompt is required. | `docs/tui/agent-hub-research.md` |
-| Subagents | Subagents appear in an agent panel under the prompt (`◯ type (+N) activity … elapsed · tokens`), a `← N agents · M background tasks` footer, and a tasks dialog. A message to a running agent is queued until the next tool round; a message to a finished agent resumes it. Depth 3, about 20 concurrent. | `docs/research/tui/claude-code-subagents.md` |
-| Messaging | `ListAgents` and `SendMessage` reach other sessions by name. A received message is framed as "from another session, not from the user" and cannot approve prompts. `notify_when_idle` exists. Agent teams use per-teammate mailboxes. | `docs/research/tui/claude-code-messaging.md` |
-| Memory | Two systems. Human `CLAUDE.md` instruction files, loaded in one block (user, project, local, auto-memory index), with imports four deep and nested files loaded on read. Model-written auto memory with a `MEMORY.md` index and typed one-fact files. No dedicated memory tool. No `#` quick-add. | `docs/research/tui/claude-code-memory.md` |
-| Monitor and background | Background shells survive their turn. Monitor batches bursts (about 200 lines) and honours `timeout_ms`. Each event or completion starts a turn. | `docs/tui/claude-code-hands-on-journal.md` |
-| Parity | 305+ matrix rows across WP1–WP12, with priorities and actions. | `docs/tui/claude-code-parity.md` |
-| Other harnesses | Codex, OpenCode and DeepSeek-harness TUI inventories, used for ideas only. | `docs/research/tui/` |
-| Skills CLI | `npx skills`: global `universal` installs go to `~/.agents/skills/`, contrary to its docs. The lock hash was reproduced independently. | `docs/research/skills-cli-study.md` |
+| TUI layout and motion | Conversation-first layout. One shared animation clock; idle means zero paints. Spinner glyph cycle about 1.4 s. |, |
+| Agent Hub | `claude` opens a conversation; `←` on an empty composer backgrounds it and shows the hub. Groups: Needs input, Working, Completed. Subagents are not hub rows. Peek reply steers. Attaching to a permission prompt is required. | |
+| Subagents | Subagents appear in an agent panel under the prompt (`◯ type (+N) activity … elapsed · tokens`), a `← N agents · M background tasks` footer, and a tasks dialog. A message to a running agent is queued until the next tool round; a message to a finished agent resumes it. Depth 3, about 20 concurrent. | |
+| Messaging | `ListAgents` and `SendMessage` reach other sessions by name. A received message is framed as "from another session, not from the user" and cannot approve prompts. `notify_when_idle` exists. Agent teams use per-teammate mailboxes. | |
+| Memory | Two systems. Human `CLAUDE.md` instruction files, loaded in one block (user, project, local, auto-memory index), with imports four deep and nested files loaded on read. Model-written auto memory with a `MEMORY.md` index and typed one-fact files. No dedicated memory tool. No `#` quick-add. | |
+| Monitor and background | Background shells survive their turn. Monitor batches bursts (about 200 lines) and honours `timeout_ms`. Each event or completion starts a turn. | |
+| Parity | 305+ matrix rows across WP1–WP12, with priorities and actions. | |
+| Other harnesses | Codex, OpenCode and DeepSeek-harness TUI inventories, used for ideas only. | |
+| Skills CLI | `npx skills`: global `universal` installs go to, contrary to its docs. The lock hash was reproduced independently. | |
 
 ## 6. Checklist for the next wave
 

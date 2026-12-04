@@ -1,8 +1,8 @@
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:18Z. Multi-line: "line one\"+Enter, C-j, M-Enter
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
- ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
-▀▀▀  ▄▀ ▀▄ ▀  ▀
+▄▀▀▀ ▀▄ ▄▀ █ agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
+ ▀▀▄ █ █▀▀▄ 
+▀▀▀ ▄▀ ▀▄ ▀ ▀
 
 
 
@@ -42,9 +42,9 @@
 
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:26Z. Up on empty composer (history)
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
- ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
-▀▀▀  ▄▀ ▀▄ ▀  ▀
+▄▀▀▀ ▀▄ ▄▀ █ agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
+ ▀▀▄ █ █▀▀▄ 
+▀▀▀ ▄▀ ▀▄ ▀ ▀
 
 
 ❯ line one
@@ -84,9 +84,9 @@
                                                                                                             gpt-6-luna
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:26Z. Ctrl+R then typing two
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
- ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
-▀▀▀  ▄▀ ▀▄ ▀  ▀
+▄▀▀▀ ▀▄ ▄▀ █ agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
+ ▀▀▄ █ █▀▀▄ 
+▀▀▀ ▄▀ ▀▄ ▀ ▀
 
 
 ❯ line one
@@ -126,9 +126,9 @@
   search prompts (this workspace): two
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:28Z. Typed "stash me please" then Ctrl+S
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
- ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
-▀▀▀  ▄▀ ▀▄ ▀  ▀
+▄▀▀▀ ▀▄ ▄▀ █ agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
+ ▀▀▄ █ █▀▀▄ 
+▀▀▀ ▄▀ ▀▄ ▀ ▀
 
 
 ❯ line one
@@ -165,12 +165,12 @@
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0616 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ? for shortcuts                                                                                        draft stashed
+  ? for shortcuts draft stashed
 # agt-tui 80x24, tmux capture-pane -p, 2026-12-03T06:12Z. ! shell mode: git log --oneline at 80x24
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
- ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
-▀▀▀  ▄▀ ▀▄ ▀  ▀
+▄▀▀▀ ▀▄ ▄▀ █ agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
+ ▀▀▄ █ █▀▀▄ 
+▀▀▀ ▄▀ ▀▄ ▀ ▀
 
 
 ❯ run exactly this one shell command: python3 -m unittest -v test_calc 2>&1 |
@@ -179,23 +179,23 @@
 
 ● Bash(python3 -m unittest -v test_calc 2>&1 | grep -E "ok|FAIL|ERROR" | sort |
       uniq -c | sort -rn | head -20 && echo…)
-  ⎿  Not run · rejected · cancelled by user
+  ⎿ Not run · rejected · cancelled by user
 
-  ⎿  Interrupted · What should the agent do instead?
+  ⎿ Interrupted · What should the agent do instead?
 
 ! git log --oneline
-  ⎿  6185102 init
+  ⎿ 6185102 init
 
 
 
 ───────────────────────────────────────────────────────────────── ws-1203-0711 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────
-  ? for shortcuts                                                   gpt-6-luna
+  ? for shortcuts gpt-6-luna
 # agt-tui 80x24, tmux capture-pane -p, 2026-12-03T06:12Z. @calc file mention list
 # ---- screen ----
- ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
-▀▀▀  ▄▀ ▀▄ ▀  ▀
+ ▀▀▄ █ █▀▀▄ 
+▀▀▀ ▄▀ ▀▄ ▀ ▀
 
 
 ❯ run exactly this one shell command: python3 -m unittest -v test_calc 2>&1 |
@@ -204,12 +204,12 @@
 
 ● Bash(python3 -m unittest -v test_calc 2>&1 | grep -E "ok|FAIL|ERROR" | sort |
       uniq -c | sort -rn | head -20 && echo…)
-  ⎿  Not run · rejected · cancelled by user
+  ⎿ Not run · rejected · cancelled by user
 
-  ⎿  Interrupted · What should the agent do instead?
+  ⎿ Interrupted · What should the agent do instead?
 
 ! git log --oneline
-  ⎿  6185102 init
+  ⎿ 6185102 init
 
 ───────────────────────────────────────────────────────────────── ws-1203-0711 ─
 ❯ @calc

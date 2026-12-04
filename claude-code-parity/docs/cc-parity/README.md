@@ -14,7 +14,7 @@ Copied into this snapshot on 2026-12-02. Source revision: main 8398e6a. The mess
   - claude-code-messaging.md: agent-to-agent and session-to-session messaging (WP11).
   - claude-code-memory.md: instruction memory and agentic memory (WP12).
 - captures/: trimmed, scrubbed terminal captures.
-  - tui/: TUI, hub, subagents, messaging and memory captures.
+  - : TUI, hub, subagents, messaging and memory captures.
   - claude-code/: survey round-2 captures.
 - handoff/: survey sources (110), documentation digests, and the hub handoff.
 - source-notes/: agt status facts, configuration hashes, trial notes, and the tmux harness scripts.

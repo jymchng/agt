@@ -2,8 +2,8 @@
 # the owner's real configuration (160x50). This capture is KEPT for its structural lines only and is a SAFETY INCIDENT
 # record: the viewer attached to a live session, and ten of the owner's background agents were stopped during the pass.
 # Keys the previous researcher sent to that viewer, from its transcript (tmux server `agt-msg`, now not to be reused):
-#   Enter (hub: open group), Enter (open row), Down, Enter (attach), PageUp x6, PageDown x4.
-#   A final Left and Ctrl+C Ctrl+C (detach and quit) was REJECTED by the permission system and never ran.
+# Enter (hub: open group), Enter (open row), Down, Enter (attach), PageUp x6, PageDown x4.
+# A final Left and Ctrl+C Ctrl+C (detach and quit) was REJECTED by the permission system and never ran.
 # No text was typed into any composer. Whether those navigation keys caused the stops is not established here.
 # Conversation text replaced by [conversation text]; agent names generic; ids shortened; paths removed.
 # Hand-assembled from three screens; only structural lines are verbatim. Not to be repeated: never re-run this.
@@ -12,7 +12,7 @@
 ● Agent "<description A>" is waiting on its own background work · 2h 28m 56s
 
 › Message from @general-purpose (ctrl+o to expand)
-  ⎿  Message queued for delivery to <agent-id> at its next tool round. Sending this moved nothing it is running to the background just now, so the
+  ⎿ Message queued for delivery to <agent-id> at its next tool round. Sending this moved nothing it is running to the background just now, so the
      message waits for that round unless something moves sooner. If it finishes first, it is resumed with the message and notifies again, so wait for that
      notification before resending.
 
@@ -22,10 +22,10 @@
 ❯ [conversation text]
 
   Ran 1 shell command
-  ⎿  Message queued for delivery to <agent-id> at its next tool round. Sending this moved nothing it is running to the background just now, so the
+  ⎿ Message queued for delivery to <agent-id> at its next tool round. Sending this moved nothing it is running to the background just now, so the
      message waits for that round unless something moves sooner. If it finishes first, it is resumed with the message and notifies again, so wait for that
      notification before resending.
-  ⎿  Allowed by auto mode
+  ⎿ Allowed by auto mode
 
 ● [conversation text]
 
@@ -39,10 +39,10 @@
   ⏵⏵ auto mode on · ← 2 agents · 19 background tasks · ↓ to manage
 
   ● main
-  ◯ general-purpose       waiting on 1 shell · <task> · since Tuesday 7:45 PM
-  ◯ general-purpose       Running <command> across workspace targets       3h 39m 0s · ↓ 662.1k tokens
+  ◯ general-purpose waiting on 1 shell · <task> · since Tuesday 7:45 PM
+  ◯ general-purpose Running <command> across workspace targets 3h 39m 0s · ↓ 662.1k tokens
   ↓ 4 more
 
 --- hub row (160 columns) ---
 ❯ Working
-  · <session>     [model-written row summary]                                      23h
+  · <session> [model-written row summary] 23h

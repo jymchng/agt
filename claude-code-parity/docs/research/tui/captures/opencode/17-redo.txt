@@ -1,25 +1,25 @@
-   Single-word reply request     +
+   Single-word reply request +
   ┃
-  ┃  use the write tool to create second.txt containing the word two                                Single-word reply request
+  ┃ use the write tool to create second.txt containing the word two Single-word reply request
   ┃
                                                                                                     Context
-     + 1 edit                                                                                       6,307 tokens
+     + 1 edit 6,307 tokens
                                                                                                     3% used
      Created second.txt containing two.
 
      Build · gpt-6-luna · 1m 4s · 74.2 tok/s
 
   ┃
-  ┃  $ ls
+  ┃ $ ls
   ┃
-  ┃  README.md
-  ┃  notes.txt
-  ┃  second.txt
-  ┃  src
+  ┃ README.md
+  ┃ notes.txt
+  ┃ second.txt
+  ┃ src
   ┃
 
   ┃
-  ┃  read src/app.py with the read tool, then run echo hi with the shell tool
+  ┃ read with the read tool, then run echo hi with the shell tool
   ┃
 
      + 1 command, 1 read
@@ -27,7 +27,7 @@
      Build · gpt-6-luna · 52.4s · 60.6 tok/s · interrupted
 
   ┃
-  ┃  use the write tool to create third.txt containing three
+  ┃ use the write tool to create third.txt containing three
   ┃
 
      + 1 edit
@@ -39,7 +39,7 @@
   ┃
   ┃
   ┃
-  ┃  Build · gpt-6-luna Local Gateway
+  ┃ Build · gpt-6-luna Local Gateway
   ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-  /tmp/agt-oc-sandbox:main                                          6.3K (3%)  ctrl+p commands    /tmp/agt-oc-sandbox:main
+  :main 6.3K (3%) ctrl+p commands :main
 

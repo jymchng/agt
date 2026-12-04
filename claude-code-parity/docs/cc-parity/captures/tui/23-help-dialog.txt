@@ -2,16 +2,16 @@
 ❯ /help
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  Help  General   Commands   Custom commands
+  Help General Commands Custom commands
 
   Claude understands your codebase, makes edits with your permission, and runs commands — right from your terminal.
 
   Shortcuts
-  ! for shell mode        esc esc to clear input             ctrl+shift+_ to undo
-  / for commands          shift+tab to cycle modes           ctrl+z to suspend
-  @ for file paths        ctrl+o to see full transcript      ctrl+v to paste images
-  /btw for side question  ctrl+t to toggle tasks             alt+p to switch model
-                          \ then enter for newline           ctrl+s to stash prompt
+  ! for shell mode esc esc to clear input ctrl+shift+_ to undo
+  / for commands shift+tab to cycle modes ctrl+z to suspend
+  @ for file paths ctrl+o to see full transcript ctrl+v to paste images
+  /btw for side question ctrl+t to toggle tasks alt+p to switch model
+                          \ then enter for newline ctrl+s to stash prompt
                                                              ctrl+g to edit in $EDITOR
                                                              /keybindings to customize
 
@@ -36,4 +36,4 @@
 
 === after Esc: a one-line result is left in the transcript ===
 ❯ /help
-  ⎿  Help dialog dismissed
+  ⎿ Help dialog dismissed

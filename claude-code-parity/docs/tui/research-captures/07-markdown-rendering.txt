@@ -26,13 +26,13 @@
   Visit Example
 
   ┌────────┬──────┬───────────┐
-  │  Name  │ Type │  Status   │
+  │ Name │ Type │ Status │
   ├────────┼──────┼───────────┤
-  │ Cedar  │ Tree │ Active    │
+  │ Cedar │ Tree │ Active │
   ├────────┼──────┼───────────┤
   │ Salmon │ Fish │ Migrating │
   ├────────┼──────┼───────────┤
-  │ Falcon │ Bird │ Soaring   │
+  │ Falcon │ Bird │ Soaring │
   └────────┴──────┴───────────┘
 
   ---
@@ -52,7 +52,7 @@
   if __name__ == "__main__":
       greet("world")
 
-  #!/usr/bin/env bash
+  #! bash
   set -euo pipefail
   name="${1:-world}"
   for _ in 1 2 3; do

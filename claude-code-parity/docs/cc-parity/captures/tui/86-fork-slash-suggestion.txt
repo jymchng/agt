@@ -20,9 +20,9 @@
   5. Chunk 5: Lines 200–249 continue the same numbered sequence.
   6. Chunk 6: Lines 250–299 continue the same numbered sequence.
 
-  ❯ /fork                     Copy this conversation into a new
+  ❯ /fork Copy this conversation into a new
                               background session and keep work…
-    /workflow-authoring       Load the reference for writing
+    /workflow-authoring Load the reference for writing
                               Workflow tool scripts
 ─────────────────────────────────────── long.txt chunk synopsis ─
 ❯ /fork

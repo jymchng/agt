@@ -35,6 +35,6 @@
   ↑/↓ to select
 
 ❯ ● main
-  ◯ general-purpose  waiting on 1 shell, 1 monitor · Sleep then reply DONE · since 6:29 AM
-  ◯ general-purpose  waiting on 1 shell · Sleep then reply DONE · since 6:29 AM
-  ◯ general-purpose  waiting on 1 shell · Sleep then reply DONE · since 6:29 AM
+  ◯ general-purpose waiting on 1 shell, 1 monitor · Sleep then reply DONE · since 6:29 AM
+  ◯ general-purpose waiting on 1 shell · Sleep then reply DONE · since 6:29 AM
+  ◯ general-purpose waiting on 1 shell · Sleep then reply DONE · since 6:29 AM

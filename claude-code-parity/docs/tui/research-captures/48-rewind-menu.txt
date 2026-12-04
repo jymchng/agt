@@ -1,4 +1,4 @@
-     │ Run make test and confirm both the existing calculator output and new assertion pass.                           │
+     │ Run make test and confirm both the existing calculator output and new assertion pass. │
      ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

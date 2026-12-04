@@ -1,20 +1,20 @@
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:47Z. Two messages queued while sleep 25 runs
 # ---- screen ----
-      4      def test_average(self):
+      4 def test_average(self):
 
 ● Update Todos
-  ⎿  ✔ Inspect calculator module and existing test conventions
+  ⎿ ✔ Inspect calculator module and existing test conventions
      ✔ Add power function and a corresponding test
      ◼ Run the test suite
 
 ● Bash(python3 -m unittest)
-  ⎿  ....
+  ⎿....
      ----------------------------------------------------------------------
      Ran 4 tests in 0.000s
      … +2 lines (ctrl+o to expand)
 
 ● Update Todos
-  ⎿  ✔ Inspect calculator module and existing test conventions
+  ⎿ ✔ Inspect calculator module and existing test conventions
      ✔ Add power function and a corresponding test
      ✔ Run the test suite
 
@@ -25,32 +25,32 @@
 ❯ run the shell command: sleep 25 && echo finished
 
 ● Bash(sleep 25 && echo finished)
-  ⎿  Running… (6s)
+  ⎿ Running… (6s)
 
 ❯ queued message one
   queued message two
-  ⎿  Queued · ctrl+x ctrl+s to send now
+  ⎿ Queued · ctrl+x ctrl+s to send now
 
 ✢ Rustling… (10s · ↓ 23 tokens)
-  ⎿  ✔ Inspect calculator module and existing test conventions
+  ⎿ ✔ Inspect calculator module and existing test conventions
      ✔ Add power function and a corresponding test
      ✔ Run the test suite
 
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0616 ─
 ❯ Press up to edit queued messages
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ accept edits on (shift+tab to cycle) · esc to interrupt · ctrl+t to hide tasks                         gpt-6-luna
+  ⏵⏵ accept edits on (shift+tab to cycle) · esc to interrupt · ctrl+t to hide tasks gpt-6-luna
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:57Z. bypass: one queued message while sleep 30 runs
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
- ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
-▀▀▀  ▄▀ ▀▄ ▀  ▀
+▄▀▀▀ ▀▄ ▄▀ █ agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
+ ▀▀▄ █ █▀▀▄ 
+▀▀▀ ▄▀ ▀▄ ▀ ▀
 
 
 ❯ run the shell command: sleep 30 && echo finished
 
 ● Bash(sleep 30 && echo finished)
-  ⎿  Running… (6s)
+  ⎿ Running… (6s)
 
 
 
@@ -74,11 +74,11 @@
 
 
 ❯ after the interrupt, say hello
-  ⎿  Queued · ctrl+x ctrl+s to send now
+  ⎿ Queued · ctrl+x ctrl+s to send now
 
 · Spooling… (11s · ↓ 23 tokens · running Bash)
 
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0655 ─
 ❯ Press up to edit queued messages
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ bypass permissions on · esc to interrupt                                                               gpt-6-luna
+  ⏵⏵ bypass permissions on · esc to interrupt gpt-6-luna

@@ -1,17 +1,17 @@
 # Claude Code ↔ Agt parity matrix
 
-- Status: **complete for this study (2026-12-01); messaging rows (§2.11, WP11) added 2026-12-02.** One row per Claude Code feature found by the study; counts and work packages in §4. Memory and instruction rows were added on 2026-12-02 as §2.12 with work package **WP12** (study: `docs/research/tui/claude-code-memory.md`); they are **not** included in the §4.1 counts.
-- Inventory behind the rows: `docs/research/tui/claude-code-tui-features.md`
-- Trials: `docs/tui/claude-code-hands-on-journal.md` (ids `T-…`)
-- Web survey: `docs/research/tui/handoff/survey-sources.md` (ids `S#`)
-- Agt facts: `docs/research/tui/source-notes/agt-status-facts.md` (code read on `main`, 2026-12-01)
-- Messaging study (rows `MSG-01`…`MSG-27`, work package WP11): `docs/research/tui/claude-code-messaging.md` (2026-12-02)
+- Status: **complete for this study (2026-12-01); messaging rows (§2.11, WP11) added 2026-12-02.** One row per Claude Code feature found by the study; counts and work packages in §4. Memory and instruction rows were added on 2026-12-02 as §2.12 with work package **WP12** (study: ); they are **not** included in the §4.1 counts.
+- Inventory behind the rows: 
+- Trials: (ids `T-…`)
+- Web survey: (ids `S#`)
+- Agt facts: (code read on `main`, 2026-12-01)
+- Messaging study (rows `MSG-01`…`MSG-27`, work package WP11): (2026-12-02)
 
 ## 1. How to read this
 
-**Evidence**: `T-…` = observed in a hands-on trial; `UX §n` / `Anim §n` = `docs/tui/ux-research.md` / `docs/tui/animation-research.md`; `Doc(slug)` = official page `https://code.claude.com/docs/en/<slug>` (digests in `docs/research/tui/handoff/`); `Help` = `claude --help`; `Claim(S#)` = blog or issue only, unverified; `Msg D#` / `Msg O#` = documented finding `D#` / observed finding `O#` in `docs/research/tui/claude-code-messaging.md` (captures in `docs/tui/research-captures/messaging/`).
+**Evidence**: `T-…` = observed in a hands-on trial; `UX §n` / `Anim §n` = /; `Doc(slug)` = official page `https://code.claude.com/docs/en/<slug>` (digests in ); `Help` = `claude --help`; `Claim(S#)` = blog or issue only, unverified; `Msg D#` / `Msg O#` = documented finding `D#` / observed finding `O#` in (captures in ).
 
-**Agt today** is judged against `main` (code, `docs/tui/design.md`, `docs/tui/keybindings.md`, `docs/api/implementation-status.md`, `prds/02-wave-plan.md`):
+**Agt today** is judged against `main` (code,, ):
 
 | Value | Meaning |
 |---|---|
@@ -302,7 +302,7 @@ Agt's commands on `main` (design §7): `/help /sessions /resume /approvals /task
 | Cloud scheduled tasks | Doc(scheduled-tasks) | | | P3 |
 | `/goal`: evaluator checks a condition after every turn | T-GOAL-01 | | | P2 |
 | Subagents: foreground and background, switcher, child transcript | T-AGENT-01, B12, B13, B15 | | | P1 · owner requirement |
-| Subagent file definitions (`.claude/agents/*.md`) | T-AGENT-01 | | | P1 |
+| Subagent file definitions (*.md`) | T-AGENT-01 | | | P1 |
 | Subagent outlives its turn while it waits on a shell | T-BG-04 | | | P2 |
 | Agent teams | Doc(agent-teams) | | | P3 |
 | Workflows (`/workflows`, `/batch`, `/deep-research`) | Doc(workflows) | | | P3 |
@@ -313,7 +313,7 @@ Agt's commands on `main` (design §7): `/help /sessions /resume /approvals /task
 |---|---|---|---|---|
 | Instruction files: `CLAUDE.md` chain, rules with `paths:`, `@` imports, `AGENTS.md` fallback | T-PLAN-01, Doc(memory), Obs(memory O1-O5) | | | P1 · project context |
 | Auto memory (Claude-written notes) | T-MEM-01, Doc(memory), Obs(memory O6-O10) | | | P1 · raised from P2: it is the persistent half of the parity goal |
-| User-level `~/.agt` instructions | Doc(memory), Obs(memory O22) | | | P1 |
+| User-level instructions | Doc(memory), Obs(memory O22) | | | P1 |
 | Hooks: lifecycle events with command handlers that can block or add context | T-HOOK-01, T-HOOK-02 | | | P2 · power users, security surface |
 | Hook handler types `http`, `prompt`, `agent`, `mcp_tool` | Doc(hooks) | | | P3 |
 | Skills: `SKILL.md`, model-loaded by description, `/name` | T-SKILL-01 | | | P1 |
@@ -330,7 +330,7 @@ Agt's commands on `main` (design §7): `/help /sessions /resume /approvals /task
 | `/reload-plugins` without restart; plugin monitors start on reload | T-PLUG-05 | | | P3 |
 | Plugin validator listing provided components and undeclared hosts | T-PLUG-01 | | | P3 |
 | Session-only plugin (`--plugin-dir`) | Help | | | P3 |
-| Mods: UI extensions (band above prompt, panes) with built-in guard | Doc(plugins/mods/*) | | | P3 |
+| Mods: UI extensions (band above prompt, panes) with built-in guard | Doc | | | P3 |
 | Plugin supply-chain controls (trust prompt, no auto-approve, allow-list) | Claim(S12–S14) | | | P1 when plugins land |
 | Bundled skills (`/code-review`, `/simplify`, `/run`, …) | T-CMD-01 | | | P3 |
 | Custom status line fields: model, context, cost, vim mode | T-STATUS-01 | | | P2 |
@@ -365,14 +365,14 @@ Agt's commands on `main` (design §7): `/help /sessions /resume /approvals /task
 
 ### 2.12 Memory and instructions (WP12)
 
-Added 2026-12-02 from `docs/research/tui/claude-code-memory.md` (35 documented rows D1-D35, 22 observed rows O1-O23, captures in `docs/tui/research-captures/memory/`). `Doc(memory)` is `https://code.claude.com/docs/en/memory`; `Obs(memory On)` is a row of the study. The three memory rows in §2.9 point here. 21 rows (13 P1, 4 P2, 4 P3; 4 `partial`, 2 `n.a.`, 15 `missing`). Status of each row on `main` is in its fourth column.
+Added 2026-12-02 from (35 documented rows D1-D35, 22 observed rows O1-O23, captures in ). `Doc(memory)` is `https://code.claude.com/docs/en/memory`; `Obs(memory On)` is a row of the study. The three memory rows in §2.9 point here. 21 rows (13 P1, 4 P2, 4 P3; 4 `partial`, 2 `n.a.`, 15 `missing`). Status of each row on `main` is in its fourth column.
 
 | Feature | Evidence | | | Pri · reason |
 |---|---|---|---|---|
 | Walk from the working directory to the repository root, on-demand nested `CLAUDE.md` / `AGENTS.md` with a `Loaded <path>` line | Doc(memory), Obs(O5) | | | P1 · project context |
 | `CLAUDE.local.md` and `.agt/instructions.local.md` (uncommitted) | Doc(memory), Obs(O1) | | | P1 |
 | `@path` imports: depth four, cycle detection, code-span skipping, external-import trust | Doc(memory), Obs(O3, O4, O22) | | | P1 |
-| Rules: `.claude/rules/*.md` unscoped at launch, `paths:` globs on demand | Doc(memory), Obs(O1, O5) | | | P1 |
+| Rules: *.md` unscoped at launch, `paths:` globs on demand | Doc(memory), Obs(O1, O5) | | | P1 |
 | Instruction size policy, load diagnostics, `claudeMdExcludes` | Doc(memory) | | | P1 |
 | `/memory`: instruction tree (imports, rules, local, user), memory list, auto-memory toggle, open file | Doc(commands), Obs(O12) | | | P1 |
 | `/context` memory-files section with token counts | Obs(O12) | | | P1 |
@@ -393,7 +393,7 @@ Added 2026-12-02 from `docs/research/tui/claude-code-memory.md` (35 documented r
 
 ### 2.11 Agent and session messaging (WP11)
 
-Evidence: `docs/research/tui/claude-code-messaging.md` (`Msg D#` documented, `Msg O#` observed in the isolated hub). **Owner decisions applied:** every session is equivalent (no row narrows one session's tools or permissions against another, and none adds a per-session inbound gate); nothing taken from other projects. "Daemon" means the daemon and protocol, shared by every client.
+Evidence: (`Msg D#` documented, `Msg O#` observed in the isolated hub). **Owner decisions applied:** every session is equivalent (no row narrows one session's tools or permissions against another, and none adds a per-session inbound gate); nothing taken from other projects. "Daemon" means the daemon and protocol, shared by every client.
 
 | ID | Feature | Evidence | | | Pri · reason |
 |---|---|---|---|---|---|
@@ -497,10 +497,10 @@ Order is by dependency and user value. "Daemon first" means the TUI row stays `u
 | **WP6 Transcript and composer ergonomics (TUI only)** | **done (2026-12-02):** click to expand; `/copy` with OSC 52; transcript search and prompt jumps; reverse-search scope cycling; per-workspace history with a host store; stash; external editor (Ctrl+G); vim mode; `?` shortcuts panel and state hints; mouse on by default; kill-ring cycle; `(ctrl+o to expand)` hints; detailed-view stamps; queue take-back with Up/Esc. **Open:** live tool-output tail already renders durable `tool.execution.output` (the `stream.notify` channel is daemon work, WP5); drag selection and copy on select; session picker preview and rename (`/rename` needs a `session.update` request in the client runner); resume dialogs; todo checklist (daemon item kind); `!` shell mode (daemon, WP2); `#` memory (n.a.) | TUI | P0 (tail, wheel, picker), P1 |
 | **WP7 Customisation wiring** | pass `TuiConfig` from the config file to the TUI (`HOOK(tui-config)`); theme picker and theme files; keybindings file with hot reload and warnings; `/keybindings`; read-write `/config`; custom command files shared through the daemon; user status command | CLI + TUI (+ daemon for commands) | P1 |
 | **WP8 Headless and launch flags** | `agt -p` with `--output-format text|json|stream-json`, `--model`, `--permission-mode`, `--resume/--continue`; open the TUI on a session; stream mapping; print mode waits for background work | CLI | P0 (`-p`, resume), P1 |
-| **WP9 Agents** | model-facing delegate tool and `agent.delegate`; child result to parent; per-child usage; file-based agent definitions; agent hub screen (see `docs/tui/agent-hub-research.md`); steer honoured by the runner. Daemon side done except forked children; TUI hub remains | Daemon + TUI | P1 |
-| **WP11 Agent and session messaging** | **Daemon side done (2026-12-02, ADR 0023, `docs/architecture/messaging.md`):** `message` item, `session.peers` / `session.message.send` / `session.notify_when_idle`, tools `send_message` / `list_agents`, outcomes `queued` / `resumed` / refused with reasons, one `session-message` envelope with escaping (also for child results), runner delivery at the tool round with a once-only `delivered_at` mark, parent/child/sibling/peer on one path, replies, idle notices, `[messaging]` guards, durable and idempotent. **Open:** TUI (collapsed `Message from` lines, waiting list, `N queued`, child composer, `/peers`, `@` of sessions), CLI `agt peers` / `agt message`, unique session handles, `message.list` / `message.cancel`, hub peek-reply rules and footer counts, teams (rows `MSG-01`…`MSG-27`; design: `docs/research/tui/claude-code-messaging.md` §4) | TUI next; hub rows need the hub screen (`MSG-19`/`MSG-20`) | P1 (15 rows), P2, P3 |
+| **WP9 Agents** | model-facing delegate tool and `agent.delegate`; child result to parent; per-child usage; file-based agent definitions; agent hub screen (see ); steer honoured by the runner. Daemon side done except forked children; TUI hub remains | Daemon + TUI | P1 |
+| **WP11 Agent and session messaging** | **Daemon side done (2026-12-02, ADR 0023, ):** `message` item, `session.peers` / `session.message.send` / `session.notify_when_idle`, tools `send_message` / `list_agents`, outcomes `queued` / `resumed` / refused with reasons, one `session-message` envelope with escaping (also for child results), runner delivery at the tool round with a once-only `delivered_at` mark, parent/child/sibling/peer on one path, replies, idle notices, `[messaging]` guards, durable and idempotent. **Open:** TUI (collapsed `Message from` lines, waiting list, `N queued`, child composer, `/peers`, `@` of sessions), CLI `agt peers` / `agt message`, unique session handles, `message.list` / `message.cancel`, hub peek-reply rules and footer counts, teams (rows `MSG-01`…`MSG-27`; design: §4) | TUI next; hub rows need the hub screen (`MSG-19`/`MSG-20`) | P1 (15 rows), P2, P3 |
 | **WP10 Ecosystem** | skills registry and `/skills` (`agt-skills`); MCP client and `/mcp` with per-server approval (`agt-mcp`); instruction and plugin trust rules defined before plugins land | Daemon + TUI | P1 (skills, MCP); hooks, output styles, plugins P2 |
-| **WP12 Memory** | instruction resolver (parent walk, user and managed files, `.local`, imports, rules, on-demand activation, diagnostics); memory core (entities, revisions, `0020_memory`); memory service, `memory.*` protocol and events; model `memory` tool, index and recall, staleness claims (`0021_memory_search`); compaction, agent scope and replay; `/memory`, viewer, CLI. Six tasks T1-T6, waves A (T1, T2) / B (T3, T4) / C (T5, T6): `docs/research/tui/claude-code-memory.md` §5 | Daemon first, then TUI and CLI | P1 (P2 for agent scope, auto-recall, flush) |
+| **WP12 Memory** | instruction resolver (parent walk, user and managed files, `.local`, imports, rules, on-demand activation, diagnostics); memory core (entities, revisions, `0020_memory`); memory service, `memory.*` protocol and events; model `memory` tool, index and recall, staleness claims (`0021_memory_search`); compaction, agent scope and replay; `/memory`, viewer, CLI. Six tasks T1-T6, waves A (T1, T2) / B (T3, T4) / C (T5, T6): §5 | Daemon first, then TUI and CLI | P1 (P2 for agent scope, auto-recall, flush) |
 
 ### 4.4 Daemon capabilities required
 
@@ -524,7 +524,7 @@ Order is by dependency and user value. "Daemon first" means the TUI row stays `u
 | Live tool output to the hub (`stream.notify`) | WP5, WP6 | missing (in flight) |
 | Todo item kind and tool | WP6 | missing |
 | Prompt-template (custom command) registry | WP7 | missing |
-| `agent.delegate`, delegate tool, child result reporting | WP9 | has (daemon): custom definitions, `[agent.delegation]` limits (depth 3, 20 live), usage roll-up (`activity.tree_*`, `session.usage { include_children }`, `SessionSummary.child_count`), ephemeral sequenced `agent.progress`, `timed_out`, steering authors; forked children missing (`docs/architecture/orchestration.md` §0). The TUI renders spawn blocks, reports and the agent panel |
+| `agent.delegate`, delegate tool, child result reporting | WP9 | has (daemon): custom definitions, `[agent.delegation]` limits (depth 3, 20 live), usage roll-up (`activity.tree_*`, `session.usage { include_children }`, `SessionSummary.child_count`), ephemeral sequenced `agent.progress`, `timed_out`, steering authors; forked children missing ( §0). The TUI renders spawn blocks, reports and the agent panel |
 | `agent.message`, structured data on tool results; the TUI panel reading `AgentNode.activity` `tool_call_count` / `last_tool` / `last_activity_text` | WP9 (TUI subagent display) | missing — gaps found by the TUI wiring (2026-12-02); `agent.definitions.list` and the activity fields exist on the daemon |
 | Skills registry, `skill.list`; MCP client | WP10 | skills has (daemon and TUI); MCP client missing (in flight) |
 | `message` item, `session.message.send`, events `message.sent` / `message.delivered`, durable and idempotent delivery | WP11 | has (daemon, ADR 0023); `message.list` / `message.cancel` open |
@@ -548,4 +548,4 @@ Order is by dependency and user value. "Daemon first" means the TUI row stays `u
 4. Wire `TuiConfig` from the CLI before adding customisation features; otherwise WP7 rows are unreachable.
 5. Define plugin trust (no auto-approval, undeclared hosts flagged, reversible install) before any plugin loader, using the weaknesses in `claude-code-tui-features.md` §4 and the supply-chain claims (S12 to S14).
 6. Build WP11 after WP9's delegate tool and child results and before the hub screen is finished: the steer-inbox fix, the `agent_message` item and the attribution envelope are small, daemon-side and shared by every client, and they make child steering real (`MSG-01`, `MSG-04`, `MSG-14`). Ship the attribution and the consent test (`MSG-14`, `MSG-15`) in the same change as the first model-facing send tool, never after it; `turn.steer` must stop recording agent text as user input at that point.
-7. Cross-session messaging and agent teams were observed on 2026-12-02 after the isolated hub was fixed and relaunched (`docs/research/tui/claude-code-messaging.md` §2.5, §2.6). Remaining unverified: `@name` typeahead, held-message dialog, guards, task claiming and shutdown/plan protocol (§5.1, U1 and U2); check those before finalising the wire shapes of `message.send` and the team entity.
+7. Cross-session messaging and agent teams were observed on 2026-12-02 after the isolated hub was fixed and relaunched ( §2.5, §2.6). Remaining unverified: `@name` typeahead, held-message dialog, guards, task claiming and shutdown/plan protocol (§5.1, U1 and U2); check those before finalising the wire shapes of `message.send` and the team entity.

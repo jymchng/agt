@@ -7,7 +7,7 @@
 
   Thought for 25s, read 2 files (ctrl+o to expand)
 
-● Bash(printf '%s\n' '--- greet search ---'; grep -RInw --exclude-dir=.git 'greet' . || true; printf '%s\n' '--- files
+● Bash(printf '%s\n' '--- greet search ---'; grep -RInw --exclude-dir=.git 'greet'. | | true; printf '%s\n' '--- files
       (glob) ---'; shopt -s globstar dotglob nullglob;…)
   ⎿  Waiting…
 
