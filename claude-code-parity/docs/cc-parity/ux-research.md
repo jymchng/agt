@@ -4,14 +4,13 @@
 - Date: 2026-12-01
 - Scope: hands-on study of the Claude Code terminal UI through tmux, official documentation
   research, Rust ecosystem evaluation, and a mapping onto what agt's protocol exposes today
-- Related: `prds/07-tui-implementation.md` §2–§5, §8; `prds/06-tui-architecture.md`;
-  `docs/adr/0013-tui-ux-dependencies-and-tmux.md`; `docs/api/{protocol,events,sdk}.md`
+- Related: §2–§5, §8;
 
 Every finding carries one of three labels:
 
 | Label | Meaning |
 |---|---|
-| **[Observed]** | Seen in a tmux pane during this study. Evidence is a file under `docs/tui/research-captures/`. |
+| **[Observed]** | Seen in a tmux pane during this study. Evidence is a file under. |
 | **[Documented]** | Stated by official documentation only (URL given). Not exercised here. |
 | **[Recommendation]** | A design proposal for agt. Not a statement about Claude Code. |
 
@@ -48,9 +47,9 @@ capture `25-status-dialog.txt`).
 
 | Concern | What was done |
 |---|---|
-| tmux | A dedicated server on its own socket: every command was `tmux -L agt-ux ...`. The default server was never addressed. The server was destroyed with `tmux -L agt-ux kill-server` at the end. |
-| Working directory | Claude Code only ever ran in `/root/.cache/agt-ux-research/sandbox`, a throwaway git repository (Python and JavaScript files, a README, a Makefile, three commits, branches `main` and `feature/shout`). |
-| Parent environment | The tmux server was started with the parent agent harness's `CLAUDE*` variables removed (`env -u ...`), so the process under study saw the environment of an ordinary interactive shell. A first launch that still had those variables was aborted with Ctrl-C at the first onboarding screen before any choice was made. |
+| tmux | A dedicated server on its own socket: every command was `tmux -L agt-ux...`. The default server was never addressed. The server was destroyed with `tmux -L agt-ux kill-server` at the end. |
+| Working directory | Claude Code only ever ran in, a throwaway git repository (Python and JavaScript files, a README, a Makefile, three commits, branches `main` and `feature/shout`). |
+| Parent environment | The tmux server was started with the parent agent harness's `CLAUDE*` variables removed (`env -u...`), so the process under study saw the environment of an ordinary interactive shell. A first launch that still had those variables was aborted with Ctrl-C at the first onboarding screen before any choice was made. |
 | Permissions | No permission-skipping flag. Only sandbox paths were approved. "Always allow" was exercised once, for `make test` inside the sandbox. Destructive stand-in (`rm scratch.txt`, a file the agent had just created) was denied. |
 
 ### 1.3 Windows used (PRD 07 §2.3)
@@ -67,7 +66,7 @@ format variables (§13.4).
 
 ### 1.4 Things that influence what was displayed
 
-**[Observed]** The process loads the user's own Claude Code configuration from `~/.claude`. That
+**[Observed]** The process loads the user's own Claude Code configuration from. That
 configuration was not edited, but it changes what appears on screen. Stock behaviour and
 customisation were separated as follows:
 
@@ -83,13 +82,13 @@ customisation were separated as follows:
 **[Observed]** The interactive first-run flow persists state. These writes were made by Claude Code
 itself, not by the researcher, and could not be avoided with the exact command:
 
-- The theme picker wrote `theme: dark` to `~/.claude/settings.json` (the pre-selected default was
-  accepted unchanged) and the onboarding flag was set in `~/.claude.json`.
-- Trust for the sandbox directory was recorded in `~/.claude.json`.
-- Session transcripts for the sandbox project and one plan file (`~/.claude/plans/<name>.md`) were
+- The theme picker wrote `theme: dark` to (the pre-selected default was
+  accepted unchanged) and the onboarding flag was set in.
+- Trust for the sandbox directory was recorded in.
+- Session transcripts for the sandbox project and one plan file (`<name>.md`) were
   written to Claude Code's own state directory.
 - Choosing "don't ask again" wrote `Bash(make test *)` to the sandbox's
-  `.claude/settings.local.json` (inside the sandbox).
+   (inside the sandbox).
 
 ### 1.6 Endpoint behaviour that limited the study
 
@@ -107,7 +106,7 @@ Both were recorded rather than worked around:
 ## 2. Claude Code version, if discoverable
 
 **[Observed]** `claude --version` printed `2.1.333 (Claude Code)`. The welcome header and the
-`/status` dialog show the same version. Binary path: `/root/.local/bin/claude`.
+`/status` dialog show the same version. Binary path:.
 
 **[Observed]** The session ran the classic (inline) renderer: tmux reported `alternate_on=0` for
 the pane at all times. **[Documented]** A fullscreen renderer on the alternate screen exists and is
@@ -144,7 +143,7 @@ Sizes exercised with `tmux new-session -x/-y` and `resize-window -x/-y`:
 
 ## 4. tmux version
 
-**[Observed]** `tmux 3.6` at `/usr/bin/tmux`. Server options at start: `mouse off`,
+**[Observed]** `tmux 3.6` at. Server options at start: `mouse off`,
 `escape-time 10`, `extended-keys off`, `default-terminal tmux-256color`. `extended-keys` was later
 switched to `on` on the research server only, to test Shift+Enter (§11.2).
 
@@ -168,7 +167,7 @@ switched to `on` on the research server only, to test Shift+Enter (§11.2).
 
 ### 5.2 Capture index
 
-All files are in `docs/tui/research-captures/`. Files ending in `.ansi` contain raw escape
+All files are in. Files ending in `.ansi` contain raw escape
 sequences. Provenance: most files were written directly by `tmux capture-pane`; files 03, 19, 23,
 24, 25, 27, 29, 35, 49, 50, 51 and 53 were assembled from pane captures recorded during the
 session, with `===` separator lines added, because the first save used a wrong line range. Logo
@@ -213,7 +212,7 @@ These are the structural habits of the interface. Sections 8–13 give the detai
    an extra block above the composer and leave the composer usable.
 3. **[Observed]** *Every dialog states its keys in its last row* (for example
    `←/→ to switch · Esc to close`) and leaves a one-line trace in the transcript when it closes
-   (`⎿  Help dialog dismissed`, `⎿  Kept model as gpt-6-luna`, `⎿  Resume cancelled`).
+   (`⎿ Help dialog dismissed`, `⎿ Kept model as gpt-6-luna`, `⎿ Resume cancelled`).
 4. **[Observed]** *Progressive disclosure with one key.* Collapsed lines end with
    `(ctrl+o to expand)`. Ctrl+O switches the whole transcript to a detailed view and back; there is
    no per-item expand key in the classic renderer.
@@ -330,7 +329,7 @@ These are the structural habits of the interface. Sections 8–13 give the detai
 - **[Observed]** While waiting, a spinner line sits directly above the composer: an animated glyph,
   a randomly chosen gerund and, after a few seconds, statistics in parentheses such as
   `(13s · ↓ 1.3k tokens)`, sometimes with `· thought for 1s` or a note about the effort level. A
-  dim `⎿  Tip: …` line may sit under it.
+  dim `⎿ Tip: …` line may sit under it.
 - **[Observed]** Text arrived in multi-line blocks rather than character by character. In one
   sample the first half of a message was on screen at 9 s and the rest at 12 s; a 600-word essay
   arrived all at once after 72 s. Whether this is the renderer or the gateway is unknown (§16).
@@ -375,17 +374,17 @@ one or more result lines hanging from `⎿`. The bullet colour carries the statu
 
 | Situation | Header | Result lines |
 |---|---|---|
-| Waiting for approval | `● Bash(make test)` | `⎿  Waiting…` |
-| Running | same | `⎿  Running…`, then a live tail |
+| Waiting for approval | `● Bash(make test)` | `⎿ Waiting…` |
+| Running | same | `⎿ Running…`, then a live tail |
 | Shell success | `● Bash(make test)` (green bullet) | First three output lines, then `… +19 lines (ctrl+o to expand)` |
-| Shell failure | red bullet | `⎿  Error: Exit code 2` and the output in the error colour |
-| Rejected by user | `● Bash(rm scratch.txt)` | `⎿  Not run · rejected` |
-| Interrupted | `● Bash(sleep 20 && …)` | `⎿  Interrupted · What should Claude do instead?` |
-| Edit | `● Update(calc.py)` | `⎿  Added 4 lines`, then a numbered diff with three context lines |
-| Rejected edit | `● Update(README.md)` | `⎿  Rejected update to README.md`, diff kept |
-| Write | `● Write(scratch.txt)` | `⎿  Wrote 3 lines to scratch.txt`, then numbered content |
-| Background shell | `● Bash(make slow)` | `⎿  Running in the background (↓ to manage)` |
-| Subagent | `● Explore(Inspect long file boundaries)` | `⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)` |
+| Shell failure | red bullet | `⎿ Error: Exit code 2` and the output in the error colour |
+| Rejected by user | `● Bash(rm scratch.txt)` | `⎿ Not run · rejected` |
+| Interrupted | `● Bash(sleep 20 && …)` | `⎿ Interrupted · What should Claude do instead?` |
+| Edit | `● Update(calc.py)` | `⎿ Added 4 lines`, then a numbered diff with three context lines |
+| Rejected edit | `● Update(README.md)` | `⎿ Rejected update to README.md`, diff kept |
+| Write | `● Write(scratch.txt)` | `⎿ Wrote 3 lines to scratch.txt`, then numbered content |
+| Background shell | `● Bash(make slow)` | `⎿ Running in the background (↓ to manage)` |
+| Subagent | `● Explore(Inspect long file boundaries)` | `⎿ Backgrounded agent (↓ to manage · ctrl+o to expand)` |
 | User shell mode | `! ls -la` | Full output under `⎿`, not truncated |
 
 - **[Observed]** Long commands in the header are cut to two lines with `…`; the permission prompt
@@ -399,13 +398,13 @@ one or more result lines hanging from `⎿`. The bullet colour carries the statu
 
 - **[Observed]** Reads, searches and reasoning are folded into one line. While running:
   `● Thinking for 7s, reading 2 files… (ctrl+o to expand)` with the most recent item under it
-  (`⎿  README.md`). When finished the line loses its bullet and turns dim:
+  (`⎿ README.md`). When finished the line loses its bullet and turns dim:
   `Thought for 25s, read 2 files (ctrl+o to expand)` (capture `08-tool-group-running.txt`).
 - **[Observed]** A shell command the application classifies as a read (`cat long.txt`) was folded
   into the same group and its 400 lines of output were not shown at all by default
   (capture `45-long-output-160x50.txt`).
 - **[Observed]** The detailed transcript (Ctrl+O) expands the group into individual
-  `● Read(/abs/path)` / `⎿  Read 23 lines` entries, shows reasoning summaries, and shows the whole
+  `● Read(/abs/path)` / `⎿ Read 23 lines` entries, shows reasoning summaries, and shows the whole
   shell output (capture `12-transcript-view-ctrl-o.txt`). Its footer reads
   `Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all`.
 
@@ -426,7 +425,7 @@ one or more result lines hanging from `⎿`. The bullet colour carries the statu
 ### 9.4 Subagents
 
 - **[Observed]** Two subagents launched in one turn appeared as two `● Explore(...)` entries and an
-  agent switcher under the footer: `● main` plus one `◯ Explore  <description>  <elapsed>` row per
+  agent switcher under the footer: `● main` plus one `◯ Explore <description> <elapsed>` row per
   agent, elapsed time right-aligned. The main turn ended with
   `✻ Waiting for 2 background agents to finish`; each completion printed
   `● Agent "<description>" finished · 15s` and triggered a new main-agent turn (capture `34`).
@@ -473,7 +472,7 @@ one or more result lines hanging from `⎿`. The bullet colour carries the statu
 | Plan approval | `1. Yes, and use auto mode` / `2. Yes, manually approve edits` / `3. Tell Claude what to change` | 1 |
 
 - **[Observed]** "Don't ask again" for `make test` was stored as the rule `Bash(make test *)` in
-  the project's `.claude/settings.local.json` and then listed under `/permissions` → Allow.
+  the project's and then listed under `/permissions` → Allow.
 - **[Observed]** `rm scratch.txt` produced an ordinary prompt. No additional destructive-action
   warning, colour or wording was shown for it.
 - **[Documented]** The scope of "don't ask again" depends on the tool: shell rules are permanent
@@ -542,7 +541,7 @@ one or more result lines hanging from `⎿`. The bullet colour carries the statu
 ### 11.4 Typing while the agent works
 
 - **[Observed]** Enter during a running turn queues the message. Queued messages are shown under
-  the running tool with `⎿  Queued · ctrl+x ctrl+s to send now`; the composer placeholder becomes
+  the running tool with `⎿ Queued · ctrl+x ctrl+s to send now`; the composer placeholder becomes
   `Press up to edit queued messages` (capture `21`).
 - **[Observed]** Up moved both queued messages back into the composer as one multi-line draft and
   removed them from the queue. Enter queued the merged draft again.
@@ -596,7 +595,7 @@ by ` · `. Its content depends on state:
 
 - **[Observed]** A second row carries warnings and environment hints, cut with `…` when too long:
   the connector warning at start-up, and
-  `tmux focus-events off · add 'set -g focus-events on' to ~/.tmux.conf and reattach for focus
+  `tmux focus-events off · add 'set -g focus-events on' to and reattach for focus
   tracking`.
 - **[Observed]** The footer does **not** show the model, the working directory, the git branch, or
   token counts. Model, effort, billing type and working directory are only in the header, which
@@ -780,7 +779,7 @@ Approval prompt, driven by `ApprovalRequest`:
   session / workspace / project (`ApprovalScope`), Reject, each with an optional comment
   (`permission.approve.comment`, `permission.reject.comment`). The application layer can refuse a
   grant while still applying the decision (`Resolution::grant_error` in
-  `docs/architecture/permissions-and-approvals.md`), but `PermissionDecisionResult` carries only
+  ), but `PermissionDecisionResult` carries only
   `approval` and `applied`, so the TUI cannot yet tell the user that a wider scope was refused
   (listed in §14.10).
 - Default focus: Approve once for `risk_level` low/medium; **Reject** for high/critical, with a
@@ -968,7 +967,7 @@ Ownership (PRD 07 §8.6):
    "existing session" mode agt may only close panes and windows it created; it never kills the
    user's session and never calls `kill-server` outside its own socket.
 5. agt never changes the user's active window or pane unless asked (`-d` on every creation) and
-   never writes `~/.tmux.conf`; managed configuration is applied with `set-option` on agt's own
+   never writes; managed configuration is applied with `set-option` on agt's own
    server only.
 
 tmux hosts shells, logs and long-running processes the user wants to watch. It is not a
@@ -1093,7 +1092,7 @@ left on an empty composer) was studied separately in [`agent-hub-research.md`](a
   reduced-motion rendering, and the instability of row order;
 - a recommended agt agent hub (§10): the flow from a conversation to the hub and back with
   detach instead of hand-off, derived groups and row columns mapped onto `session.list`,
-  `permission.*`, `turn.*` and `session.tree`, a keymap that fits `docs/tui/keybindings.md`, the
+  `permission.*`, `turn.*` and `session.tree`, a keymap that fits, the
   animation specification in the vocabulary of `animation-research.md`, narrow-terminal rules,
   the daemon capabilities that are missing for parity, and a phased plan.
 

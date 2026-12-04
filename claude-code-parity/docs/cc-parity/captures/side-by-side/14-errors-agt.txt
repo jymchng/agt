@@ -1,8 +1,8 @@
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:33Z. Typed /nosuchcommand (before Enter)
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
- ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
-▀▀▀  ▄▀ ▀▄ ▀  ▀
+▄▀▀▀ ▀▄ ▄▀ █ agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
+ ▀▀▄ █ █▀▀▄ 
+▀▀▀ ▄▀ ▀▄ ▀ ▀
 
 
 ❯ line one
@@ -42,9 +42,9 @@
   No commands match "/nosuchcommand"
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:33Z. After Enter on /nosuchcommand
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
- ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
-▀▀▀  ▄▀ ▀▄ ▀  ▀
+▄▀▀▀ ▀▄ ▄▀ █ agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
+ ▀▀▄ █ █▀▀▄ 
+▀▀▀ ▄▀ ▀▄ ▀ ▀
 
 
 ❯ line one
@@ -84,9 +84,9 @@
   No commands match "/nosuchcommand"
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:33Z. Second Enter on /nosuchcommand
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
- ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
-▀▀▀  ▄▀ ▀▄ ▀  ▀
+▄▀▀▀ ▀▄ ▄▀ █ agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
+ ▀▀▄ █ █▀▀▄ 
+▀▀▀ ▄▀ ▀▄ ▀ ▀
 
 
 ❯ line one
@@ -126,9 +126,9 @@
   No commands match "/nosuchcommand"
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:33Z. Esc then Enter on /nosuchcommand
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
- ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
-▀▀▀  ▄▀ ▀▄ ▀  ▀
+▄▀▀▀ ▀▄ ▄▀ █ agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
+ ▀▀▄ █ █▀▀▄ 
+▀▀▀ ▄▀ ▀▄ ▀ ▀
 
 
 ❯ line one
@@ -168,9 +168,9 @@
   No commands match "/nosuchcommand"
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:34Z. Enter on /nosuchcommand then Ctrl+U at once: the toast becomes visible
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
- ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
-▀▀▀  ▄▀ ▀▄ ▀  ▀
+▄▀▀▀ ▀▄ ▄▀ █ agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
+ ▀▀▄ █ █▀▀▄ 
+▀▀▀ ▄▀ ▀▄ ▀ ▀
 
 
 ❯ line one
@@ -207,12 +207,12 @@
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0616 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ? for shortcuts                                                                         ctrl+y to paste deleted text
+  ? for shortcuts ctrl+y to paste deleted text
 # agt-tui 80x24, tmux capture-pane -p, 2026-12-03T06:22Z. After Ctrl+D Ctrl+D on the empty composer (exit)
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
- ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
-▀▀▀  ▄▀ ▀▄ ▀  ▀
+▄▀▀▀ ▀▄ ▄▀ █ agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
+ ▀▀▄ █ █▀▀▄ 
+▀▀▀ ▄▀ ▀▄ ▀ ▀
 
 
 ❯ run exactly this one shell command: python3 -m unittest -v test_calc 2>&1 |
@@ -221,16 +221,16 @@
 
 ● Bash(python3 -m unittest -v test_calc 2>&1 | grep -E "ok|FAIL|ERROR" | sort |
       uniq -c | sort -rn | head -20 && echo…)
-  ⎿  Not run · rejected · cancelled by user
+  ⎿ Not run · rejected · cancelled by user
 
-  ⎿  Interrupted · What should the agent do instead?
+  ⎿ Interrupted · What should the agent do instead?
 
 ! git log --oneline
-  ⎿  6185102 init
+  ⎿ 6185102 init
 
 
 
 ───────────────────────────────────────────────────────────────── ws-1203-0711 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────
-  ? for shortcuts                                                   gpt-6-luna
+  ? for shortcuts gpt-6-luna

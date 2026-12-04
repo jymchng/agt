@@ -2,12 +2,12 @@
 ❯ /permissions
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace
+  Permissions Recently blocked Allow Ask Deny Auto mode Workspace
 
   Claude Code won't ask before using allowed tools.
 
   ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-  │ ⌕ Search…                                                                                                        │
+  │ ⌕ Search… │
   ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   ❯ Add a new rule…
     Bash(make test *)
@@ -15,13 +15,13 @@
   ↓ to navigate · ←/→ to switch · / to search · Esc to close
 
 === after Left: "Recently blocked" tab ===
-  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace
+  Permissions Recently blocked Allow Ask Deny Auto mode Workspace
 
   No recent blocks. Commands auto mode blocks will appear here.
 
   ←/→ to switch · Esc to close
 
-=== the rule as persisted in the sandbox project: .claude/settings.local.json ===
+=== the rule as persisted in the sandbox project: ===
 {
   "permissions": {
     "allow": [

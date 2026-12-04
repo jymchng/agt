@@ -35,6 +35,6 @@
   enter to view · x to stop · ctrl+x ctrl+k to stop all agents
 
   ● main
-❯ ◯ general-purpose  waiting on 1 shell, 1 monitor · Sleep then reply DONE · since 6:29 AM
-  ◯ general-purpose  waiting on 1 shell · Sleep then reply DONE · since 6:29 AM
-  ◯ general-purpose  waiting on 1 shell · Sleep then reply DONE · since 6:29 AM
+❯ ◯ general-purpose waiting on 1 shell, 1 monitor · Sleep then reply DONE · since 6:29 AM
+  ◯ general-purpose waiting on 1 shell · Sleep then reply DONE · since 6:29 AM
+  ◯ general-purpose waiting on 1 shell · Sleep then reply DONE · since 6:29 AM

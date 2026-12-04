@@ -1,7 +1,7 @@
 # agt design: Claude Code UI/UX parity in Go (workstream 3)
 
-Status: design proposal, 2026-12-02. Target: a new binary `cmd/agt` and packages under
-`internal/tui/...` in module `github.com/agt-io/agt`. The TUI uses charm.land/bubbletea/v2 v2.2.0,
+Status: design proposal, 2026-12-02. Target: a new binary and packages under
+ in module `github.com/agt-io/agt`. The TUI uses charm.land/bubbletea/v2 v2.2.0,
 charm.land/lipgloss/v2 v2.1.1, charm.land/bubbles/v2 v2.2.2 where it helps,
 github.com/alecthomas/chroma/v2 and github.com/yuin/goldmark. It talks to the headless daemon
 `agt-daemon` only through JSON-RPC, using the SDK in `pkg/client`.
@@ -14,27 +14,27 @@ Evidence labels used on every claim that matters:
   3.6, `TERM=tmux-256color`, classic renderer unless the capture says otherwise. Only 256-colour
   SGR was emitted, even with `COLORTERM=truecolor`.
 - **[D] Documented.** Claude Code documentation as digested in
-  `docs/cc-parity/handoff/digest-*.md` and `docs/cc-parity/research/claude-code-tui-features.md`,
+   and,
   or the source of a Go library in the module cache. Library facts carry the word "src".
 - **[I] Inferred.** A design decision made in this document, or a conclusion drawn from evidence
   rather than seen directly.
 
-Capture citations are relative to `docs/cc-parity/captures/`:
+Capture citations are relative to :
 
 | Short form | Path |
 |---|---|
-| `tui/NN` | `captures/tui/NN-*.txt` (or `.ansi` when colours are cited) |
+| | (or `.ansi` when colours are cited) |
 | `cc/NN` | `captures/claude-code/NN-*.txt` |
-| `msg/NN` | `captures/tui/messaging/NN-*.txt` |
-| `sub/live/NN` | `captures/tui/subagents/live-agt-session/NN-*.txt` |
-| `mem/NN` | `captures/tui/memory/NN-*.txt` |
+| `msg/NN` | |
+| `sub/live/NN` | |
+| `mem/NN` | |
 
 Other sources:
 
-- "ux §N", "anim §N" and "hub" refer to `docs/cc-parity/ux-research.md`,
+- "ux §N", "anim §N" and "hub" refer to,
   `animation-research.md` and `agent-hub-research.md`.
-- "survey #N" refers to `docs/cc-parity/handoff/survey-sources.md`.
-- The Rust implementation paths and status claims in `docs/cc-parity/` are ignored.
+- "survey #N" refers to.
+- The Rust implementation paths and status claims in are ignored.
 
 Substitution rule for strings [I]: agt keeps Claude Code's wording, glyphs and key names. Where
 a string names Claude, it says "the agent" instead. Example: "What should the agent do instead?"
@@ -52,13 +52,12 @@ Daemon facts this design relies on (read from the repo, src):
   `message.delta` (`{turn_id, delta}`), `tool.output`, `process.output`, `agent.progress`
   (`{phase, tool, call_id}`), `worker.heartbeat`.
 - **One active turn per session.** `turn.submit` while a turn is active fails with
-  "session … already has an active turn" (`internal/application/actors.go:140`). The prompt queue
+  "session … already has an active turn" (`:140`). The prompt queue
   is therefore client-local in v1.
 - **No usage in events.** The agent loop computes provider usage, but neither `agent.completed`
-  nor the `Turn` DTO carries it (`internal/runtime/agent/loop.go:211`, `dto.Turn`). Token
+  nor the `Turn` DTO carries it (`:211`, `dto.Turn`). Token
   counters and context % have no data source yet.
 - **Attachment roles.** `observer`, `controller`, `approver`, `admin`
-  (`internal/domain/attachment`).
 - **SDK `pkg/client`.**
   - Results are `map[string]any`; `Do(ctx, method, params, result)` takes typed results.
   - `Subscribe(ctx, session, cursor, buffer)` returns an `EventStream`.
@@ -94,7 +93,7 @@ input line. It is a second output path over the same state, not a second layout 
 | Composer overflow | [O ux §11.1] A 45-line draft pushed the composer off screen, with the hint `scroll wheel is sending arrow keys · PgUp/PgDn to scroll`. PgUp did nothing. | [I] The layout reserves composer rows and caps their height (§2.2). | |
 | Selection and copy | [D survey #87] Native selection works; `/tui default` restores it. | [D survey #45, #87] Breaks native selection and tmux copy mode. Claude Code compensates with copy-on-select, Ctrl+Shift+C, and clipboard by native tool, then tmux buffer, then OSC 52 (fullscreen docs). | |
 | Native find | Works. | [D survey #7] Broken. | |
-| Multi-client reattach | Rows already in scrollback cannot be edited. The renderer must re-print, which duplicates. | [D] Attached background sessions always render fullscreen (fullscreen docs). [O tui/93, tui/94] Pill `1 new message (ctrl+End) ↓` over the last row; scroll position kept on reattach. | |
+| Multi-client reattach | Rows already in scrollback cannot be edited. The renderer must re-print, which duplicates. | [D] Attached background sessions always render fullscreen (fullscreen docs). [O, ] Pill `1 new message (ctrl+End) ↓` over the last row; scroll position kept on reattach. | |
 | Items that change after they appear | Same problem. Examples: a permission decided by another client must vanish; tool output arrives after its header; a background completion updates an earlier row; a streamed partial is replaced by the committed item after replay. | Rows are re-rendered in place. | |
 | Long sessions | [D survey #21] The full-height buffer is rebuilt and diffed every frame: 48% CPU in 2.1.12, about 6 fps. [D survey #19] Typing lag grows with session length. | [D] Only visible messages are rendered (fullscreen docs). | |
 | Flicker under tmux | [D survey #15, #18] Unsynchronised multi-write redraws under tmux 3.4–3.6, which lacks DECSET 2026. | Same terminal limits, but the diff is bounded by the viewport. [D src] The bubbletea v2 cursed renderer diffs cells and uses mode 2026 when supported. | |
@@ -122,7 +121,7 @@ input line. It is a second output path over the same state, not a second layout 
 - **While follow is off:**
   - `Jump to bottom (ctrl+End) ↓` sits at the right edge of the last visible row [O T-FS-01].
   - Once new items arrive, the pill reads `N new messages (ctrl+End) ↓` (`1 new message …`
-    when singular), centred over the last transcript row [O tui/93].
+    when singular), centred over the last transcript row [O ].
   - Only durable items count towards N [I].
 - **Keys and wheel:**
   - PgUp/PgDn scroll half a screen [D] (PgUp observed working, T-FS-01).
@@ -133,7 +132,7 @@ input line. It is a second output path over the same state, not a second layout 
   the top of the viewport shows it as `❯ <prompt…>`, truncated. Clicking it jumps to the prompt.
 - **Live area.** The live area (queued prompts, spinner, tip or todo row; §2.2) is pinned above
   the composer and does not scroll [I]. Claude Code scrolls it with the transcript
-  ([O tui/93]: no spinner row while scrolled up). agt pins it because it is status, not history.
+  ([O ]: no spinner row while scrolled up). agt pins it because it is status, not history.
 
 #### 1.4.2 Mouse
 
@@ -168,10 +167,10 @@ input line. It is a second output path over the same state, not a second layout 
 
 #### 1.4.4 Transcript mode and search
 
-Ctrl+O switches the main view to transcript mode [O tui/12, cc/25].
+Ctrl+O switches the main view to transcript mode [O, cc/25].
 
 - It shows every item expanded, with thinking and timestamps. Timestamps are right-aligned as
-  `01:00 PM <model>` [O tui/12].
+  `01:00 PM <model>` [O ].
 - Footer: `Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in vi · ? for shortcuts`
   [O T-FS-01]. agt substitutes `$EDITOR`'s basename for `vi`.
 - `/` opens a search prompt in the footer. Matching is incremental and case-insensitive unless
@@ -195,7 +194,7 @@ Ctrl+O switches the main view to transcript mode [O tui/12, cc/25].
   `tea.ExecProcess($EDITOR)`.
 - `/export [path]` writes Markdown, or plain text if the path ends in `.txt`. The default name is
   `<session-name>-<yyyymmdd-hhmm>.md` in the workspace. The command confirms with
-  `  ⎿  Exported 214 lines to <path>`.
+  ` ⎿ Exported 214 lines to <path>`.
 
 #### 1.4.6 Render budget
 
@@ -232,27 +231,27 @@ The screen is a vertical stack. From top to bottom:
 | # | Region | Height | Content and rules | Evidence |
 |---|---|---|---|---|
 | 1 | Sticky prompt header | 0–1 | Shown only when scrolled and the last prompt is out of view: dim `❯ <prompt>`, truncated. | [D] fullscreen docs |
-| 2 | Transcript viewport | flex, min 3 | The welcome header is the first transcript item and scrolls away like any other. | [O] tui/03; [I] |
-| 3 | Pill (overlay) | 0 | Drawn over the last viewport row: `Jump to bottom (ctrl+End) ↓` on the right, or `N new messages (ctrl+End) ↓` centred. | [O] T-FS-01, tui/93 |
-| 4 | Live area | 0–9 | Queued prompts, then the spinner row, then one tip or todo block. Pinned above the composer (§1.4.1). | [O] tui/08, tui/21, msg/37 |
-| 5 | Above-prompt panel | 0–½H | Non-modal bordered panels such as `/diff`. | [O] tui/53 |
-| 6 | Composer top rule | 1 | Full-width `─`. Shows the session name right-aligned as `──── calc-mod ─`, a fork mark (`… ⑂ ─`), `History 26/26` while browsing history, or `▔` when a dialog sits above. | [O] tui/93, cc/19, msg/08; ux §11 |
-| 7 | Composer or modal pane | 1–max | Composer: `❯ ` prompt, 2-column continuation indent, at most `max(3, min(12, H/3))` rows, then it scrolls internally [I]. A modal pane (permission, plan, question, pickers, help) replaces rows 6–9: "single modal surface". | [O] ux §6; tui/10 |
+| 2 | Transcript viewport | flex, min 3 | The welcome header is the first transcript item and scrolls away like any other. | [O]; [I] |
+| 3 | Pill (overlay) | 0 | Drawn over the last viewport row: `Jump to bottom (ctrl+End) ↓` on the right, or `N new messages (ctrl+End) ↓` centred. | [O] T-FS-01, |
+| 4 | Live area | 0–9 | Queued prompts, then the spinner row, then one tip or todo block. Pinned above the composer (§1.4.1). | [O], msg/37 |
+| 5 | Above-prompt panel | 0–½H | Non-modal bordered panels such as `/diff`. | [O] |
+| 6 | Composer top rule | 1 | Full-width `─`. Shows the session name right-aligned as `──── calc-mod ─`, a fork mark (`… ⑂ ─`), `History 26/26` while browsing history, or `▔` when a dialog sits above. | [O], cc/19, msg/08; ux §11 |
+| 7 | Composer or modal pane | 1–max | Composer: `❯ ` prompt, 2-column continuation indent, at most `max(3, min(12, H/3))` rows, then it scrolls internally [I]. A modal pane (permission, plan, question, pickers, help) replaces rows 6–9: "single modal surface". | [O] ux §6; |
 | 8 | Composer bottom rule | 1 | Full-width `─`. Colour 244, or 211 in shell mode. | [O] ux §8.4 |
-| 9 | Footer | 1–2 | Left: mode indicator and hints. Right: status (model, context %). Toasts replace the right status while shown. | [O] tui/03, tui/21; right status [I] |
-| 10 | Below-footer panels | 0–8 | One at a time: the `?` shortcut panel, the slash or `@` menu, the agent panel (`● main` plus at most 5 rows plus `↓ N more`), or a warning row (`⚠ …`). | [O] tui/04, tui/05, sub/live/03, tui/03 |
+| 9 | Footer | 1–2 | Left: mode indicator and hints. Right: status (model, context %). Toasts replace the right status while shown. | [O],; right status [I] |
+| 10 | Below-footer panels | 0–8 | One at a time: the `?` shortcut panel, the slash or `@` menu, the agent panel (`● main` plus at most 5 rows plus `↓ N more`), or a warning row (`⚠ …`). | [O], sub/live/03, |
 
 **Allocation when rows are short [I].** Fixed rows (6, 8, 9) and at least one composer row are
 always kept. The transcript keeps at least 3 rows. The rest is shed in this order:
 
 1. the tip row;
 2. below-footer panels (the menu keeps at least 3 rows);
-3. queued prompts, which collapse to one row `  ⎿  N queued · ↑ to edit`;
+3. queued prompts, which collapse to one row ` ⎿ N queued · ↑ to edit`;
 4. the blank rows around the live area;
 5. extra composer rows, which scroll internally.
 
 If a modal pane still does not fit, it takes the whole screen. Its list scrolls with
-`↑ N more` / `↓ N more` [O tui/48, tui/26].
+`↑ N more` / `↓ N more` [O, ].
 
 **Footer segments [O except where marked].** Segments are joined with ` · `. Left side, in priority
 order (lowest-priority segments are dropped first at narrow widths):
@@ -265,13 +264,13 @@ order (lowest-priority segments are dropped first at narrow widths):
 | 4 | Background tasks: `N background tasks` or `1 shell` | — |
 | 5 | `↓ to manage` | — |
 | 6 | `? for shortcuts` (idle only) | — |
-| 7 | `(shift+tab to cycle)`, attached to the mode | dropped first [O tui/51 at 40 columns] |
+| 7 | `(shift+tab to cycle)`, attached to the mode | dropped first [O at 40 columns] |
 
 Right side, in priority order: toast, then `ctx N%`, then the model name [I]. Claude Code's stock
 footer has no model or context status. It appears only in a user statusLine:
 `[sb] gpt-6-luna | ctx 4% | sandbox-cc` [O cc/24]. Context % is a gap, so agt shows it only
 when the daemon reports usage (Appendix A). The right status keeps 2 columns of right margin
-[O tui/51]. It needs at least 2 spaces of gap from the left side, or it is dropped.
+[O ]. It needs at least 2 spaces of gap from the left side, or it is dropped.
 
 **Toasts [O ux §11, T-COMPOSER-01].** One at a time, right-aligned on the footer row. A newer
 toast replaces the current one.
@@ -285,7 +284,7 @@ toast replaces the current one.
 | `paste again to expand` | until the next key |
 | `copied N characters` [I] | 2 s |
 
-Warnings that persist go on their own row below the footer, as `  ⚠ <text>` [O tui/03, tui/53].
+Warnings that persist go on their own row below the footer, as ` ⚠ <text>` [O, ].
 
 ### 2.2 Main screen mockups
 
@@ -297,9 +296,9 @@ of rows.
 transcript. The composer is pinned to the bottom (fullscreen). The warning row reports the role.
 
 ```text
-▄▀▀▚ ▞█    agt v0.1.0 · agt-daemon v0.1.0
-▀▀▄ █ █▀▄  claude-sonnet-4-5 · anthropic
-▀▀ ▞ ▚▀ ▀  ~/src/calc
+▄▀▀▚ ▞█ agt v0.1.0 · agt-daemon v0.1.0
+▀▀▄ █ █▀▄ claude-sonnet-4-5 · anthropic
+▀▀ ▞ ▚▀ ▀  
 
 
 
@@ -335,7 +334,7 @@ transcript. The composer is pinned to the bottom (fullscreen). The warning row r
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ? for shortcuts                                                                                    claude-sonnet-4-5
+  ? for shortcuts claude-sonnet-4-5
   ⚠ attached as observer · you can read this session but not send prompts or approve tools
 ```
 
@@ -345,9 +344,9 @@ a queued prompt, the spinner with a tip, a composer draft, and the footer with m
 hint and right status.
 
 ```text
-▄▀▀▚ ▞█    agt v0.1.0 · agt-daemon v0.1.0
-▀▀▄ █ █▀▄  claude-sonnet-4-5 · anthropic
-▀▀ ▞ ▚▀ ▀  ~/src/calc
+▄▀▀▚ ▞█ agt v0.1.0 · agt-daemon v0.1.0
+▀▀▄ █ █▀▄ claude-sonnet-4-5 · anthropic
+▀▀ ▞ ▚▀ ▀  
 
 
 ❯ add a mod() function to calc.py next to div(), then run the tests and tell me the coverage
@@ -358,40 +357,40 @@ hint and right status.
   includes the new function.
 
 ● Update(calc.py)
-  ⎿  Added 4 lines
-      15      return a / b
+  ⎿ Added 4 lines
+      15 return a / b
       16 +def mod(a, b):
-      17 +    if b == 0:
-      18 +        raise ZeroDivisionError("mod by zero")
-      19 +    return a % b
+      17 + if b == 0:
+      18 + raise ZeroDivisionError("mod by zero")
+      19 + return a % b
 
 ● Bash(python -m pytest -q)
-  ⎿  ........................                                                         [100%]
+  ⎿........................ [100%]
      24 passed in 0.31s
 
 ● All 24 tests pass. Now the coverage run.
 
-● Bash(python -m pytest -q --cov=calc --cov-report=term-missing tests/)
-  ⎿  Running… (9s · timeout 2m)
-     tests/test_calc.py ........................
+● Bash(python -m pytest -q --cov=calc --cov-report=term-missing )
+  ⎿ Running… (9s · timeout 2m)
+........................
 
 ❯ also add a docstring to mod()
-  ⎿  Queued · ctrl+x ctrl+s to send now
+  ⎿ Queued · ctrl+x ctrl+s to send now
 
 ✽ Unfurling… (41s · ↓ 1.2k tokens)
-  ⎿  Tip: ctrl+o shows the full transcript with thinking and timestamps
+  ⎿ Tip: ctrl+o shows the full transcript with thinking and timestamps
 
 ───────────────────────────────────────────────────────────────────────────────────────────────────────────── calc-mod ─
 ❯ and mention mod() in the README
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ accept edits on (shift+tab to cycle) · esc to interrupt                               claude-sonnet-4-5 · ctx 12%
+  ⏵⏵ accept edits on (shift+tab to cycle) · esc to interrupt claude-sonnet-4-5 · ctx 12%
 ```
 
 Notes on M2:
 
 - The `●` of a running tool call blinks 600/600 ms (§4.5). In Claude Code captures it is often
-  caught in the off phase, as in tui/21: `  Bash(sleep 20 && echo finished)`.
-- `(ctrl+b to run in background)` under `Running…` [O tui/20] is omitted. The daemon cannot
+  caught in the off phase, as in : ` Bash(sleep 20 && echo finished)`.
+- `(ctrl+b to run in background)` under `Running…` [O ] is omitted. The daemon cannot
   background a running worker (gap).
 - The live output tail line comes from ephemeral `process.output`/`tool.output`. It is replaced
   by the committed `tool_result` item when the call completes.
@@ -401,42 +400,42 @@ panel. The agent panel needs sub-agent data (gap); it is shown here because it i
 parity surface.
 
 ```text
-      17 +    if b == 0:
-      18 +        raise ZeroDivisionError("mod by zero")
-      19 +    return a % b
+      17 + if b == 0:
+      18 + raise ZeroDivisionError("mod by zero")
+      19 + return a % b
 
 ● Bash(python -m pytest -q)
-  ⎿  ........................                                                               Jump to bottom (ctrl+End) ↓
+  ⎿........................ Jump to bottom (ctrl+End) ↓
 
 ✽ Unfurling… (1m 12s · ↓ 3.4k tokens)
 
 ───────────────────────────────────────────────────────────────────────────────────────────────────────────── calc-mod ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ accept edits on · esc to interrupt · ← 2 agents · ↓ to manage                             copied 1,204 characters
+  ⏵⏵ accept edits on · esc to interrupt · ← 2 agents · ↓ to manage copied 1,204 characters
 
   ● main
-  ◯ general-purpose       Reading tests/test_calc.py                                            1m 02s · ↓ 8.1k tokens
-  ◯ general-purpose (+1)  Waiting for approval                                                                     58s
+  ◯ general-purpose Reading 1m 02s · ↓ 8.1k tokens
+  ◯ general-purpose (+1) Waiting for approval 58s
 ```
 
 **M4: 60x20, the same turn.** The tip is dropped, `(shift+tab to cycle)` is dropped, the model
 is dropped from the right status, a long tool header wraps with a 6-column hanging indent
-[O tui/10], and the composer wraps with a 2-column indent.
+[O ], and the composer wraps with a 2-column indent.
 
 ```text
 ● Bash(python -m pytest -q)
-  ⎿  ........................                 [100%]
+  ⎿........................ [100%]
      24 passed in 0.31s
 
 ● All 24 tests pass. Now the coverage run.
 
 ● Bash(python -m pytest -q --cov=calc
-      --cov-report=term-missing tests/)
-  ⎿  Running… (9s · timeout 2m)
+      --cov-report=term-missing )
+  ⎿ Running… (9s · timeout 2m)
 
 ❯ also add a docstring to mod()
-  ⎿  Queued · ctrl+x ctrl+s to send now
+  ⎿ Queued · ctrl+x ctrl+s to send now
 
 ✽ Unfurling… (41s · ↓ 1.2k tokens)
 
@@ -444,18 +443,18 @@ is dropped from the right status, a long tool header wraps with a 6-column hangi
 ❯ and mention mod() in the README; keep the example short
   and runnable
 ────────────────────────────────────────────────────────────
-  ⏵⏵ accept edits on · esc to interrupt            ctx 12%
+  ⏵⏵ accept edits on · esc to interrupt ctx 12%
 ```
 
-**M5: 40x12, the minimum supported size [I; Claude Code was observed working at 40x12, tui/51].**
+**M5: 40x12, the minimum supported size [I; Claude Code was observed working at 40x12, ].**
 The transcript keeps 3 rows (2 text rows and 1 blank). The right status is gone.
 
 ```text
-      --cov-report=term-missing tests/)
-  ⎿  Running… (9s · timeout 2m)
+      --cov-report=term-missing )
+  ⎿ Running… (9s · timeout 2m)
 
 ❯ also add a docstring to mod()
-  ⎿  Queued · ctrl+x ctrl+s to send now
+  ⎿ Queued · ctrl+x ctrl+s to send now
 
 ✽ Unfurling… (41s · ↓ 1.2k tokens)
 
@@ -487,33 +486,33 @@ Indentation rules are in §3.3. "dim" means the `subtle` token.
 
 | Item | Rendering | Evidence |
 |---|---|---|
-| User prompt | `❯ <text>`. Background band `userMessageBg` across the full width; continuation indent 2. | [O] tui/06, ux §8.4 |
-| Assistant text | `● <markdown>`. Bullet in `textStrong`; continuation indent 2; one blank row between blocks; full width by default. | [O] tui/06, tui/07 |
-| Reasoning (collapsed) | Running: `● Thinking for 7s… (ctrl+o to expand)`. Done (dim, no bullet): `  Thought for 25s (ctrl+o to expand)`. Combined with reads: `● Thinking for 7s, reading 2 files… (ctrl+o to expand)` then `  ⎿  README.md`; done: `  Thought for 25s, read 2 files (ctrl+o to expand)`. | [O] tui/08 |
-| Reasoning (transcript mode) | `∴ <reasoning title>` followed by the text in italics. | [O] tui/12, cc/24 |
-| Tool call header | `● <Tool>(<summary>)`. Wraps with a 6-column hanging indent; after 2 lines the rest is cut to `…)`. | [O] tui/10 |
-| Tool pending | `  ⎿  Waiting…` | [O] tui/10 |
+| User prompt | `❯ <text>`. Background band `userMessageBg` across the full width; continuation indent 2. | [O], ux §8.4 |
+| Assistant text | `● <markdown>`. Bullet in `textStrong`; continuation indent 2; one blank row between blocks; full width by default. | [O], |
+| Reasoning (collapsed) | Running: `● Thinking for 7s… (ctrl+o to expand)`. Done (dim, no bullet): ` Thought for 25s (ctrl+o to expand)`. Combined with reads: `● Thinking for 7s, reading 2 files… (ctrl+o to expand)` then ` ⎿ README.md`; done: ` Thought for 25s, read 2 files (ctrl+o to expand)`. | [O] |
+| Reasoning (transcript mode) | `∴ <reasoning title>` followed by the text in italics. | [O], cc/24 |
+| Tool call header | `● <Tool>(<summary>)`. Wraps with a 6-column hanging indent; after 2 lines the rest is cut to `…)`. | [O] |
+| Tool pending | ` ⎿ Waiting…` | [O] |
 | Tool waiting for approval | Header bullet steady (no blink) and dim; the permission pane is open. | [O] anim §4.5 |
-| Tool running | `  ⎿  Running… (9s · timeout 30s)` | [O] tui/20, tui/21 |
-| Tool output | First 3 lines, then `     … +19 lines (ctrl+o to expand)` | [O] tui/11 |
-| Tool error | `  ⎿  Error: Exit code 2`, then output in `error` | [O] tui/17 |
-| Tool denied | `  ⎿  Not run · rejected`; for edits `  ⎿  Rejected update to README.md` with the diff kept | [O] tui/19, tui/44 |
-| Tool denied by another client | `  ⎿  Not run · rejected by <client> · <note>` | [I] |
-| Turn interrupted | `  ⎿  Interrupted · What should the agent do instead?` | [O] tui/22 (adapted) |
-| Edit result | `● Update(calc.py)`, then `  ⎿  Added 4 lines`, then the numbered diff `      16 +def mod(a, b):` | [O] tui/16 |
-| Write result | `● Write(scratch.txt)`, then `  ⎿  Wrote 3 lines to scratch.txt`, then `      1 Placeholder…` | [O] tui/16 |
-| Background completion | `● Background command "<cmd>" completed (exit code 0)` | [O] tui/30 |
-| Turn summary | `✻ <PastVerb> for 10s · done 12:58 PM` (dim). With live workers, `· 1 shell still running` is appended. | [O] tui/08, tui/30, ux §8 |
-| Turn failed | `  ⎿  Error: <daemon error text>` (`error`), then the summary row `✻ Failed after 12s · 12:58 PM` | [I] |
-| Command trace | `❯ /help`, then `  ⎿  Help dialog dismissed`. Also `⎿  Kept model as …` and `⎿  Resume cancelled`. | [O] tui/23, tui/24, tui/29 |
-| Unknown command | `● Unknown command: /nosuchcommand` | [O] tui/35 |
-| Approval decided elsewhere | `  ⎿  Approved by <client> · 12:03 PM` or `  ⎿  Denied by <client> · <note>` under the tool header; the open prompt closes. | [I] (multi-client) |
-| Connection gap | `  ⚠ Live output between 12:03 and 12:05 PM is not available (reconnected)` | [I] (honesty rule) |
+| Tool running | ` ⎿ Running… (9s · timeout 30s)` | [O], |
+| Tool output | First 3 lines, then ` … +19 lines (ctrl+o to expand)` | [O] |
+| Tool error | ` ⎿ Error: Exit code 2`, then output in `error` | [O] |
+| Tool denied | ` ⎿ Not run · rejected`; for edits ` ⎿ Rejected update to README.md` with the diff kept | [O], |
+| Tool denied by another client | ` ⎿ Not run · rejected by <client> · <note>` | [I] |
+| Turn interrupted | ` ⎿ Interrupted · What should the agent do instead?` | [O] (adapted) |
+| Edit result | `● Update(calc.py)`, then ` ⎿ Added 4 lines`, then the numbered diff ` 16 +def mod(a, b):` | [O] |
+| Write result | `● Write(scratch.txt)`, then ` ⎿ Wrote 3 lines to scratch.txt`, then ` 1 Placeholder…` | [O] |
+| Background completion | `● Background command "<cmd>" completed (exit code 0)` | [O] |
+| Turn summary | `✻ <PastVerb> for 10s · done 12:58 PM` (dim). With live workers, `· 1 shell still running` is appended. | [O], ux §8 |
+| Turn failed | ` ⎿ Error: <daemon error text>` (`error`), then the summary row `✻ Failed after 12s · 12:58 PM` | [I] |
+| Command trace | `❯ /help`, then ` ⎿ Help dialog dismissed`. Also `⎿ Kept model as …` and `⎿ Resume cancelled`. | [O], |
+| Unknown command | `● Unknown command: /nosuchcommand` | [O] |
+| Approval decided elsewhere | ` ⎿ Approved by <client> · 12:03 PM` or ` ⎿ Denied by <client> · <note>` under the tool header; the open prompt closes. | [I] (multi-client) |
+| Connection gap | ` ⚠ Live output between 12:03 and 12:05 PM is not available (reconnected)` | [I] (honesty rule) |
 | Recap | `※ recap: <text> (turn off recaps in /config)`. Only if the daemon emits recaps (gap). | [O] msg/29 |
 
 ### 2.4 Dialogs and overlays
 
-Placement kinds [O ux §6, tui/53, tui/04; I for the naming]:
+Placement kinds [O ux §6,; I for the naming]:
 
 - **Pane**: a modal pane replaces composer, rules and footer.
 - **Panel**: a bordered non-modal panel above the composer, or beside the conversation when
@@ -521,13 +520,13 @@ Placement kinds [O ux §6, tui/53, tui/04; I for the naming]:
 - **Below**: a panel under the footer.
 - **Screen**: a full-screen view (transcript mode, hub).
 
-Every dismissal leaves a one-line trace in the transcript [O tui/23].
+Every dismissal leaves a one-line trace in the transcript [O ].
 
 Margins [O]:
 
-- Permission and plan panes use a 1-column margin (tui/10, tui/47).
-- The question pane uses 0 (tui/95).
-- Pickers, help, tasks and settings use 2 (tui/24, tui/23, tui/35).
+- Permission and plan panes use a 1-column margin (, ).
+- The question pane uses 0.
+- Pickers, help, tasks and settings use 2 (, ).
 
 Overlay mockups are drawn at 80 columns unless labelled otherwise. Rules always span the full
 width.
@@ -539,9 +538,9 @@ joins it with the latest `tool_call` item of the same `turn_id` and `tool` to ge
 [I]. The daemon persists the call before executing it (`loop.go`).
 
 - **Options.** The daemon supports only approve or deny with a note, so the options are `1. Yes`
-  and `2. No`. Claude Code's "don't ask again" and mode-switch options [O tui/10, tui/13] are a
+  and `2. No`. Claude Code's "don't ask again" and mode-switch options [O, ] are a
   gap.
-- **Tab to amend.** Tab turns the selected option into an inline field [O tui/19], which sets the
+- **Tab to amend.** Tab turns the selected option into an inline field [O ], which sets the
   resolution note.
 - **Esc.** Denies with the note `cancelled by user` and then cancels the turn. Claude Code: a
   cancelled prompt stops the turn [O ux §7].
@@ -551,7 +550,7 @@ joins it with the latest `tool_call` item of the same `turn_id` and `tool` to ge
  Bash command
  Run the test suite with coverage
 ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
- python -m pytest -q --cov=calc --cov-report=term-missing tests/
+ python -m pytest -q --cov=calc --cov-report=term-missing 
 ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
  This command requires approval · expires in 4m 59s
 
@@ -562,17 +561,17 @@ joins it with the latest `tool_call` item of the same `turn_id` and `tool` to ge
  Esc to cancel · Tab to amend
 ```
 
-After Tab on `No` [O tui/19 pattern]:
+After Tab on `No` [O pattern]:
 
 ```text
  Do you want to proceed?
    1. Yes
- ❯ 2. No, run only tests/test_calc.py
+ ❯ 2. No, run only 
 
  Enter to send · Esc to go back
 ```
 
-Edit file with a diff [O tui/13]. The diff is computed locally from the tool input when the
+Edit file with a diff [O ]. The diff is computed locally from the tool input when the
 workspace is local. Otherwise the tool input is shown as written.
 
 ```text
@@ -580,11 +579,11 @@ workspace is local. Otherwise the tool input is shown as written.
  Edit file
  calc.py
 ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
- 15      return a / b
+ 15 return a / b
  16 +def mod(a, b):
- 17 +    if b == 0:
- 18 +        raise ZeroDivisionError("mod by zero")
- 19 +    return a % b
+ 17 + if b == 0:
+ 18 + raise ZeroDivisionError("mod by zero")
+ 19 + return a % b
 ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
  Do you want to make this edit to calc.py?
  ❯ 1. Yes
@@ -593,8 +592,8 @@ workspace is local. Otherwise the tool input is shown as written.
  Esc to cancel · Tab to amend
 ```
 
-At 60 columns, long subjects get a `│ ` gutter [O tui/10] and long option labels wrap with a
-hanging indent [O tui/43]. Hidden or format characters in the subject are shown escaped, in the
+At 60 columns, long subjects get a `│ ` gutter [O ] and long option labels wrap with a
+hanging indent [O ]. Hidden or format characters in the subject are shown escaped, in the
 `error` colour, with a warning line [I] (§6.4).
 
 ```text
@@ -602,8 +601,8 @@ hanging indent [O tui/43]. Hidden or format characters in the subject are shown 
  Bash command
  Search for callers, then run the tests
 ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
- │ grep -RIn --exclude-dir=.git 'mod(' .\u{202E} || true;
- │ python -m pytest -q --cov=calc tests/
+ │ grep -RIn --exclude-dir=.git 'mod('.\u{202E} | | true;
+ │ python -m pytest -q --cov=calc 
 ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
  ⚠ This command contains a hidden character (U+202E)
  This command requires approval
@@ -631,12 +630,12 @@ Other rules:
   sub-agent request appends `· from the <agent> agent`.
 - **MCP tools** use `<server> — <tool>: (MCP)` [O cc/03].
 - **The expiry segment** appears only when less than 5 minutes remain, refreshed at 1 Hz [I].
-- **On `permission.expired`** the pane closes and the trace reads `  ⎿  Approval expired`.
+- **On `permission.expired`** the pane closes and the trace reads ` ⎿ Approval expired`.
 
 #### 2.4.2 Plan approval (Pane; gap: no plan protocol)
 
 This is the shape to implement once the daemon has a plan item and an approval with choices
-[O tui/47]. A rejected plan stays in the transcript inside a rounded box [O ux §9].
+[O ]. A rejected plan stays in the transcript inside a rounded box [O ux §9].
 
 ```text
 ────────────────────────────────────────────────────────────────────────────────
@@ -649,7 +648,7 @@ This is the shape to implement once the daemon has a plan item and an approval w
  Approach
 
  Add mod(a, b) under div() with the same zero check, then extend
- tests/test_calc.py with two cases.
+  with two cases.
 ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
 
 ────────────────────────────────────────────────────────────────────────────────
@@ -661,12 +660,12 @@ This is the shape to implement once the daemon has a plan item and an approval w
    3. Tell the agent what to change
       shift+tab to approve with this feedback
 
- ctrl+g to edit in $EDITOR · ~/.local/state/agt/plans/calc-mod.md
+ ctrl+g to edit in $EDITOR · 
 ```
 
 #### 2.4.3 AskUserQuestion (Pane; gap: no question tool or answer RPC)
 
-From [O tui/95, cc/27]: header chip `☐ <topic>`, margin 0, option descriptions indented 5, a
+From [O, cc/27]: header chip `☐ <topic>`, margin 0, option descriptions indented 5, a
 free-text option, a rule, then `Chat about this`.
 
 ```text
@@ -688,8 +687,8 @@ Enter to select · ↑/↓ to navigate · Esc to cancel
 
 #### 2.4.4 Model picker (Pane)
 
-Shape from [O tui/24]: numbered rows, a name column, a description column, `✔` on the current
-model, and `❯` on the cursor. On Esc the trace reads `⎿  Kept model as <model>`.
+Shape from [O ]: numbered rows, a name column, a description column, `✔` on the current
+model, and `❯` on the cursor. On Esc the trace reads `⎿ Kept model as <model>`.
 
 The data is a partial gap: `runtime.capabilities` lists providers, but there is no model list or
 per-session switch. The picker is read-only until `session.update{config:{model}}` is confirmed
@@ -701,31 +700,31 @@ supports effort.
   Select model
   Applies to this session. New sessions use the daemon default.
 
-    1. claude-sonnet-4-5 ✔   anthropic · daemon default
-  ❯ 2. claude-opus-4-1       anthropic
-    3. gpt-5                 openai
-    4. fake                  fake provider (deterministic, for tests)
+    1. claude-sonnet-4-5 ✔ anthropic · daemon default
+  ❯ 2. claude-opus-4-1 anthropic
+    3. gpt-5 openai
+    4. fake fake provider (deterministic, for tests)
 
   Enter to switch · Esc to cancel
 ```
 
 #### 2.4.5 Session picker / resume (Pane; also `agt --resume` with no id)
 
-Shape from [O tui/29, tui/52]: search box, workspace heading, two-line rows. Claude Code's
+Shape from [O, ]: search box, workspace heading, two-line rows. Claude Code's
 second line is `15 seconds ago · main · 23.1KB`. agt shows the daemon-backed facts instead
 (age, status, attached clients); branch and size are a gap.
 
 - Empty state: `No sessions in this workspace yet`.
-- Cancel trace: `⎿  Resume cancelled`.
+- Cancel trace: `⎿ Resume cancelled`.
 - Data: `session.list`.
 
 ```text
 ────────────────────────────────────────────────────────────────────────────────
   Resume session
   ╭──────────────────────────────────────────────────────────────────────────╮
-  │ ⌕ Search…                                                                │
+  │ ⌕ Search… │
   ╰──────────────────────────────────────────────────────────────────────────╯
-    ~/src/calc
+    
 
   ❯ calc-mod
     15 seconds ago · running · 2 clients attached
@@ -743,7 +742,7 @@ second line is `15 seconds ago · main · 23.1KB`. agt shows the daemon-backed f
 
 #### 2.4.6 `?` shortcut panel (Below) and /help (Pane)
 
-Three columns at 120 [O tui/04]. Claude Code's columns wrap badly at 60 [O tui/42]. agt computes
+Three columns at 120 [O ]. Claude Code's columns wrap badly at 60 [O ]. agt computes
 the column count as `clamp((W-2)/26, 1, 3)`, fills columns first, and never wraps an entry
 [I]. Entries for features the daemon cannot back (`! for shell mode`, `ctrl+v to paste images`,
 `/btw`) are omitted until supported.
@@ -752,45 +751,45 @@ the column count as `clamp((W-2)/26, 1, 3)`, fills columns first, and never wrap
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  / for commands              esc esc to clear input         ctrl+shift+_ to undo
-  @ for file paths            ctrl+o to see full transcript  ctrl+z to suspend
-  pgup/pgdn to scroll         ctrl+t to toggle tasks         alt+p to switch model
-  ctrl+r to search prompts    \ then enter for newline       ctrl+g to edit in $EDITOR
-  ctrl+end to jump to bottom  ctrl+s to stash prompt         /keybindings to customize
+  / for commands esc esc to clear input ctrl+shift+_ to undo
+  @ for file paths ctrl+o to see full transcript ctrl+z to suspend
+  pgup/pgdn to scroll ctrl+t to toggle tasks alt+p to switch model
+  ctrl+r to search prompts \ then enter for newline ctrl+g to edit in $EDITOR
+  ctrl+end to jump to bottom ctrl+s to stash prompt /keybindings to customize
 ```
 
 ```text
 ────────────────────────────────────────────────────────────
 ❯
 ────────────────────────────────────────────────────────────
-  / for commands                 \ then enter for newline
-  @ for file paths               ctrl+s to stash prompt
-  pgup/pgdn to scroll            ctrl+shift+_ to undo
-  ctrl+r to search prompts       ctrl+z to suspend
-  ctrl+end to jump to bottom     alt+p to switch model
-  esc esc to clear input         ctrl+g to edit in $EDITOR
-  ctrl+o to see full transcript  /keybindings to customize
+  / for commands \ then enter for newline
+  @ for file paths ctrl+s to stash prompt
+  pgup/pgdn to scroll ctrl+shift+_ to undo
+  ctrl+r to search prompts ctrl+z to suspend
+  ctrl+end to jump to bottom alt+p to switch model
+  esc esc to clear input ctrl+g to edit in $EDITOR
+  ctrl+o to see full transcript /keybindings to customize
   ctrl+t to toggle tasks
 ```
 
-/help [O tui/23]. Tabs: `Help  General   Commands` (custom commands are a gap). On Esc the trace
-reads `  ⎿  Help dialog dismissed`.
+/help [O ]. Tabs: `Help General Commands` (custom commands are a gap). On Esc the trace
+reads ` ⎿ Help dialog dismissed`.
 
 ```text
 ────────────────────────────────────────────────────────────────────────────────
-  Help  General   Commands
+  Help General Commands
 
   agt runs coding sessions in the agt-daemon daemon. Sessions keep running after you
   quit; any number of clients can attach.
 
   Shortcuts
-  / for commands                 \ then enter for newline
-  @ for file paths               ctrl+s to stash prompt
-  pgup/pgdn to scroll            ctrl+shift+_ to undo
-  ctrl+r to search prompts       ctrl+z to suspend
-  ctrl+end to jump to bottom     alt+p to switch model
-  esc esc to clear input         ctrl+g to edit in $EDITOR
-  ctrl+o to see full transcript  /keybindings to customize
+  / for commands \ then enter for newline
+  @ for file paths ctrl+s to stash prompt
+  pgup/pgdn to scroll ctrl+shift+_ to undo
+  ctrl+r to search prompts ctrl+z to suspend
+  ctrl+end to jump to bottom alt+p to switch model
+  esc esc to clear input ctrl+g to edit in $EDITOR
+  ctrl+o to see full transcript /keybindings to customize
   ctrl+t to toggle tasks
 
   For more help: agt --help
@@ -800,13 +799,13 @@ reads `  ⎿  Help dialog dismissed`.
 
 #### 2.4.7 Todo list (live area; gap: no todo tool)
 
-- Under the spinner: `  ⎿  ◻ …` [O msg/38]. Idle: `0/2 tasks done` then `◻ …` [O msg/37].
+- Under the spinner: ` ⎿ ◻ …` [O msg/38]. Idle: `0/2 tasks done` then `◻ …` [O msg/37].
 - Footer: `ctrl+t to hide tasks` [O].
 - Glyphs for in-progress `◼` and done `✔` are [I]. Only `◻` (pending) is observed.
 
 ```text
 ✽ Unfurling… (41s · ↓ 1.2k tokens)
-  ⎿  ✔ Read calc.py and the tests
+  ⎿ ✔ Read calc.py and the tests
      ◼ Add mod() under div()
      ◻ Run the suite with coverage
 
@@ -818,7 +817,7 @@ reads `  ⎿  Help dialog dismissed`.
 
 #### 2.4.8 Tasks / background panel (Pane, from `↓` on the footer or `/tasks`)
 
-Shape from [O tui/35, tui/31, cc/06]. Data: `worker.list`, `worker.cancel`, plus `process.output`.
+Shape from [O, cc/06]. Data: `worker.list`, `worker.cancel`, plus `process.output`.
 `process.output` is ephemeral, so the detail view says what is missing after a reattach [I].
 
 ```text
@@ -826,7 +825,7 @@ Shape from [O tui/35, tui/31, cc/06]. Data: `worker.list`, `worker.cancel`, plus
   Background
   1 shell
 
-  ❯ ● python -m http.server 8000                                      running
+  ❯ ● python -m http.server 8000 running
 
       Earlier in this session (2)
 
@@ -838,14 +837,14 @@ Shape from [O tui/35, tui/31, cc/06]. Data: `worker.list`, `worker.cancel`, plus
   python -m http.server 8000
   shell
 
-  Status:   running
-  Runtime:  2m 14s
-  Command:  python -m http.server 8000
+  Status: running
+  Runtime: 2m 14s
+  Command: python -m http.server 8000
 
   Output
   ╭──────────────────────────────────────────────────────────────────────────╮
-  │ Serving HTTP on 0.0.0.0 port 8000 (http://0.0.0.0:8000/) ...             │
-  │ 127.0.0.1 - - [02/Dec/2026 12:04:11] "GET / HTTP/1.1" 200 -              │
+  │ Serving HTTP on 0.0.0.0 port 8000 (http://0.0.0.0:8000/)... │
+  │ 127.0.0.1 - - [02/Dec/2026 12:04:11] "GET / HTTP/1.1" 200 - │
   ╰──────────────────────────────────────────────────────────────────────────╯
   Showing 2 lines · output before 12:03 PM is not available after reattach
 
@@ -855,10 +854,10 @@ Shape from [O tui/35, tui/31, cc/06]. Data: `worker.list`, `worker.cancel`, plus
 #### 2.4.9 Agents panel (Below) and hub (Screen)
 
 - **Agent panel [O sub/live/03]:** `● main`, then rows
-  `◯ <type>  <activity>  <age> · ↓ <tokens> tokens`, at most 5, then `↓ N more`. See M3.
+  `◯ <type> <activity> <age> · ↓ <tokens> tokens`, at most 5, then `↓ N more`. See M3.
 - **Panel keys [O]:** `↑/↓ to select`, `enter to view · x to stop`.
-- **Hub screen [O tui/62–64, hub]:** groups `Needs input` / `Working` / `Completed`. Each row is
-  `glyph name  activity  age`. Glyphs:
+- **Hub screen [O –64, hub]:** groups `Needs input` / `Working` / `Completed`. Each row is
+  `glyph name activity age`. Glyphs:
   - `✻` (warning colour) needs input;
   - `✶` animated, for rows with output in the last 2 s;
   - `·` idle working;
@@ -869,20 +868,20 @@ Shape from [O tui/35, tui/31, cc/06]. Data: `worker.list`, `worker.cancel`, plus
   `permission.list` calls; a daemon aggregate or a global event stream is a gap.
 
 ```text
-▄▀▀▚ ▞█    agt v0.1.0 · agt-daemon v0.1.0
-▀▀▄ █ █▀▄  New sessions: claude-sonnet-4-5 · ~/src/calc
-▀▀ ▞ ▚▀ ▀  1 awaiting input · 2 working · 3 completed
+▄▀▀▚ ▞█ agt v0.1.0 · agt-daemon v0.1.0
+▀▀▄ █ █▀▄ New sessions: claude-sonnet-4-5 · 
+▀▀ ▞ ▚▀ ▀ 1 awaiting input · 2 working · 3 completed
 
   Needs input
-❯ ✻ calc-mod                Bash command needs approval                     5m
+❯ ✻ calc-mod Bash command needs approval 5m
 
   Working
-  ✶ fix flaky test          Running tests/test_parser.py                    2s
-  · docs pass               Waiting for model                              41s
+  ✶ fix flaky test Running 2s
+  · docs pass Waiting for model 41s
 
   Completed
-  ∙ explore parser          Done · 3 files changed                          2h
-  ∙ bump deps ⑂             Failed · provider error                         1d
+  ∙ explore parser Done · 3 files changed 2h
+  ∙ bump deps ⑂ Failed · provider error 1d
 
 ────────────────────────────────────────────────────────────────────────────────
 ❯ describe a task for a new session
@@ -892,21 +891,21 @@ Shape from [O tui/35, tui/31, cc/06]. Data: `worker.list`, `worker.cancel`, plus
 
 #### 2.4.10 Diff view (Panel)
 
-Shape from [O tui/53, cc/16]: bordered panel, `✕` in the top border, file list, then per-file
+Shape from [O, cc/16]: bordered panel, `✕` in the top border, file list, then per-file
 diff. Data: there is no daemon RPC. The TUI runs `git diff HEAD` and `git status --porcelain`
 locally when the workspace path exists on this machine. Otherwise `/diff` reports
-`  ⎿  /diff needs a local workspace (daemon is remote)` [I].
+` ⎿ /diff needs a local workspace (daemon is remote)` [I].
 
 ```text
 ╭───────────────────────────────────────────────────────────────────────────✕─╮
-│ Uncommitted changes (git diff HEAD)                                          │
-│                                                                              │
-│ 2 files changed +5                                                           │
-│                                                                              │
-│ ❯ calc.py                                                                 +5 │
-│   notes.txt                                                        untracked │
-│                                                                              │
-│ ↑/↓ to select · Enter to view · Esc to close                                 │
+│ Uncommitted changes (git diff HEAD) │
+│ │
+│ 2 files changed +5 │
+│ │
+│ ❯ calc.py +5 │
+│ notes.txt untracked │
+│ │
+│ ↑/↓ to select · Enter to view · Esc to close │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 
 ────────────────────────────────────────────────────────────────────────────────
@@ -916,37 +915,37 @@ locally when the workspace path exists on this machine. Otherwise `/diff` report
 
 ```text
 ╭───────────────────────────────────────────────────────────────────────────✕─╮
-│ Uncommitted changes (git diff HEAD)                                          │
-│                                                                              │
-│ 2 files changed +5                                                           │
-│                                                                              │
-│ calc.py                                                                      │
+│ Uncommitted changes (git diff HEAD) │
+│ │
+│ 2 files changed +5 │
+│ │
+│ calc.py │
 │ ──────────────────────────────────────────────────────────────────────────── │
-│  15      return a / b                                                        │
-│  16 +def mod(a, b):                                                          │
-│  17 +    if b == 0:                                                          │
-│  18 +        raise ZeroDivisionError("mod by zero")                          │
-│  19 +    return a % b                                                        │
-│                                                                              │
-│ ↑/↓ to scroll · Esc to back                                                  │
+│ 15 return a / b │
+│ 16 +def mod(a, b): │
+│ 17 + if b == 0: │
+│ 18 + raise ZeroDivisionError("mod by zero") │
+│ 19 + return a % b │
+│ │
+│ ↑/↓ to scroll · Esc to back │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ```
 
 #### 2.4.11 Context grid (transcript output; gap: usage)
 
-- Grid shape from [O tui/28]: 20x10 cells and a legend.
+- Grid shape from [O ]: 20x10 cells and a legend.
 - Claude Code glyphs: `⛀` partly used, `⛁` used, `⛶` free, `⛝` compaction buffer.
 - agt shows only the categories the daemon reports. Until usage exists the command prints
-  `  ⎿  Context usage is not reported by agt-daemon 0.1.0` instead.
+  ` ⎿ Context usage is not reported by agt-daemon 0.1.0` instead.
 
 ```text
 ❯ /context
-  ⎿  Context usage
-     ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁   claude-sonnet-4-5
-     ⛁ ⛁ ⛁ ⛁ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   24.1k/200k tokens (12%)
+  ⎿ Context usage
+     ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ claude-sonnet-4-5
+     ⛁ ⛁ ⛁ ⛁ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ 24.1k/200k tokens (12%)
      ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶
-     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   ⛁ Used: 24.1k (12%)
-     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   ⛶ Free space: 175.9k (88%)
+     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛁ Used: 24.1k (12%)
+     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ Free space: 175.9k (88%)
      ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶
      ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶
      ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶
@@ -958,19 +957,19 @@ locally when the workspace path exists on this machine. Otherwise `/diff` report
 
 #### 2.4.12 Usage (Pane, the Usage tab of Settings)
 
-Shape from [O tui/25, T-MISC-01]: label/value columns. Values the daemon cannot supply are
+Shape from [O, T-MISC-01]: label/value columns. Values the daemon cannot supply are
 written out as such, never estimated [I].
 
 ```text
 ────────────────────────────────────────────────────────────────────────────────
-  Settings  Status   Config   Usage
+  Settings Status Config Usage
 
-  Session          calc-mod
-  Turns:           7 (6 completed, 1 cancelled)
-  Wall time:       14m 03s across turns
-  Tool calls:      23 (1 denied)
-  Tokens:          not reported by agt-daemon 0.1.0
-  Cost:            not reported by agt-daemon 0.1.0
+  Session calc-mod
+  Turns: 7 (6 completed, 1 cancelled)
+  Wall time: 14m 03s across turns
+  Tool calls: 23 (1 denied)
+  Tokens: not reported by agt-daemon 0.1.0
+  Cost: not reported by agt-daemon 0.1.0
 
   ←/→ to switch · Esc to close
 ```
@@ -981,7 +980,7 @@ written out as such, never estimated [I].
 ### 3.1 Theme tokens
 
 **Which values are observed.** Only the dark theme in 256 colours was observed. Its values come
-from SGR codes in the `.ansi` captures (tui/07, tui/13) and from anim and ux §8.4. Every other
+from SGR codes in the `.ansi` captures (, ) and from anim and ux §8.4. Every other
 column is a proposal [I], built on these rules:
 
 - The same roles and the same contrast targets: text-like tokens at least 4.5:1 against a
@@ -1008,7 +1007,7 @@ column is a proposal [I], built on these rules:
 | `rule` | composer rules | `promptBorder` | 244 #808080 [O] | 247 #9e9e9e | 244 | 247 | brightBlack |
 | `ruleDashed` | `╌` rules in panes | — | 239 #4e4e4e [O] | 251 #c6c6c6 | 239 | 251 | brightBlack + dim |
 | `suggestion` | selected option, inline code, selected hub glyph | `suggestion` | 153 #afd7ff [O] | 25 #005faf | 153 | 25 | brightBlue |
-| `link` | OSC 8 links | — | ANSI 94 (bright blue) [O tui/07.ansi] | 26 #005fd7 | 94 | 26 | brightBlue + underline |
+| `link` | OSC 8 links | — | ANSI 94 (bright blue) [O ] | 26 #005fd7 | 94 | 26 | brightBlue + underline |
 | `success` | tool bullet ok, `✔` | `success` | 114 #87d787 [O] | 28 #008700 | 39 #00afff | 25 #005faf | green |
 | `error` | tool bullet failed, errors | `error` | 211 #ff87af [O] | 161 #d7005f | 208 #ff8700 | 166 #d75f00 | red |
 | `warning` | `⚠`, needs-input glyph, auto mode | `warning` | 220 #ffd700 [O] | 136 #af8700 | 220 | 136 | yellow |
@@ -1034,7 +1033,7 @@ column is a proposal [I], built on these rules:
 | `agent1…agent8` | sub-agent name colours | `*_FOR_SUBAGENTS_ONLY` | red 167, blue 75, green 114, yellow 185, purple 141, orange 215, pink 211, cyan 80 [I] | 160, 25, 28, 136, 98, 166, 162, 30 | blue/orange-safe set [I] | same | the 6 hues, then bright variants |
 | `rateFill`/`rateEmpty` | usage bars | `rate_limit_fill`/`_empty` | 174 / 239 [I] | 173 / 251 | same | same | default / brightBlack |
 
-**Code blocks.** Syntax colours use the 16 ANSI colours in every theme [O tui/07.ansi]:
+**Code blocks.** Syntax colours use the 16 ANSI colours in every theme [O ]:
 
 | Element | Colour |
 |---|---|
@@ -1079,17 +1078,17 @@ chroma theme.
 
 | Element | Rendering | Evidence |
 |---|---|---|
-| H1 | bold + italic + underline (`1;3;4`) | [O tui/07.ansi] |
-| H2–H6 | bold | [O tui/07.ansi] |
+| H1 | bold + italic + underline (`1;3;4`) | [O ] |
+| H2–H6 | bold | [O ] |
 | Emphasis | bold `1`, italic `3`, bold-italic `1;3` | [O] |
 | Strikethrough | Claude Code prints `~~text~~` literally [O]; agt uses SGR 9 (deliberate deviation) | [I] |
 | Inline code | `suggestion` colour, no backticks, no background | [O] |
 | Blockquote | dim `▎` + space + italic text | [O] |
 | Lists | `-` kept literally; nesting indent 2 per level; numbers `1.` kept | [O] |
-| Horizontal rule | `---` printed literally | [O tui/07] |
-| Links | `link` colour, OSC 8 with an `id=` parameter; URL hidden behind the text | [O tui/07.ansi] |
-| Tables | Box drawing `┌─┬─┐`, a `├─┼─┤` separator between every row, padding 1. Wider than the measure: fall back to `Header: value` lines per row [I; D for screen-reader mode]. | [O tui/07] |
-| Code blocks | No fence characters, no background. Indent = body indent (2). ANSI-16 syntax colours. Long lines hard-wrap, with no horizontal scroll in the transcript. | [O tui/07] |
+| Horizontal rule | `---` printed literally | [O ] |
+| Links | `link` colour, OSC 8 with an `id=` parameter; URL hidden behind the text | [O ] |
+| Tables | Box drawing `┌─┬─┐`, a `├─┼─┤` separator between every row, padding 1. Wider than the measure: fall back to `Header: value` lines per row [I; D for screen-reader mode]. | [O ] |
+| Code blocks | No fence characters, no background. Indent = body indent (2). ANSI-16 syntax colours. Long lines hard-wrap, with no horizontal scroll in the transcript. | [O ] |
 | Raw HTML | Rendered as literal text (goldmark `html.WithUnsafe` off) | [I] |
 | Images | `[image: alt]` dim | [I] |
 
@@ -1100,21 +1099,21 @@ All measures are in terminal cells [O unless marked]:
 | Element | Column(s) and spacing | Source |
 |---|---|---|
 | Item glyphs (`❯ ● ✻ ✽ ※ › ∴ ⚠`) | column 0, followed by 1 space; body at column 2; continuation at column 2 | |
-| Tool result connector | `  ⎿  ` (2 spaces, `⎿`, 2 spaces); body at column 5; continuation at column 5 | tui/11, tui/16 |
-| Numbered diff lines in transcript | line number right-aligned, ending at column 6 + digits − 1 (so `      16 +…`); then a space, the marker (`+`, `-` or space), the content | tui/16 |
-| Numbered diff lines in panes | 1-column margin | tui/13 |
-| Tool header wrap | hanging indent 6 | tui/10 |
-| Blank rows | One blank row between top-level items. None between a tool header and its `⎿` rows. One before the live area, one after it. Two after the welcome header. | tui/03, tui/21 |
-| Panes | margins as in §2.4; option rows `❯ 1. Label`; option description indent = option text column + 2 | tui/95 |
+| Tool result connector | ` ⎿ ` (2 spaces, `⎿`, 2 spaces); body at column 5; continuation at column 5 |, |
+| Numbered diff lines in transcript | line number right-aligned, ending at column 6 + digits − 1 (so ` 16 +…`); then a space, the marker (`+`, `-` or space), the content | |
+| Numbered diff lines in panes | 1-column margin | |
+| Tool header wrap | hanging indent 6 | |
+| Blank rows | One blank row between top-level items. None between a tool header and its `⎿` rows. One before the live area, one after it. Two after the welcome header. |, |
+| Panes | margins as in §2.4; option rows `❯ 1. Label`; option description indent = option text column + 2 | |
 | Separators | ` · ` (U+00B7 with spaces) everywhere | |
-| Footer | left margin 2; right margin 2 | tui/51 |
+| Footer | left margin 2; right margin 2 | |
 | Prose measure | Full width by default. `ui.maxProseWidth` (0 = off, minimum 40) wraps prose only; code, tables and diffs use the full width. | [D] `maxProseWidth` |
 
 ### 3.4 Wrapping, truncation, Unicode width
 
 - **Width function.** `ansi.StringWidth` from `github.com/charmbracelet/x/ansi` is
   grapheme-aware (uniseg) [D src]. One function is used everywhere through
-  `internal/tui/term.Width`, so layout and renderer agree. When the terminal reports mode 2027
+, so layout and renderer agree. When the terminal reports mode 2027
   (grapheme clustering), bubbletea's renderer uses the same rule [D src].
 - **Word wrap.** `ansi.Wrap(s, w, "")`, which wraps at spaces and hyphens and hard-breaks tokens
   longer than the line (URLs, paths).
@@ -1125,7 +1124,7 @@ All measures are in terminal cells [O unless marked]:
 - **Truncation.** Single-line contexts end in `…` (U+2026, width 1) [O]. These are footer
   segments, menu descriptions, picker rows, hub rows, and tool headers after 2 lines.
   `term.Truncate(s, w)` uses `ansi.Truncate` with the tail measured by `term.Width`.
-- **Paths.** Middle elision keeps `~` and the last segment: `~/…/sandbox` [O tui/51].
+- **Paths.** Middle elision keeps `~` and the last segment: `…/sandbox` [O ].
   Algorithm [I]: drop whole middle segments until the path fits; if the last segment alone does
   not fit, truncate it with a trailing `…`.
 - **Glyph policy [I].**
@@ -1208,7 +1207,7 @@ Measurements are from anim §2–§4 [O] unless marked.
   hub (12 × 120 ms) [O: 1.4–1.5 s measured].
 - **Colour.** `accent`; `compactShimmer` base during compaction [O].
 - **Static uses.** The turn summary and waiting states use a static `✻`:
-  `✻ Waiting for 2 background agents to finish` [O tui/34].
+  `✻ Waiting for 2 background agents to finish` [O ].
 
 ### 4.3 Verb, shimmer, pulse, escalation, stall
 
@@ -1249,7 +1248,7 @@ Measurements are from anim §2–§4 [O] unless marked.
 
 ### 4.4 Spinner row and counters
 
-**Format** [O tui/08, tui/21]:
+**Format** [O, ]:
 
 ```text
 <glyph> <Verb>… (<elapsed> · ↓ <tokens> tokens · <phase>)
@@ -1280,7 +1279,7 @@ Measurements are from anim §2–§4 [O] unless marked.
 - Shown only if the daemon reports usage (gap). Never estimated from delta lengths [I, honesty
   rule].
 
-**Interrupt hint** [O tui/08, tui/20, tui/21]: the footer segment `esc to interrupt`, not part of
+**Interrupt hint** [O, ]: the footer segment `esc to interrupt`, not part of
 the spinner row. It shows while a turn is `RUNNING` or `WAITING_FOR_APPROVAL` and the composer
 has focus.
 
@@ -1297,11 +1296,11 @@ has focus.
 
 | Phase | Bullet `●` | Result row |
 |---|---|---|
-| pending / streaming input | blinking dim (`subtle`), 600 ms on / 600 ms off | `⎿  Waiting…` |
+| pending / streaming input | blinking dim (`subtle`), 600 ms on / 600 ms off | `⎿ Waiting…` |
 | waiting for approval | steady dim | (permission pane open) |
-| running | blinking | `⎿  Running… (9s · timeout 30s)`, elapsed at 1 Hz |
+| running | blinking | `⎿ Running… (9s · timeout 30s)`, elapsed at 1 Hz |
 | done ok | steady `success` (one frame, no flash) | output preview |
-| done failed / denied | steady `error` | `⎿  Error: …` / `⎿  Not run · rejected` |
+| done failed / denied | steady `error` | `⎿ Error: …` / `⎿ Not run · rejected` |
 
 ### 4.6 Other motion
 
@@ -1381,7 +1380,7 @@ Columns in the tables below:
 | Ctrl+U | (fixed) | Kill to start of line, with the toast `ctrl+y to paste deleted text` | O |
 | Ctrl+Y / Alt+Y | (fixed) | Yank / yank-pop | O / D |
 | Ctrl+_ (also sent for Ctrl+Shift+_ and Ctrl+/) | `composer:undo` | Undo, grouped by word | O |
-| Up / Down | (fixed) | Move by line. At the first or last line, history previous or next. Up on an empty composer with a non-empty queue pulls the queue into the composer for editing [O tui/21: placeholder `Press up to edit queued messages`]. | O |
+| Up / Down | (fixed) | Move by line. At the first or last line, history previous or next. Up on an empty composer with a non-empty queue pulls the queue into the composer for editing [O : placeholder `Press up to edit queued messages`]. | O |
 | Ctrl+P / Ctrl+N | `history:prev` / `history:next` | History, regardless of line | O |
 | Ctrl+R | `history:search` | Reverse incremental search (§5.4) | O |
 | Ctrl+S | `composer:stash` | Stash the draft (toast `draft stashed`); press again to restore | O |
@@ -1428,7 +1427,7 @@ The fixed (text-editing) keys are not remappable, as in Claude Code [D].
   - Ctrl+R again moves to the next older match.
   - Enter accepts the match into the composer without submitting [I].
   - Esc restores the original draft.
-- **Slash menu** [O tui/05, tui/41, tui/35]:
+- **Slash menu** [O, ]:
   - It opens when `/` is the first character.
   - Prefix matches rank first, then substring, then fuzzy.
   - Two columns: the name column is `min(35, max(18, 30% of W))` wide (about 35 at 120).
@@ -1437,7 +1436,7 @@ The fixed (text-editing) keys are not remappable, as in Claude Code [D].
   - Visible rows: `H/2 − 1`, which gives 19 at 40 rows and 9 at 20 rows [O].
   - Tab inserts `/<name> ` plus dim argument-hint ghost text such as `[who]` [O T-MCP-02].
   - Enter runs the command.
-  - No match: `  No commands match "/x"` [O].
+  - No match: ` No commands match "/x"` [O].
   - Commands the daemon cannot back are listed dimmed with their reason [I].
   - Sources: built-in client commands now; daemon-provided commands (skills, MCP prompts) when
     the protocol has them (gap).
@@ -1455,21 +1454,21 @@ At 80 columns, with the second match selected:
 ────────────────────────────────────────────────────────────────────────────────
 ❯ /c
 ────────────────────────────────────────────────────────────────────────────────
-  /clear                  Start a new session in this workspace; the old one …
-❯ /compact                Free up context by summarising the conversation so
+  /clear Start a new session in this workspace; the old one …
+❯ /compact Free up context by summarising the conversation so
                           far (needs daemon support)
-  /context                Show context usage
-  /copy                   Copy the last reply to the clipboard
+  /context Show context usage
+  /copy Copy the last reply to the clipboard
   ↓ 12 more
 ```
 
 ```text
 ────────────────────────────────────────────────────────────────────────────────
-❯ explain @tests/te
+❯ explain @
 ────────────────────────────────────────────────────────────────────────────────
-  + tests/test_calc.py
-  + tests/test_parser.py
-  + tests/
+  + 
+  + 
+  + 
   + testdata/golden/
 ```
 
@@ -1520,14 +1519,14 @@ At 80 columns, with the second match selected:
   - When `$TMUX` is set, agt runs `tmux show-options -gv extended-keys` and
     `show-options -gv focus-events` once at start-up.
   - It shows a warning row, in the same format as Claude Code's
-    `⚠ tmux focus-events off · add 'set -g focus-events on' …` [O tui/53]. Wording [I]:
-    - `⚠ tmux extended-keys off · add 'set -g extended-keys on' to ~/.tmux.conf for shift+enter`
-    - `⚠ tmux focus-events off · add 'set -g focus-events on' to ~/.tmux.conf and reattach`
+    `⚠ tmux focus-events off · add 'set -g focus-events on' …` [O ]. Wording [I]:
+    - `⚠ tmux extended-keys off · add 'set -g extended-keys on' to for shift+enter`
+    - `⚠ tmux focus-events off · add 'set -g focus-events on' to and reattach`
   - `set-clipboard` and `allow-passthrough` are checked the same way when OSC 52 is used.
 
 ### 5.8 Transcript, dialogs, lists, vim
 
-**Transcript mode** [O cc/25 panel text; O tui/12]:
+**Transcript mode** [O cc/25 panel text; O ]:
 
 | Key | Action |
 |---|---|
@@ -1541,11 +1540,11 @@ At 80 columns, with the second match selected:
 | n / N | `transcript:nextMatch` / `transcript:prevMatch` |
 | [ | `transcript:printToScrollback` (§1.4.5) |
 | v | `transcript:openInEditor` |
-| Ctrl+E | `transcript:toggleShowAll` (expand every collapsed item) [O tui/12 footer `ctrl+e to show all`] |
+| Ctrl+E | `transcript:toggleShowAll` (expand every collapsed item) [O footer `ctrl+e to show all`] |
 | ? | `transcript:help` (the panel in cc/25) |
 | y | `transcript:copyItem`: copy the item under the cursor row [I] |
 
-**Lists and panes** [O tui/23, tui/24, tui/29, tui/35, tui/95, tui/31]:
+**Lists and panes** [O,,, ]:
 
 | Key | Action | Notes |
 |---|---|---|
@@ -1583,7 +1582,7 @@ At 80 columns, with the second match selected:
 
 ### 5.9 Keybindings config
 
-Format adapted from Claude Code's `~/.claude/keybindings.json` [D; O T-KEY-01: hot reload, chords
+Format adapted from Claude Code's [D; O T-KEY-01: hot reload, chords
 and `command:<name>` confirmed]. Path: `$XDG_CONFIG_HOME/agt/keybindings.json`.
 
 ```json
@@ -1698,7 +1697,7 @@ Claude Code's equivalent forces the classic renderer and prints its activation r
   `CLAUDE_CODE_ACCESSIBILITY=1`]. Multiline uses `\` + Enter. Deletions are left to the
   terminal's own echo.
 - **No colour by default.** Colour is opt-in with `--color`.
-- **Implementation.** `internal/tui/linear` consumes the same `state.Session` and `Event` stream
+- **Implementation.** consumes the same `state.Session` and `Event` stream
   as the fullscreen app. It writes through a `LineWriter` with no bubbletea renderer. Input uses
   bubbletea with `tea.WithoutRenderer()` [D src option] or a plain line reader.
 
@@ -1719,7 +1718,7 @@ screen-reader mode. In agt linear mode the slash menu is a numbered list printed
 
 | Signal | Colour cue | Non-colour cue that must also exist |
 |---|---|---|
-| Tool succeeded or failed | bullet green/red | `⎿  Error: …`, `⎿  Not run · rejected` text |
+| Tool succeeded or failed | bullet green/red | `⎿ Error: …`, `⎿ Not run · rejected` text |
 | Diff added or removed | green/red backgrounds | `+`/`-` marker and line number |
 | Changed words in a diff | brighter background | underline under NO_COLOR and ANSI-16 |
 | Permission mode | mode colours | the text `auto mode on`, `plan mode on` |
@@ -1732,7 +1731,7 @@ screen-reader mode. In agt linear mode the slash menu is a numbered list printed
 ### 6.4 Sanitising untrusted output
 
 Model text, tool output, file names, session names, client ids and error strings all come from
-the daemon and can contain control sequences. `internal/tui/term.Sanitize(s, ctx)` runs before
+the daemon and can contain control sequences. `(s, ctx)` runs before
 any text reaches layout. Layout never sees raw bytes [I].
 
 | Input | Prose / Markdown | Tool output | Command or path shown in a permission pane |
@@ -1795,47 +1794,47 @@ notice most.
 ### 7.1 Package layout
 
 ```text
-cmd/agt/tui.go          flags, config, caps probe, dial daemon, signals, program, exit line
-internal/tui/
-  app/          root tea.Model: screen router (chat | transcript | hub), pane stack,
+          flags, config, caps probe, dial daemon, signals, program, exit line
+
+            root tea.Model: screen router (chat | transcript | hub), pane stack,
                 focus, global keys, region allocation, composition of View
-  state/        authoritative mirror of daemon state: Session, Turn, Item, Approval,
+  state/ authoritative mirror of daemon state: Session, Turn, Item, Approval,
                 Worker, Agent; pure reducer Apply(Envelope); ephemeral overlay
-  daemonlink/   adapter over pkg/client: dial, attach, snapshot, subscribe, replay
+  daemonlink/ adapter over pkg/client: dial, attach, snapshot, subscribe, replay
                 gap-fill, reconnect with backoff, RPC commands, delta coalescing,
                 Msg types; Link interface + fake
-  transcript/   item renderers (markdown via goldmark, code via chroma, diff, tool rows,
+  transcript/ item renderers (markdown via goldmark, code via chroma, diff, tool rows,
                 reasoning groups), per-item layout cache, virtualised viewport, anchor,
                 follow, selection, search, transcript mode, export/linear projection
-  composer/     editor buffer (lines + placeholders + kill ring + undo), history store,
+  composer/ editor buffer (lines + placeholders + kill ring + undo), history store,
                 paste handling, slash and @ completion, vim mode, stash, local queue view
-  dialogs/      shared: Pane frame, Select list, Tabs, SearchBox, Field
+  dialogs/ shared: Pane frame, Select list, Tabs, SearchBox, Field
     permission/ plan/ question/ model/ resume/ help/ shortcuts/ tasks/ agents/
-    diff/ context/ usage/ status/ theme/ config/ keybindings/
-  statusline/   footer segments and priorities, right status, toasts, warning row, pill,
+    diff/ usage/ status/ theme/ keybindings/
+  statusline/ footer segments and priorities, right status, toasts, warning row, pill,
                 sticky prompt header
-  hub/          hub screen (session list, groups, dispatch composer, peek)
-  linear/       screen-reader / linear output path over state
-  theme/        Token enum, Theme, built-ins, custom theme loader, profile handling
-  layout/       Size, Rect, vertical allocator, rules (solid, dashed, titled), padding
-  keymap/       key normalisation, contexts, actions, defaults, chords, JSON loader,
+  hub/ hub screen (session list, groups, dispatch composer, peek)
+  linear/ screen-reader / linear output path over state
+  theme/ Token enum, Theme, built-ins, custom theme loader, profile handling
+  layout/ Size, Rect, vertical allocator, rules (solid, dashed, titled), padding
+  keymap/ key normalisation, contexts, actions, defaults, chords, JSON loader,
                 diagnostics, help-table generation
-  anim/         Clock, FrameMsg, Spinner, Shimmer, Pulse, Ramp, Blink, Elapsed, formats
-  term/         Caps probe, Sanitize, Width/Truncate/Wrap/ElidePath, glyph sets,
+  anim/ Clock, FrameMsg, Spinner, Shimmer, Pulse, Ramp, Blink, Elapsed, formats
+  term/ Caps probe, Sanitize, Width/Truncate/Wrap/ElidePath, glyph sets,
                 clipboard backends, safe goroutines, tmux option probe, recovery string
-  testutil/     golden helpers, fake clock, fake caps, fake Link, fixture event streams
+  testutil/ golden helpers, fake clock, fake caps, fake Link, fixture event streams
 ```
 
 **Dependency rule [I].**
 
-- `term`, `theme`, `layout`, `anim` and `keymap` import nothing else from `internal/tui`.
-- `state` imports only `internal/events` (envelope type) and the standard library.
+- `term`, `theme`, `layout`, `anim` and `keymap` import nothing else from.
+- `state` imports only (envelope type) and the standard library.
 - `transcript`, `composer`, `dialogs/*`, `statusline`, `hub` and `linear` import the leaf
   packages and `state`, never each other, and never `daemonlink`.
-- Only `app` and `cmd/agt` import `daemonlink`.
-- Nothing in `internal/tui` imports daemon internals (`internal/application`, `internal/runtime`
+- Only `app` and import `daemonlink`.
+- Nothing in imports daemon internals (, 
   and so on). Wire types are decoded in `daemonlink` from JSON (the SDK returns `map[string]any`).
-  Contract tests compare them against `internal/protocol/dto` JSON fixtures.
+  Contract tests compare them against JSON fixtures.
 
 This lets separate implementers own `transcript`, `composer`, `dialogs/*`, `statusline`/`hub` and
 `daemonlink` in parallel. The contracts are the interfaces in §7.4.
@@ -1866,8 +1865,8 @@ This lets separate implementers own `transcript`, `composer`, `dialogs/*`, `stat
 ### 7.3 Message flow
 
 ```text
-            ┌──────────── cmd/agt ────────────┐
-            │ dial → attach → snapshot → program  │
+            ┌──────────── ────────────┐
+            │ dial → attach → snapshot → program │
             └─────────────────────────────────────┘
 pkg/client ──EventStream──▶ daemonlink.reader ──coalesce 16ms──▶ p.Send(EventsMsg / DeltaMsg / GapMsg / ConnMsg)
                                                                         │
@@ -1914,9 +1913,9 @@ type Size struct{ W, H int }
 // the receiver's state and the arguments.
 type Component interface {
 	Update(msg tea.Msg) (Component, tea.Cmd)
-	View(w, h int) string     // exactly min(h, Height(w)) lines, each <= w cells
-	Height(w int) int         // natural height at width w
-	Context() keymap.Context  // innermost key context while focused
+	View(w, h int) string // exactly min(h, Height(w)) lines, each <= w cells
+	Height(w int) int // natural height at width w
+	Context() keymap.Context // innermost key context while focused
 }
 
 // package dialogs
@@ -1925,15 +1924,15 @@ type Dialog interface {
 	Component
 	ID() string
 	Placement() Placement
-	Modal() bool              // modal: only global keys pass through
+	Modal() bool // modal: only global keys pass through
 	Trace() (line string, ok bool) // dismissal trace for the transcript, e.g. "Help dialog dismissed"
 }
 
 // package state
 type Session struct { /* read-only accessors */ }
-func (s *Session) Apply(e events.Envelope) Change          // durable; idempotent by Sequence
+func (s *Session) Apply(e events.Envelope) Change // durable; idempotent by Sequence
 func (s *Session) ApplyEphemeral(e events.Envelope) Change // sequence 0
-func (s *Session) Items() ItemList                          // ordered, stable IDs, Revision per item
+func (s *Session) Items() ItemList // ordered, stable IDs, Revision per item
 type Change struct{ Items []string; Turns, Approvals, Workers bool }
 
 // package daemonlink
@@ -1969,10 +1968,10 @@ type Clock interface{ Now() time.Time } // real or fake; components receive now 
 // package term
 type Caps struct {
 	Profile colorprofile.Profile
-	Glyphs GlyphSet          // Unicode or ASCII
+	Glyphs GlyphSet // Unicode or ASCII
 	KittyKeys, SyncOutput, Focus, DarkBG, Mouse bool
-	Tmux *TmuxOptions        // nil outside tmux
-	Motion Motion            // Full | Reduced | Off
+	Tmux *TmuxOptions // nil outside tmux
+	Motion Motion // Full | Reduced | Off
 	Linear bool
 }
 func Sanitize(s string, c SanitizeContext) string // Prose | ToolOutput | Subject
@@ -2018,7 +2017,7 @@ surface in §2 checks its gate and renders the honest unavailable form. Nothing 
   or a `Clock` stored at construction. Golden tests use `testutil.FakeClock` pinned to
   `2026-12-02T12:00:00Z`.
 - **Golden files.** Use `github.com/charmbracelet/x/exp/golden` (in the module graph;
-  `go test ./... -update` rewrites). Each case writes two files:
+  `go test./... -update` rewrites). Each case writes two files:
   - `*.plain.golden`: `ansi.Strip` output, so reviewers can read layout diffs;
   - `*.ansi.golden`: styled output with `colorprofile.ANSI256` and `theme.Dark`.
 
@@ -2053,11 +2052,11 @@ surface in §2 checks its gate and renders the honest unavailable form. Nothing 
 3. **Footer right status.** Claude Code's stock footer has none (only a custom statusLine). Is
    `model · ctx N%` wanted by default, or should a statusLine-style hook command exist
    (`ui.statusLine.command`, JSON on stdin as in Claude Code [D])?
-4. **The live area** is pinned (deviation from tui/93) and the real cursor is used (deviation from
+4. **The live area** is pinned (deviation from ) and the real cursor is used (deviation from
    the reverse-cell style). Confirm both.
 5. **The `[` print-to-scrollback flow** (release terminal, print, wait for Enter) is inferred.
    Claude Code's exact behaviour was not captured.
-6. **Wire types.** Should `daemonlink` import `internal/protocol/dto` (same module) or keep its
+6. **Wire types.** Should `daemonlink` import (same module) or keep its
    own decoded types with contract tests (this design)?
 
 **Daemon gaps, in priority order for parity.** Each blocks the named surface. Until a gap is

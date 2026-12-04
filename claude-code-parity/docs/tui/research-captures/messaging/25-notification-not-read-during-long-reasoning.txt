@@ -14,6 +14,6 @@
 ∴ Waiting for completion notice.
 ∴ Awaiting agent completion
 ∴ Waiting for A completion
-  ⎿  Interrupted · What should Claude do instead?
+  ⎿ Interrupted · What should Claude do instead?
 
 ● Agent "recv A" finished · 1m 13s

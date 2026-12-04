@@ -5,7 +5,7 @@
 › From main
 ❯ You are agent Beta. First run the shell command sleep 150 (the Bash tool's default timeout is 120s, so pass
   timeout=200000 or the sleep will be cut off). After it finishes, count the lines of test_calc.py in
-  <sandbox>/proj (e.g. wc -l). Report exactly one line, starting with "Beta:". Do
+   (e.g. wc -l). Report exactly one line, starting with "Beta:". Do
   not edit any files.
 
 ● Bash(sleep 150)
@@ -22,7 +22,7 @@
   Read 1 file (ctrl+o to expand)
 
 ● Bash(until ! pgrep -f "^sleep 150" >/dev/null; do sleep 2; done; wc -l
-      <sandbox>/proj/test_calc.py)
+      )
   ⎿  Running… (41s · timeout 3m)
 
 ✻ Imagining… (2m 2s · ↓ 30.5k tokens)
@@ -34,7 +34,7 @@
   ⏵⏵ auto mode on · 6 background tasks · enter to view tasks
 
   ◯ main
-  ◯ general-purpose  Checking background sleep status                                           2m 3s · ↓ 65.7k tokens
-  ● general-purpose  Reporting test_calc.py line count                                          2m 2s · ↓ 30.5k tokens
-  ◯ general-purpose  waiting on 1 shell · Gamma: print python3 version · since 6:33 AM
+  ◯ general-purpose Checking background sleep status 2m 3s · ↓ 65.7k tokens
+  ● general-purpose Reporting test_calc.py line count 2m 2s · ↓ 30.5k tokens
+  ◯ general-purpose waiting on 1 shell · Gamma: print python3 version · since 6:33 AM
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Pages through the "/" suggestion list of the Claude Code pane and collects every row.
-T="${1:-main:main}"; PAGES="${2:-14}"; OUT="${3:-/tmp/cc-tools/snap/slash-list-raw.txt}"
+T="${1:-main:main}"; PAGES="${2:-14}"; OUT="${3:-"
 S=agt-tuires-cc
 : > "$OUT"
 tmux -L $S send-keys -t "$T" -l "/"

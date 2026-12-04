@@ -1,51 +1,51 @@
 #!/usr/bin/env bash
-# Probes for the cells of docs/research/tui/claude-code-composer-keys.md that
+# Probes for the cells of that
 # documentation and the changelog leave open: Up/Down in the composer with and
 # without queued messages, history recall, Esc, send-now and Ctrl+R.
 #
 # OWNER-RUN ONLY. Agents must not run it (lessons-learned section 4: no agent
 # launches Claude Code with another config directory, or attaches to a live
 # session). Everything here is isolated:
-#   - its own config dir, sandbox repo, tmux socket and tmp dir under $BASE;
-#   - the environment is rebuilt from scratch (`env -i`), so no CLAUDE* variable
-#     of the calling harness leaks in;
-#   - Bash is pre-approved only for `sleep ...` inside the sandbox config, so a
-#     permission prompt never hides the composer;
-#   - prompts are prefixed `agt-ux-probe:`; nothing outside $BASE is written
-#     except the captures under docs/tui/research-captures/composer-keys/.
+# - its own config dir, sandbox repo, tmux socket and tmp dir under $BASE;
+# - the environment is rebuilt from scratch (`env -i`), so no CLAUDE* variable
+# of the calling harness leaks in;
+# - Bash is pre-approved only for `sleep...` inside the sandbox config, so a
+# permission prompt never hides the composer;
+# - prompts are prefixed `agt-ux-probe:`; nothing outside $BASE is written
+# except the captures under 
 #
 # Usage:
-#   scripts/research/probe-composer-keys.sh [stage ...]
+# [stage...]
 # Stages (default: all except vim): history multiline queue esc search vim
-#   history    H1-H5   History n/m rule, draft restore, edit of a recalled entry,
-#                      oldest entry, recalled slash command, Ctrl+C draft recovery
-#   multiline  M1-M4   Up/Down inside a multi-line and a wrapped draft, goal
-#                      column, Ctrl+P/Ctrl+N, Down at the last row, Alt+Up
-#   queue      Q1-Q6   Up with queued messages, with a draft, cursor after take
-#                      back, Down, history file and transcript records
-#   esc        E1-E4   Esc with queued messages (and a draft), Ctrl+X Ctrl+S,
-#                      turn end with several queued messages, Esc Esc with text
-#   search     S1-S3   Ctrl+R: Up/Down, Enter, Tab, Esc, Ctrl+C
-#   vim        V1-V3   (needs editorMode vim; run on its own) j/k and arrows
+# history H1-H5 History n/m rule, draft restore, edit of a recalled entry,
+# oldest entry, recalled slash command, Ctrl+C draft recovery
+# multiline M1-M4 Up/Down inside a multi-line and a wrapped draft, goal
+# column, Ctrl+P/Ctrl+N, Down at the last row, Alt+Up
+# queue Q1-Q6 Up with queued messages, with a draft, cursor after take
+# back, Down, history file and transcript records
+# esc E1-E4 Esc with queued messages (and a draft), Ctrl+X Ctrl+S,
+# turn end with several queued messages, Esc Esc with text
+# search S1-S3 Ctrl+R: Up/Down, Enter, Tab, Esc, Ctrl+C
+# vim V1-V3 (needs editorMode vim; run on its own) j/k and arrows
 #
-# Output: docs/tui/research-captures/composer-keys/<probe>.txt  (pane text, with
+# Output: <probe>.txt (pane text, with
 # the cursor column,row after every step) and <probe>.jsonl (the queue records
 # of the transcript and the prompt history, for the queue probes).
 set -euo pipefail
 
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
-BASE=${BASE:-$HOME/.cache/agt-ux-composer-keys}
+BASE=${BASE:-$HOME/}
 CFG=$BASE/claude-config
 SANDBOX=$BASE/sandbox
 SOCK=$BASE/tmux.sock
-OUT=$REPO/docs/tui/research-captures/composer-keys
+OUT=
 CLAUDE=${CLAUDE:-$(command -v claude)}
 COLS=${COLS:-100}
 ROWS=${ROWS:-34}
 GATEWAY=${GATEWAY:-http://127.0.0.1:18765}
 MODEL=${MODEL:-gpt-6-luna}
 STAGES=("$@")
-[ ${#STAGES[@]} -gt 0 ] || STAGES=(history multiline queue esc search)
+[ ${#STAGES[@]} -gt 0 ] | | STAGES=(history multiline queue esc search)
 
 mkdir -p "$CFG" "$SANDBOX" "$OUT" "$BASE/tmp"
 if [ ! -d "$SANDBOX/.git" ]; then
@@ -70,7 +70,7 @@ EOF
 t() { tmux -S "$SOCK" "$@"; }
 pane() { t capture-pane -p -t probe; }
 cursor() { t display-message -p -t probe '#{cursor_x},#{cursor_y}'; }
-cleanup() { t kill-server 2>/dev/null || true; }
+cleanup() { t kill-server 2>/dev/null | | true; }
 trap cleanup EXIT
 
 wait_for() { # pattern timeout_seconds
@@ -87,14 +87,14 @@ wait_idle() { # no running turn: the footer no longer says "esc to interrupt"
   local i
   sleep 2
   for ((i = 0; i < ${1:-90}; i++)); do
-    pane | grep -q 'esc to interrupt' || return 0
+    pane | grep -q 'esc to interrupt' | | return 0
     sleep 1
   done
   return 1
 }
 
 start() { # $1 = editor mode
-  t kill-server 2>/dev/null || true
+  t kill-server 2>/dev/null | | true
   write_settings "${1:-normal}"
   env -i HOME="$HOME" PATH="$PATH" USER="${USER:-}" LANG=en_US.UTF-8 \
     TERM=xterm-256color COLORTERM=truecolor \
@@ -109,7 +109,7 @@ start() { # $1 = editor mode
     -c "$SANDBOX" "exec '$CLAUDE' --model $MODEL"
   wait_for 'for shortcuts|^â¯|^>' 60
 }
-stop() { t send-keys -t probe C-c; sleep 0.3; t send-keys -t probe C-c; sleep 0.5; t kill-server 2>/dev/null || true; }
+stop() { t send-keys -t probe C-c; sleep 0.3; t send-keys -t probe C-c; sleep 0.5; t kill-server 2>/dev/null | | true; }
 
 key() { t send-keys -t probe "$@"; sleep 0.4; }
 typ() { t send-keys -t probe -l "$*"; sleep 0.3; }
@@ -120,14 +120,14 @@ send_prompt() { submit "agt-ux-probe: reply with only the word $1."; wait_for "â
 busy_turn() { submit "agt-ux-probe: run the shell command sleep 40 and then reply with only the word FINISHED."; wait_for 'esc to interrupt' 60; sleep 3; }
 
 snap() { # probe-id label
-  { printf '### %s   cursor(x,y)=%s\n' "$2" "$(cursor)"; pane; printf '\n'; } >>"$OUT/$1.txt"
+  { printf '### %s cursor(x,y)=%s\n' "$2" "$(cursor)"; pane; printf '\n'; } >>"$OUT/$1.txt"
 }
 begin() { : >"$OUT/$1.txt"; printf '# %s\n# expect: %s\n\n' "$1" "$2" >>"$OUT/$1.txt"; }
 dump_records() { # probe-id: queue records of the transcript and the prompt history
   {
-    grep -h '"queue-operation"' "$CFG"/projects/*/*.jsonl 2>/dev/null || true
+    grep -h '"queue-operation"' "$CFG"/projects/*/*.jsonl 2>/dev/null | | true
     echo '--- history.jsonl'
-    cat "$CFG/history.jsonl" 2>/dev/null || true
+    cat "$CFG/history.jsonl" 2>/dev/null | | true
   } >"$OUT/$1.jsonl"
 }
 
@@ -255,7 +255,7 @@ stage_queue() {
   queue_two
   begin Q2-take-back-with-draft 'Up from the first row: queued lines first, then the draft; separator; cursor position'
   typ 'my draft'; snap Q2-take-back-with-draft 'draft typed, two queued'
-  key Up; snap Q2-take-back-with-draft 'Up: composer = ALPHA / BETA / draft?  cursor after which character?'
+  key Up; snap Q2-take-back-with-draft 'Up: composer = ALPHA / BETA / draft? cursor after which character?'
   dump_records Q2-take-back-with-draft
   stop
 

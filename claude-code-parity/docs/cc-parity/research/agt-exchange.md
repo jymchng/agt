@@ -11,20 +11,20 @@ own code, are left empty.
 
 | Topic | Where |
 |---|---|
-| `/effort` | `docs/research/tui/claude-code-effort.md` |
-| `/usage`, `/cost`, `/stats`, `/context` | `docs/research/tui/claude-code-usage.md` |
-| Composer keys (Up/Down, queue, history) | `docs/research/tui/claude-code-composer-keys.md` |
-| Subagent panel, live | `docs/research/tui/claude-code-subagent-panel.md` |
-| Daemon, runtime and socket directories | `docs/cc-parity/research/runtime-dirs.md`; raw captures in `docs/research/tui/captures/daemon-dirs/` |
+| `/effort` | |
+| `/usage`, `/cost`, `/stats`, `/context` | |
+| Composer keys (Up/Down, queue, history) | |
+| Subagent panel, live | |
+| Daemon, runtime and socket directories |; raw captures in |
 
 ## Additional studies in the snapshot
 
 | Topic | Where |
 |---|---|
-| Monitor tool and background tasks | `docs/research/tui/claude-code-monitor.md`; parity §2.8 now has 38 rows |
-| Side-by-side captures (48 differences, 10 bugs) | `docs/cc-parity/research/side-by-side-2026-12-03.md` |
-| Memory, messaging, subagents (desk studies) | `docs/cc-parity/research/claude-code-{memory,messaging,subagents}.md`; the snapshot also has a copy of the older subagents study |
-| Settings layering, permission rule syntax, `--settings` flag scope, profiles | CFG-1 (code and `docs/protocol/settings.md`) |
+| Monitor tool and background tasks |; parity §2.8 now has 38 rows |
+| Side-by-side captures (48 differences, 10 bugs) | |
+| Memory, messaging, subagents (desk studies) | ``; the snapshot also has a copy of the older subagents study |
+| Settings layering, permission rule syntax, `--settings` flag scope, profiles | CFG-1 (code and ) |
 
 ## Findings worth carrying forward
 
@@ -39,8 +39,8 @@ own code, are left empty.
 - **Bypass mode in Shift+Tab.** Claude Code offers bypass in the cycle only
   after `--dangerously-skip-permissions` or
   `--allow-dangerously-skip-permissions`. The owner chose to always
-  offer it (agt `docs/tui/plan.md` D5).
-- **Messaging socket directory.** On this machine `/tmp/cc-socks-1000` was
+  offer it (agt D5).
+- **Messaging socket directory.** On this machine was
   owned by root, mode 0700, so Claude Code turned cross-session messaging
   off with: "its socket directory could not be set up: … is owned by
   another user … use a private directory (XDG_RUNTIME_DIR /
@@ -48,9 +48,9 @@ own code, are left empty.
   since given uid 1000 ownership. Sessions started before that still have
   messaging off and must be restarted to use it.
 - **Binary strings dump.** `strings -n 6` of
-  `~/.local/share/claude/versions/2.1.335`, one string per line, is 811k
+, one string per line, is 811k
   lines. Recreate it with
-  `strings -n 6 ~/.local/share/claude/versions/2.1.335 > cc-strings.txt`.
+  `strings -n 6 > cc-strings.txt`.
   The snapshot copy is in a temporary job directory.
   - Search it with `LC_ALL=C grep -F`.
   - Long bounded regex repeats fail with ugrep on this machine.

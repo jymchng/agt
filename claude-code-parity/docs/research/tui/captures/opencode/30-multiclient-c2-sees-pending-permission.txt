@@ -1,21 +1,21 @@
-   Single-word reply request     ! Shell echo output request     +
+   Single-word reply request ! Shell echo output request +
 
-  ┃                                                                                                 Shell echo output request
-  ┃  run echo hi with the shell tool and report the output
+  ┃ Shell echo output request
+  ┃ run echo hi with the shell tool and report the output
   ┃
 
   ┃
-  ┃  ⠙ echo hi
+  ┃ ⠙ echo hi
   ┃
 
      Press ctrl+b to move running work to the background
 
   ┃
-  ┃  △ Permission required
+  ┃ △ Permission required
   ┃
-  ┃  $ echo hi
+  ┃ $ echo hi
   ┃
   ┃
-  ┃   Allow once   Always allow   Reject           ctrl+f fullscreen  ⇆ select  enter confirm
-  ┃                                                                                                 /tmp/agt-oc-sandbox:main
+  ┃ Allow once Always allow Reject ctrl+f fullscreen ⇆ select enter confirm
+  ┃ :main
 

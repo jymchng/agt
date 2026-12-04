@@ -27,4 +27,4 @@
   ↑/↓ to select
 
   ◯ main
-❯ ● claude  Reading long.txt lines 251… 2m 41s · ↓ 12.6k tokens
+❯ ● claude Reading long.txt lines 251… 2m 41s · ↓ 12.6k tokens

@@ -19,6 +19,6 @@
   ⏸ manual mode on · 5 background tasks · ↓ to manage
 
   ● main
-  ◯ general-purpose  Sleep then reply DONE                38s · ↓ 15.2k tokens
-  ◯ general-purpose  waiting on 1 shell · Sleep then reply DONE · since 6:39…
-  ◯ general-purpose  Sleep then reply DONE                27s · ↓ 11.8k tokens
+  ◯ general-purpose Sleep then reply DONE 38s · ↓ 15.2k tokens
+  ◯ general-purpose waiting on 1 shell · Sleep then reply DONE · since 6:39…
+  ◯ general-purpose Sleep then reply DONE 27s · ↓ 11.8k tokens

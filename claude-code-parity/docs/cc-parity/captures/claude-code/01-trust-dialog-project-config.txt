@@ -9,12 +9,12 @@
 
  Claude Code'll be able to read, edit, and execute files here.
 
- ⚠ This folder pre-approves 1 tool permission in .claude/settings.json:
+ ⚠ This folder pre-approves 1 tool permission in:
    Bash(make test)
  These will apply without asking. Only proceed if you trust this configuration.
- ⚠ This folder configures hooks that can run commands without asking, declared in .claude/settings.json
+ ⚠ This folder configures hooks that can run commands without asking, declared in
 
- Trusting this folder loads .claude/settings.json (runs commands) and .mcp.json here or above (MCP servers).
+ Trusting this folder loads (runs commands) and.mcp.json here or above (MCP servers).
  Security guide
 
  ❯ No, exit

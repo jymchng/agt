@@ -1,6 +1,6 @@
- ▐▛███▛█   Claude Code v2.1.335
-▝▜██████▀  Sonnet 5.5 with high effort · [plan elided]
- ▝▝   ▝▝   <sandbox>/proj
+ ▐▛███▛█ Claude Code v2.1.335
+▝▜██████▀ Sonnet 5.5 with high effort · [plan elided]
+ ▝▝ ▝▝   
 
 ⚠ Cross-session messaging is off: its socket directory could not be set up: '<socket dir>' is owned by another
   user (owner 0:0, mode 0700) — use a private directory (XDG_RUNTIME_DIR / CLAUDE_CODE_TMPDIR), or pass
@@ -32,9 +32,9 @@
   ⏵⏵ auto mode on (shift+tab to cycle) · ← 3 agents · ↓ to manage
 
   ● main
-  ◯ general-purpose  Summarise calc.py                                                                             17s
-  ◯ general-purpose  List tests in test_calc.py                                                                    17s
-  ◯ general-purpose  Run tests and report failures                                                                 16s
+  ◯ general-purpose Summarise calc.py 17s
+  ◯ general-purpose List tests in test_calc.py 17s
+  ◯ general-purpose Run tests and report failures 16s
 
 
 

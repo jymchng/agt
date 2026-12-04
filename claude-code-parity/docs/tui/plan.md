@@ -2,7 +2,7 @@
 
 Status: **active** — owner: integration owner (this document is the single
 source of truth for decisions, ownership and sequencing). Research inputs, all
-in `docs/tui/research/`:
+in :
 
 | Input | File | What it gives |
 |---|---|---|
@@ -11,8 +11,8 @@ in `docs/tui/research/`:
 | TUI design | `tui-design.md` | renderer decision, screen anatomy and mockups, theme tokens, animation spec, input model, accessibility, package layout and Go contracts (§7) |
 | Test plan | `test-plan.md` | four test layers, `daemontest` harness, fake-provider script format, PTY harness (proven), Make targets |
 
-The Claude Code evidence lives in `docs/cc-parity/` (written against an
-earlier implementation: its "agt today" columns and `crates/…` paths do **not**
+The Claude Code evidence lives in (written against an
+earlier implementation: its "agt today" columns and `…` paths do **not**
 describe this Go repository; the Go repository had no TUI when this plan
 started).
 
@@ -21,14 +21,14 @@ started).
 Ship `agt`, a terminal client for the agt daemon with Claude Code feature
 and UI/UX parity for every applicable requirement, implemented over the public
 protocol with daemon-authoritative state. Unimplementable rows are documented
-with reason, impact and remaining work in `docs/tui/traceability.md`; the
+with reason, impact and remaining work in; the
 result is not called 100% complete while any applicable row is open.
 
 ## 2. Decisions (resolves `requirements.md` §4 D1–D21 and design Appendix A)
 
 | # | Decision |
 |---|---|
-| D1 | Binary `agt` (`cmd/agt`): the TUI is its default action and the former CLI commands are its subcommands (REL-1, owner decision 2026-12-03; it was a separate `agt-tui` binary before, and the daemon `agt-daemon` is now `agt-daemon`). The hub is a screen inside `agt` (`←` from an empty composer, `agt agents` opens it directly). |
+| D1 | Binary `agt` : the TUI is its default action and the former CLI commands are its subcommands (REL-1, owner decision 2026-12-03; it was a separate `agt-tui` binary before, and the daemon `agt-daemon` is now `agt-daemon`). The hub is a screen inside `agt` (`←` from an empty composer, `agt agents` opens it directly). |
 | D2 | **Ctrl+T toggles the todo checklist** (Claude Code). Background work: `↓` focuses footer pills, `/tasks` (alias `/bashes`) opens the tasks pane. |
 | D3 | Hub keys follow Claude Code where observed (`←`/`→`, Enter attach, Space peek, `x` stop, Ctrl+T/R/X as documented in HUB research); no Ctrl+Q. |
 | D4 | Paste collapse: `[Pasted text #N +L lines]` when a paste is **> 800 chars or > 3 lines** (Claude Code documented); expanded on send; Alt+V expands in place. |
@@ -37,9 +37,9 @@ result is not called 100% complete while any applicable row is open.
 | D7 | Subagents run **foreground (awaited) by default**; `run_in_background: true` makes them background. A branch/fork does not carry processes. |
 | D8 | Rewind is **in place with retained history**: items after the boundary are soft-hidden (`rewound_at`), excluded from model context, recoverable; files restored from pre-image snapshots. Fork (`/branch`, `/fork`) is a separate operation creating a new session. |
 | D9 | Queued input uses the **daemon queue** (`turn.submit{queue:true}`, QUEUED turns visible to every client). Up on an empty composer takes the newest queued turn back (`turn.queue.remove` + text into composer). After Esc interrupt, queued turns stay queued and run next (Claude Code). "Send now" = `turn.steer`. |
-| D10 | Drafts and stash are client-local (`$XDG_STATE_HOME/agt/tui/drafts.json`); prompt history is a local JSONL file tagged with workspace and session, merged with the session's `user_message` items. |
-| D11 | Instruction files: **owner decision (2026-12-03): Claude Code 2.1.335's exact order and passes** (`docs/cc-parity/research/claude-code-memory.md` §7): managed file and rules, user files and rules, then every directory from the top of the filesystem down to the workspace (not stopping at the git root): `CLAUDE.md`, `.claude/CLAUDE.md`, agt's `AGENTS.md`/`.agt/instructions.md`/`.agt/AGENTS.md`, `.claude/rules`, `.agt/rules`, `CLAUDE.local.md`, `.agt/instructions.local.md`; rules in directory order; nested worktrees skip the main repository's project files; `@path` imports 4 levels deep, first occurrence wins; on-demand order as Claude Code. User files `~/.config/agt/{instructions.md,AGENTS.md,rules}` (and `~/.claude/{CLAUDE.md,rules}` when `instructions.read_claude_user` is true). All found files are loaded (agt adaptation: AGENTS.md is not only a fallback). |
-| D12 | Memory: daemon-managed **files** (Anthropic memory-tool semantics) under `<data_dir>/memory/<workspace-hash>/` and `<data_dir>/memory/user/`; `/memory` lists and opens them; `#` is not a shortcut (removed upstream); `/remember [type] <text>` adds a note. **Owner decision (2026-12-03): the D12 file store is kept**; no database memory store, so MEM-08..MEM-11 are n.a. **Owner approved (2026-12-03):** `/remember` saves at once and shows similar notes already saved (MEM-14). |
+| D10 | Drafts and stash are client-local; prompt history is a local JSONL file tagged with workspace and session, merged with the session's `user_message` items. |
+| D11 | Instruction files: **owner decision (2026-12-03): Claude Code 2.1.335's exact order and passes** ( §7): managed file and rules, user files and rules, then every directory from the top of the filesystem down to the workspace (not stopping at the git root): `CLAUDE.md`, agt's `AGENTS.md`/`.agt/instructions.md`/`.agt/AGENTS.md`, `.agt/rules`, `CLAUDE.local.md`, `.agt/instructions.local.md`; rules in directory order; nested worktrees skip the main repository's project files; `@path` imports 4 levels deep, first occurrence wins; on-demand order as Claude Code. User files `,AGENTS.md,rules}` (and `,rules}` when `instructions.read_claude_user` is true). All found files are loaded (agt adaptation: AGENTS.md is not only a fallback). |
+| D12 | Memory: daemon-managed **files** (Anthropic memory-tool semantics) under and; `/memory` lists and opens them; `#` is not a shortcut (removed upstream); `/remember [type] <text>` adds a note. **Owner decision (2026-12-03): the D12 file store is kept**; no database memory store, so MEM-08..MEM-11 are n.a. **Owner approved (2026-12-03):** `/remember` saves at once and shows similar notes already saved (MEM-14). |
 | D13 | Messaging: no inbound gating; every message is framed as data, never as user consent (approvals still go to humans). **Owner approved (2026-12-03):** the conversation item is `inbound_message` (not `agent_message`) and the `tree` relation covers siblings (MSG-01). |
 | D14 | Desktop notifications off by default; bell/OSC 9/777 opt-in in config. Terminal title on by default. |
 | D15 | Headless `agt -p "<prompt>"`: text/json/stream-json output, exit codes 0 ok / 1 error / 5 not found / 10 turn failed / 11 approval needed but unavailable / 130 interrupted; does not wait for background processes (they stay daemon-owned; the result lists them). |
@@ -48,36 +48,36 @@ result is not called 100% complete while any applicable row is open.
 | D18 | Managed tmux mode: out of scope (no Claude Code counterpart). |
 | D19 | Live usage is real: the daemon emits `usage.recorded` per model call; token counters, `ctx N%`, `/usage` and hub cost read only those. Missing data is omitted, never shown as 0. |
 | D20 | No separate command palette (Claude Code has none); the `/` menu is the palette. |
-| D21 | Config files are JSON under `$XDG_CONFIG_HOME/agt/`: `tui.json` (settings), `keybindings.json` (Claude Code shape: contexts → `{key: action|null}`), `themes/<name>.json` (`{base, overrides}`). Plan files: `<data_dir>/plans/<session-id>.md`, daemon-owned, `ctrl+g` opens in `$EDITOR`, saved back through `plan.update`. |
+| D21 | Config files are JSON under `$XDG_CONFIG_HOME/agt/`: `tui.json` (settings), `keybindings.json` (Claude Code shape: contexts → `{key: action|null}`), `themes/<name>.json` (`{base, overrides}`). Plan files: `<session-id>.md`, daemon-owned, `ctrl+g` opens in `$EDITOR`, saved back through `plan.update`. |
 | A1 | Identity: structure, glyphs, grammar, motion and interaction follow Claude Code; brand differs: name `agt`, own block wordmark, own spinner verb list, accent token **amber** (`179 #d7af5f` dark / `136` light) instead of Claude's salmon. Everything is themeable. |
 | A2 | Footer right status shows `<model> · ctx N%` by default (agt adaptation: Claude Code needs a custom status line); `statusLine.command` (JSON on stdin, 300 ms debounce) replaces it when configured. |
 | A3 | Live area pinned above the composer; real terminal cursor in the composer. |
-| A4 | `daemonlink` decodes wire JSON into its own types; contract tests compare against `internal/protocol/dto` fixtures. |
+| A4 | `daemonlink` decodes wire JSON into its own types; contract tests compare against fixtures. |
 | A5 | Renderer: fullscreen alternate screen only, plus **linear mode** (screen reader / `TERM=dumb` / non-TTY) — design §1. |
 
 ## 3. Architecture
 
-### 3.1 Daemon (Go, `internal/…`)
+### 3.1 Daemon (Go, `…`)
 
 Phase 0 adds seams so feature work lands in new files:
-route modules (`internal/server/routes_<area>.go` with per-route role and
+route modules (`<area>.go` with per-route role and
 session resolver), `event.RegisterEphemeral`, registered item types, a
 `sessionCommand` actor interface, application `Module`s, agent-loop `Hooks`,
 `tools.CallContext`, tool `Effects`, `builtin.ToolProviders`, set-based
 migrations, `session.configure`, the daemon turn queue
 (`Services.EnqueueInput`), session lineage columns, rich fake-provider scripts,
-and `internal/testutil/daemontest`. See `docs/architecture.md` (seams guide)
+and. See (seams guide)
 after Phase 0 merges.
 
 ### 3.2 Protocol contract
 
 `backend-audit.md` §6.1 D1–D25 is the contract for new methods, events, tables
 and payloads. Implementers may refine names/fields but must document the final
-shape in `docs/protocol.md` and advertise a `runtime.capabilities.features`
+shape in and advertise a `runtime.capabilities.features`
 string per capability; the TUI feature-detects with those strings and shows the
 unavailable form (dimmed, reason named) when absent.
 
-### 3.3 TUI (`cmd/agt`, `internal/tui/…`)
+### 3.3 TUI (, `…`)
 
 Package layout, dependency rule, state ownership, message flow and contracts:
 `tui-design.md` §7. Key rules: views are pure; the UI never mutates daemon
@@ -90,39 +90,39 @@ sequence; reconnect replays from the cursor; all untrusted text passes
 Every implementer works in its own git worktree/branch; the integration owner
 reviews, merges to `main`, runs the full checks and pushes. Two implementers
 never own the same file at the same time; shared-file edits (go.mod, Makefile,
-docs/protocol.md sections) are small and merged by the integration owner.
+ sections) are small and merged by the integration owner.
 
 | Wave | ID | Scope | Owns | Depends on |
 |---|---|---|---|---|
 | 0 | **BE-0** Phase 0 | bug fixes B1–B17, seams, queue core, lineage schema, provider usage/reasoning, `session.configure`, fake scripts, `daemontest` | hot files listed in audit §7.0 | — |
-| 0 | **TUI-1** foundation | vertical slice: `cmd/agt`, `term theme layout anim keymap state daemonlink transcript composer statusline app`, permission pane, help/`?`, slash menu framework, linear mode skeleton, headless program tests | `cmd/agt`, `internal/tui/**` | existing protocol (feature-gates new capabilities) |
-| 1 | **BE-A** permissions & interactions | D1 modes, D2 grants/rules/approval context, D3 questions + plan approval (`ask_user_question`, `exit_plan_mode`, `WAITING_FOR_INPUT`), D4 trust | `internal/permissions/*`, `internal/interactions/*`, routes/dto/methods/events `*_permissions.go`, `*_interactions.go`, migrations 0003–0005 | BE-0 |
-| 1 | **BE-B** turn control & history | D22 remainder, D23 steering, D9 compaction + context, D11 fork/rewind/snapshots, D12 rename/export, D24 server + `session.snapshot`, `artifact.get` | `loop.go`, `actors.go`, `turn.go` (sole owner), `internal/history/*`, migrations 0006–0007 | BE-0 |
-| 1 | **BE-C** models, usage, SDK | D8 model list/effort/provider switch, D10 usage records + cost + `session.usage`, D24 SDK (`pkg/client` typed API, reconnect, sequence checks) | `internal/providers/*` adapters, `pkg/client/*`, migration 0008 | BE-0 |
-| 1 | **BE-D** workspace & extensions | D5 files/git, D6 `!` shell, D7 instructions, D17 memory, D14 todo, D18 commands/skills, D19 hooks, D20 MCP | `internal/workspace/{files,git_status}.go`, `internal/{instructions,memory,extensions,hooks,mcp}/*`, tools `todo/memory/skill`, migration 0009 | BE-0, BE-A (trust gate API) |
-| 1 | **BE-E** processes & agents | D13 processes + monitors, D15 subagents (`task` tool, tree, attention mirroring), D16 messaging, D21 schedules (`/loop`), `/goal` evaluator | `internal/{procs,agents,scheduler,goals}/*`, tools `process/task/send_message`, migrations 0010–0012 | BE-0 |
-| 2 | **TUI-2** composer & keys | history/Ctrl+R scopes, kill ring, undo, stash, paste collapse, `$EDITOR`, vim, `@` files, `!` mode, queue UI + take back + steer, keybindings file + chords + diagnostics | `internal/tui/composer`, `internal/tui/keymap` | TUI-1, BE-B, BE-D |
+| 0 | **TUI-1** foundation | vertical slice:, `term theme layout anim keymap state daemonlink transcript composer statusline app`, permission pane, help/`?`, slash menu framework, linear mode skeleton, headless program tests |, | existing protocol (feature-gates new capabilities) |
+| 1 | **BE-A** permissions & interactions | D1 modes, D2 grants/rules/approval context, D3 questions + plan approval (`ask_user_question`, `exit_plan_mode`, `WAITING_FOR_INPUT`), D4 trust |, routes/dto/methods/events `*_permissions.go`, `*_interactions.go`, migrations 0003–0005 | BE-0 |
+| 1 | **BE-B** turn control & history | D22 remainder, D23 steering, D9 compaction + context, D11 fork/rewind/snapshots, D12 rename/export, D24 server + `session.snapshot`, `artifact.get` | `loop.go`, `actors.go`, `turn.go` (sole owner), migrations 0006–0007 | BE-0 |
+| 1 | **BE-C** models, usage, SDK | D8 model list/effort/provider switch, D10 usage records + cost + `session.usage`, D24 SDK (`pkg/client` typed API, reconnect, sequence checks) | adapters, `pkg/client/*`, migration 0008 | BE-0 |
+| 1 | **BE-D** workspace & extensions | D5 files/git, D6 `!` shell, D7 instructions, D17 memory, D14 todo, D18 commands/skills, D19 hooks, D20 MCP | ``, `,memory,extensions,hooks,mcp}/*`, tools `todo/memory/skill`, migration 0009 | BE-0, BE-A (trust gate API) |
+| 1 | **BE-E** processes & agents | D13 processes + monitors, D15 subagents (`task` tool, tree, attention mirroring), D16 messaging, D21 schedules (`/loop`), `/goal` evaluator | `,agents,scheduler,goals}/*`, tools `process/task/send_message`, migrations 0010–0012 | BE-0 |
+| 2 | **TUI-2** composer & keys | history/Ctrl+R scopes, kill ring, undo, stash, paste collapse, `$EDITOR`, vim, `@` files, `!` mode, queue UI + take back + steer, keybindings file + chords + diagnostics |, | TUI-1, BE-B, BE-D |
 | 2 | **TUI-3** approvals, modes, plan | Shift+Tab + mode footer, scoped approvals, approve-and-switch, amend/comment, plan pane, question pane, `/permissions`, trust dialog, todo panel | `dialogs/{permission,plan,question,permissions,trust}`, todo view | TUI-1, BE-A, BE-D |
 | 2 | **TUI-4** sessions, model, context | resume picker (preview, rename), `/rename /branch /fork /rewind` + Esc Esc, `/model /effort`, `/compact /context /usage /cost /status /config /theme /export /copy /diff /memory /init /skills /mcp /hooks` and custom commands | `dialogs/{model,resume,context,usage,status,config,theme,diff,rewind,memory,…}` | TUI-1, BE-B, BE-C, BE-D |
-| 2 | **TUI-5** background, agents, hub, messaging | footer pills + focus, `/tasks` with live output + stop, subagent rows + transcript view, agents panel, hub screen (peek/reply/approve), message lines, monitor/schedule rows | `dialogs/{tasks,agents}`, `internal/tui/hub` | TUI-1, BE-E |
-| 2 | **TUI-6** transcript & terminal | Ctrl+O detail view, transcript search, prompt jumps, mouse selection + copy, OSC 52/native/tmux clipboard, `[` print, `$EDITOR` view, sticky header, themes (light, daltonized, ANSI, custom), reduced motion, linear/screen-reader mode, title/progress/notifications | `internal/tui/{transcript,linear,theme,term}` | TUI-1 |
-| 3 | **E2E** | PTY harness (`creack/pty` + `x/vt`, tmux optional), scenarios at 120x40, 80x24, 60x20, 40x12, live smoke against the OpenAI-compatible gateway (`localhost:4000`, `gpt-6-luna`) | `tests/tui/**` | all |
+| 2 | **TUI-5** background, agents, hub, messaging | footer pills + focus, `/tasks` with live output + stop, subagent rows + transcript view, agents panel, hub screen (peek/reply/approve), message lines, monitor/schedule rows | `dialogs/{tasks,agents}`, | TUI-1, BE-E |
+| 2 | **TUI-6** transcript & terminal | Ctrl+O detail view, transcript search, prompt jumps, mouse selection + copy, OSC 52/native/tmux clipboard, `[` print, `$EDITOR` view, sticky header, themes (light, daltonized, ANSI, custom), reduced motion, linear/screen-reader mode, title/progress/notifications | `,linear,theme,term}` | TUI-1 |
+| 3 | **E2E** | PTY harness (`creack/pty` + `x/vt`, tmux optional), scenarios at 120x40, 80x24, 60x20, 40x12, live smoke against the OpenAI-compatible gateway (`localhost:4000`, `gpt-6-luna`) | | all |
 
 Acceptance for every workstream: code + tests merged, `gofmt`, `go vet`,
-`go build ./...`, `go test ./...` green, `docs/protocol.md` updated for new
+`go build./...`, `go test./...` green, updated for new
 methods/events, capabilities advertised, traceability rows reported with
 implementation file and test names.
 
 ## 5. Test strategy
 
 `test-plan.md`: L1 model unit + golden views (120x40, 80x24, 60x20, 40x12),
-L2 headless `tea.Program` into the `x/vt` emulator, L3 protocol/daemon tests on
+L2 headless `tea.Program` into the `x/vt` emulator, L3 tests on
 `daemontest` (reconnect, concurrent clients, authorization, persistence across
 restart), L4 PTY end-to-end of the real binaries. Live smoke tests against the
 local OpenAI-compatible gateway are opt-in (`AGT_LIVE_OPENAI=1`).
 
 ## 6. Traceability
 
-`docs/tui/traceability.md` maps every requirement ID to status
+ maps every requirement ID to status
 (`done`/`partial`/`gap`/`n.a.`), implementation and tests. The integration
 owner updates it at every merge from the implementers' reports.

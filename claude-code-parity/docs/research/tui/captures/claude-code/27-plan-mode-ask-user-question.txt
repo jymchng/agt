@@ -1,9 +1,9 @@
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Planning: ~/.claude/plans/dreamy-conjuring-quasar.md
+Planning: 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  ☐ Function name
 
-│ `src/calc.py` already defines `div(a, b)` with `/` and a zero-division guard. Which change should the plan cover?
+│ already defines `div(a, b)` with `/` and a zero-division guard. Which change should the plan cover?
 
 ❯ 1. Add `divide` alias (Recommended)
      Expose `divide(a, b)` by reusing `div`; add tests for normal and zero division.

@@ -1,21 +1,21 @@
 
   >_ OpenAI Codex (v0.172.0)
-     ~/.cache/agt-tui-research/sandbox-codex
+     
 
 /status
 
   >_ OpenAI Codex (v0.172.0)
 
-  Model:               GPT-6-Luna (reasoning medium, summaries auto)
-  Model provider:      localgw
-  Directory:           ~/.cache/agt-tui-research/sandbox-codex
-  Permissions:         Workspace (Ask for approval)
-  Agents.md:           <none>
-  Collaboration mode:  Default
-  Session:             <session-id>
+  Model: GPT-6-Luna (reasoning medium, summaries auto)
+  Model provider: localgw
+  Directory:           
+  Permissions: Workspace (Ask for approval)
+  Agents.md: <none>
+  Collaboration mode: Default
+  Session: <session-id>
 
-  Token usage:         0 total  (0 input + 0 output)
-  Limits:              data not available yet
+  Token usage: 0 total (0 input + 0 output)
+  Limits: data not available yet
 
 › say hello
 
@@ -24,5 +24,5 @@
 
 › Ask Codex to do anything
 
-  GPT-6-Luna default fast · ~/.cache/agt-tui-research/sandbox-codex · say hello
+  GPT-6-Luna default fast · · say hello
   ← for agents · ? for shortcuts

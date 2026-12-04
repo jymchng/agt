@@ -1,4 +1,4 @@
-Validating plugin manifest: <sandbox>/toy-market/plugins/toyplug/.claude-plugin/plugin.json
+Validating plugin manifest: 
 
 ⚠ Found 1 warning:
 
@@ -6,8 +6,8 @@ Validating plugin manifest: <sandbox>/toy-market/plugins/toyplug/.claude-plugin/
 
 Provides:
 
-  ❯ hooks: UserPromptSubmit command "echo \"$(date +%H:%M:%S) toyplug UserPromptSubmit\" >> \"$CLAUDE_PROJECT_DIR/.claude/plugin-hook-log.txt\""
-  ❯ monitors: plug-ticker "bash tools/ticker.sh 3 20"
+  ❯ hooks: UserPromptSubmit command "echo \"$(date +%H:%M:%S) toyplug UserPromptSubmit\" >> \"$CLAUDE_PROJECT_DIR/\""
+  ❯ monitors: plug-ticker "bash 3 20"
   ❯ skills: toyplug:whisper
   ❯ commands: toyplug:ping
   ❯ agents: toyplug:echoer
@@ -16,7 +16,7 @@ Provides:
 Hosts not read for: hooks (1), monitors (1), skills (1), commands (1)
 Hosts not declared: list what these parts reach under "network.hosts" in plugin.json
 
-Plugin directory checks for <sandbox>/toy-market/plugins/toyplug. The plugin directory is the catalog that plugins are submitted to; this is a subset of what it runs.
+Plugin directory checks for The plugin directory is the catalog that plugins are submitted to; this is a subset of what it runs.
 
 ✘ Found 2 problems the plugin directory refuses a submission for:
 
@@ -27,12 +27,12 @@ Plugin directory checks for <sandbox>/toy-market/plugins/toyplug. The plugin dir
 
 ⚠ Found 1 plugin directory warning:
 
-  ❯ .claude-plugin/plugin.json icon: No icon (ICON_MISSING). No icon found in the plugin. The validator looked for `icon` in plugin.json and for a file at .claude-plugin/icon.png or .svg, assets/icon.
-    Fix: Add a square PNG to the plugin folder at .claude-plugin/icon.png, or set `icon` in plugin.json to the path of a square PNG or JPEG in the plugin: 512 to 2048 px on each side, under 2 MB. SVG 
+  ❯.claude-plugin/plugin.json icon: No icon (ICON_MISSING). No icon found in the plugin. The validator looked for `icon` in plugin.json and for a file at.claude-plugin/icon.png or.svg, assets/icon.
+    Fix: Add a square PNG to the plugin folder at.claude-plugin/icon.png, or set `icon` in plugin.json to the path of a square PNG or JPEG in the plugin: 512 to 2048 px on each side, under 2 MB. SVG 
 
 About these checks:
 
-  ❯ The repository root was taken to be <sandbox>, the nearest parent folder with a .git folder or file. README.md was taken from it, because this plugin folder has none of its own. No license file th
+  ❯ The repository root was taken to be <sandbox>, the nearest parent folder with a.git folder or file. README.md was taken from it, because this plugin folder has none of its own. No license file th
 
 These plugin directory checks do not change the result below. To fail on problems the directory refuses a submission for, run this command with --profile directory.
 

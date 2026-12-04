@@ -1,7 +1,7 @@
 
- ▐▛███▛█   Claude Code v2.1.334
-▝▜██████▀  gpt-6-luna · API Usage Billing
- ▝▝   ▝▝   <user> · <sandbox>
+ ▐▛███▛█ Claude Code v2.1.334
+▝▜██████▀ gpt-6-luna · API Usage Billing
+ ▝▝ ▝▝ <user> · <sandbox>
 
 ⚠ Cross-session messaging is off: its socket directory could not be set up: '/tmp' is not owned by you or root (owner
   1000:1000, mode 1777) — use a private directory (XDG_RUNTIME_DIR / CLAUDE_CODE_TMPDIR), or pass

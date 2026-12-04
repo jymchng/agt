@@ -1,13 +1,13 @@
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:48Z. Esc sent after sleep 25 had already finished (too late to interrupt); shows the two queued messages sent as two separate turns
 # ---- screen ----
 ● Bash(python3 -m unittest)
-  ⎿  ....
+  ⎿....
      ----------------------------------------------------------------------
      Ran 4 tests in 0.000s
      … +2 lines (ctrl+o to expand)
 
 ● Update Todos
-  ⎿  ✔ Inspect calculator module and existing test conventions
+  ⎿ ✔ Inspect calculator module and existing test conventions
      ✔ Add power function and a corresponding test
      ✔ Run the test suite
 
@@ -18,7 +18,7 @@
 ❯ run the shell command: sleep 25 && echo finished
 
 ● Bash(sleep 25 && echo finished)
-  ⎿  finished
+  ⎿ finished
 
 ● finished
 
@@ -39,17 +39,17 @@
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0616 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts                                                 gpt-6-luna
+  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts gpt-6-luna
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:48Z. 10s later (same state)
 # ---- screen ----
 ● Bash(python3 -m unittest)
-  ⎿  ....
+  ⎿....
      ----------------------------------------------------------------------
      Ran 4 tests in 0.000s
      … +2 lines (ctrl+o to expand)
 
 ● Update Todos
-  ⎿  ✔ Inspect calculator module and existing test conventions
+  ⎿ ✔ Inspect calculator module and existing test conventions
      ✔ Add power function and a corresponding test
      ✔ Run the test suite
 
@@ -60,7 +60,7 @@
 ❯ run the shell command: sleep 25 && echo finished
 
 ● Bash(sleep 25 && echo finished)
-  ⎿  finished
+  ⎿ finished
 
 ● finished
 
@@ -81,10 +81,10 @@
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0616 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts                                                 gpt-6-luna
+  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts gpt-6-luna
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:50Z. Default mode: the text "after the interrupt, say hello" + Enter landed in the shell permission prompt (Enter chose option 1, the typed text was lost), then Esc; 1.5s after Esc
 # ---- screen ----
-  ⎿  ✔ Inspect calculator module and existing test conventions
+  ⎿ ✔ Inspect calculator module and existing test conventions
      ✔ Add power function and a corresponding test
      ✔ Run the test suite
 
@@ -95,7 +95,7 @@
 ❯ run the shell command: sleep 25 && echo finished
 
 ● Bash(sleep 25 && echo finished)
-  ⎿  finished
+  ⎿ finished
 
 ● finished
 
@@ -116,17 +116,17 @@
 ❯ run the shell command: sleep 30 && echo finished
 
 ● Bash(sleep 30 && echo finished)
-  ⎿  Error: context canceled
+  ⎿ Error: context canceled
 
-  ⎿  Interrupted · What should the agent do instead?
+  ⎿ Interrupted · What should the agent do instead?
 
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0616 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts                                                 gpt-6-luna
+  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts gpt-6-luna
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:50Z. 7.5s after Esc
 # ---- screen ----
-  ⎿  ✔ Inspect calculator module and existing test conventions
+  ⎿ ✔ Inspect calculator module and existing test conventions
      ✔ Add power function and a corresponding test
      ✔ Run the test suite
 
@@ -137,7 +137,7 @@
 ❯ run the shell command: sleep 25 && echo finished
 
 ● Bash(sleep 25 && echo finished)
-  ⎿  finished
+  ⎿ finished
 
 ● finished
 
@@ -158,27 +158,27 @@
 ❯ run the shell command: sleep 30 && echo finished
 
 ● Bash(sleep 30 && echo finished)
-  ⎿  Error: context canceled
+  ⎿ Error: context canceled
 
-  ⎿  Interrupted · What should the agent do instead?
+  ⎿ Interrupted · What should the agent do instead?
 
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0616 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts                                                 gpt-6-luna
+  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts gpt-6-luna
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:57Z. bypass: 1.5s after Esc
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
- ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
-▀▀▀  ▄▀ ▀▄ ▀  ▀
+▄▀▀▀ ▀▄ ▄▀ █ agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
+ ▀▀▄ █ █▀▀▄ 
+▀▀▀ ▄▀ ▀▄ ▀ ▀
 
 
 ❯ run the shell command: sleep 30 && echo finished
 
 ● Bash(sleep 30 && echo finished)
-  ⎿  Error: context canceled
+  ⎿ Error: context canceled
 
-  ⎿  Interrupted · What should the agent do instead?
+  ⎿ Interrupted · What should the agent do instead?
 
 ❯ after the interrupt, say hello
 
@@ -207,20 +207,20 @@
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0655 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ bypass permissions on · esc to interrupt                                                               gpt-6-luna
+  ⏵⏵ bypass permissions on · esc to interrupt gpt-6-luna
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T05:57Z. bypass: 9.5s after Esc
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
- ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
-▀▀▀  ▄▀ ▀▄ ▀  ▀
+▄▀▀▀ ▀▄ ▄▀ █ agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
+ ▀▀▄ █ █▀▀▄ 
+▀▀▀ ▄▀ ▀▄ ▀ ▀
 
 
 ❯ run the shell command: sleep 30 && echo finished
 
 ● Bash(sleep 30 && echo finished)
-  ⎿  Error: context canceled
+  ⎿ Error: context canceled
 
-  ⎿  Interrupted · What should the agent do instead?
+  ⎿ Interrupted · What should the agent do instead?
 
 ❯ after the interrupt, say hello
 
@@ -249,4 +249,4 @@
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0655 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ bypass permissions on · ? for shortcuts                                                                gpt-6-luna
+  ⏵⏵ bypass permissions on · ? for shortcuts gpt-6-luna

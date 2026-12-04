@@ -34,7 +34,7 @@
   ⏵⏵ auto mode on (shift+tab to cycle) · ← 3 agents · ↓ to manage
 
   ● main
-  ◯ general-purpose  Alpha: count calc.py lines                                                   42s · ↓ 29.7k tokens
-  ◯ general-purpose  Beta: count test_calc.py lines                                               41s · ↓ 29.7k tokens
-  ◯ general-purpose  Gamma: print python3 version                                                 40s · ↓ 29.6k tokens
+  ◯ general-purpose Alpha: count calc.py lines 42s · ↓ 29.7k tokens
+  ◯ general-purpose Beta: count test_calc.py lines 41s · ↓ 29.7k tokens
+  ◯ general-purpose Gamma: print python3 version 40s · ↓ 29.6k tokens
 

@@ -3,14 +3,13 @@
 Date: 2026-12-03. Subject: Claude Code **2.1.335**, the build installed on
 the research machine. This note feeds the requirement rows COMP-05, COMP-08, COMP-31,
 COMP-28, COMP-29, COMP-36, COMP-37, KEY-08 and KEY-16 in
-`docs/tui/research/requirements.md`.
 
 ## Sources and evidence tags
 
 | Tag | Meaning |
 |---|---|
 | Code | A fragment of the minified JavaScript bundle inside the 2.1.335 executable, extracted with `strings -n 6`. Quotes are exact; identifiers are the minifier's and are renamed in brackets where it helps. Offsets are not given because they depend on the dump. |
-| Observed | Seen in a live session earlier: `ux-research.md` §11.3 and §11.4, capture `captures/tui/21-queued-input.txt`. |
+| Observed | Seen in a live session earlier: `ux-research.md` §11.3 and §11.4, capture. |
 | Inferred | A conclusion drawn from the code, not observed. |
 
 No interactive `claude` session was run for this note. Everything below is
@@ -47,10 +46,10 @@ version does, but none of it was watched happening.
 |---|---|---|---|
 | Queued-message selection | environment variable `CLAUDE_CODE_KB_COHESION_FIXES` | off | `function KK(){if(s.CLAUDE_CODE_KB_COHESION_FIXES)return!0;return!1}` |
 | Enter on an empty composer sends the queue now | feature flag `tengu_jiggly_mochi` | off in the binary | `function p2o(){return S("tengu_jiggly_mochi",!1)}` |
-| The `Press up to …` hint | shown while the counter `queuedCommandUpHintCount` is below 3 | shown | `var GBo=3` and `if((Se().queuedCommandUpHintCount||0)<GBo)return At?…` |
+| The `Press up to …` hint | shown while the counter `queuedCommandUpHintCount` is below 3 | shown | `var GBo=3` and `if((Se().queuedCommandUpHintCount| |0)<GBo)return At?…` |
 
 A feature flag's value comes from the server at run time. The research
-machine's `~/.claude.json` holds no cached value for `tengu_jiggly_mochi`,
+machine's holds no cached value for `tengu_jiggly_mochi`,
 so the built-in default is the only value known.
 
 ## 3. Decision table
@@ -133,7 +132,7 @@ if(_e.length>0){
   if(p2o())return At
     ?"Press up to select a queued message to edit, or Enter to send them now"
     :"Press up to edit queued messages, Enter to send them now";
-  if((Se().queuedCommandUpHintCount||0)<GBo)return At
+  if((Se().queuedCommandUpHintCount| |0)<GBo)return At
     ?"Press up to select a queued message, then Enter to edit it"
     :"Press up to edit queued messages"}
 ```
@@ -156,7 +155,7 @@ in the `suggestion` colour. The other queued messages lose their pointer
 while a selection exists. Without a selection every queued message has a
 grey pointer.
 
-Code: `w=p?.selectionHighlight==="on"`; `p?.selectionHighlight==="off"?e(n,{children:"  "}):r(n,{"aria-label":w?"selected:":"you:",color:w?"suggestion":"inactive",children:[Be.pointer," "]})`;
+Code: `w=p?.selectionHighlight==="on"`; `p?.selectionHighlight==="off"?e(n,{children:" "}):r(n,{"aria-label":w?"selected:":"you:",color:w?"suggestion":"inactive",children:[Be.pointer," "]})`;
 text colour `w?"suggestion":x?"inactive":"text"`.
 
 ## 6. Not settled from the binary
@@ -169,7 +168,7 @@ text colour `w?"suggestion":x?"inactive":"text"`.
   was not traced. Its text goes to the prompt history when dropped
   (`Bsd({display:F,…},h.clearedAt)`).
 - **Nothing here was observed live** in 2.1.335. The default flow matches
-  the earlier capture (`captures/tui/21-queued-input.txt`); the selection
+  the earlier capture; the selection
   flow and rows D4 (caret at the start) and D5 (footer with text in the
   composer) rest on the code alone.
 - `Taking your message back…` and `still taking your message back · wait
@@ -217,7 +216,7 @@ collapsed beyond a limit by `M7t`), so they are never drawn as the user's
 text. The live observation above showed none in the preview.
 
 agt: `Turn.source` (turn metadata `source`, also in the `turn.queued` and
-`turn.started` payloads; `docs/protocol/processes.md` "Delivery to the
+`turn.started` payloads; "Delivery to the
 agent") tells the sources apart. The TUI treats only `user` turns as
 queued messages (COMP-28): the others are not in the preview, the hint,
 the count, Up, the selection, `/unqueue` or send-now, and a delivered one
@@ -297,7 +296,7 @@ turn goes on. (Inferred: the rendering component was not traced.)
 
 ### 9.6 agt
 
-Row COMP-31. The daemon is authoritative (`docs/protocol/turns.md`
+Row COMP-31. The daemon is authoritative (
 "Mid-turn delivery"):
 
 - At every tool-round boundary after the first model call, the running

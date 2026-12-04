@@ -34,7 +34,7 @@
   ↑/↓ to select
 
 ❯ ● main
-  ◯ general-purpose  Checking background sleep status                                          2m 20s · ↓ 65.7k tokens
-  ◯ general-purpose  Reporting test_calc.py line count                                         2m 18s · ↓ 30.5k tokens
-  ◯ general-purpose  waiting on 1 shell · Gamma: print python3 version · since 6:33 AM
+  ◯ general-purpose Checking background sleep status 2m 20s · ↓ 65.7k tokens
+  ◯ general-purpose Reporting test_calc.py line count 2m 18s · ↓ 30.5k tokens
+  ◯ general-purpose waiting on 1 shell · Gamma: print python3 version · since 6:33 AM
 

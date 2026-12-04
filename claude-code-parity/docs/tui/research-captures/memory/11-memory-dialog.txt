@@ -2,17 +2,17 @@
 
   Memory
 
-  ❯ Auto-memory  on
+  ❯ Auto-memory on
 
-  ❯ Project instructions              Checked in at ./CLAUDE.md
-    L docs/memprobe-style.md          @-imported
-    · L docs/memprobe-depth2.md       @-imported
-    · · L docs/memprobe-depth3.md     @-imported
-    · · · L docs/memprobe-depth4.md   @-imported
-    .claude/rules/always-memprobe.md
+  ❯ Project instructions Checked in at./CLAUDE.md
+    L @-imported
+    · L @-imported
+    · · L @-imported
+    · · · L @-imported
+
     CLAUDE.local.md
     User instructions
-    Saved in ~/.cache/agt-ux-research/claude-config/CLAUDE.md
+    Saved in 
     Open auto-memory folder
 
   Learn more: https://code.claude.com/docs/en/memory

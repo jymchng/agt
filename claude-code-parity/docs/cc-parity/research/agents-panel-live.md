@@ -3,8 +3,8 @@
 Claude Code **2.1.335**, run in a private tmux server, 120x40, `--model sonnet`,
 in a throwaway git copy of the agt-test sample project. Live run requested by
 the owner. Captures (redacted: plan name, user name, sandbox and task paths):
-`docs/cc-parity/captures/live-2026-12-03-agents-panel/`. Feeds AGENT-03,
-AGENT-06, AGENT-07, and AGENT-08 in `docs/tui/research/requirements.md`.
+. Feeds AGENT-03,
+AGENT-06, AGENT-07, and AGENT-08 in.
 
 Two scenarios:
 - three short background agents (captures 01–08);
@@ -21,9 +21,9 @@ While launching:
 ```
 ● Running 2 agents… (ctrl+o to expand)
    ├ Summarise calc.py
-   │ ⎿  Initializing…
+   │ ⎿ Initializing…
    └ List tests in test_calc.py
-     ⎿  Initializing…
+     ⎿ Initializing…
 ```
 
 Once all are started, the block collapses to:
@@ -42,9 +42,9 @@ The main turn then ends with `✻ Waiting for 3 background agents to finish`.
 ```
   ⏵⏵ auto mode on (shift+tab to cycle) · ← 3 agents · ↓ to manage
   ● main
-  ◯ general-purpose  Alpha: count calc.py lines                          42s · ↓ 29.7k tokens
-  ◯ general-purpose  Beta: count test_calc.py lines                      41s · ↓ 29.7k tokens
-  ◯ general-purpose  Gamma: print python3 version                        40s · ↓ 29.6k tokens
+  ◯ general-purpose Alpha: count calc.py lines 42s · ↓ 29.7k tokens
+  ◯ general-purpose Beta: count test_calc.py lines 41s · ↓ 29.7k tokens
+  ◯ general-purpose Gamma: print python3 version 40s · ↓ 29.6k tokens
 ```
 
 - **The `main` row** is always first. The session being viewed is `●` and
@@ -95,9 +95,9 @@ The main turn then ends with `✻ Waiting for 3 background agents to finish`.
 ────────────────────────────────────────────────────────────────────────────────
   ↑/↓ to select · ctrl+x ctrl+k to stop all agents
   ◯ main
-  ◯ general-purpose  Loading the Monitor tool                 1m 33s · ↓ 65.3k tokens
-❯ ● general-purpose  Counting lines in test_calc.py           1m 32s · ↓ 30.5k tokens
-  ◯ general-purpose  waiting on 1 shell · Gamma: … · since 6:33 AM
+  ◯ general-purpose Loading the Monitor tool 1m 33s · ↓ 65.3k tokens
+❯ ● general-purpose Counting lines in test_calc.py 1m 32s · ↓ 30.5k tokens
+  ◯ general-purpose waiting on 1 shell · Gamma: … · since 6:33 AM
 ```
 
 - **The transcript** is the agent's own: its tool rows and spinner. The

@@ -1,4 +1,4 @@
- ▝▝   ▝▝   ~/.cache/agt-ux-panel/sandbox
+ ▝▝ ▝▝   
 
 ▎ Auto mode is now Claude Code's default permission mode.
 ▎ Auto mode lets Claude handle permission prompts automatically. Claude checks
@@ -20,5 +20,5 @@
   ↑/↓ to select
 
   ◯ main
-❯ ● general-purpose  waiting on 1 shell · Sleep then reply DONE · since 6:39…
-  ◯ general-purpose  waiting on 1 shell · Sleep then reply DONE · since 6:39…
+❯ ● general-purpose waiting on 1 shell · Sleep then reply DONE · since 6:39…
+  ◯ general-purpose waiting on 1 shell · Sleep then reply DONE · since 6:39…

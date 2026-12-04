@@ -5,30 +5,29 @@
   and §7 where they differ)
 - Branch / worktree of the first pass: `worktree-agent-ad76c19af7c6afa4c`; second pass:
   `worktree-agent-aa2bcdb083eeb14ae` at
-  `/root/rust_projects/agt/.claude/worktrees/agent-aa2bcdb083eeb14ae`
-- Deliverable: `docs/tui/agent-hub-research.md` (sections 1-13 written, including §10
+  
+- Deliverable: (sections 1-13 written, including §10
   "Recommended agt agent hub" and §13 "Third pass")
-- Captures: `docs/tui/research-captures/62-agent-hub-layout.txt`, `63-agent-hub-empty-state.txt`,
+- Captures:, `63-agent-hub-empty-state.txt`,
   `64-agent-hub-rows-four-sizes.txt`
-- Background reading: `docs/tui/ux-research.md`, `docs/tui/animation-research.md`
+- Background reading:, 
 
 This file is self-contained: a new researcher can continue from it without the previous session.
 
 ## 0. Final state: study complete (third pass)
 
 - Status: **complete.** The owner started an isolated hub (tmux server `agt-ux`, window `ux:hub`,
-  `CLAUDE_CONFIG_DIR=/root/.cache/agt-ux-research/claude-config`, the six gateway variables,
+  `CLAUDE_CONFIG_DIR=`, the six gateway variables,
   `claude agents --model gpt-6-luna`, cwd the sandbox) with its own supervisor, so model-backed
   background agents ran. Everything the earlier passes listed as unverified was observed, except the
   items kept in §11.2 of the research document (each with its reason).
-- Where things are: `docs/tui/agent-hub-research.md` §13 (Observed results, sub-sections 13.1-13.9
+- Where things are: §13 (Observed results, sub-sections 13.1-13.9
   including "Subagents (Observed)" in §13.4), §11 (verification status), §10.15 (design changes);
-  captures `docs/tui/research-captures/70-…` to `96-…` and `research-captures/subagents/isolated-hub/01-…`
+  captures `…` to `96-…` and `research-captures/subagents/isolated-hub/01-…`
   to `11-…`.
 - Branch / worktree of the third pass: `worktree-agent-abd2a915556374949` at
-  `/root/rust_projects/agt/.claude/worktrees/agent-abd2a915556374949`.
 - Probes: only agents whose first prompt started with `agt-ux-probe:` (about 25 sessions incl.
-  subagents and one fork), all inside the sandbox directory or its `.claude/worktrees/` (the agents
+  subagents and one fork), all inside the sandbox directory or its (the agents
   created linked worktrees `add-note-file`, `refactored-churning-pearl`, branches
   `worktree-add-note-file` etc. under the sandbox repository). 13 rows were removed through the
   hub (`Ctrl+X` twice on the group header). **One probe session remains in the isolated
@@ -40,8 +39,8 @@ This file is self-contained: a new researcher can continue from it without the p
   one spare session host. An orphaned spare host from the old supervisor (pid 4092916, parent
   PID 1) may remain. The study did not stop any supervisor or process.
 - The tmux server `agt-ux` was killed at the end; the hub had been quit with `Ctrl+C` twice.
-- Reproduce: scripts in `/root/.cache/agt-ux-research/bin/` (the new ones: `h` for `say`/`k`/`cap`/
-  `snap`, `sub3.sh`, `anim1.sh`, `n1.sh`, `lt.sh`); recordings in `/root/.cache/agt-ux-research/anim/`
+- Reproduce: scripts in (the new ones: `h` for `say`/`k`/`cap`/
+  `snap`, `sub3.sh`, `anim1.sh`, `n1.sh`, `lt.sh`); recordings in 
   (`p1…p9`, `a1-multi`, `n1-notify`, `l1-left`, `q1-quit`, `c1-cleanup`, `f1-fork`); the measurements
   are summarised in `research-captures/85-animation-measurements-model-rows.txt`.
 - Lessons for the next study: the host adds seconds of key and capture latency (a screen read right
@@ -77,7 +76,7 @@ Conversation sessions (for the "←" flow): the same six variables with `claude 
 
 Environment rules that were followed and must continue: dedicated tmux server
 `tmux -L agt-ux` (kill only that server), harness `CLAUDE*` variables removed from the server's
-environment, working directory `/root/.cache/agt-ux-research/sandbox`, Claude Code 2.1.333,
+environment, working directory, Claude Code 2.1.333,
 tmux 3.6.
 
 ## 2. What the hub is
@@ -104,7 +103,7 @@ Relationship to the conversation TUI, as verified:
 
 ## 3. Features, keymap, status vocabulary found so far
 
-See `docs/tui/agent-hub-research.md` §3–§7 for the tables. Short form:
+See §3–§7 for the tables. Short form:
 
 - Observed working: prompt dispatch (row insertion), shell-job dispatch with `!`, parallel jobs,
   failure rendering, peek (`Space`), open a finished job (`Enter`, back with `Ctrl+Z`), rename
@@ -135,8 +134,8 @@ reduced motion, many rows.
 
 ### Reproducing the measurements
 
-Scripts are in `/root/.cache/agt-ux-research/bin/` (outside the repository); raw recordings in
-`/root/.cache/agt-ux-research/anim/` (`h1-start`, `h2-dispatch`, `h3-idle`, `h5-left`,
+Scripts are in (outside the repository); raw recordings in
+ (`h1-start`, `h2-dispatch`, `h3-idle`, `h5-left`,
 `h6-shell`, `h7-actions`, `h8-left-running`, `h9-remove`, `h10-exit`, each `.log` + `.marks`).
 
 | Script | Use |
@@ -152,7 +151,7 @@ Scripts are in `/root/.cache/agt-ux-research/bin/` (outside the repository); raw
 | `hjson.py` | `claude agents --json --all`, printing only the study's own entries plus counts |
 | `hclean.py` | `claude rm` for the study's own entries only |
 | `probeprocs.py` | Processes whose working directory is the sandbox, with their gateway variable |
-| `cfghash.py save <label>` / `diff <a> <b>` | Hash of `~/.claude/settings.json` and per-key hashes of `~/.claude.json` |
+| `cfghash.py save <label>` / `diff <a> <b>` | Hash of and per-key hashes of |
 | `prio [window]` | `renice -10` for the measured processes (the host is heavily loaded) |
 
 Example: `python3 -I emu.py h6-shell --grep 'agt-ux-probe tick' --mark enter3 --from 4 --to 16
@@ -161,8 +160,8 @@ Example: `python3 -I emu.py h6-shell --grep 'agt-ux-probe tick' --mark enter3 --
 ## 5. Persistence and independence
 
 - Supervisor: `claude daemon run` (parent PID 1), with `claude bg-pty-host` children per job.
-- State: `~/.claude/daemon.status.json` (`supervisorPid`, `supervisorProcStart`, `workers`,
-  `writtenAt`) and `~/.claude/jobs/<id>/state.json`.
+- State: (`supervisorPid`, `supervisorProcStart`, `workers`,
+  `writtenAt`) and.
 - Jobs survived closing every hub; two hubs in different panes showed the same rows.
 - Jobs use the supervisor's environment, not the launching terminal's.
 - Contrast to draw in the agt design: no hand-off or identity change in agt; provider
@@ -183,7 +182,7 @@ Example: `python3 -I emu.py h6-shell --grep 'agt-ux-probe tick' --mark enter3 --
 | Documentation comparison | Partly (middle of the page unread) |
 | Persistence and independence | Done as far as observable |
 | **Recommended agt agent hub** | **Not written** — only a direction list in §10 of the research document |
-| Pointer section in `docs/tui/ux-research.md` | Not added |
+| Pointer section in | Not added |
 
 ## 7. Next steps, in priority order
 
@@ -201,7 +200,7 @@ Example: `python3 -I emu.py h6-shell --grep 'agt-ux-probe tick' --mark enter3 --
 4. Read the unread middle of the documentation page.
 5. Write "Recommended agt agent hub" (direction in §10 of the research document), including the
    list of missing agt capabilities, each verified against `agt-protocol`.
-6. Add the pointer section to `docs/tui/ux-research.md` (unnumbered, after the existing follow-up
+6. Add the pointer section to (unnumbered, after the existing follow-up
    section) and replace the `TODO` markers.
 
 ## 8. Pitfalls
@@ -213,9 +212,9 @@ Example: `python3 -I emu.py h6-shell --grep 'agt-ux-probe tick' --mark enter3 --
    `ctrl+x to remove all`. Never send `Ctrl+X`, `Enter`, `Space` or `→` without the `hact` guard.
    Typing goes to the dispatch input, and `Enter` with text creates a session.
 3. **Masking mistakes leak rows.** Using a low `from-line` in `hcap`, or a show-regex such as
-   `~/`, printed one pre-existing row and two directory names to the previous researcher. They
+, printed one pre-existing row and two directory names to the previous researcher. They
    were not recorded. Keep `from-line` at the input box or below.
-4. `Ctrl+S` persists a view preference (`fleetViewGroupMode` in `~/.claude.json`).
+4. `Ctrl+S` persists a view preference (`fleetViewGroupMode` in ).
 5. "←" hands a session to the supervisor; with pitfall 1 that session is then lost as a live
    session. Use throwaway sessions.
 6. In the classic conversation TUI, text typed and `Enter` sent in the same burst was taken as a
@@ -237,14 +236,14 @@ Example: `python3 -I emu.py h6-shell --grep 'agt-ux-probe tick' --mark enter3 --
   supervisor). **All removed**: `claude rm` reported five removals and the final listing showed
   0 entries of the study and 8 others. No probe process remained.
 - tmux: `tmux -L agt-ux kill-server` was run; no server remains on that socket.
-- `~/.claude/settings.json`: sha256 `330a44c5192a6303…99174f` before and after — unchanged.
-- `~/.claude.json` top-level keys: added `fleetViewGroupMode` (from `Ctrl+S`, toggled back);
+- : sha256 `330a44c5192a6303…99174f` before and after — unchanged.
+- top-level keys: added `fleetViewGroupMode` (from `Ctrl+S`, toggled back);
   changed `agentLastUsed`, `cachedFeatureFlags`, `cachedFeatureFlagsAt`,
   `cachedGrowthBookFeatures`, `cachedGrowthBookFeaturesAt`, `cachedUsageUtilization`,
   `numStartups`, `pluginUsage`, `projects`, `promptQueueUseCount`, `skillUsage`,
   `tipLifetimeShownCounts`, `tipsHistory`, `tipsHistoryByCommand`. The user's other live sessions
   write the same file, so not every change is attributable to the study.
-- Left in place on request: `/root/.cache/agt-ux-research/` (sandbox, scripts, recordings).
+- Left in place on request: (sandbox, scripts, recordings).
 
 ## 10. Second pass (state at the end)
 
@@ -257,7 +256,7 @@ Example: `python3 -I emu.py h6-shell --grep 'agt-ux-probe tick' --mark enter3 --
 - Safe scoping trick: `claude agents --cwd <dir>` lists only sessions started under `<dir>`. With
   `<dir>` = the sandbox every visible row is the study's own (verify with `claude agents --json --cwd
   <dir>`: 0 entries before probes). An empty sibling directory (`sandbox-empty`) gives the empty
-  state. Scripts added in `/root/.cache/agt-ux-research/bin/`: `launch-hub2 <window> [args]`,
+  state. Scripts added in : `launch-hub2 <window> [args]`,
   `dispatch "<cmd>" [window]` (shell job), `gsamp.py` / `gsamp2.py` / `gact.py` (glyph sampling
   and per-row activity buckets), `hstop.py` (stops only sandbox entries), `mkcaps.py`.
 - Observed: empty state at four sizes, group collapse (`Completed 7`), Alt+arrow group jumps, pin,
@@ -274,13 +273,13 @@ Example: `python3 -I emu.py h6-shell --grep 'agt-ux-probe tick' --mark enter3 --
 The orchestrating session's own transient supervisor (`claude daemon run --origin transient`, one of
 its workers is the orchestrator itself) runs the user's probes and lacks the gateway variables. The
 coordinator relayed the owner's consent to (1) use an isolated `CLAUDE_CONFIG_DIR=
-/root/.cache/agt-ux-research/claude-config` (own supervisor, gateway variables set) or (2) restart
+` (own supervisor, gateway variables set) or (2) restart
 the supervisor with `--keep-workers`. The permission system denied the launch of (1) and it was not
 retried or worked around. Do **not** restart the transient supervisor: it hosts the orchestrator.
 To continue: the user must allow the isolated launch (a Bash permission rule or a direct message),
 then run `launch-iso <window> agents --model gpt-6-luna` (script exists, types the six variables
 plus `CLAUDE_CONFIG_DIR`), complete onboarding inside the isolated directory, confirm with `ps` that
-a second supervisor started and the existing one was not touched, hash `~/.claude/settings.json`
+a second supervisor started and the existing one was not touched, hash 
 before and after, and verify the list in §11 of the research document (needs-input, permission
 from peek, reply, attach and `←` round trip with draft and scroll, notifications, several
 model-backed rows animating). A hub in the isolated directory shows only its own sessions, which
@@ -293,9 +292,9 @@ also removes the privacy risk of the user's rows.
   recorded.
 - Probes (all sandbox shell jobs with the marker `agt-ux-probe`): 12 across the pass, all stopped
   and removed (`hclean.py`: final listing 0 study entries, 8 others). No probe process remains.
-- `~/.claude/settings.json`: sha256 `3634f3e2…` at start and end (a different value with an extra
+- : sha256 `3634f3e2…` at start and end (a different value with an extra
   `editorMode` key was seen once mid-pass and had reverted; not written by the study).
-  `~/.claude.json`: no key added or removed; changed keys are the usual counters and caches
+  : no key added or removed; changed keys are the usual counters and caches
   (`autoModeEnvSetup`, `btwUseCount`, `cachedFeatureFlags*`, `cachedGrowthBook*`,
   `cachedUsageUtilization`, `closedIssuesLastChecked`, `numStartups`, `pluginUsage`, `projects`,
   `promptQueueUseCount`, `tip*`), written by the user's other live sessions as well.

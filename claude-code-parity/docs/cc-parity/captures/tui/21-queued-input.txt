@@ -8,7 +8,7 @@
 
 ❯ when finished, print the branch name
   second queued item
-  ⎿  Queued · ctrl+x ctrl+s to send now
+  ⎿ Queued · ctrl+x ctrl+s to send now
 
 ✢ Frolicking… (30s · ↓ 110 tokens)
 

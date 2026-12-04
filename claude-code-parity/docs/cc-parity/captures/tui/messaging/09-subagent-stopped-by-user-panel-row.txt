@@ -11,4 +11,4 @@
   enter to view · x to clear
 
   ● main
-❯ ◯ general-purpose  Reading long.txt repeatedly                                        stopped · 36s · ↓ 39.6k tokens
+❯ ◯ general-purpose Reading long.txt repeatedly stopped · 36s · ↓ 39.6k tokens

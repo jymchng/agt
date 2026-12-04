@@ -1,6 +1,6 @@
 # Claude Code changelog extract: usage, cost, stats, context, limits
 
-Source notes for [`docs/research/tui/claude-code-usage.md`](../claude-code-usage.md).
+Source notes for.
 
 - **Source**: <https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md>, fetched 2026-12-03. Newest entry in that file: 2.1.335. The file holds 11,283 bullet entries.
 - **Label**: every entry below is **Documented** (changelog statement, quoted verbatim, version in bold). It records what the Claude Code team says it changed, not what was observed.
@@ -384,7 +384,7 @@ Source notes for [`docs/research/tui/claude-code-usage.md`](../claude-code-usage
 - **2.1.330** Fixed `/context` undercounting system tools in Code Mode before Claude's first reply
 - **2.1.330** Fixed the system prompt keeping the earlier model's instructions when the model was changed after `/context` but before the first message
 - **2.1.330** Fixed some Claude Desktop sessions on third-party providers, other than scheduled tasks, ending a turn with "Prompt is too long" when a PDF larger than the context window followed a long conversation
-- **2.1.329** Fixed sessions started from a pre-warmed process ignoring the `autoCompactWindow` setting in the project's `.claude/settings.json`
+- **2.1.329** Fixed sessions started from a pre-warmed process ignoring the `autoCompactWindow` setting in the project's 
 - **2.1.329** Fixed `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` staying in effect in a running session after it is removed from settings.json
 - **2.1.329** Fixed auto-scroll, the PR status badge, the auto-compact warning and the ultracode tag not following the `/config` switches that control them in a running session
 - **2.1.326** Fixed the `/context` grid, API errors such as "Credit balance too low", "Waiting for API response" and retry notices, "esc to interrupt" and "Interrupted" being cut off or jumbled in narrow terminals
@@ -504,7 +504,7 @@ Source notes for [`docs/research/tui/claude-code-usage.md`](../claude-code-usage
 23 entries.
 
 - **2.1.333** [VSCode] Fixed plugin panes and pop-ups: status lines changing places at each update, a new pane opening behind one whose pressed control went away, and tall pop-ups opening past their title
-- **2.1.327** Fixed `/statusline` writing to `~/.claude/settings.json` when `CLAUDE_CONFIG_DIR` points to another folder
+- **2.1.327** Fixed `/statusline` writing to when `CLAUDE_CONFIG_DIR` points to another folder
 - **2.1.326** Fixed the custom status line disappearing and the screen jumping on Ctrl+C, in `!` shell mode and while pasting an image
 - **2.1.326** Fixed a custom status line keeping its old width, folder and session name after a terminal resize, `/cd` or `/rename` (anthropics/claude-code#107291)
 - **2.1.326** Fixed "esc to interrupt" missing beside a custom status line and showing while Esc would go to a panel or footer item

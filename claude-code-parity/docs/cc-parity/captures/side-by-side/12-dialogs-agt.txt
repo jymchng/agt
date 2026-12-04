@@ -1,6 +1,6 @@
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:06Z. /model then Enter
 # ---- screen ----
-  ⎿  ✔ Inspect calculator module and existing test conventions
+  ⎿ ✔ Inspect calculator module and existing test conventions
      ✔ Add power function and a corresponding test
      ✔ Run the test suite
 
@@ -11,7 +11,7 @@
 ❯ run the shell command: sleep 25 && echo finished
 
 ● Bash(sleep 25 && echo finished)
-  ⎿  finished
+  ⎿ finished
 
 ● finished
 
@@ -32,17 +32,17 @@
 ❯ run the shell command: sleep 30 && echo finished
 
 ● Bash(sleep 30 && echo finished)
-  ⎿  Error: context canceled
+  ⎿ Error: context canceled
 
-  ⎿  Interrupted · What should the agent do instead?
+  ⎿ Interrupted · What should the agent do instead?
 
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0616 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts                                 /model: not yet in agt-tui
+  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts /model: not yet in agt-tui
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:06Z. /effort then Enter
 # ---- screen ----
-  ⎿  ✔ Inspect calculator module and existing test conventions
+  ⎿ ✔ Inspect calculator module and existing test conventions
      ✔ Add power function and a corresponding test
      ✔ Run the test suite
 
@@ -53,7 +53,7 @@
 ❯ run the shell command: sleep 25 && echo finished
 
 ● Bash(sleep 25 && echo finished)
-  ⎿  finished
+  ⎿ finished
 
 ● finished
 
@@ -74,9 +74,9 @@
 ❯ run the shell command: sleep 30 && echo finished
 
 ● Bash(sleep 30 && echo finished)
-  ⎿  Error: context canceled
+  ⎿ Error: context canceled
 
-  ⎿  Interrupted · What should the agent do instead?
+  ⎿ Interrupted · What should the agent do instead?
 
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0616 ─
 ❯ /effort
@@ -84,7 +84,7 @@
   No commands match "/effort"
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:06Z. /context then Enter
 # ---- screen ----
-  ⎿  ✔ Inspect calculator module and existing test conventions
+  ⎿ ✔ Inspect calculator module and existing test conventions
      ✔ Add power function and a corresponding test
      ✔ Run the test suite
 
@@ -95,7 +95,7 @@
 ❯ run the shell command: sleep 25 && echo finished
 
 ● Bash(sleep 25 && echo finished)
-  ⎿  finished
+  ⎿ finished
 
 ● finished
 
@@ -116,17 +116,17 @@
 ❯ run the shell command: sleep 30 && echo finished
 
 ● Bash(sleep 30 && echo finished)
-  ⎿  Error: context canceled
+  ⎿ Error: context canceled
 
-  ⎿  Interrupted · What should the agent do instead?
+  ⎿ Interrupted · What should the agent do instead?
 
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0616 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts                               /context: not yet in agt-tui
+  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts /context: not yet in agt-tui
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:06Z. /usage then Enter
 # ---- screen ----
-  ⎿  ✔ Inspect calculator module and existing test conventions
+  ⎿ ✔ Inspect calculator module and existing test conventions
      ✔ Add power function and a corresponding test
      ✔ Run the test suite
 
@@ -137,7 +137,7 @@
 ❯ run the shell command: sleep 25 && echo finished
 
 ● Bash(sleep 25 && echo finished)
-  ⎿  finished
+  ⎿ finished
 
 ● finished
 
@@ -158,43 +158,43 @@
 ❯ run the shell command: sleep 30 && echo finished
 
 ● Bash(sleep 30 && echo finished)
-  ⎿  Error: context canceled
+  ⎿ Error: context canceled
 
-  ⎿  Interrupted · What should the agent do instead?
+  ⎿ Interrupted · What should the agent do instead?
 
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0616 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts                                 /usage: not yet in agt-tui
+  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts /usage: not yet in agt-tui
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:07Z. /status
 # ---- screen ----
 ❯ run the shell command: sleep 30 && echo finished
 
 ● Bash(sleep 30 && echo finished)
-  ⎿  Error: context canceled
+  ⎿ Error: context canceled
 
-  ⎿  Interrupted · What should the agent do instead?
+  ⎿ Interrupted · What should the agent do instead?
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   Status
 
-  Version:         agt-tui 0.1.0-d405a57
-  agtd:            0.1.0-d405a57
-  Socket:          /home/ai-slave/.claude/jobs/c144afde/tmp/cmp2/state/agt.sock
-  Client ID:       agt-tui/ai-slave@vmi1175516/261857
-  Role:            approver
-  Connection:      connected
+  Version: agt-tui 0.1.0-d405a57
+  agtd: 0.1.0-d405a57
+  Socket:          
+  Client ID: /261857
+  Role: approver
+  Connection: connected
 
-  Session:         ws-1203-0616
-  Session ID:      ses_85504f6d4f985067270816bf
-  Status:          IDLE
-  Workspace:       /home/ai-slave/.claude/jobs/c144afde/tmp/cmp2/ws
-  Model:           gpt-6-luna · local
+  Session: ws-1203-0616
+  Session ID: ses_85504f6d4f985067270816bf
+  Status: IDLE
+  Workspace:       
+  Model: gpt-6-luna · local
   Permission mode: acceptEdits
-  Tokens:          82746 in · 1287 out · 26 calls
-  Turns:           8
+  Tokens: 82746 in · 1287 out · 26 calls
+  Turns: 8
 
-  Features:        agent_definitions, agent_mentions, approvals, artifacts, artifacts_read, auto_compaction,
+  Features: agent_definitions, agent_mentions, approvals, artifacts, artifacts_read, auto_compaction,
                    background_agents, checkpoints, compaction, context_accounting, cost, custom_commands,
                    durable_events, effort, ephemeral_events, events_gap, extensions_reload, file_snapshots,
                    global_events, goals, hooks, http_auth_token, hub_child_decisions, instructions, mcp, mcp_prompts,
@@ -230,34 +230,34 @@
 ❯ run the shell command: sleep 30 && echo finished
 
 ● Bash(sleep 30 && echo finished)
-  ⎿  Error: context canceled
+  ⎿ Error: context canceled
 
-  ⎿  Interrupted · What should the agent do instead?
+  ⎿ Interrupted · What should the agent do instead?
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  Help   General   Commands
+  Help General Commands
 
   agt runs coding sessions in the agtd daemon. Sessions keep running after you quit; any number of clients can attach.
 
   Shortcuts
-  ! for shell mode                       esc esc to clear input                 ctrl+z to suspend
-  / for commands                         ctrl+o to see full transcript          alt+p to switch model
-  @ for file paths                       ctrl+t to toggle tasks                 ctrl+g to edit in $EDITOR
-  pgup/pgdn to scroll                    \ then enter for newline               /keybindings to customize
-  ctrl+r to search prompts               ctrl+s to stash prompt
-  ctrl+end to jump to bottom             ctrl+shift+_ to undo
+  ! for shell mode esc esc to clear input ctrl+z to suspend
+  / for commands ctrl+o to see full transcript alt+p to switch model
+  @ for file paths ctrl+t to toggle tasks ctrl+g to edit in $EDITOR
+  pgup/pgdn to scroll \ then enter for newline /keybindings to customize
+  ctrl+r to search prompts ctrl+s to stash prompt
+  ctrl+end to jump to bottom ctrl+shift+_ to undo
 
   For more help: agt-tui --help
 
   ←/→ to switch · Esc to close
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:07Z. /help then Right
 # ---- screen ----
-  ⎿  Error: context canceled
+  ⎿ Error: context canceled
 
-  ⎿  Interrupted · What should the agent do instead?
+  ⎿ Interrupted · What should the agent do instead?
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  Help   General   Commands
+  Help General Commands
 
     /agents
     Show subagents and agent definitions
@@ -294,7 +294,7 @@
   ↑/↓ to navigate · ←/→ to switch · Esc to close
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:09Z. /resume then Enter
 # ---- screen ----
-  ⎿  ✔ Inspect calculator module and existing test conventions
+  ⎿ ✔ Inspect calculator module and existing test conventions
      ✔ Add power function and a corresponding test
      ✔ Run the test suite
 
@@ -305,7 +305,7 @@
 ❯ run the shell command: sleep 25 && echo finished
 
 ● Bash(sleep 25 && echo finished)
-  ⎿  finished
+  ⎿ finished
 
 ● finished
 
@@ -326,17 +326,17 @@
 ❯ run the shell command: sleep 30 && echo finished
 
 ● Bash(sleep 30 && echo finished)
-  ⎿  Error: context canceled
+  ⎿ Error: context canceled
 
-  ⎿  Interrupted · What should the agent do instead?
+  ⎿ Interrupted · What should the agent do instead?
 
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0616 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts                                       /resume: coming soon
+  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts /resume: coming soon
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:09Z. /rewind then Enter
 # ---- screen ----
-  ⎿  ✔ Inspect calculator module and existing test conventions
+  ⎿ ✔ Inspect calculator module and existing test conventions
      ✔ Add power function and a corresponding test
      ✔ Run the test suite
 
@@ -347,7 +347,7 @@
 ❯ run the shell command: sleep 25 && echo finished
 
 ● Bash(sleep 25 && echo finished)
-  ⎿  finished
+  ⎿ finished
 
 ● finished
 
@@ -368,17 +368,17 @@
 ❯ run the shell command: sleep 30 && echo finished
 
 ● Bash(sleep 30 && echo finished)
-  ⎿  Error: context canceled
+  ⎿ Error: context canceled
 
-  ⎿  Interrupted · What should the agent do instead?
+  ⎿ Interrupted · What should the agent do instead?
 
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0616 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts                                /rewind: not yet in agt-tui
+  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts /rewind: not yet in agt-tui
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:09Z. /compact then Enter
 # ---- screen ----
-  ⎿  ✔ Inspect calculator module and existing test conventions
+  ⎿ ✔ Inspect calculator module and existing test conventions
      ✔ Add power function and a corresponding test
      ✔ Run the test suite
 
@@ -389,7 +389,7 @@
 ❯ run the shell command: sleep 25 && echo finished
 
 ● Bash(sleep 25 && echo finished)
-  ⎿  finished
+  ⎿ finished
 
 ● finished
 
@@ -410,17 +410,17 @@
 ❯ run the shell command: sleep 30 && echo finished
 
 ● Bash(sleep 30 && echo finished)
-  ⎿  Error: context canceled
+  ⎿ Error: context canceled
 
-  ⎿  Interrupted · What should the agent do instead?
+  ⎿ Interrupted · What should the agent do instead?
 
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0616 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts                               /compact: not yet in agt-tui
+  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts /compact: not yet in agt-tui
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:09Z. Esc Esc on the empty composer (rewind entry point)
 # ---- screen ----
-  ⎿  ✔ Inspect calculator module and existing test conventions
+  ⎿ ✔ Inspect calculator module and existing test conventions
      ✔ Add power function and a corresponding test
      ✔ Run the test suite
 
@@ -431,7 +431,7 @@
 ❯ run the shell command: sleep 25 && echo finished
 
 ● Bash(sleep 25 && echo finished)
-  ⎿  finished
+  ⎿ finished
 
 ● finished
 
@@ -452,17 +452,17 @@
 ❯ run the shell command: sleep 30 && echo finished
 
 ● Bash(sleep 30 && echo finished)
-  ⎿  Error: context canceled
+  ⎿ Error: context canceled
 
-  ⎿  Interrupted · What should the agent do instead?
+  ⎿ Interrupted · What should the agent do instead?
 
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0616 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts                                                 gpt-6-luna
+  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts gpt-6-luna
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:09Z. Ctrl+T (todo list toggle)
 # ---- screen ----
-  ⎿  ✔ Inspect calculator module and existing test conventions
+  ⎿ ✔ Inspect calculator module and existing test conventions
      ✔ Add power function and a corresponding test
      ✔ Run the test suite
 
@@ -473,7 +473,7 @@
 ❯ run the shell command: sleep 25 && echo finished
 
 ● Bash(sleep 25 && echo finished)
-  ⎿  finished
+  ⎿ finished
 
 ● finished
 
@@ -494,14 +494,14 @@
 ❯ run the shell command: sleep 30 && echo finished
 
 ● Bash(sleep 30 && echo finished)
-  ⎿  Error: context canceled
+  ⎿ Error: context canceled
 
-  ⎿  Interrupted · What should the agent do instead?
+  ⎿ Interrupted · What should the agent do instead?
 
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0616 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts                              Tasks hidden · ctrl+t to show
+  ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts Tasks hidden · ctrl+t to show
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:09Z. /todos
 # ---- screen ----
 ✻ Grepped for 56s · done 6:46 AM
@@ -509,7 +509,7 @@
 ❯ run the shell command: sleep 25 && echo finished
 
 ● Bash(sleep 25 && echo finished)
-  ⎿  finished
+  ⎿ finished
 
 ● finished
 
@@ -530,9 +530,9 @@
 ❯ run the shell command: sleep 30 && echo finished
 
 ● Bash(sleep 30 && echo finished)
-  ⎿  Error: context canceled
+  ⎿ Error: context canceled
 
-  ⎿  Interrupted · What should the agent do instead?
+  ⎿ Interrupted · What should the agent do instead?
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   Todos
@@ -546,9 +546,9 @@
   Esc to close
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:10Z. /clear
 # ---- screen ----
-▄▀▀▀ ▀▄ ▄▀ █     agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
- ▀▀▄   █   █▀▀▄  ~/.claude/jobs/c144afde/tmp/cmp2/ws
-▀▀▀  ▄▀ ▀▄ ▀  ▀
+▄▀▀▀ ▀▄ ▄▀ █ agt v0.1.0-d405a57 · agtd v0.1.0-d405a57
+ ▀▀▄ █ █▀▀▄ 
+▀▀▀ ▄▀ ▀▄ ▀ ▀
 
 
 
@@ -585,16 +585,16 @@
 ───────────────────────────────────────────────────────────────────────────────────────────────────────── ws-1203-0710 ─
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ? for shortcuts                                                                                  reconnected to agtd
+  ? for shortcuts reconnected to agtd
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:21Z. agt-tui -r (session picker)
 # ---- screen ----
 Resume a session:
-   1. ws-1203-0711             ses_2c7aac09fd5722b27e7282c2 · idle · 7:12 AM
-   2. ws-1203-0710             ses_169cba492398990a75da89f9 · created · 7:10 AM
-   3. ws-1203-0655             ses_061c2405be6be3cfef355f6a · idle · 7:01 AM
-   4. Count calc tests         ses_e8030dae5b9cf70d6b27a263 · idle · 7:00 AM
-   5. Count calc functions     ses_a095ab1d8f9778b4e4031097 · idle · 7:00 AM
-   6. ws-1203-0616             ses_85504f6d4f985067270816bf · idle · 6:50 AM
+   1. ws-1203-0711 ses_2c7aac09fd5722b27e7282c2 · idle · 7:12 AM
+   2. ws-1203-0710 ses_169cba492398990a75da89f9 · created · 7:10 AM
+   3. ws-1203-0655 ses_061c2405be6be3cfef355f6a · idle · 7:01 AM
+   4. Count calc tests ses_e8030dae5b9cf70d6b27a263 · idle · 7:00 AM
+   5. Count calc functions ses_a095ab1d8f9778b4e4031097 · idle · 7:00 AM
+   6. ws-1203-0616 ses_85504f6d4f985067270816bf · idle · 6:50 AM
 Number (1-6, Enter for 1):
 
 
@@ -631,12 +631,12 @@ Number (1-6, Enter for 1):
 # agt-tui 120x40, tmux capture-pane -p, 2026-12-03T06:21Z. agt-tui -r (session picker, plain numbered prompt before the TUI starts)
 # ---- screen ----
 Resume a session:
-   1. ws-1203-0711             ses_2c7aac09fd5722b27e7282c2 · idle · 7:12 AM
-   2. ws-1203-0710             ses_169cba492398990a75da89f9 · created · 7:10 AM
-   3. ws-1203-0655             ses_061c2405be6be3cfef355f6a · idle · 7:01 AM
-   4. Count calc tests         ses_e8030dae5b9cf70d6b27a263 · idle · 7:00 AM
-   5. Count calc functions     ses_a095ab1d8f9778b4e4031097 · idle · 7:00 AM
-   6. ws-1203-0616             ses_85504f6d4f985067270816bf · idle · 6:50 AM
+   1. ws-1203-0711 ses_2c7aac09fd5722b27e7282c2 · idle · 7:12 AM
+   2. ws-1203-0710 ses_169cba492398990a75da89f9 · created · 7:10 AM
+   3. ws-1203-0655 ses_061c2405be6be3cfef355f6a · idle · 7:01 AM
+   4. Count calc tests ses_e8030dae5b9cf70d6b27a263 · idle · 7:00 AM
+   5. Count calc functions ses_a095ab1d8f9778b4e4031097 · idle · 7:00 AM
+   6. ws-1203-0616 ses_85504f6d4f985067270816bf · idle · 6:50 AM
 Number (1-6, Enter for 1):
 
 

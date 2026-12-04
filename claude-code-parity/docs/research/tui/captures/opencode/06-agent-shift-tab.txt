@@ -1,17 +1,17 @@
-   Single-word reply request     +
+   Single-word reply request +
 
-  ┃                                                                                                 Single-word reply request
-  ┃  reply with the single word ok
-  ┃                                                                                                 Context
+  ┃ Single-word reply request
+  ┃ reply with the single word ok
+  ┃ Context
                                                                                                     5,591 tokens
-     ok                                                                                             3% used
+     ok 3% used
 
      Build · gpt-6-luna · 7.3s · 43.9 tok/s
 
   ┃
   ┃
   ┃
-  ┃  Plan · gpt-6-luna Local Gateway
+  ┃ Plan · gpt-6-luna Local Gateway
   ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-  /tmp/agt-oc-sandbox:main                                          5.6K (3%)  ctrl+p commands    /tmp/agt-oc-sandbox:main
+  :main 5.6K (3%) ctrl+p commands :main
 

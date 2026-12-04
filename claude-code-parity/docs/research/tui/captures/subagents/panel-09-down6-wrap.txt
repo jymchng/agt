@@ -35,6 +35,6 @@
   enter to view · x to stop · ctrl+x ctrl+k to stop all agents
 
   ● main
-  ◯ general-purpose  Waiting for sleep command                                                 1m 17s · ↓ 16.9k tokens
-  ◯ general-purpose  waiting on 1 shell · Sleep then reply DONE · since 6:29 AM
-❯ ◯ general-purpose  waiting on 1 shell · Sleep then reply DONE · since 6:29 AM
+  ◯ general-purpose Waiting for sleep command 1m 17s · ↓ 16.9k tokens
+  ◯ general-purpose waiting on 1 shell · Sleep then reply DONE · since 6:29 AM
+❯ ◯ general-purpose waiting on 1 shell · Sleep then reply DONE · since 6:29 AM

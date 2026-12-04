@@ -1,6 +1,6 @@
 
-● The .claude/ agent found worktrees/ and settings.local.json;
-  I’m waiting for the docs/ agent.
+● The agent found worktrees/ and settings.local.json;
+  I’m waiting for the agent.
 
   Thought for 14s
 
@@ -13,8 +13,8 @@
  to auto mode" below
  List repository docs directory names
 ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
- │ if [ -d /root/.cache/agt-ux-research/sandbox/docs ]; then
- │ find /root/.cache/agt-ux-research/sandbox/docs -mindepth 1
+ │ if [ -d ]; then
+ │ find -mindepth 1
  │ -maxdepth 1 -printf '%f\n' | sort; else printf
  │ '__DOCS_DIRECTORY_MISSING__\n'; fi
 ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
@@ -27,4 +27,4 @@
    3. No
 
  Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop bac…
-──────────────────────────────────────── docs .claude inventory ─
+──────────────────────────────────────── docs.claude inventory ─

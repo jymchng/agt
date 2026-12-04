@@ -17,22 +17,22 @@
   long ticker
   monitor
 
-  Status:   running
-  Runtime:  55s
-  Script:   bash tools/ticker.sh 40 6
+  Status: running
+  Runtime: 55s
+  Script: bash 40 6
 
   Output
   ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-  │ tick 1 of 40 at 17:52:25                                                                                         │
-  │ tick 2 of 40 at 17:52:31                                                                                         │
-  │ tick 3 of 40 at 17:52:38                                                                                         │
-  │ tick 4 of 40 at 17:52:44                                                                                         │
-  │ tick 5 of 40 at 17:52:50                                                                                         │
-  │ tick 6 of 40 at 17:52:56                                                                                         │
-  │ tick 7 of 40 at 17:53:02                                                                                         │
-  │ tick 8 of 40 at 17:53:08                                                                                         │
-  │ tick 9 of 40 at 17:53:14                                                                                         │
-  │ tick 10 of 40 at 17:53:20                                                                                        │
+  │ tick 1 of 40 at 17:52:25 │
+  │ tick 2 of 40 at 17:52:31 │
+  │ tick 3 of 40 at 17:52:38 │
+  │ tick 4 of 40 at 17:52:44 │
+  │ tick 5 of 40 at 17:52:50 │
+  │ tick 6 of 40 at 17:52:56 │
+  │ tick 7 of 40 at 17:53:02 │
+  │ tick 8 of 40 at 17:53:08 │
+  │ tick 9 of 40 at 17:53:14 │
+  │ tick 10 of 40 at 17:53:20 │
   ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   Showing 10 lines
 

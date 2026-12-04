@@ -8,12 +8,12 @@ Code (version 2.1.335 unless stated):
 
 | Path | What |
 |---|---|
-| `docs/cc-parity/` | The TUI-side research: studies in `research/` (effort, usage, composer keys §9 mid-turn delivery of queued prompts, tool groups, memory and instruction load order §7, runtime/socket dirs, messaging, subagents, the live agent panel, side-by-side). Plus captures, the hands-on journal and UX research. |
-| `docs/tui/` | The plan, requirements (`research/requirements.md`) and traceability. Also holds the Claude Code parity matrix and UX research. |
-| `docs/research/` | The daemon-side research: studies in `tui/` (effort, usage, composer keys, subagent panel, Monitor, memory, messaging, subagents, TUI features), captures and parity matrix. Also Codex, OpenCode and DeepSeek harness studies (architecture and TUI). |
+| | The TUI-side research: studies in `research/` (effort, usage, composer keys §9 mid-turn delivery of queued prompts, tool groups, memory and instruction load order §7, dirs, messaging, subagents, the live agent panel, side-by-side). Plus captures, the hands-on journal and UX research. |
+| | The plan, requirements (`research/requirements.md`) and traceability. Also holds the Claude Code parity matrix and UX research. |
+| | The daemon-side research: studies in (effort, usage, composer keys, subagent panel, Monitor, memory, messaging, subagents, TUI features), captures and parity matrix. Also Codex, OpenCode and DeepSeek harness studies (architecture and TUI). |
 
-Start with `docs/cc-parity/research/agt-exchange.md` and
-`docs/research/agt-exchange.md`, the two research indexes. Together they
+Start with and
+, the two research indexes. Together they
 record the studies that exist and the proposed split of future studies.
 
 ## Changelog

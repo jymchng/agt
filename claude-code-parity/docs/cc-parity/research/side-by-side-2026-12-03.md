@@ -3,7 +3,7 @@
 - Research run, 2026-12-03, on the branch `worktree-agent-a6847e8a251be2cda`.
 - Purpose: list the differences between agt-tui and Claude Code (CC) that show up when the same scenarios are run, with a severity, a requirement ID and a suggested fix for each.
 - The **agt side was run live** in tmux. The **CC side was not run**: it comes from existing captures, research notes and the CC binary's text (§1.2).
-- agt captures for this study are in `docs/cc-parity/captures/side-by-side/<NN>-<scenario>-agt.txt` (plain `capture-pane -p`, several screens per file, each with a header line) and `.ansi` (the last `capture-pane -e` screen of that scenario).
+- agt captures for this study are in `<NN>-<scenario>-agt.txt` (plain `capture-pane -p`, several screens per file, each with a header line) and `.ansi` (the last `capture-pane -e` screen of that scenario).
 
 ## Contents
 
@@ -21,10 +21,10 @@
 
 | Item | Value |
 |---|---|
-| Builds | Main: `agt-tui`/`agt-daemon` **0.1.0-d405a57** from `/root/golang_projects/agt-test/bin` (as instructed). Check build: **0.1.0-580e7d4** (this branch's base, three commits later, including TUI-5 "agents view, hub on session.overview"), built with `make build` into the scratch directory. Each agt finding below names its build. Items checked on both builds say "both builds". |
+| Builds | Main: `agt-tui`/`agt-daemon` **0.1.0-d405a57** from (as instructed). Check build: **0.1.0-580e7d4** (this branch's base, three commits later, including TUI-5 "agents view, hub on session.overview"), built with `make build` into the scratch directory. Each agt finding below names its build. Items checked on both builds say "both builds". |
 | Daemons | One private `agt-daemon` per build, each started by `agt-tui` (autostart) with its own config, `data_dir`, database, socket and artifacts under the job scratch directory `cmp2/`. `"http": {"enabled": false}`. Provider `local`: OpenAI-compatible, `http://127.0.0.1:4000/v1`, model `gpt-6-luna`, `api_key_env` `AGT_TEST_API_KEY` (unset). `"permissions": {"allow_bypass": true}`. The owner's `agt-test/state` and running daemon were not used. Both daemons were stopped by PID at the end. |
 | Workspace | Copy of `agt-test/workspace` at its `sample` tag (`calc.py` with `average()` using `//` and no empty-list guard; `test_calc.py` with 1 failure and 1 error), then `git init` and one commit. |
-| tmux | tmux 3.6, private server `tmux -S <cmp2>/t.sock`, server defaults (`escape-time 10`, `extended-keys off`, `focus-events off`). Panes 120x40, plus 80x24 for scenario 13. Keys sent with `send-keys`, screens read with `capture-pane -p`, and `-e` where colour matters. `TERM=xterm-256color` inside the pane (CC's captures had `tmux-256color`). |
+| tmux | tmux 3.6, private server `tmux -S `, server defaults (`escape-time 10`, `extended-keys off`, `focus-events off`). Panes 120x40, plus 80x24 for scenario 13. Keys sent with `send-keys`, screens read with `capture-pane -p`, and `-e` where colour matters. `TERM=xterm-256color` inside the pane (CC's captures had `tmux-256color`). |
 | Sessions | `main` (default mode, d405a57), `byp` (`--dangerously-skip-permissions`, d405a57), `n80` (80x24, d405a57), `rs` (`-r` picker, d405a57), `head` (bypass, 580e7d4), `ta` (default mode, 580e7d4). |
 
 ### 1.2 Claude Code side (evidence only, no live run)
@@ -33,11 +33,11 @@ Claude Code was **not run**. An interactive run on the owner's account was not a
 
 | Tag | Source |
 |---|---|
-| `cap tui/NN` | `docs/cc-parity/captures/tui/NN-*.txt`: screens captured from CC 2.1.333 sessions in tmux (120x40, 80x24, 60x20, 160x50) |
-| `cap cc/NN` | `docs/cc-parity/captures/claude-code/NN-*.txt` |
-| `UX §n` | `docs/cc-parity/ux-research.md` |
-| `FI §n` | `docs/cc-parity/research/claude-code-tui-features.md` |
-| `EF §n` | `docs/cc-parity/research/effort.md` (CC 2.1.335) |
+| `cap ` | : screens captured from CC 2.1.333 sessions in tmux (120x40, 80x24, 60x20, 160x50) |
+| `cap cc/NN` | |
+| `UX §n` | |
+| `FI §n` | |
+| `EF §n` | (CC 2.1.335) |
 | `bin:L` | The CC 2.1.335 binary's strings, one per line, in the job's `cc-strings.txt`, line `L` |
 
 So every CC column below describes CC 2.1.333/2.1.335 as captured or as written in its binary. It is not a fresh observation, and §6 lists what this leaves open.
@@ -49,14 +49,14 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
   - `missing`: CC has it and agt does not, or agt only lists it as unavailable.
   - `different`: both have it but it behaves differently.
   - `cosmetic`: text, glyph or layout only.
-- **Req**: the row in `docs/tui/research/requirements.md` that the difference falls under, or `new` (§5 proposes the rows).
+- **Req**: the row in that the difference falls under, or `new` (§5 proposes the rows).
 - **agt "extra" behaviour** that is a recorded deliberate choice (a STANCE row, or a row marked `n.a.`) is mentioned but not counted.
 
 ## 2. Results by scenario
 
 ### Scenario 1. Launch: welcome header, empty composer, footer, `?` shortcuts
 
-- **CC evidence**: `cap tui/03`, `cap tui/04`, `cap tui/50`; UX §12.1.
+- **CC evidence**: `cap `, `cap `, `cap `; UX §12.1.
   - Header: logo, `Claude Code v2.1.333`, `gpt-6-luna with xhigh effort · API Usage Billing`, cwd.
   - Footer: `⏵⏵ auto mode on (shift+tab to cycle) · ← 3 agents`, plus one warning row cut with `…`.
   - The `?` panel has three columns, including `shift+tab to cycle modes`, `/btw for side question` and `ctrl+v to paste images`.
@@ -105,9 +105,9 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
 ### Scenario 3. The `/` menu
 
 - **CC evidence**:
-  - `cap tui/05`: 19 rows, then `↓ 107 more`; the selected row is indented `  ❯ /…` and wraps to two lines.
+  - `cap `: 19 rows, then `↓ 107 more`; the selected row is indented ` ❯ /…` and wraps to two lines.
   - FI §2.4: about 110 built-ins in the menu of that build.
-  - `cap tui/35`: CC 2.1.333 prints a text notice for `/agents` (the wizard was removed).
+  - `cap `: CC 2.1.333 prints a text notice for `/agents` (the wizard was removed).
 - **agt** (`03-slash-menu-agt.txt`, d405a57):
   - 40 commands: 18 rows, then `↓ 22 more`.
   - 17 of the 40 are listed as unavailable: `(not yet in agt-tui)`, `(coming soon)`, or for `/subtask` `(needs an agt-daemon method to start subagents)`.
@@ -121,7 +121,7 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
 | 3.5 | `/rewind` menu | | missing | CMD-15, SESS-07 | TUI work only |
 | 3.6 | `/diff`, `/export`, `/branch`, `/copy`, `/config`, `/theme`, `/rename`, `/memory`, `/hooks`, `/mcp` | | missing | CMD-22, CMD-20, CMD-16, CMD-21, CMD-30, CMD-31, CMD-19, CMD-35, CMD-36, CMD-39 | Build them in the order of §4 |
 | 3.7 | Further built-ins: `/btw`, `/add-dir`, `/cd`, `/fork`, `/background`, `/autocompact`, `/init`, `/doctor`, `/skills`, `/output-style`, `/plugin`, `/sandbox`, `/statusline`, `/terminal-setup`, `/recap` | | missing | CMD-26, CMD-41, CMD-17, CMD-18, CMD-12, CMD-35, CMD-43, CMD-37, CMD-34, CMD-38, CMD-40, CMD-33, TERM-19, CMD-29 | List them dimmed with their reason (ARCH-05 / COMP-13) so the menu shows the full surface |
-| 3.8 | Selected row `  ❯ /cmd` (indented 2); its description wraps to a second line | | cosmetic | COMP-12 | Indent the marker; wrap the selected description |
+| 3.8 | Selected row ` ❯ /cmd` (indented 2); its description wraps to a second line | | cosmetic | COMP-12 | Indent the marker; wrap the selected description |
 
 - **Parity**:
   - Two-column list and a `↓ N more` line.
@@ -134,15 +134,15 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
 ### Scenario 4. A tool-running turn ("run the tests")
 
 - **CC evidence**:
-  - `cap tui/11`, `tui/12`, `tui/17`, `tui/20`; UX §8.3, §9.1–9.3.
+  - `cap `,,; UX §8.3, §9.1–9.3.
   - Spinner: `✻ <Gerund>… (26s · ↓ 460 tokens)`.
-  - Rows: `● Bash(cmd)`, then `⎿  Waiting…`, then `⎿  Running… (9s · timeout 30s)` with `(ctrl+b ctrl+b (twice) to run in background)`.
+  - Rows: `● Bash(cmd)`, then `⎿ Waiting…`, then `⎿ Running… (9s · timeout 30s)` with `(ctrl+b ctrl+b (twice) to run in background)`.
   - Preview: 3 lines, then `… +N lines (ctrl+o to expand)`.
   - Turn summary: `✻ Worked for 10s · done 12:58 PM`.
   - Ctrl+O footer: `Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all`.
 - **agt** (`04-tool-turn-agt.txt`, d405a57; live tail and Ctrl+B in `10-background-agt.txt`, 580e7d4):
   - Spinner: `✢ Scribbling… (3s · ↓ 19 tokens · running Read)`.
-  - Rows: `● Bash(…)`, then `⎿  Waiting for approval…`. The failure is `⎿  Error: Exit code 1` + 3 lines + `… +23 lines (ctrl+o to expand)`.
+  - Rows: `● Bash(…)`, then `⎿ Waiting for approval…`. The failure is `⎿ Error: Exit code 1` + 3 lines + `… +23 lines (ctrl+o to expand)`.
   - Summary: `✻ Tidepooled for 1m 48s · done 6:36 AM`.
   - Ctrl+O shows the full output and stamps `06:36:55 AM · gpt-6-luna`. Its footer: `Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all · v to open in vi · ? for shortcuts`.
   - A running command: `Running… (5s)` with a live tail. Ctrl+B Ctrl+B gives `Moved to the background (↓ to manage)`.
@@ -151,7 +151,7 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
 |---|---|---|---|---|---|
 | 4.1 | `Running… (9s · timeout 30s)` and, after about 15 s, `(ctrl+b ctrl+b (twice) to run in background)` | | missing | REND-10 | Show the timeout from the tool input; add the hint after 15 s |
 | 4.2 | Tool calls carry a one-line description (`Run project tests`). It is used in the prompt, the background-task title and the completion notice | | missing | PERM-01, BG-04, BG-05 | Daemon: add a `description` to the shell tool schema and to the approval; TUI: render it (new row PERM-21) |
-| 4.3 | `⎿  Waiting…` | | cosmetic | REND-06 | Fine as an agt choice; or match CC |
+| 4.3 | `⎿ Waiting…` | | cosmetic | REND-06 | Fine as an agt choice; or match CC |
 | 4.4 | Tools with pretty names (`ScheduleWakeup`, `SendMessage`) and a short argument | | cosmetic | REND-06, REND-16 | Add display names and a one-argument summary for the remaining tools |
 | 4.5 | Ctrl+O stamp `01:00 PM gpt-6-luna` | | cosmetic | REND-15 | Keep (REND-15 asks for seconds) |
 
@@ -163,11 +163,11 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
 
 ### Scenario 5. Permission prompts (shell and edit): options, keys, deny with feedback
 
-- **CC evidence**: `cap tui/13`, `tui/14`, `tui/15`, `tui/18`, `tui/19`, `tui/44`; UX §10.
+- **CC evidence**: `cap `,,,; UX §10.
   - Anatomy: title, then the description, then a dashed rule, the subject and another dashed rule, then the reason `This command requires approval`, the question, the options, and `Esc to cancel · Tab to amend`.
   - Options: `Yes` / `Yes, and don't ask again for: make test *` / `No`.
   - Tab turns the focused option into `No, and tell Claude what to do differently`.
-  - Rejected with a comment: `⎿  Not run · rejected`, and the model continues.
+  - Rejected with a comment: `⎿ Not run · rejected`, and the model continues.
   - Binary: dialogs take an input grace option, `armInputGrace` / `shownAt` (`bin:750161`, `bin:774448`, `bin:774857`).
 - **agt** (`05-permission-shell-agt.txt`, d405a57; `05-permission-typeahead-agt.txt`, 580e7d4):
   - Layout matches.
@@ -175,8 +175,8 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
   - Options, first command: `Yes` / `Yes, and don't ask again this session for this exact command` / `No, and tell agt what to do differently (esc)`.
   - Options, later commands: `… this session for: python *` / `… in this workspace for: python *`.
   - Tab gives `Yes, ▏` or `No, ▏`.
-  - Deny with comment: `⎿  Not run · rejected · pytest is not installed; use python3 -m unittest`, and the model switched to `python3 -m unittest`.
-  - Esc: `⎿  Not run · rejected · cancelled by user`, then `⎿  Interrupted · What should the agent do instead?`.
+  - Deny with comment: `⎿ Not run · rejected · pytest is not installed; use python3 -m unittest`, and the model switched to `python3 -m unittest`.
+  - Esc: `⎿ Not run · rejected · cancelled by user`, then `⎿ Interrupted · What should the agent do instead?`.
 
 | # | Claude Code | | Severity | Req | Suggested fix |
 |---|---|---|---|---|---|
@@ -185,7 +185,7 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
 | 5.3 | Grant labels: `Yes, and don't ask again for: make test *` (project-scoped prefix rule); edit prompts have 3 options | | different | PERM-03, PERM-12 | Daemon: label scopes in user words (`edits`, not `edit_file`); offer at most the CC set by default (once / don't ask again / no) |
 | 5.4 | Last option `No`; Tab turns it into `No, and tell Claude what to do differently` | | cosmetic | PERM-04 | Label `No`; show the long text only in the Tab field |
 | 5.5 | The Tab field shows a placeholder (`Yes, and tell Claude what to do next`) | | cosmetic | PERM-04 | Dim placeholder until the first key |
-| 5.6 | Rejected-with-comment row: `⎿  Not run · rejected` | | different | PERM-04 | Keep: it is more informative (record it as an agt choice) |
+| 5.6 | Rejected-with-comment row: `⎿ Not run · rejected` | | different | PERM-04 | Keep: it is more informative (record it as an agt choice) |
 
 - **Parity**:
   - Title `Bash command`, dashed rules, the subject with a `│` gutter when wrapped (80x24), and `Do you want to proceed?`.
@@ -194,14 +194,14 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
 
 ### Scenario 6. Edit diffs
 
-- **CC evidence**: `cap tui/13` (prompt) and `cap tui/16` (result).
+- **CC evidence**: `cap ` (prompt) and `cap ` (result).
   - Real file line numbers (`13 … 22`), 3 context lines on each side, and removed lines before added ones.
   - Syntax colours and word-level emphasis (UX §9.1).
-  - Result: `⎿  Added 4 lines`, then the same numbered diff.
+  - Result: `⎿ Added 4 lines`, then the same numbered diff.
 - **agt** (`06-edit-diff-agt.txt`, `.ansi`, d405a57):
-  - The prompt shows four rows: `1 +    if not values:`, `2 +        return 0.0`, `3 +    return sum(values) / len(values)`, `1 -    return sum(values) // len(values)`.
+  - The prompt shows four rows: `1 + if not values:`, `2 + return 0.0`, `3 + return sum(values) / len(values)`, `1 - return sum(values) // len(values)`.
   - Green 22 and red 52 backgrounds; no syntax colour; no context.
-  - Result: `⎿  Added 3 lines, removed 1 line`, then `1 -` before `1 +`.
+  - Result: `⎿ Added 3 lines, removed 1 line`, then `1 -` before `1 +`.
 
 | # | Claude Code | | Severity | Req | Suggested fix |
 |---|---|---|---|---|---|
@@ -214,13 +214,13 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
 ### Scenario 7. Modes: Shift+Tab cycle, plan mode and approval, bypass
 
 - **CC evidence**:
-  - `cap tui/47`; UX §10.4; PERM-08.
+  - `cap `; UX §10.4; PERM-08.
   - CC's `--allow-dangerously-skip-permissions` sets a flag that puts bypass in the cycle without starting in it (`bin:744809`, `bin:460579`). `--dangerously-skip-permissions` starts in `bypassPermissions`.
 - **agt** (`07-modes-agt.txt`, d405a57):
   - Default mode cycles `default → ⏵⏵ accept edits on (shift+tab to cycle) → ⏸ plan mode on (shift+tab to cycle) → default`.
   - With `--dangerously-skip-permissions`: `⏵⏵ bypass permissions on → default → accept edits → plan → bypass`.
   - Plan approval dialog: `Ready to code?`, `Here is agt's plan:`, options `1. Yes, and auto-accept edits / 2. Yes, manually approve edits / 3. Tell agt what to change` + `shift+tab to approve with this feedback`, and `ctrl+g to edit in $EDITOR · <plan file>`.
-  - After approval: the plan in a rounded box and `⎿  Plan approved · accept edits on`.
+  - After approval: the plan in a rounded box and `⎿ Plan approved · accept edits on`.
 
 | # | Claude Code | | Severity | Req | Suggested fix |
 |---|---|---|---|---|---|
@@ -237,8 +237,8 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
 
 ### Scenario 8. Queueing while busy (brief; stream COMP-Q owns this)
 
-- **CC evidence**: `cap tui/21`, `tui/22`; UX §11.4.
-  - `⎿  Queued · ctrl+x ctrl+s to send now`; placeholder `Press up to edit queued messages`.
+- **CC evidence**: `cap `,; UX §11.4.
+  - `⎿ Queued · ctrl+x ctrl+s to send now`; placeholder `Press up to edit queued messages`.
   - After the turn, **both queued lines are sent as one user message**.
 - **agt** (`08-queue-agt.txt`, d405a57):
   - Same queue display and placeholder.
@@ -250,10 +250,10 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
 
 ### Scenario 9. Esc interrupt
 
-- **CC evidence**: `cap tui/22`; UX §7.
-  - The running row becomes `⎿  Interrupted · What should Claude do instead?` and the queued text is sent next.
+- **CC evidence**: `cap `; UX §7.
+  - The running row becomes `⎿ Interrupted · What should Claude do instead?` and the queued text is sent next.
 - **agt** (`09-interrupt-agt.txt`, d405a57 bypass session):
-  - The row shows `⎿  Error: context canceled`, then `⎿  Interrupted · What should the agent do instead?`.
+  - The row shows `⎿ Error: context canceled`, then `⎿ Interrupted · What should the agent do instead?`.
   - The queued `after the interrupt, say hello` was sent next (`● Hello.`).
 
 | # | Claude Code | | Severity | Req | Suggested fix |
@@ -264,10 +264,10 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
 
 ### Scenario 10. Background shell, footer pill, `/tasks`
 
-- **CC evidence**: `cap tui/30`, `tui/31`, `tui/35`; UX §9.3.
+- **CC evidence**: `cap `,; UX §9.3.
 - **agt** (`10-background-agt.txt`):
-  - Row: `⎿  Running in the background (↓ to manage)`. Footer: `1 shell ↓ to manage`; after Down, ` 1 shell  enter to view tasks`.
-  - Enter opens `Background · 1 shell · ❯ ● sleep 45 && echo bg-done   running · Earlier in this session (0) · ↑/↓ to navigate · x to stop · Enter to view · Esc to close`.
+  - Row: `⎿ Running in the background (↓ to manage)`. Footer: `1 shell ↓ to manage`; after Down, ` 1 shell enter to view tasks`.
+  - Enter opens `Background · 1 shell · ❯ ● sleep 45 && echo bg-done running · Earlier in this session (0) · ↑/↓ to navigate · x to stop · Enter to view · Esc to close`.
   - The detail view has `Status/Runtime/Command`, a bordered `Output` box, `Showing 1 line`, and `← to go back · Enter/Space to close · Esc to close`.
   - On exit: `● Background command "sleep 45 && echo bg-done" completed (exit code 0)` and a new model turn.
   - `/tasks` when idle: `No tasks currently running · ❯ Earlier in this session (1)`.
@@ -281,19 +281,19 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
 
 ### Scenario 11. Subagents, agents view, hub
 
-- **CC evidence**: `cap tui/33`, `tui/34`, `tui/36`, `cap cc/22`; UX §9.4; SUB.
-  - Spawn: `● Explore(<description>)` and `⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)`.
-  - Panel: `● main` plus `◯ Explore  <description>  <elapsed>`.
+- **CC evidence**: `cap `,, `cap cc/22`; UX §9.4; SUB.
+  - Spawn: `● Explore(<description>)` and `⎿ Backgrounded agent (↓ to manage · ctrl+o to expand)`.
+  - Panel: `● main` plus `◯ Explore <description> <elapsed>`.
   - The main turn ends with `✻ Waiting for 2 background agents to finish`.
   - Each completion: `● Agent "<description>" finished · 15s` and one new main turn.
   - The child view starts with `› From main` and the prompt; its composer reads `Message @Explore…`.
 - **agt**:
   - d405a57 (`11-subagents-agt.txt`, `11-subagents-raw-notification-agt.txt`):
-    - Spawn `● general-purpose(Count calc tests) gpt-6-luna`, `⎿  Backgrounded agent (ctrl+o to expand)`.
-    - Panel rows `◯ general-purpose  responding  12s · ↓ 1.6k tokens` (no description).
+    - Spawn `● general-purpose(Count calc tests) gpt-6-luna`, `⎿ Backgrounded agent (ctrl+o to expand)`.
+    - Panel rows `◯ general-purpose responding 12s · ↓ 1.6k tokens` (no description).
   - 580e7d4:
     - Spawn adds `↓ to manage`.
-    - Panel rows `◯ general-purpose  Count calc.py functions  1s`.
+    - Panel rows `◯ general-purpose Count calc.py functions 1s`.
     - `/agents` lists children and definitions.
     - Enter opens the child view: header reprinted; first row `❯ <delegated prompt>`; `› Viewing general-purpose · Count calc functions · subagent of ws-… · esc to return`; composer `Message @general-purpose…`.
     - `/hub` opens the hub (checked on d405a57).
@@ -312,7 +312,7 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
 ### Scenario 12. Dialogs: `/model`, `/effort`, `/context`, `/usage`, `/status`, `/help`, todos, `/resume`, `/rewind`, `/compact`, `/clear`
 
 - **CC evidence**:
-  - `cap tui/23` (help), `tui/24` (model), `tui/25` (status), `tui/28` (context), `tui/29`, `tui/52` (resume picker), `tui/48` (rewind), `tui/49` (compact error).
+  - `cap ` (help), (model), (status), (context), (resume picker), (rewind), (compact error).
   - EF §2–3 (effort).
 - **agt** (`12-dialogs-agt.txt`, d405a57):
   - `/model`, `/context`, `/usage`, `/rewind`, `/compact` toast `/<cmd>: not yet in agt-tui`. `/resume` toasts `coming soon`. `/effort` is unknown.
@@ -320,7 +320,7 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
   - `/help` has tabs `General · Commands`.
   - `/todos` shows `3/3 tasks done`. Ctrl+T toggles (`Tasks hidden · ctrl+t to show`).
   - `/clear` opens a new session and reprints the header.
-  - `agt-tui -r` prints a numbered list on the plain terminal before the TUI starts: `Resume a session: 1. ws-1203-0711  ses_… · idle · 7:12 AM … Number (1-6, Enter for 1):`.
+  - `agt-tui -r` prints a numbered list on the plain terminal before the TUI starts: `Resume a session: 1. ws-1203-0711 ses_… · idle · 7:12 AM … Number (1-6, Enter for 1):`.
 
 | # | Claude Code | | Severity | Req | Suggested fix |
 |---|---|---|---|---|---|
@@ -333,7 +333,7 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
 
 ### Scenario 13. 80x24: truncation and wrapping
 
-- **CC evidence**: `cap tui/40`, `tui/50`, `tui/43`, `tui/41`.
+- **CC evidence**: `cap `,,.
 - **agt** (`13-80x24-agt.txt`, d405a57):
   - Resizing a 120x40 conversation to 80x24 re-wraps it and keeps the composer and footer. Long `●` notice rows are cut with `…`.
   - A fresh 80x24 launch shows the header, then the two-row warning (the second row cut with `…`).
@@ -349,7 +349,7 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
 
 ### Scenario 14. Errors: unknown command (plus exit)
 
-- **CC evidence**: `cap tui/35` (end); CMD-49.
+- **CC evidence**: `cap ` (end); CMD-49.
   - While typing: `No commands match "/nosuchcommand"`. On Enter: `● Unknown command: /nosuchcommand`, with no model call.
 - **agt** (`14-errors-agt.txt`, d405a57):
   - While typing: the same `No commands match …` row.
@@ -366,16 +366,16 @@ So every CC column below describes CC 2.1.333/2.1.335 as captured or as written 
 Every bug was reproduced at least twice. Build, session and capture are named.
 
 **Common setup.**
-1. Start a private tmux server: `tmux -S /tmp/t.sock new-session -d -s s -x 120 -y 40 'agt-tui --config <private config> --workspace <copy of agt-test/workspace at tag sample>'`.
+1. Start a private tmux server: `tmux -S new-session -d -s s -x 120 -y 40 'agt-tui --config <private config> --workspace <copy of agt-test/workspace at tag sample>'`.
 2. Use a config like `agt-test/config.json`, with its own `data_dir`.
 
 ### B1 (P0). Keys typed for the composer decide a permission prompt (both builds)
 
 1. In default mode, submit `run the shell command: echo approved-by-typeahead > typeahead.txt`.
 2. When the `Bash command` prompt appears, type `after the interrupt, say hello` and press Enter, as a user would who started typing a follow-up. **Result**: `Sending decision…`; the command is **approved** and runs. The typed text is gone.
-3. Repeat with `thanks, also say hi` + Enter. **Result**: `⎿  Not run · rejected`, and the turn ends (`k` moved the focus up to `No`, Enter chose it). Capture `05-permission-typeahead-agt.txt` (580e7d4).
+3. Repeat with `thanks, also say hi` + Enter. **Result**: `⎿ Not run · rejected`, and the turn ends (`k` moved the focus up to `No`, Enter chose it). Capture `05-permission-typeahead-agt.txt` (580e7d4).
 
-- **Cause**: `Permission.HandleKey` ignores text when no field is being edited, and the Select keymap binds `j`/`k` and Enter (`internal/tui/keymap/defaults.go:131–135`).
+- **Cause**: `Permission.HandleKey` ignores text when no field is being edited, and the Select keymap binds `j`/`k` and Enter (`:131–135`).
 - **Expected**: no decision from keys that were typed before, or within a short grace after, the prompt was painted. CC has `armInputGrace` for its dialogs.
 
 ### B2 (P0). Unknown slash command gives no feedback (d405a57 run; the code is the same at 580e7d4)
@@ -396,12 +396,12 @@ Every bug was reproduced at least twice. Build, session and capture are named.
   - Leaving it does the same.
   - `/clear` gives `reconnected to agt-daemon` too.
 - The daemon stays up (`kill -0` OK).
-- **Likely cause**: in `internal/tui/daemonlink/stream.go`, `pump` returns `ErrDisconnected` when the old session's `stream.C` closes. `subscribeLoop` then calls `l.markDown(c)`, which closes the shared SDK client and every other stream with it. A deliberate unsubscribe should end the loop without marking the connection down.
+- **Likely cause**: in, `pump` returns `ErrDisconnected` when the old session's `stream.C` closes. `subscribeLoop` then calls `l.markDown(c)`, which closes the shared SDK client and every other stream with it. A deliberate unsubscribe should end the loop without marking the connection down.
 
 ### B4 (P0). Edit permission prompt shows added lines before removed lines
 
 1. Ask `fix calc.py so the tests pass` in default mode.
-2. In the `Edit file` prompt the diff reads `1 +    if not values:` … `3 +    return sum(values) / len(values)` and only then `1 -    return sum(values) // len(values)`.
+2. In the `Edit file` prompt the diff reads `1 + if not values:` … `3 + return sum(values) / len(values)` and only then `1 - return sum(values) // len(values)`.
 
 - **Cause**: the tie-break in `paneLineDiff`.
 - Capture `06-edit-diff-agt.txt`.
@@ -409,7 +409,7 @@ Every bug was reproduced at least twice. Build, session and capture are named.
 ### B5 (P1). Model-facing notification text shown as user input (d405a57; wake-up part also 580e7d4)
 
 1. In bypass mode, submit `Launch two subagents in parallel: one counts the functions in calc.py, the other counts the test methods in test_calc.py. Then report both numbers.`
-2. About 10 s in, the queue area under the activity line shows `<task_notification child_session="ses_…" status="completed" subagent_type="general-purpose" description="Count calc tests">`, `This is an automated notice from agt, not a message from the user…`, and `[scheduled wake-up you set earlier] Check if both …` with `⎿  Queued · ctrl+x ctrl+s to send now`.
+2. About 10 s in, the queue area under the activity line shows `<task_notification child_session="ses_…" status="completed" subagent_type="general-purpose" description="Count calc tests">`, `This is an automated notice from agt, not a message from the user…`, and `[scheduled wake-up you set earlier] Check if both …` with `⎿ Queued · ctrl+x ctrl+s to send now`.
 
 - Capture `11-subagents-raw-notification-agt.txt`.
 
@@ -424,7 +424,7 @@ Every bug was reproduced at least twice. Build, session and capture are named.
 ### B7 (P1). `Error: context canceled` on interrupt (d405a57)
 
 1. Submit `run the shell command: sleep 30 && echo finished`.
-2. Press Esc while it runs. **Result**: `⎿  Error: context canceled`, then `⎿  Interrupted · What should the agent do instead?`.
+2. Press Esc while it runs. **Result**: `⎿ Error: context canceled`, then `⎿ Interrupted · What should the agent do instead?`.
 
 - Capture `09-interrupt-agt.txt`.
 
@@ -446,11 +446,11 @@ Every bug was reproduced at least twice. Build, session and capture are named.
 1. In a fresh workspace with one prompt, press Up repeatedly. **Result**: `History 15/15` …; entry 7 is `//diff`, from another workspace.
 2. Ctrl+R in the same composer says `(this workspace)`.
 
-- History lives in `~/.local/state/agt/history.jsonl` regardless of `--config`.
+- History lives in regardless of `--config`.
 
 ## 4. Top 30 differences, prioritised
 
-The table is ordered by priority. **Owner** is where the fix lives: TUI (`internal/tui`), daemon (`agt-daemon`, protocol, tools), or both.
+The table is ordered by priority. **Owner** is where the fix lives: TUI, daemon (`agt-daemon`, protocol, tools), or both.
 
 | # | Pri | Difference (scenario row) | Severity | Req | Owner |
 |---|---|---|---|---|---|
@@ -497,12 +497,12 @@ These use `requirements.md`'s column format and the next free IDs (highest exist
 |---|---|---|---|---|---|---|
 | ARCH-12 | Changing the viewed session (child view, hub attach, `/clear`, `/resume`) moves the event subscription without tearing down the shared daemon connection. The status line shows `agt-daemon connection lost` / `reconnecting` only when the transport or heartbeat actually failed, never because a subscription was closed on purpose. | side-by-side 2026-12-03 §3 B3; ARCH-07 | agt-design | applicable | P0* | TUI |
 | LAUNCH-20 | `--allow-dangerously-skip-permissions` adds `bypassPermissions` to the Shift+Tab cycle without starting in it: the session starts in its configured or `--permission-mode` mode. The daemon still refuses bypass unless its config allows it, and the TUI names that reason. | CC 2.1.335 binary (`--allow-dangerously-skip-permissions` sets an allow flag separately from `--dangerously-skip-permissions`, which sets `bypassPermissions`); side-by-side 2026-12-03 §2 row 7.1 | binary | applicable | P2 | both |
-| COMP-36 | Queued messages are delivered together: when the turn ends or is interrupted, every queued entry is sent as **one** user message (entries joined by newlines, in order), producing one turn. Entries that are system notifications are not part of the user message (REND-24). | cap tui/21, tui/22; UX §11.4; side-by-side 2026-12-03 §2 row 8.1 | observed | applicable | P1 | both |
+| COMP-36 | Queued messages are delivered together: when the turn ends or is interrupted, every queued entry is sent as **one** user message (entries joined by newlines, in order), producing one turn. Entries that are system notifications are not part of the user message (REND-24). | cap,; UX §11.4; side-by-side 2026-12-03 §2 row 8.1 | observed | applicable | P1 | both |
 | PERM-20 | Type-ahead protection. A permission, plan or question dialog that appears while the user may be typing ignores keys for a short grace period after it is first painted (CC: an input grace on dialogs). Printable keys never move the selection or decide: `j`/`k` navigation and Enter count only after an arrow key, a digit or the grace period. Text typed in the composer just before the dialog appeared stays in the draft. | CC 2.1.335 binary (`armInputGrace`, `shownAt` on dialog requests); side-by-side 2026-12-03 §3 B1 | binary | applicable | P0 | TUI |
-| PERM-21 | The shell tool (and the monitor and task tools) carry a short `description` of intent, required in the model-facing schema and stored with the tool call. It is shown as the intent line of the prompt (PERM-01 item 2), as the title of the background task and its detail view (BG-03/BG-04), and in the completion notice (BG-05); the command is shown in full under it. | cap tui/15 (`Run project tests`), cap tui/30–31; side-by-side 2026-12-03 §2 rows 4.2, 10.2 | observed | applicable | P1 | both |
-| REND-24 | Model-facing text never renders as user content. Task notifications, scheduled wake-up prompts, the "automated notice" envelope and plan-approval tool results are typed daemon items. The TUI renders them as notice rows (`● Agent "<description>" finished · <elapsed>`, `● Scheduled wake-up · <prompt>`, `⎿  User approved the plan`), never in the queued-input area, as a `❯` user row, or as raw tool-result prose. | AGENT-05; side-by-side 2026-12-03 §3 B5, B8 | inferred | applicable | P1 | both |
+| PERM-21 | The shell tool (and the monitor and task tools) carry a short `description` of intent, required in the model-facing schema and stored with the tool call. It is shown as the intent line of the prompt (PERM-01 item 2), as the title of the background task and its detail view (BG-03/BG-04), and in the completion notice (BG-05); the command is shown in full under it. | cap (`Run project tests`), cap –31; side-by-side 2026-12-03 §2 rows 4.2, 10.2 | observed | applicable | P1 | both |
+| REND-24 | Model-facing text never renders as user content. Task notifications, scheduled wake-up prompts, the "automated notice" envelope and plan-approval tool results are typed daemon items. The TUI renders them as notice rows (`● Agent "<description>" finished · <elapsed>`, `● Scheduled wake-up · <prompt>`, `⎿ User approved the plan`), never in the queued-input area, as a `❯` user row, or as raw tool-result prose. | AGENT-05; side-by-side 2026-12-03 §3 B5, B8 | inferred | applicable | P1 | both |
 | REND-25 | User-facing text carries no internal identifiers or Go errors. Prompt reasons, grant labels, tool rows and errors never show raw rule ids (`execute_shell`), tool ids (`edit_file`), session ids outside detail views, or Go error strings (`context canceled`). The daemon sends a human label with every rule, grant scope and terminal tool status (`interrupted`, `rejected`, `timed out`); raw ids appear only in Ctrl+O and `/status`. | side-by-side 2026-12-03 §2 rows 5.2, 5.3, 9.1; UX §10.1 | inferred | applicable | P1 | both |
-| AGENT-20 | Waiting for children. A parent turn that ends while its background children run ends with `✻ Waiting for N background agents to finish`. The model-facing tools steer the parent to wait for completion notifications instead of polling: no scheduled wake-up or message is needed to collect a child's result. A message to a finished child for the same task is refused with the stored result rather than resuming it. Each child completion produces exactly one notice and at most one parent turn. | cap tui/34; UX §9.4; side-by-side 2026-12-03 §2 row 11.3 | observed | applicable | P1* | daemon |
+| AGENT-20 | Waiting for children. A parent turn that ends while its background children run ends with `✻ Waiting for N background agents to finish`. The model-facing tools steer the parent to wait for completion notifications instead of polling: no scheduled wake-up or message is needed to collect a child's result. A message to a finished child for the same task is refused with the stored result rather than resuming it. Each child completion produces exactly one notice and at most one parent turn. | cap; UX §9.4; side-by-side 2026-12-03 §2 row 11.3 | observed | applicable | P1* | daemon |
 
 ## 6. What only a live Claude Code run can settle
 
@@ -513,7 +513,7 @@ These use `requirements.md`'s column format and the next free IDs (highest exist
 5. **Plan mode.** How a write attempted while planning is shown (row 7.3), and how the transcript records an approved plan (row 7.2: CC's exact `ExitPlanMode` result line).
 6. **Ctrl+S with an existing stash and a new draft.** Swap, overwrite or refuse? CC's toast text?
 7. **Double-press windows.** CC's exact Esc/Ctrl+C/Ctrl+D windows (COMP-08 records 0.8 s; the captures do not time it), and how long `esc again to clear` stays.
-8. **Queued delivery after an interrupt with several entries.** Confirm one merged message (row 8.1; `cap tui/22` shows two lines in one `❯` block).
+8. **Queued delivery after an interrupt with several entries.** Confirm one merged message (row 8.1; `cap ` shows two lines in one `❯` block).
 9. **Subagent waiting.** Whether a CC parent ever polls its children, and whether a resumed finished child produces a second `Agent "…" finished` notice.
 10. **Current `/` menu size and order in 2.1.335**, `/agents` behaviour in 2.1.335 (text notice versus dialog), and `/status` tabs in 2.1.335.
 11. **The intermittent mode-footer lag** (§2 scenario 7). If it recurs in agt, compare CC's Shift+Tab under the same load.

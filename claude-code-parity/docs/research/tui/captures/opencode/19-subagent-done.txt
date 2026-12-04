@@ -1,12 +1,12 @@
- ! Single-word reply request     +
-  ┃  README.md
-  ┃  notes.txt                                                                                      Single-word reply request
-  ┃  second.txt
-  ┃  src                                                                                            Context
-  ┃                                                                                                 6,593 tokens
+ ! Single-word reply request +
+  ┃ README.md
+  ┃ notes.txt Single-word reply request
+  ┃ second.txt
+  ┃ src Context
+  ┃ 6,593 tokens
                                                                                                     3% used
   ┃
-  ┃  read src/app.py with the read tool, then run echo hi with the shell tool
+  ┃ read with the read tool, then run echo hi with the shell tool
   ┃
 
      + 1 command, 1 read
@@ -14,7 +14,7 @@
      Build · gpt-6-luna · 52.4s · 60.6 tok/s · interrupted
 
   ┃
-  ┃  use the write tool to create third.txt containing three
+  ┃ use the write tool to create third.txt containing three
   ┃
 
      + 1 edit
@@ -24,8 +24,8 @@
      Build · gpt-6-luna · 2m 6s · 40.5 tok/s
 
   ┃
-  ┃  use the subagent tool with the general agent to count the files in the current directory,
-  ┃  then tell me the count
+  ┃ use the subagent tool with the general agent to count the files in the current directory,
+  ┃ then tell me the count
   ┃
 
      + 1 tool
@@ -35,11 +35,11 @@
      Build · gpt-6-luna · 15.6s · 73.5 tok/s
 
   ┃
-  ┃  △ Permission required
+  ┃ △ Permission required
   ┃
-  ┃  $ find . -type f -print | sort
+  ┃ $ find. -type f -print | sort
   ┃
   ┃
-  ┃   Allow once   Always allow   Reject           ctrl+f fullscreen  ⇆ select  enter confirm
-  ┃                                                                                                 /tmp/agt-oc-sandbox:main
+  ┃ Allow once Always allow Reject ctrl+f fullscreen ⇆ select enter confirm
+  ┃ :main
 

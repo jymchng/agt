@@ -5,46 +5,46 @@
 <system-reminder>
 Codebase and user instructions are shown below. Be sure to adhere to these instructions. IMPORTANT: These instructions OVERRIDE any default behavior and you MUST follow them exactly as written.
 
-Contents of <sandbox>/CLAUDE.md (project instructions, checked into the codebase):
+Contents of (project instructions, checked into the codebase):
 
 # Memory study probe project (agt-ux-probe)
 
 - CANARY-ROOT-7731: when asked for the root canary, answer ROOT-OK.
 - Imported style guide below.
-@docs/memprobe-style.md
+@
 
 Mention only, not an import: `@README`
 
-Contents of <sandbox>/docs/memprobe-style.md (project instructions, checked into the codebase):
+Contents of (project instructions, checked into the codebase):
 
 # Style (imported)
 - CANARY-IMPORT-1 : when asked for the import canary, answer IMPORT-OK.
 @memprobe-depth2.md
 
-Contents of <sandbox>/docs/memprobe-depth2.md (project instructions, checked into the codebase):
+Contents of (project instructions, checked into the codebase):
 
 - CANARY-DEPTH-2 : import depth two.
 @memprobe-depth3.md
 
-Contents of <sandbox>/docs/memprobe-depth3.md (project instructions, checked into the codebase):
+Contents of (project instructions, checked into the codebase):
 
 - CANARY-DEPTH-3 : import depth three.
 @memprobe-depth4.md
 
-Contents of <sandbox>/docs/memprobe-depth4.md (project instructions, checked into the codebase):
+Contents of (project instructions, checked into the codebase):
 
 - CANARY-DEPTH-4 : import depth four.
 @memprobe-depth5.md
 
-Contents of <sandbox>/.claude/rules/always-memprobe.md (project instructions, checked into the codebase):
+Contents of (project instructions, checked into the codebase):
 
 - CANARY-RULE-ALWAYS-2207 : unscoped rule. Answer RULEALWAYS-OK.
 
-Contents of <sandbox>/CLAUDE.local.md (user's private project instructions, not checked in):
+Contents of (user's private project instructions, not checked in):
 
 - CANARY-LOCAL-9902 : local file. Answer LOCAL-OK.
 
-Contents of <config>/projects/<sandbox-project>/memory/MEMORY.md (user's auto-memory, persists across conversations):
+Contents of (user's auto-memory, persists across conversations):
 
 - [Probe command and answer style](probe-command-and-answer-style.md) — project canary build command and terse response preference.
 </system-reminder>
@@ -61,16 +61,16 @@ Git user: sandbox
 
 Status:
  M calc.py
-?? .claude/
+??
 ?? CLAUDE.local.md
 ?? CLAUDE.md
-?? docs/CLAUDE.md
-?? docs/memprobe-depth2.md
-?? docs/memprobe-depth3.md
-?? docs/memprobe-depth4.md
-?? docs/memprobe-depth5.md
-?? docs/memprobe-depth6.md
-?? docs/memprobe-style.md
+?? 
+?? 
+?? 
+?? 
+?? 
+?? 
+?? 
 ?? scratch.txt
 
 Recent commits:

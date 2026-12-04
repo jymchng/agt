@@ -35,5 +35,5 @@
 
 › Ask Codex to do anything
 
-  GPT-6-Luna default fast · ~/.cache/agt-tui-research/sandbox-codex · say hello
+  GPT-6-Luna default fast · · say hello
   ← for agents · ? for shortcuts

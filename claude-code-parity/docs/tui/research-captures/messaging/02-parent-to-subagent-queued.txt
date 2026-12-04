@@ -29,4 +29,4 @@
   ⏸ manual mode on · ? for shortcuts · ↓ to manage
 
   ● main
-  ◯ general-purpose  Read six requested files                                                     36s · ↓ 11.8k tokens
+  ◯ general-purpose Read six requested files 36s · ↓ 11.8k tokens

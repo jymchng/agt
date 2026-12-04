@@ -1,14 +1,14 @@
-   Single-word reply request     +
+   Single-word reply request +
      I can’t create files while in Plan mode. Switch agents to make that change.
                                                                                                     Single-word reply request
      Plan · gpt-6-luna · 4.3s · 71.4 tok/s
                                                                                                     Context
-     Switched agent from Plan to Build                                                              5,972 tokens
+     Switched agent from Plan to Build 5,972 tokens
                                                                                                     3% used
-     ◈ Instructions updated: core/agent
+     ◈ Instructions updated: 
 
   ┃
-  ┃  use the write tool to create notes.txt containing the word hi
+  ┃ use the write tool to create notes.txt containing the word hi
   ┃
 
      + 1 edit
@@ -18,7 +18,7 @@
      Build · gpt-6-luna · 8.6s · 53.8 tok/s
 
   ┃
-  ┃  use the write tool to create second.txt containing the word two
+  ┃ use the write tool to create second.txt containing the word two
   ┃
 
      + 1 edit
@@ -28,18 +28,18 @@
      Build · gpt-6-luna · 1m 4s · 74.2 tok/s
 
   ┃
-  ┃  $ ls
+  ┃ $ ls
   ┃
-  ┃  README.md
-  ┃  notes.txt
-  ┃  second.txt
-  ┃  src
+  ┃ README.md
+  ┃ notes.txt
+  ┃ second.txt
+  ┃ src
   ┃
 
   ┃
   ┃
   ┃
-  ┃  Build · gpt-6-luna Local Gateway
+  ┃ Build · gpt-6-luna Local Gateway
   ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-  /tmp/agt-oc-sandbox:main                                          6.0K (3%)  ctrl+p commands    /tmp/agt-oc-sandbox:main
+  :main 6.0K (3%) ctrl+p commands :main
 

@@ -4,19 +4,19 @@
 #
 # Run by the owner (agents are not allowed to launch Claude Code with a
 # separate config directory). Everything is isolated:
-#   - its own config dir, sandbox repo and tmux socket under $BASE;
-#   - the environment is rebuilt from scratch (`env -i`), so no CLAUDE*
-#     variable of the calling harness leaks in;
-#   - no permission-skipping flag; the probes are text-only prompts.
-# Output: docs/tui/research-captures/97-user-message-band.{ansi,txt}
+# - its own config dir, sandbox repo and tmux socket under $BASE;
+# - the environment is rebuilt from scratch (`env -i`), so no CLAUDE*
+# variable of the calling harness leaks in;
+# - no permission-skipping flag; the probes are text-only prompts.
+# Output:,txt}
 set -euo pipefail
 
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
-BASE=${BASE:-$HOME/.cache/agt-ux-usermsg}
+BASE=${BASE:-$HOME/}
 CFG=$BASE/claude-config
 SANDBOX=$BASE/sandbox
 SOCK=$BASE/tmux.sock
-OUT=$REPO/docs/tui/research-captures/97-user-message-band
+OUT=
 CLAUDE=${CLAUDE:-$(command -v claude)}
 COLS=100
 ROWS=30
@@ -46,10 +46,10 @@ wait_for() { # pattern timeout
   pane >&2
   return 1
 }
-cleanup() { t kill-server 2>/dev/null || true; }
+cleanup() { t kill-server 2>/dev/null | | true; }
 trap cleanup EXIT
 
-t kill-server 2>/dev/null || true
+t kill-server 2>/dev/null | | true
 env -i HOME="$HOME" PATH="$PATH" USER="${USER:-}" LANG=en_US.UTF-8 \
   TERM=xterm-256color COLORTERM=truecolor \
   CLAUDE_CONFIG_DIR="$CFG" \

@@ -3,13 +3,13 @@
 - Status: complete (desk study of first-party docs, API docs and changelog, plus existing hands-on captures; no new live Claude Code session was run).
 - Date: 2026-12-03. Claude Code version baseline: changelog head 2.1.335; the isolated-hub captures were taken on 2.1.333.
 - Changelog evidence (verbatim, 335 entries): [source-notes/claude-code-effort-changelog-extract.md](source-notes/claude-code-effort-changelog-extract.md).
-- Matrix rows that came out of this study: [../../tui/claude-code-parity.md](../../tui/claude-code-parity.md) (rows tagged `Effort §n` in the Evidence column).
+- Matrix rows that came out of this study: (rows tagged `Effort §n` in the Evidence column).
 
 ## 0. Method, sources and evidence labels
 
 | Label | Meaning |
 |---|---|
-| **Observed** | Seen hands-on in a terminal. All Claude Code observations here come from earlier owner-run isolated-hub trials already in the repo (captures under `docs/tui/research-captures/`, journal `docs/tui/claude-code-hands-on-journal.md` T-MISC-01), version 2.1.333, model `gpt-6-luna` through a local gateway. This study ran no new Claude Code session (lessons-learned §4). |
+| **Observed** | Seen hands-on in a terminal. All Claude Code observations here come from earlier owner-run isolated-hub trials already in the repo (captures under, journal T-MISC-01), version 2.1.333, model `gpt-6-luna` through a local gateway. This study ran no new Claude Code session (lessons-learned §4). |
 | **Documented** | First-party page, URL cited. Pages were fetched as `.md` mirrors on 2026-12-03. |
 | **Claim** | GitHub issue or blog only, not verified against a build. |
 | **Inferred** | Reasoned from other evidence; stated as such. |
@@ -22,7 +22,7 @@ Sources (all fetched 2026-12-03):
 - GitHub issues `anthropics/claude-code` #33937, #80301, #34077, #65651, #30726, #49612, #50099, #49538, #93219 (search result titles and snippets only; not opened individually).
 - Harness: this agent's own context (see §5.4).
 
-Existing repo evidence reused: `docs/research/tui/claude-code-tui-features.md` §2.7, `docs/research/tui/handoff/digest-platform-partial.md` ("Model, effort, thinking and fast mode", verified 2026-12-01), `docs/tui/ux-research.md`, captures 03, 05, 08, 24, 26, 50, 51, 60, 63.
+Existing repo evidence reused: §2.7, ("Model, effort, thinking and fast mode", verified 2026-12-01), captures 03, 05, 08, 24, 26, 50, 51, 60, 63.
 
 ## 1. Summary
 
@@ -36,12 +36,12 @@ Existing repo evidence reused: `docs/research/tui/claude-code-tui-features.md` �
 
 ### 2.1 Syntax and levels
 
-- **Documented** (`commands`, `/effort [level|auto|status|ultracode [on|off]]`): "Set the effort level: `low` to `xhigh`, `max`, or `auto`; `status` prints it. `ultracode` or `ultracode on` turns ultracode on for the session, and `ultracode off` turns it off; the `ultracode` key persists. `max` is session-only. The `on` and `off` arguments require Claude Code v2.1.284 or later. ... Works in `-p` on v2.1.205 or later."
+- **Documented** (`commands`, `/effort [level|auto|status|ultracode [on|off]]`): "Set the effort level: `low` to `xhigh`, `max`, or `auto`; `status` prints it. `ultracode` or `ultracode on` turns ultracode on for the session, and `ultracode off` turns it off; the `ultracode` key persists. `max` is session-only. The `on` and `off` arguments require Claude Code v2.1.284 or later.... Works in `-p` on v2.1.205 or later."
 - **Documented** (`model-config`, "Set the effort level"): "run `/effort` with no arguments to open an interactive slider, `/effort` followed by a level name to set it directly, or `/effort auto` to clear your saved level for the active model".
 - **Documented**: `/effort auto` clears the saved level for the active model only; other models' entries and any top-level `effortLevel` stay (`settings-reference#modelsettings`).
 - **Documented**: `/effort status` prints `Effort level: auto` (no level is sent) or `Effort level: auto (currently <level>)` (a level is still sent, for example when `maxEffortLevel` caps the model). Before 2.1.304 it printed a guessed level.
 - **Documented**: Tab completion of `/effort` arguments since 2.1.335 (changelog).
-- **Observed** (slash menu, capture 05): `/effort     Set the model's effort level`.
+- **Observed** (slash menu, capture 05): `/effort Set the model's effort level`.
 - **Claim to avoid**: older sources list only `low|medium|high`. Changelog 2.1.72 "Simplified effort levels to low/medium/high (removed max)" was later reversed: `xhigh` arrived in 2.1.111, and `max` is a valid session-only level in the current docs (issues #65651, #80301 confirm the slider reaches `max`).
 
 ### 2.2 No-argument behaviour: the slider
@@ -68,7 +68,7 @@ Existing repo evidence reused: `docs/research/tui/claude-code-tui-features.md` �
 
 ### 2.5 Interaction with the `/model` picker
 
-- **Documented** (`commands`, `/model`): "For models that support it, use left/right arrows to adjust effort level. With no argument, opens a picker; press `s` on a row to switch for the current session only." "The new level starts with your next message at the latest. Until then, Claude can keep working at the old level, even on a new model." A source that outranks the pick (the env var) wins and the picker shows it (2.1.323 "model picker ... showing a picked effort level that `CLAUDE_CODE_EFFORT_LEVEL` overrides").
+- **Documented** (`commands`, `/model`): "For models that support it, use left/right arrows to adjust effort level. With no argument, opens a picker; press `s` on a row to switch for the current session only." "The new level starts with your next message at the latest. Until then, Claude can keep working at the old level, even on a new model." A source that outranks the pick (the env var) wins and the picker shows it (2.1.323 "model picker... showing a picked effort level that `CLAUDE_CODE_EFFORT_LEVEL` overrides").
 - **Documented**: arrows no longer wrap past the ends (2.1.293: wrapping "could accidentally save Low as a model's default effort"). The picker says a `max` pick is not saved (2.1.295).
 - **Documented**: `/model` accepts a model argument only; there is no effort argument (`/model [model]`). agt's `/model <model> <effort>` is an extension.
 - **Documented**: the effort slider appears in `/model` only "when a supported model is selected" (`model-config#check-the-effort-level-you-set`).
@@ -98,7 +98,7 @@ The API page additionally lists Opus 4.5 as effort-capable (only extended-thinki
 ### 3.3 Switching to a model that does not support the level
 
 - **Documented**: "If you set a level the active model does not support, Claude Code falls back to the highest supported level at or below the one you set. For example, `xhigh` runs as `high` on Opus 4.6." The statusline and hooks show the level that ran (`statusline`, `hooks`). `/effort max` is no longer denied for unknown or future model IDs (2.1.98).
-- **Documented**: because levels are saved per model, a model switch uses that model's saved level, else a top-level `effortLevel` where it applies, else the model default. A level saved before 2.1.251 in the user file's top-level key keeps applying to Opus 5, Fable 5.1 and earlier but not to Opus 5.5 and later (`settings-reference#effortlevel`). Model switches from the mobile app/claude.ai keep the previous model's saved level when none is saved for the new one (2.1.332).
+- **Documented**: because levels are saved per model, a model switch uses that model's saved level, else a top-level `effortLevel` where it applies, else the model default. A level saved before 2.1.251 in the user file's top-level key keeps applying to Opus 5, Fable 5.1 and earlier but not to Opus 5.5 and later (`settings-reference#effortlevel`). Model switches from the mobile keep the previous model's saved level when none is saved for the new one (2.1.332).
 - **Documented**: a model with no effort support: the session header, footer and `effort.level` field (statusline, hooks) are absent; `CLAUDE_EFFORT` is unset; the picker shows no slider; the "with X effort" banner is suppressed (2.1.128).
 - **Documented**: automatic fallback after a safety classifier flag keeps the effort level the flagged request ran at (2.1.287); a one-turn `ultrathink` or skill level applies to that turn only (`model-config#effort-level-after-a-fallback`).
 - **Documented**: subagents and teammates on a different model than the main conversation use that model's saved level or its default, not the session's (2.1.317; `model-config#effort-level-of-subagents-and-teammates`).
@@ -164,7 +164,7 @@ The API page additionally lists Opus 4.5 as effort-capable (only extended-thinki
 | Skill frontmatter `effort:` | applies to the rest of the turn the skill runs in (or the forked subagent with `context: fork`); `${CLAUDE_EFFORT}` substitution in skill content (2.1.120); ignored for skills supplied by MCP servers (`skills#skill-features-that-dont-apply`) | Documented |
 | Status line | stdin JSON `effort.level` (`low..max`; the level that ran, not a skill/subagent/`ultrathink` one; absent without effort support) and `thinking.enabled`, `fast_mode` | Documented (`statusline`) |
 | Hooks | `effort.level` in hook input on tool-context events; `$CLAUDE_EFFORT` | Documented (`hooks`) |
-| `/status`, `/config` | `/config` has a Model row (search "effort" finds it, 2.1.330) and a Thinking mode row (Observed, capture 26: `Thinking mode  on`). `/status` content not documented for effort. | Documented / Observed |
+| `/status`, `/config` | `/config` has a Model row (search "effort" finds it, 2.1.330) and a Thinking mode row (Observed, capture 26: `Thinking mode on`). `/status` content not documented for effort. | Documented / Observed |
 | OpenTelemetry, transcripts | `effort` attribute on `api_request`, `cost.usage`, `token.usage`, `api_error` (2.1.117), `llm_request` span (2.1.274); transcripts record the effort on each assistant message (2.1.212); `/usage` warns about `max` effort (2.1.299) | Documented (changelog) |
 | Agent view | `/effort <level>` in the dispatch input sets what new sessions start with (2.1.299); `/effort default` undoes it | Documented |
 | Remote Control / VS Code / cloud | effort selectors in the phone/browser, VS Code model pill, cloud routine model picker | Documented (changelog 2.1.234, 2.1.257, 2.1.260, 2.1.312) |
@@ -179,7 +179,7 @@ Documented: Enterprise per-role per-model effort limits (2.1.195) and the `maxEf
 
 ### 5.4 Harness observation
 
-**Observed** (this agent's own context): the harness that launched this research agent passes a numeric reasoning-effort value (`10`) in the task prompt. **Inferred**: a numeric scale is what the SDK's subagent `effort: ... | number` form carries; it shows that a numeric effort exists next to the named levels. No other behaviour was observed.
+**Observed** (this agent's own context): the harness that launched this research agent passes a numeric reasoning-effort value (`10`) in the task prompt. **Inferred**: a numeric scale is what the SDK's subagent `effort:... | number` form carries; it shows that a numeric effort exists next to the named levels. No other behaviour was observed.
 
 ## 6. UI rendering details
 
@@ -194,30 +194,30 @@ Documented: Enterprise per-role per-model effort limits (2.1.195) and the `maxEf
 | Colour | theme overrides exist for "the effort/ultracode status badge colors" (2.1.239); `ultrathink` rainbow (2.1.311); `ultracode` plain since 2.1.282. Exact colours of the effort chip are not recorded. | Documented |
 | Fullscreen header, subagent view | the viewed subagent's own effort, not the session's (2.1.222, 2.1.323); `/tasks` rows name the subagent model and effort (2.1.243, 2.1.314 doc) | Documented |
 | VS Code | effort label/slider and Ultracode switch in the model pill | Documented |
-| Contradiction | `docs/tui/ux-research.md` §7 says the footer never shows model or effort ("only in the header, which scrolls away"). The capture-51 narrow indicator and the 2.1.312/2.1.326 notices show an effort indicator and notice in the prompt area. Correct the UX note: the indicator is conditional (narrow panes, recent change). | Observed / Documented |
+| Contradiction | §7 says the footer never shows model or effort ("only in the header, which scrolls away"). The capture-51 narrow indicator and the 2.1.312/2.1.326 notices show an effort indicator and notice in the prompt area. Correct the UX note: the indicator is conditional (narrow panes, recent change). | Observed / Documented |
 
 ## 7. What agt has today (read on `14ec5d2`)
 
 | Area | Fact | Code |
 |---|---|---|
-| Domain type | `ReasoningEffort { Minimal, Low, Medium, High }`, serde snake_case; ordered. No `xhigh`, `max`, `auto` (auto = unset `Option`). | `crates/agt-domain/src/entities/provider.rs:12` |
-| Session config | `SessionConfig.reasoning_effort: Option<ReasoningEffort>`, overlay child-over-parent | `crates/agt-domain/src/entities/session.rs:142,213` |
-| Capability gate | one bool `reasoning` (`supports_reasoning_effort`); no level list, no default | `provider.rs:158`; `crates/agt-provider/src/provider.rs:90` |
-| Protocol | `SessionConfig.reasoning_effort` (string) is also accepted on `session.create`; `session.set_model` patch `reasoning_effort: Option<Option<String>>` ("`low`, `medium`, `high`; `null` clears"); `Session.configuration.reasoning_effort` string; `model.list` capability tag `reasoning` | `crates/agt-protocol/src/methods/session_controls.rs:46`; `dto/session.rs:81`; `dto/catalog.rs:39` |
-| Application | `set_model` validates through the catalog (`reasoning_unsupported`), is idempotent, writes the session config (durable), expected-revision conflict check | `crates/agt-application/src/services/session_controls.rs:195`, `catalog.rs:260` |
-| Runtime | request builder: effort from `session.config.reasoning_effort.or(profile.reasoning_effort)` only when the model supports reasoning; config is read at turn start, so a change applies from the next turn | `crates/agt-runtime/src/agent/model.rs:122`, `turn.rs:149` |
-| Anthropic adapter | `thinking: {type: enabled, budget_tokens}` with budgets 1024/2048/8192/24576 capped at half of `max_tokens`, error if below 1024. Never sends `output_config.effort`, never `adaptive`. Built-in model table knows only Claude 3.x/4.x names; Opus 4.6+/5.x need an override. | `crates/agt-provider/src/adapters/anthropic/wire.rs:28,253,506` |
+| Domain type | `ReasoningEffort { Minimal, Low, Medium, High }`, serde snake_case; ordered. No `xhigh`, `max`, `auto` (auto = unset `Option`). | `:12` |
+| Session config | `SessionConfig.reasoning_effort: Option<ReasoningEffort>`, overlay child-over-parent | `:142,213` |
+| Capability gate | one bool `reasoning` (`supports_reasoning_effort`); no level list, no default | `provider.rs:158`; `:90` |
+| Protocol | `SessionConfig.reasoning_effort` (string) is also accepted on `session.create`; `session.set_model` patch `reasoning_effort: Option<Option<String>>` ("`low`, `medium`, `high`; `null` clears"); `Session.configuration.reasoning_effort` string; `model.list` capability tag `reasoning` | `:46`; `dto/session.rs:81`; `dto/catalog.rs:39` |
+| Application | `set_model` validates through the catalog (`reasoning_unsupported`), is idempotent, writes the session config (durable), expected-revision conflict check | `:195`, `catalog.rs:260` |
+| Runtime | request builder: effort from `session.config.reasoning_effort.or(profile.reasoning_effort)` only when the model supports reasoning; config is read at turn start, so a change applies from the next turn | `:122`, `turn.rs:149` |
+| Anthropic adapter | `thinking: {type: enabled, budget_tokens}` with budgets 1024/2048/8192/24576 capped at half of `max_tokens`, error if below 1024. Never sends `output_config.effort`, never `adaptive`. Built-in model table knows only Claude 3.x/4.x names; Opus 4.6+/5.x need an override. | `:28,253,506` |
 | OpenAI-compatible adapter | `reasoning_effort: minimal|low|medium|high` | `.../openai_compatible/wire.rs:49,214` |
-| Subagent definitions | frontmatter `effort`: `low|medium|high`, with `xhigh`/`max` mapped to `high`; spawn applies the definition's effort unless the request names one; parent config is overlaid (not clamped) | `crates/agt-daemon/src/agent_definitions/parse.rs:468`; `crates/agt-application/src/services/orchestration.rs:1208` |
-| TUI picker | `EFFORTS = [default, low, medium, high]`; `←/→` clamp (no wrap); row `Effort  < high >  (←/→ to adjust)`; `Applies from the next turn`; no `s` session-only (the change is already session-scoped and durable); a non-reasoning model shows `not supported` and clears the override | `crates/agt-tui/src/state/controls.rs:47`, `screens/model.rs:60-111,296` |
-| TUI command | `/model [model [effort]]`; no `/effort`; success notice `Set model to X with <effort> effort; it applies from the next turn`; refusal text for unsupported reasoning | `crates/agt-tui/src/commands/controls.rs:33-110`, `dispatch/controls.rs:360,439` |
-| Display | status segment `model` shows the model id only; no effort in header, footer, spinner or hub row | `crates/agt-tui/src/layouts/status.rs:171` |
-| CLI | no `--effort`; `-p --model` only; `session create` has `--model` only | `crates/agt-cli/src/cli.rs:123,714` |
-| Config schema | no default-effort key | `crates/agt-config` (no match) |
-| Skills | no `effort` frontmatter field | `crates/agt-skills` (no match) |
-| Thinking toggle | no Alt+T, `alwaysThinkingEnabled`, or thinking on/off; reasoning summaries render as a dim `∴` line; Ctrl+O expands | `crates/agt-tui/src/themes/mod.rs:851`; `screens/conversation/blocks.rs:467` |
+| Subagent definitions | frontmatter `effort`: `low|medium|high`, with `xhigh`/`max` mapped to `high`; spawn applies the definition's effort unless the request names one; parent config is overlaid (not clamped) | `:468`; `:1208` |
+| TUI picker | `EFFORTS = [default, low, medium, high]`; `←/→` clamp (no wrap); row `Effort < high > (←/→ to adjust)`; `Applies from the next turn`; no `s` session-only (the change is already session-scoped and durable); a non-reasoning model shows `not supported` and clears the override | `:47`, `screens/model.rs:60-111,296` |
+| TUI command | `/model [model [effort]]`; no `/effort`; success notice `Set model to X with <effort> effort; it applies from the next turn`; refusal text for unsupported reasoning | `:33-110`, `dispatch/controls.rs:360,439` |
+| Display | status segment `model` shows the model id only; no effort in header, footer, spinner or hub row | `:171` |
+| CLI | no `--effort`; `-p --model` only; `session create` has `--model` only | `:123,714` |
+| Config schema | no default-effort key | (no match) |
+| Skills | no `effort` frontmatter field | (no match) |
+| Thinking toggle | no Alt+T, `alwaysThinkingEnabled`, or thinking on/off; reasoning summaries render as a dim `∴` line; Ctrl+O expands | `:851`; `screens/conversation/blocks.rs:467` |
 | Hooks / status JSON | no hook runner; no user status command | matrix rows `/statusline`, hooks |
-| Docs | `docs/architecture/agent-runtime.md:29`, `docs/extensions/providers.md:281`, `docs/extensions/agents.md:73`, `docs/api/requests.md:177` describe the four-level model | docs |
+| Docs | `:29`, `:281`, `:73`, `:177` describe the four-level model | docs |
 
 Finding against the existing matrix: the `/model` row is correct ("has"), the `/effort [level]` row ("partial") is right but too coarse, and the "Effort levels and `ultrathink`" row hides at least ten distinct behaviours (levels, per-model support, defaults, persistence scope, resolution order, wire format, per-turn raise, subagent/skill override, display, caps). Several matrix claims are also stale: the `/model` row says "effort ←/→" without noting it is a four-value picker that includes `default`; the thinking/fast key row bundles three keys.
 
@@ -267,14 +267,14 @@ Versions as in `source-notes/claude-code-effort-changelog-extract.md`. Entry tex
 
 ## 9. Gap list (agt work needed, prioritised)
 
-Needs: D = daemon/protocol, P = provider crate, T = TUI, C = CLI, S = skills/agents. Session equivalence applies: a child's effort is never clamped to its parent's.
+Needs: D =, P = provider crate, T = TUI, C = CLI, S = skills/agents. Session equivalence applies: a child's effort is never clamped to its parent's.
 
 **P0**: none. Effort is not a daily core interaction.
 
 **P1 (expected by Claude Code users)**
 
 1. **G1. Wire effort correctly for Anthropic (P).** Send `output_config.effort` (`low|medium|high|xhigh|max`) and use adaptive thinking for models that always adapt; keep `budget_tokens` only for models that need it. Today agt sends a fixed budget, which is wrong for Opus 4.7+, Fable, Sonnet 5+ and Haiku 5.5. Add the `effort-2025-11-24` beta handling and a retry without it for gateways. Needs a model capability table that carries supported levels and the default (G2).
-2. **G2. Level model and per-model capabilities (D+P).** Replace `ReasoningEffort {Minimal..High}` by a protocol/domain enum covering `low medium high xhigh max` (keep `minimal` for OpenAI-compatible mapping) and extend `ModelCapabilities`/`model.list` with `supported_effort_levels` and `default_effort`. Add "fall back to the highest supported level at or below" when the session level is unsupported (instead of today's hard `reasoning_unsupported` error), and an `auto` value (send nothing).
+2. **G2. Level model and per-model capabilities (D+P).** Replace `ReasoningEffort {Minimal..High}` by a enum covering `low medium high xhigh max` (keep `minimal` for OpenAI-compatible mapping) and extend `ModelCapabilities`/`model.list` with `supported_effort_levels` and `default_effort`. Add "fall back to the highest supported level at or below" when the session level is unsupported (instead of today's hard `reasoning_unsupported` error), and an `auto` value (send nothing).
 3. **G3. `/effort` command and slider (T).** `/effort [level|auto|status]`, no-argument slider with the levels the model supports, current level preselected, no wrap, hint row; Tab completion; busy-time (runs immediately, applies from the next turn). Reuse `session.set_model`.
 4. **G4. Show the level (T).** Effort in the status line (new segment `effort`), the spinner suffix `thinking with <level> effort`, and the hub's "new sessions" line; hidden when the model has no effort. Evidence: captures 03, 08, 51, 60, 62.
 5. **G5. Persisted per-model default (D+C).** A config key or user preference storing a level per model (daemon-owned, readable by every client) with a precedence order modelled on Claude Code's (env var, session pick, launch flag, saved, model default). Define `max` as session-only. This is the daemon half of "Enter saves, `s` session only"; the TUI picker then gains the two confirmations.
@@ -298,7 +298,7 @@ Needs: D = daemon/protocol, P = provider crate, T = TUI, C = CLI, S = skills/age
 17. **G17. Gateway capability overrides.** `supported_capabilities` per model in provider config for `effort`, `xhigh_effort`, `max_effort`, `thinking`, `adaptive_thinking` (agt already has `model_capabilities` overrides; extend them).
 18. **G18. Ultracode.** Out of scope until workflows land (Wave 7, deferred).
 
-Doc fixes that belong with the work: `docs/extensions/agents.md:73`, `docs/extensions/providers.md:281`, `docs/api/requests.md:177`, `docs/architecture/agent-runtime.md:29`, the `/effort` text in `docs/tui/claude-code-parity.md` and the footer remark in `docs/tui/ux-research.md` §7.
+Doc fixes that belong with the work: `:73`, `:281`, `:177`, `:29`, the `/effort` text in and the footer remark in §7.
 
 ## 10. What could not be verified
 

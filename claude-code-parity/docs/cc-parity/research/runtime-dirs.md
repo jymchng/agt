@@ -5,7 +5,7 @@ start-up warning on the owner's machine:
 
 ```
 ‼ Cross-session messaging is off: its socket directory could not be set up:
-'/tmp/cc-socks-1000' is owned by another user (owner 0:0, mode 0700) — use a
+'' is owned by another user (owner 0:0, mode 0700) — use a
 private directory (XDG_RUNTIME_DIR / CLAUDE_CODE_TMPDIR), or pass
 --messaging-socket-path · restart with --debug-file <path> to write a debug
 log explaining why
@@ -16,7 +16,7 @@ Sources:
 - **BIN**: strings of the 2.1.335 binary (minified JavaScript included).
   Quotes are exact; identifiers such as `g8d` are minifier names.
 - **HELP**: `claude --help`.
-- **LS**: names, modes and owners under `~/.claude/` and `/tmp` on this
+- **LS**: names, modes and owners under and `/tmp` on this
   machine (uid 1000). No file content was read.
 
 ## 1. Summary
@@ -26,8 +26,8 @@ Claude Code keeps three kinds of state in three places:
 | Kind | Place | Mode |
 |---|---|---|
 | Persistent daemon state (roster, keys, auth, dispatch) | `<config dir>/daemon/`, plus `daemon.json`, `daemon.lock`, `daemon.log`, `daemon.status.json` in the config dir | folder 0700, key files 0600 |
-| Daemon sockets (control, PTY, rendezvous) | `/tmp/cc-daemon-<uid>/<8 hex of sha256(config dir)>/` | every level 0700 |
-| Per-session messaging sockets | `$XDG_RUNTIME_DIR/cc-socks/<pid>.sock`, else `<tmp>/cc-socks/<pid>.sock`; fallback `/tmp/cc-socks-<uid>/<pid>.sock` | folder 0700, socket 0600 |
+| Daemon sockets (control, PTY, rendezvous) | `<8 hex of sha256(config dir)>/` | every level 0700 |
+| Per-session messaging sockets | `$XDG_RUNTIME_DIR/cc-socks/<pid>.sock`, else `<pid>.sock`; fallback `<pid>.sock` | folder 0700, socket 0600 |
 | Per-session messaging keys | `<config dir>/sessions/<pid>.<sha256(socket path)>.key` | folder 0700, file 0600 |
 
 Sockets never live in the config directory. Every socket directory is vetted
@@ -38,7 +38,7 @@ directory someone else controls.
 
 The owner's warning is this machine's state (LS): the process runs as uid
 1000 with `XDG_RUNTIME_DIR=/run/user/0` (root's, mode 0700), so the primary
-directory is refused; the per-uid fallback `/tmp/cc-socks-1000` exists but is
+directory is refused; the per-uid fallback exists but is
 `drwx------ root root`, so the fallback is refused as `foreign_owner`.
 
 ## 2. Findings and evidence
@@ -49,26 +49,26 @@ BIN, the default path:
 
 ```js
 var ne=103;
-function g8d(){let e=s.XDG_RUNTIME_DIR||dm(),
+function g8d(){let e=s.XDG_RUNTIME_DIR| |dm(),
   n=pe(K(e,"cc-socks",`${process.pid}.sock`));
   if(Buffer.byteLength(n)<=ne)return n;return nxl()}
 function nxl(e=process.getuid?.()??0){
   let n=s.TERMUX_VERSION?s.PREFIX:void 0,r=n?K(n,"tmp"):"/tmp";
   return K(r,`cc-socks-${e}`,`${process.pid}.sock`)}
-function dm(){let e=s.CLAUDE_CODE_TMPDIR;if(e)return e;return m()}   // m = os.tmpdir
+function dm(){let e=s.CLAUDE_CODE_TMPDIR;if(e)return e;return m()} // m = os.tmpdir
 ```
 
 - Order: `$XDG_RUNTIME_DIR/cc-socks`, else `$CLAUDE_CODE_TMPDIR/cc-socks`,
   else `os.tmpdir()/cc-socks`.
 - One socket per process: `<pid>.sock`.
 - A path longer than 103 bytes (the `sun_path` limit) goes straight to the
-  per-uid fallback `/tmp/cc-socks-<uid>/<pid>.sock`.
+  per-uid fallback `<pid>.sock`.
 - BIN lists the directory shapes it recognises:
   `^\/tmp\/cc-socks(?:-(0|[1-9]\d*))?$`,
   `^\/private\/tmp\/cc-socks(?:-(0|[1-9]\d*))?$`,
   `^\/run\/user\/(0|[1-9]\d*)\/cc-socks$`.
-- LS: `/tmp/cc-socks-0` (root), `/tmp/cc-socks-1000` (root, the refused one),
-  `/tmp/cc-socks-1001` (ai-slave2), all `drwx------`.
+- LS: (root), (root, the refused one),
+   (ai-slave2), all `drwx------`.
 
 ### 2.2 Where the daemon's sockets go (question 1)
 
@@ -78,17 +78,17 @@ BIN:
 function TVe(){let t=process.getuid?.()??0,
   e=s.TERMUX_VERSION&&s.PREFIX?r(s.PREFIX,"tmp"):"/tmp";
   return r(e,`cc-daemon-${t}`,at())}
-function at(){return J("sha256").update(st(ot())).digest("hex").slice(0,8)}  // ot() = config dir
+function at(){return J("sha256").update(st(ot())).digest("hex").slice(0,8)} // ot() = config dir
 function yUe(){...return P(),r(TVe(),"control.sock")}
-function Won(){return r(TVe(),"pty")}      // <id>.sock
-function PXr(){return r(TVe(),"rv")}       // <id>.sock
-function qIe(){return r(TVe(),"spare")}    // <id>.pty.sock, <id>.claim.sock
+function Won(){return r(TVe(),"pty")} // <id>.sock
+function PXr(){return r(TVe(),"rv")} // <id>.sock
+function qIe(){return r(TVe(),"spare")} // <id>.pty.sock, <id>.claim.sock
 ```
 
-- The daemon does not use `XDG_RUNTIME_DIR`: always `/tmp/cc-daemon-<uid>/`,
+- The daemon does not use `XDG_RUNTIME_DIR`: always,
   then one folder per config directory (8 hex digits of its SHA-256), so two
   config directories of one user never share a control socket.
-- LS: `/tmp/cc-daemon-1000/dc65d477/{control.sock,pty/,rv/,spare/}`, every
+- LS: `,pty/,rv/,spare/}`, every
   directory `drwx------ ai-slave`. The socket files themselves are
   `srwxrwxr-x`: the daemon relies on the 0700 directories, not on socket
   modes.
@@ -141,14 +141,14 @@ BIN, in `mn`:
 ```js
 try{await Ae(h)}catch(y){
   let C=ln(y)?await qYo():void 0, I=C===void 0?void 0:pe(nxl(C)), _=...K(I,"..");
-  if(I===void 0||_===void 0||_===h)return Ce(h,y,$e(y));
+  if(I===void 0| |_===void 0| |_===h)return Ce(h,y,$e(y));
   t(`[uds-messaging] sockets directory ${h} refused (${d(y)}…); trying the per-uid fallback ${_}`,{level:"warn"});
   try{await Ae(_)}catch(O){return Ce(_,O,$e(O))}
   e=I, me("primary_dir_refused_fell_back")}
 ```
 
 - A refused primary directory is logged as a warning and the per-uid fallback
-  `/tmp/cc-socks-<uid>` is vetted in turn. Only failures of kinds
+  `<uid>` is vetted in turn. Only failures of kinds
   `directory_rule`, `foreign_owner`, `leaf_shape`, `not_directory` and the
   errno set `EACCES EPERM EROFS ENOSPC EDQUOT ENOTDIR` fall back; races and
   loops do not.
@@ -217,7 +217,7 @@ async function on(e,n){ if(await rn(n),await re(e,n))return n;
 - BIN describes the flag: "Cross-session messaging server path: a Unix domain
   socket on Mac/Linux, a \\\\.\\pipe\\ name on Windows (defaults to an
   auto-generated path)". HELP does not list it (hidden flag); HELP lists
-  `--debug-file <path>  Write debug logs to a specific file path`.
+  `--debug-file <path> Write debug logs to a specific file path`.
 - The explicit path is validated more strictly than the default, and failures
   are fatal (`AA` errors) instead of degrading:
   - "must be an absolute path", "must not contain '..' segments", "must name
@@ -232,27 +232,27 @@ async function on(e,n){ if(await rn(n),await re(e,n))return n;
 - Restricted sessions ignore it: "[uds-messaging] Skipped: restricted session
   (--messaging-socket-path ignored)".
 
-### 2.8 The config-directory `daemon/` folder (question 9)
+### 2.8 The config-directory folder (question 9)
 
-LS (`~/.claude`, names only):
+LS (, names only):
 
 ```
-drwx------  daemon/            attach-journal/ auth/ dispatch/ gateway-routed/  (all 0700)
-                               control.key (0600)  roster.json (0600)
--rw-rw-r--  daemon.lock  daemon.log  daemon.status.json
-drwx------  sessions/          <pid>.json
-drwxrwxr-x  jobs/  session-env/  shell-snapshots/
+drwx------ attach-journal/ auth/ dispatch/ gateway-routed/ (all 0700)
+                               control.key (0600) roster.json (0600)
+-rw-rw-r-- daemon.lock daemon.log daemon.status.json
+drwx------ sessions/ <pid>.json
+drwxrwxr-x jobs/ session-env/ shell-snapshots/
 ```
 
-BIN names more children of `daemon/`: `pipe.key`, `host-managed`, `sign-in`,
+BIN names more children of : `pipe.key`, `host-managed`, `sign-in`,
 `held-to-auto`, `kept-route`, `pty-pids`. `daemon.json` (the service
-definition, "Config file (default: ~/.claude/daemon.json)") sits next to the
+definition, "Config file (default: )") sits next to the
 folder.
 
 The file tools refuse to write these, in every permission mode. BIN:
 
 - "This path is in, or leads into, the daemon folder of the Claude Code config
-  directory ($CLAUDE_CONFIG_DIR or ~/.claude) … The service that runs
+  directory ($CLAUDE_CONFIG_DIR or ) … The service that runs
   background sessions acts on the files there, so they cannot be written
   directly. A person can check the service with `claude daemon status`."
 - "This writes to the Claude Code daemon folder. A file there can start a
@@ -277,15 +277,15 @@ person what to do instead.
 A parallel daemon study launched the same research. At 2026-12-03 08:40 it
 had no written study, only raw captures of isolated Claude Code 2.1.335
 sessions, saved in commit `fd59aae` under
-`docs/research/tui/captures/daemon-dirs/` ("saved after the study agent
+ ("saved after the study agent
 stopped"). They are live runs, which this document's binary reading lacks.
 They agree with §2.1–2.4 and add three facts (AGT = that folder):
 
 - AGT `A-xdgroot-notmpdir/uds.txt`, with `XDG_RUNTIME_DIR=/run/user/0`:
 
   ```
-  [WARN] [uds-messaging] sockets directory /run/user/0/cc-socks refused (EACCES: permission denied, lstat '/run/user/0/cc-socks'); trying the per-uid fallback /tmp/cc-socks-1000
-  [ERROR] [uds-messaging] Failed to set up sockets directory /tmp/cc-socks-1000 (refusing to bind — cross-session messaging is OFF for this session): sockets directory is owned by another user — refusing to use it. Refused component: '/tmp/cc-socks-1000' is owned by another user (owner 0:0, mode 0700) — …
+  [WARN] [uds-messaging] sockets directory /run/user/0/cc-socks refused (EACCES: permission denied, lstat '/run/user/0/cc-socks'); trying the per-uid fallback 
+  [ERROR] [uds-messaging] Failed to set up sockets directory (refusing to bind — cross-session messaging is OFF for this session): sockets directory is owned by another user — refusing to use it. Refused component: '' is owned by another user (owner 0:0, mode 0700) — …
   ```
 
   The primary directory under root's `/run/user/0` fails as a plain `EACCES`
@@ -296,7 +296,7 @@ They agree with §2.1–2.4 and add three facts (AGT = that folder):
   `XDG_RUNTIME_DIR` **and** a private `CLAUDE_CODE_TMPDIR`, messaging is still
   off, with the same two lines. `XDG_RUNTIME_DIR` wins over
   `CLAUDE_CODE_TMPDIR` in `g8d`, and the fallback `nxl` is the fixed
-  `/tmp/cc-socks-<uid>`, so the remedy the warning names
+  `<uid>`, so the remedy the warning names
   ("XDG_RUNTIME_DIR / CLAUDE_CODE_TMPDIR") only works for the first variable
   here. agt should try every candidate in turn rather than one fixed fallback.
 - AGT `D-claudetmpdir-only/uds.txt`: without `XDG_RUNTIME_DIR`,
@@ -308,7 +308,7 @@ They agree with §2.1–2.4 and add three facts (AGT = that folder):
   looks for status, not only at start-up.
 
 No disagreement was found between the captures and the binary reading. After
-the captures, the owner gave `/tmp/cc-socks-1000` to uid 1000 (LS at 08:40:
+the captures, the owner gave to uid 1000 (LS at 08:40:
 `drwx------ ai-slave ai-slave`); `/run/user/0` is still root's.
 
 ## 3. Claude Code → agt
@@ -316,7 +316,7 @@ the captures, the owner gave `/tmp/cc-socks-1000` to uid 1000 (LS at 08:40:
 | # | Claude Code | | |
 |---|---|---|---|
 | 1 | Sockets live outside the config directory, in a runtime or temp directory. | | |
-| 2 | `$XDG_RUNTIME_DIR/cc-socks`, else `$CLAUDE_CODE_TMPDIR`/tmp, else `/tmp/cc-socks-<uid>`. | | |
+| 2 | `$XDG_RUNTIME_DIR/cc-socks`, else `$CLAUDE_CODE_TMPDIR`/tmp, else `<uid>`. | | |
 | 3 | One folder per config directory under the per-uid daemon folder (8 hex of its hash). | | |
 | 4 | Leaf: real directory, owned by the uid, tightened to 0700. Ancestors: owned by the user or root, not group/world-writable unless sticky; foreign symlinks refused. | | |
 | 5 | A refused directory falls back once, then the feature is off with a message naming path, owner, mode and the fix. | | |
@@ -331,12 +331,12 @@ the captures, the owner gave `/tmp/cc-socks-1000` to uid 1000 (LS at 08:40:
 ## 4. What a port needs (specification)
 
 For agt, and for anyone re-implementing this. Each step cites the
-finding it comes from. agt's implementation is `internal/runtimedir`
-(resolution and checks) and `internal/permissions/daemonstate.go`
+finding it comes from. agt's implementation is 
+(resolution and checks) and 
 (protected state).
 
 1. **Candidates** (§2.1, §2.2, §2.9). An ordered list of directories: an
-   own override variable, `$XDG_RUNTIME_DIR/<app>`, `<tmp>/<app>-<uid>`,
+   own override variable, `$XDG_RUNTIME_DIR/<app>`, `<app>-<uid>`,
    and a folder inside the persistent state directory. Append one folder
    per state directory (8 hex of `sha256(path)`), as `TVe` does. Try every
    candidate in order; do not stop after one fallback.
@@ -384,13 +384,13 @@ finding it comes from. agt's implementation is `internal/runtimedir`
     `D-claudetmpdir-only/session-record.json`, key names only), peer and
     child tokens.
 13. **Open in both studies**: the user-namespace check (`uid_collapse`,
-    §2.3). Claude Code reads `/proc/self/uid_map` and
-    `/proc/sys/kernel/overflowuid` and refuses when its own uid reads as
+    §2.3). Claude Code reads and
+     and refuses when its own uid reads as
     the overflow uid.
 
 ## 5. Requirement rows
 
-Added to `docs/tui/research/requirements.md` by RUNDIR-1 (with a starred
+Added to by RUNDIR-1 (with a starred
 priority, as non-matrix rows).
 
 
@@ -399,9 +399,9 @@ taken by the release stream).
 
 | ID | Requirement | Evidence | Class | Applicability | Pri | Side |
 |---|---|---|---|---|---|---|
-| ARCH-12 | The daemon's socket lives in a runtime directory separate from persistent data: `$AGT_RUNTIME_DIR/<id>`, else `$XDG_RUNTIME_DIR/agt/<id>`, else `<temp dir>/agt-<uid>/<id>`, else `<data_dir>/run`, where `<id>` is 8 hex digits of the hash of the data directory path. One resolver decides the default socket path for the daemon, the CLI and the TUI; an explicit `socket.path`, `AGT_SOCKET_PATH` or `--socket` wins. | RD §2.1–2.2 (`g8d`, `nxl`, `TVe`) | observed | adapted: Claude Code has one socket per session and a fixed `/tmp/cc-daemon-<uid>` for its daemon; agt has one daemon socket | P1 | both |
+| ARCH-12 | The daemon's socket lives in a runtime directory separate from persistent data: `$AGT_RUNTIME_DIR/<id>`, else `$XDG_RUNTIME_DIR/agt/<id>`, else `<temp dir>/agt-<id>`, else, where `<id>` is 8 hex digits of the hash of the data directory path. One resolver decides the default socket path for the daemon, the CLI and the TUI; an explicit `socket.path`, `AGT_SOCKET_PATH` or `--socket` wins. | RD §2.1–2.2 (`g8d`, `nxl`, `TVe`) | observed | adapted: Claude Code has one socket per session and a fixed `<uid>` for its daemon; agt has one daemon socket | P1 | both |
 | ARCH-13 | A runtime directory is used only after it is verified: a real directory (not a symlink) owned by the current user, mode 0700 (created so, or tightened when the user owns it), under ancestors owned by the user or root that others cannot write unless sticky. A refused directory is never used: the daemon logs which path was refused, its owner and mode and the settings that fix it (`AGT_RUNTIME_DIR`, `XDG_RUNTIME_DIR`, `--socket`), and tries the next candidate. `runtime.capabilities` and `/doctor` report the directory in use and each refusal. | RD §2.3–2.4 (`Ae`, `xe`; the start-up warning) | observed | adapted: the daemon cannot run without a socket, so it exits when every candidate is refused instead of turning a feature off | P1 | both |
-| ARCH-14 | Moving the socket does not strand a running daemon: a client that finds no live socket at the default path connects to a live daemon at the previous default `<data_dir>/agt.sock`. A socket file is removed only after a failed connect shows nobody listens on it. | RD §2.6 (`_e`, `on`) | inferred | applicable | P1 | both |
+| ARCH-14 | Moving the socket does not strand a running daemon: a client that finds no live socket at the default path connects to a live daemon at the previous default. A socket file is removed only after a failed connect shows nobody listens on it. | RD §2.6 (`_e`, `on`) | inferred | applicable | P1 | both |
 | PERM-20 | The model's tools cannot write the daemon's own state: the runtime directories and, in the data directory, the pid file, database and lock, HTTP token, daemon log and the `shell` (except saved output), `procs` and `run` folders. The write is denied in every permission mode, bypassPermissions included, and no allow rule lifts it. A path that leads there through a link counts. The reason names the folder and says the daemon acts on its files. | RD §2.8 ("This path is in, or leads into, the daemon folder …") | observed | adapted: agt's folder list replaces Claude Code's daemon, jobs, shell-snapshots and session-env folders | P1 | daemon |
 
 (RD = this document.)

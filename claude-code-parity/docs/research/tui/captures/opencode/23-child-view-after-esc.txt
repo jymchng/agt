@@ -1,16 +1,16 @@
-   Single-word reply request     +
+   Single-word reply request +
   ┃
                                                                                                     Single-word reply request
   ┃
-  ┃  read src/app.py with the read tool, then run echo hi with the shell tool                       Context
-  ┃                                                                                                 6,998 tokens
+  ┃ read with the read tool, then run echo hi with the shell tool Context
+  ┃ 6,998 tokens
                                                                                                     3% used
      + 1 command, 1 read
 
      Build · gpt-6-luna · 52.4s · 60.6 tok/s · interrupted
 
   ┃
-  ┃  use the write tool to create third.txt containing three
+  ┃ use the write tool to create third.txt containing three
   ┃
 
      + 1 edit
@@ -20,8 +20,8 @@
      Build · gpt-6-luna · 2m 6s · 40.5 tok/s
 
   ┃
-  ┃  use the subagent tool with the general agent to count the files in the current directory,
-  ┃  then tell me the count
+  ┃ use the subagent tool with the general agent to count the files in the current directory,
+  ┃ then tell me the count
   ┃
 
      + 1 tool
@@ -32,14 +32,14 @@
 
      ↳ General finished · Count current directory files
 
-     The general agent counted 32 files, including files inside .git.
+     The general agent counted 32 files, including files inside.git.
 
      Build · gpt-6-luna · 4.6s · 16.4 tok/s
 
   ┃
   ┃
   ┃
-  ┃  Build · gpt-6-luna Local Gateway
+  ┃ Build · gpt-6-luna Local Gateway
   ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-  /tmp/agt-oc-sandbox:main                                          7.0K (3%)  ctrl+p commands    /tmp/agt-oc-sandbox:main
+  :main 7.0K (3%) ctrl+p commands :main
 

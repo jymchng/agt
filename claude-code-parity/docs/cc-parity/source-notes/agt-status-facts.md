@@ -9,11 +9,11 @@ side only; `missing` means no code (or only an `unavailable` placeholder).
 Reading guide for the caller:
 
 * `README.md` on main is stale ("TUI skeleton only"). The TUI is real.
-* The Opus "implementation wave" listed in `prds/02-wave-plan.md` status log
+* The Opus "implementation wave" listed in status log
   (skills, MCP, approval modes, `session.compact`, model switch, `model.list`,
   `session.usage`, `workspace.list_files`, `workspace.diff`, delegate tool) is
   NOT merged on main. `git grep` for `session.compact`, `list_files` (protocol),
-  `PermissionMode`, `plan_mode` finds nothing in protocol/application code.
+  `PermissionMode`, `plan_mode` finds nothing in code.
 * `agt-tui` `design.md` section 14 ("Capabilities agt is missing") is
   accurate against code.
 
@@ -31,66 +31,66 @@ Absent: `agt-mcp`, `agt-skills`, `agt-workflows`, `agt-worker`
 
 | topic | status | evidence | note |
 |---|---|---|---|
-| Agent loop, streaming, tool calling | has | `crates/agt-runtime/src/agent/{turn,runner,model,tools}.rs`; daemon `compose/runtime.rs` | provider adapters: Anthropic + OpenAI-compatible (`agt-provider/src/adapters/`) |
-| Durable sessions, event log, replay, reconnect | has | `agt-storage`, `agt-application/src/services/{session,event,hub}.rs`; methods `event.replay/list/ack/snapshot` | client reattach proven by SDK e2e; real-TUI kill/reattach test (AC-017) not yet |
+| Agent loop, streaming, tool calling | has | ``; daemon `compose/runtime.rs` | provider adapters: Anthropic + OpenAI-compatible |
+| Durable sessions, event log, replay, reconnect | has | `agt-storage`, ``; methods `event.replay/list/ack/snapshot` | client reattach proven by SDK e2e; real-TUI kill/reattach test (AC-017) not yet |
 | Session list / resume / archive | has | TUI `/sessions`, `/resume`, `/archive`; protocol `session.list/resume/archive/unarchive` | `screens/sessions.rs` filters recent/active/waiting/background + search |
 | Session fork (whole history) | has | TUI `/fork [title]` -> `session.fork`; builtin.rs `session.fork` | |
-| Session fork at turn/checkpoint, own git worktree | partial | `agt-protocol/src/methods/session.rs` `new_worktree`, CLI `session fork --turn/--checkpoint/--worktree` | exists in protocol + CLI; TUI `/fork` sends only a title |
+| Session fork at turn/checkpoint, own git worktree | partial | `new_worktree`, CLI `session fork --turn/--checkpoint/--worktree` | exists in protocol + CLI; TUI `/fork` sends only a title |
 | Session rename | partial | protocol `session.update` (title, description, tags, metadata) | no TUI command or CLI `session rename`; only `session.update` |
 | Session export | missing | `diagnostics.export` is "Not yet" (implementation-status.md); CLI `diagnostics export` calls it | CLI `session transcript` prints the transcript; no markdown/file export of a conversation |
 | Session clear / new | has | TUI `/clear` (new session, same workspace), `/new` | history stays durable |
 | Child sessions / session tree | has | `session.tree`, TUI `/agents`, `/back`, `Tab` on delegation | |
-| Approvals (once) | has | `agt-permissions/src/broker.rs`; daemon `adapters/approval.rs`; TUI `screens/conversation/prompt.rs`, `screens/approvals.rs` | |
-| Approve for session/workspace/project | partial | TUI offers scopes only if `request_payload_summary.offered_scopes`; `agt-server/src/dispatch/handlers/permission.rs:119` rejects any scope other than `once` | effectively once-only today (grant machinery exists in `agt-permissions/src/grant.rs`) |
+| Approvals (once) | has |; daemon; TUI `screens/conversation/prompt.rs`, `screens/approvals.rs` | |
+| Approve for session/workspace/project | partial | TUI offers scopes only if `request_payload_summary.offered_scopes`; `:119` rejects any scope other than `once` | effectively once-only today (grant machinery exists in ) |
 | Approval modes (default / acceptEdits / auto / bypass) | missing | no `PermissionMode` in code; `agt-config` `[permissions] default_policy` is install-wide; status line has no mode segment | design.md section 6: "an approval-mode indicator" not shown, no source |
 | Plan mode | missing | `/plan` is `CommandDefinition::unavailable` in `commands/builtin.rs` | "needs a plan mode enforced by the application" |
-| Permission rules (allow/ask/deny) | partial | `agt-config/src/model.rs` `[[permissions.rules]]` (11 categories; deny > ask > allow); `agt-permissions/src/engine.rs`, matcher/{command,path,network,shell}.rs; daemon `adapters/approval.rs` `configured_rules` | config-file only; shell-aware matcher is strong (`ls; rm` not matched by `ls *`) |
+| Permission rules (allow/ask/deny) | partial | `[[permissions.rules]]` (11 categories; deny > ask > allow);, matcher/{command; daemon `configured_rules` | config-file only; shell-aware matcher is strong (`ls; rm` not matched by `ls *`) |
 | Permission rule edit/list at runtime (`/permissions`) | missing | `permission.update_policy` "Not yet"; `/permissions` unavailable | no read-only listing method |
-| Tool allow/deny list per session | partial | `SessionConfig.tool_permissions` in `agt-domain/src/entities/session.rs`; read in `agt-runtime/src/agent/turn.rs:354` | settable via `session.create/update`, no UI |
-| Built-in tools | partial | `agt-tools/src/builtin/mod.rs`: `fs_read fs_write fs_edit fs_list fs_glob fs_grep shell_run shell_bg_start shell_bg_logs shell_bg_stop git_status git_diff git_log git_commit http_fetch` | missing vs Claude Code: web search, notebook edit, TodoWrite/task list, AskUserQuestion, subagent (`Task`) tool, plan-exit tool, Skill tool |
+| Tool allow/deny list per session | partial | `SessionConfig.tool_permissions` in; read in `:354` | settable via `session.create/update`, no UI |
+| Built-in tools | partial | : `fs_read fs_write fs_edit fs_list fs_glob fs_grep shell_run shell_bg_start shell_bg_logs shell_bg_stop git_status git_diff git_log git_commit http_fetch` | missing vs Claude Code: web search, notebook edit, TodoWrite/task list, AskUserQuestion, subagent (`Task`) tool, plan-exit tool, Skill tool |
 | Todo / task list tool | missing | `git grep -i todo` in `agt-tools`, `agt-runtime` finds nothing | |
-| Checkpoints (runtime recovery) | has | `agt-runtime/src/agent/checkpoint.rs`, events `checkpoint.created/restored`, `checkpoint.list/get` | recovery checkpoints, not file snapshots |
-| Rewind / restore files to a prior turn | missing | `checkpoint.create` and `workspace.snapshot/restore` "Not yet"; `agt-git/src/snapshot.rs` exists but unwired; no TUI rewind command or Esc-Esc | |
+| Checkpoints (runtime recovery) | has |, events `checkpoint.created/restored`, `checkpoint.list/get` | recovery checkpoints, not file snapshots |
+| Rewind / restore files to a prior turn | missing | `checkpoint.create` and `workspace.snapshot/restore` "Not yet"; exists but unwired; no TUI rewind command or Esc-Esc | |
 | Replay (debug) | partial | `replay.*` all "Not yet" in server; CLI `replay` commands exist | PRD 04 feature, not a user rewind |
-| Compaction | partial | `agt-runtime/src/context/compaction.rs`, `agent/turn.rs:~389` builds context with `CompactionStrategy::Summarize` (provider summarizer, pinned facts, custom event `context.compacted`, never deletes history) | automatic only; `/compact` unavailable (no trigger method); no context-usage meter |
+| Compaction | partial |, `agent/turn.rs:~389` builds context with `CompactionStrategy::Summarize` (provider summarizer, pinned facts, custom event `context.compacted`, never deletes history) | automatic only; `/compact` unavailable (no trigger method); no context-usage meter |
 | Context usage / `/context` | missing | design.md: no model window in TUI; no `/context` | `model.list` "Not yet" |
 | Model switching | partial | `SessionConfig.model/provider` set at `session.create` (CLI `session create --provider --model`); `session.update` accepts only title/description/tags/metadata; `turn.start` per-turn `configuration` rejected (`agt-server/.../handlers/turn.rs:44`) | `/model` unavailable; `model.list`, `provider.list` "Not yet" in server (CLI `model list` exists but server answers unsupported) |
 | Reasoning effort / thinking | partial | `SessionConfig.reasoning_effort`; provider adapters map it (anthropic wire.rs:250, openai wire.rs:212) | settable at create only; no TUI control (no `/effort`, no Alt+T) |
 | Fast mode / output style | missing | no code | |
-| Subagents: spawn / delegate | partial | `agt-application/src/services/orchestration.rs` (child = durable session, delegation record, events `agent.delegated/completed/failed`); `agent.spawn/list/get/cancel/inspect` implemented | `agent.delegate` "Not yet"; no model-facing delegate/Task tool (`git grep delegate` in `agt-tools`/`agt-runtime` = none); acceptance-matrix: child result reporting to parent not implemented; steer inbox ignored by `AgentRunner` at the time |
-| Named/custom agent definitions (tools allowlist, model) | partial | `agt-domain/src/entities/agent.rs`, `agt-runtime/src/agent/profile.rs` (instructions, skills, tools, `max_delegation_depth`) | no file-based loader, no `/agents` create UI |
+| Subagents: spawn / delegate | partial | (child = durable session, delegation record, events `agent.delegated/completed/failed`); `agent.spawn/list/get/cancel/inspect` implemented | `agent.delegate` "Not yet"; no model-facing delegate/Task tool (`git grep delegate` in `agt-tools`/`agt-runtime` = none); acceptance-matrix: child result reporting to parent not implemented; steer inbox ignored by `AgentRunner` at the time |
+| Named/custom agent definitions (tools allowlist, model) | partial |, (instructions, skills, tools, `max_delegation_depth`) | no file-based loader, no `/agents` create UI |
 | Agent view in TUI | partial | `screens/tasks.rs` Agents tab (`session.tree` + delegations), Enter opens child, `/back` | read-only, no agent hub, no per-agent transcript view beyond opening the child session |
-| Background processes / shell | has | tools `shell_bg_*`; `agt-execution` `ProcessManager`; daemon `adapters/process.rs`; events `process.started/output/exited/failed/terminated`; TUI `/tasks` Processes tab | TUI view is read-only (never stops/signals); `process.start/stop/signal` "Partial" (needs `ProcessControl` backend); `process.logs` "Not yet" |
+| Background processes / shell | has | tools `shell_bg_*`; `agt-execution` `ProcessManager`; daemon; events `process.started/output/exited/failed/terminated`; TUI `/tasks` Processes tab | TUI view is read-only (never stops/signals); `process.start/stop/signal` "Partial" (needs `ProcessControl` backend); `process.logs` "Not yet" |
 | Event triggers / Monitor tool | missing | no code | |
-| Scheduled / loop / cron | missing | `ExecutionMode::Scheduled` exists only as an enum value (`agt-domain/src/entities/session.rs:32`); wave plan: "cron/recurrence is not implemented" | no `/loop`, no scheduler |
+| Scheduled / loop / cron | missing | `ExecutionMode::Scheduled` exists only as an enum value (`:32`); wave plan: "cron/recurrence is not implemented" | no `/loop`, no scheduler |
 | Goal (`/goal`) | missing | `git grep goal` in crates: no feature code | PRD 05 `goal_flow` workflow planned, `agt-workflows` absent |
 | Workflows engine | missing | PRD 05 / Wave 7; `workflow.list` "Not yet" | |
-| MCP client | missing | only config schema `[[mcp.servers]]` (`agt-config/src/model.rs:497`), `ToolCategory::Mcp`, CLI `diagnostics mcp`; no `agt-mcp` crate | `/mcp` absent |
-| Hooks (user lifecycle hooks) | missing | no hook config in `agt-config`/`agt-domain`; `agt-runtime/src/agent/hooks.rs` is internal collaborators (cost estimator, capture) | |
-| Skills | partial | `SkillProvider` trait only (`agt-runtime/src/context/contributors.rs:102`), `AgentProfile.skills`; `skill.list` "Not yet"; no `agt-skills` | no `/skills`, no loader |
-| Custom slash commands / prompt templates | missing | no file-based commands; only in-process Rust `TuiExtension` (`agt-tui/src/extensions/mod.rs`) | extensions register commands/keys/screens/themes, no dynamic loading |
+| MCP client | missing | only config schema `[[mcp.servers]]` (`:497`), `ToolCategory::Mcp`, CLI `diagnostics mcp`; no `agt-mcp` crate | `/mcp` absent |
+| Hooks (user lifecycle hooks) | missing | no hook config in `agt-config`/`agt-domain`; is internal collaborators (cost estimator, capture) | |
+| Skills | partial | `SkillProvider` trait only (`:102`), `AgentProfile.skills`; `skill.list` "Not yet"; no `agt-skills` | no `/skills`, no loader |
+| Custom slash commands / prompt templates | missing | no file-based commands; only in-process Rust `TuiExtension` | extensions register commands/keys/screens/themes, no dynamic loading |
 | Plugins / marketplace | missing | no code | |
-| Instruction files | partial | `ProjectInstructions` (`agt-runtime/src/context/contributors.rs:111`) reads `AGENTS.md`, `CLAUDE.md`, `.agt/instructions.md` from workspace root; wired in `agt-daemon/src/compose/runtime.rs:178`; per-file and total byte caps | no user-global file, no parent-directory walk, no `@import`, no `#` quick-add, no `/memory`, no `/init` generating one (CLI `agt init` creates dirs/config only) |
-| Git: worktree workspaces | has | `agt-git/src/{worktree,workspace}.rs`; daemon `adapters/workspace_ops.rs` provisions `GitWorktree` workspaces; fork `new_worktree` | |
+| Instruction files | partial | `ProjectInstructions` (`:111`) reads `AGENTS.md`, `CLAUDE.md`, `.agt/instructions.md` from workspace root; wired in `:178`; per-file and total byte caps | no user-global file, no parent-directory walk, no `@import`, no `#` quick-add, no `/memory`, no `/init` generating one (CLI `agt init` creates dirs/config only) |
+| Git: worktree workspaces | has | ``; daemon provisions `GitWorktree` workspaces; fork `new_worktree` | |
 | Git: status/diff for agent | has | tools `git_status/git_diff/git_log/git_commit` | |
 | Workspace file listing for `@` | missing | `workspace.list_files` not in protocol | TUI `@` completes only paths seen in session file reads/changes |
 | Workspace diff panel (uncommitted changes) | missing | `workspace.diff` not in protocol; `design.md` section 14; TUI shows per-tool `FileChange` diffs in transcript only | |
-| Usage / tokens | partial | `agt-daemon/src/adapters/usage.rs` (`StoreUsageSink`, per-turn totals); TUI status segment `tokens` from `Turn.token_usage`; end-of-turn summary line | no `session.usage` method, no `/usage`, no rate-limit display |
-| Cost | partial | `Turn.cost_usage` + `CostEstimator` trait (`agt-runtime/src/agent/hooks.rs`); TUI segment `cost` | `git grep CostEstimator` in `agt-daemon` = none: no pricing wired, so cost is absent in practice (budget by cost not enforced) |
+| Usage / tokens | partial | (`StoreUsageSink`, per-turn totals); TUI status segment `tokens` from `Turn.token_usage`; end-of-turn summary line | no `session.usage` method, no `/usage`, no rate-limit display |
+| Cost | partial | `Turn.cost_usage` + `CostEstimator` trait; TUI segment `cost` | `git grep CostEstimator` in `agt-daemon` = none: no pricing wired, so cost is absent in practice (budget by cost not enforced) |
 | Notifications | partial | TUI toasts (info 4s, warn 6s, error until dismissed), log in `/status`, `bell` config; | no desktop/OSC notification, no hook-driven notify |
-| Auth / login / account | missing | n/a (daemon tokens only: `auth.*`, `~/.agt` token file) | provider credentials via config references |
-| Doctor | has | CLI `agt doctor`, `agt diagnostics ...` | no TUI `/doctor` |
+| Auth / login / account | missing | n/a (daemon tokens only: `auth.*`, token file) | provider credentials via config references |
+| Doctor | has | CLI `agt doctor`, `agt diagnostics...` | no TUI `/doctor` |
 | IDE integration | missing | no code | protocol (JSON-RPC over unix socket/WS/HTTP+SSE) is the extension path |
-| Remote / mobile clients | partial | protocol + `agt-client` SDK; remote executor `agt-execution/src/remote` | no web/mobile client |
-| Sandbox / container execution | has | `agt-execution/src/{local,container,remote}`; `[shutdown] process_policy` | execution mode, not a TUI toggle |
+| Remote / mobile clients | partial | protocol + `agt-client` SDK; remote executor | no web/mobile client |
+| Sandbox / container execution | has | `,container,remote}`; `[shutdown] process_policy` | execution mode, not a TUI toggle |
 
-## 3. TUI facts (`crates/agt-tui`)
+## 3. TUI facts 
 
 Modules: `actions animation app client commands components dispatch events
 extensions layouts navigation screens state terminal testing themes`.
 Architecture: typed `TuiAction` + central dispatcher, command/keybinding/theme/
-screen registries (`app/registries.rs`), headless snapshot tests (`testing/`),
-benches (`benches/render.rs`). Docs: `docs/tui/design.md`, `keybindings.md`
+screen registries, headless snapshot tests (`testing/`),
+benches (`benches/render.rs`). Docs:, `keybindings.md`
 (generated and test-checked), `configuration.md`.
 
 ### 3.1 Screens / overlays (`screens/mod.rs::builtin`)
@@ -174,7 +174,7 @@ Header shows `child N` inside a child session. `workspace` shows directory + git
   status_line, markdown, syntax_highlighting, expand_tool_output, tool_preview_lines,
   text_measure, composer_max_rows, paste_collapse_lines, alternate_screen,
   keyboard_enhancement, extensions.
-* SURPRISE: `agt` CLI does not yet pass `TuiConfig` to the TUI. `crates/agt-cli/src/commands/tui.rs`
+* SURPRISE: `agt` CLI does not yet pass `TuiConfig` to the TUI. 
   `tui_options()` returns `TuiOptions::default()` with a `HOOK(tui-config)` comment.
   The TUI config is therefore programmatic only; users cannot set theme/keybindings from the config file today.
 * Kitty keyboard protocol auto-enabled for Shift+Enter/Ctrl+Enter when the terminal answers.
@@ -217,9 +217,9 @@ Header shows `child N` inside a child session. `workspace` shows directory + git
 
 Palette-only (no slash): `nav.palette`, `nav.conversation`, `nav.back`, `app.refresh` (Ctrl+L), `app.clear_or_quit`.
 Not present at all: `/init /memory /mcp /hooks /skills /agents(create) /context /cost /usage /doctor /rewind /resume(by name) /rename /export /copy /login /logout /review /pr /add-dir /vim /terminal-setup /ide /bug /output-style /loop /goal /plan /todos`.
-Unknown input yields `unknown command ... (did you mean /x?)`.
+Unknown input yields `unknown command... (did you mean /x?)`.
 
-## 5. Keybindings that exist (`docs/tui/keybindings.md`, `commands/builtin.rs` table)
+## 5. Keybindings that exist (, `commands/builtin.rs` table)
 
 Global:
 
@@ -261,7 +261,7 @@ Mouse: wheel scroll only, opt-in.
 Absent vs Claude Code: Shift+Tab (mode cycle), Esc Esc (rewind), Ctrl+B (background a command), Alt+P (model), Alt+T (thinking), Ctrl+V (image paste), Ctrl+E/Ctrl+X Ctrl+E (editor), Ctrl+D exit (is delete-forward), `?`, `!`, `#`, vim keys, Ctrl+X Ctrl+K.
 User rebinding: `TuiConfig.keybindings` `{scope, chord, command}`, `command: "none"` unbinds (config file path not wired from CLI, see 3.6).
 
-## 6. CLI facts (`crates/agt-cli`)
+## 6. CLI facts 
 
 * Binary `agt`; no subcommand opens the TUI (requires running daemon; never auto-starts it; exit 3 with hint).
 * Global flags: `--config`, `--log-level`, `--json`, `-q/--quiet`, `--no-color`, `--timeout`, `--socket`, `--url`, `--token-file`.
@@ -273,13 +273,13 @@ User rebinding: `TuiConfig.keybindings` `{scope, chord, command}`, `command: "no
 * `permission approve --scope once|session|workspace|project` exists in the CLI; server rejects non-`once` (see 2).
 * `agt completions <shell>` (clap_complete).
 
-## 7. Protocol facts (`crates/agt-protocol`, `docs/api/implementation-status.md`)
+## 7. Protocol facts (, )
 
 * JSON-RPC 2.0 over unix socket, WebSocket, HTTP (+ SSE `GET /sse/sessions/{id}/events`); `stream.notify` ephemeral frames for clients that negotiate `streaming`.
 * 112 methods registered: 75 implemented, 9 partial, 28 not yet (generated table, test-enforced).
 * Namespaces implemented: `system auth client project workspace(create/get/list/delete) session(create..tree, fork, clone, attach, resume, interrupt, cancel, terminate, set_execution_mode) turn(start/get/list/interrupt/cancel/steer) item permission(list/get/approve/reject) runtime agent(list/get/spawn/cancel/inspect*) process(list/get; start/stop/restart/signal partial) event(replay/list/ack/snapshot) diagnostics(run/session) transcript execution(list/get) provider_invocation tool_invocation checkpoint(list/get)`.
 * "Not yet": `workspace.update/snapshot/restore`, `permission.update_policy`, `agent.delegate`, `process.logs`, `provider.list`, `model.list`, `tool.list`, `skill.list`, `workflow.list`, `artifact.get/list/read`, `diagnostics.export`, `execution.timeline`, `trace.get`, `span.get`, `checkpoint.create`, all `replay.*`, `retention.*`, `redaction.request`.
-* Durable event kinds (event_types.rs): `agent.{spawned,started,progress,completed,failed,delegated}`, `checkpoint.{created,restored}`, `execution.{created,started,completed,failed,interrupted,recovered,retried,branched}`, `item.{created,started,updated,completed,failed,cancelled,delta}`, `message.{created,updated,finalized,redacted}`, `permission.{requested,evaluated,approved,rejected,expired}`, `process.{started,output,exited,failed,terminated}`, `provider.{request.prepared,request.sent,first_token,invocation.*,retry.scheduled}`, `replay.*`, `runtime.{created,started,heartbeat,stalled,failed,recovering,restarted,terminated}`, `session.{created,updated,archived,deleted,attached,detached,forked,status.changed,execution_mode.changed}`, `tool.execution.{started,output,completed,failed,cancelled}`, `turn.{created,queued,started,completed,failed,interrupted,cancelled}`, `worker.{assigned,lease.*,lost,recovered}`. `context.compacted` is a runtime custom event (`agent/turn.rs` `custom_event`), absent from the protocol/domain event catalogs.
+* Durable event kinds (event_types.rs): `agent.{spawned,started,progress,completed,failed,delegated}`, `checkpoint.{created,restored}`, `execution.{created,started,completed,failed,interrupted,recovered,retried,branched}`, `item.{created,started,updated,completed,failed,cancelled,delta}`, `message.{created,updated,finalized,redacted}`, `permission.{requested,evaluated,approved,rejected,expired}`, `process.{started,output,exited,failed,terminated}`, `provider.{request.prepared,request.sent,first_token,invocation.*,retry.scheduled}`, `replay.*`, `runtime.{created,started,heartbeat,stalled,failed,recovering,restarted,terminated}`, `session.{created,updated,archived,deleted,attached,detached,forked,status.changed,execution_mode.changed}`, `tool.execution.{started,output,completed,failed,cancelled}`, `turn.{created,queued,started,completed,failed,interrupted,cancelled}`, `worker.{assigned,lease.*,lost,recovered}`. `context.compacted` is a runtime custom event (`agent/turn.rs` `custom_event`), absent from the event catalogs.
 * Item kinds rendered by the TUI: user/assistant message, reasoning summary, tool call/result, command execution, file read/change, search result, approval request/response, agent delegation/result, status update, error.
 
 ## 8. Items worth flagging to the parity matrix
@@ -289,6 +289,6 @@ User rebinding: `TuiConfig.keybindings` `{scope, chord, command}`, `command: "no
 3. Four TUI commands (`/model /permissions /plan /compact`) are deliberately listed-but-disabled with the named missing capability, a design stance (no cosmetic toggles).
 4. Strong, Claude-Code-like areas: transcript rendering, tool/diff display, approval prompt, queue + steer, history search, paste collapse, palette, themes/accessibility, animation, snapshot-tested layouts, durable detach/reattach.
 5. Approve-for-session buttons exist in UI/CLI but the server accepts only `once`.
-6. `agt-cli` does not wire user config into the TUI (`HOOK(tui-config)`), so config/theme/keybinding customisation is not reachable by end users yet.
+6. `agt-cli` does not wire user config into the TUI (`HOOK(tui-config)`), so customisation is not reachable by end users yet.
 7. No one-shot headless prompt mode (`-p`/`exec`) and no `--resume/--continue`.
-8. `README.md` and `docs/development/acceptance-matrix.md` (AC-017 "TUI is a skeleton") are stale relative to `crates/agt-tui`.
+8. `README.md` and (AC-017 "TUI is a skeleton") are stale relative to.

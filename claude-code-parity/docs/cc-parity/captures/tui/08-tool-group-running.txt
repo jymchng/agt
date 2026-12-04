@@ -1,7 +1,7 @@
   --oneline, git status and make test. Finish with a two-line summary in normal prose.
 
 ● Thinking for 7s, reading 2 files… (ctrl+o to expand)
-  ⎿  README.md
+  ⎿ README.md
 
 ✽ Finagling… (27s · ↓ 172 tokens · thinking with xhigh effort)
   ⎿  Tip: /loop runs a prompt on repeat, like checking a deploy or a PR

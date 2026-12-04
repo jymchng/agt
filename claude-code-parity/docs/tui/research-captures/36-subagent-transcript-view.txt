@@ -1,5 +1,5 @@
 › From main
-❯ In /root/.cache/agt-ux-research/sandbox, count lines in long.txt and report exact first and last line. Read-only.
+❯ In, count lines in long.txt and report exact first and last line. Read-only.
   Return concise findings only.
 
   Thought for 9s, read 1 file (ctrl+o to expand)
@@ -12,6 +12,6 @@
   ⏸ manual mode on · ← 2 agents · ↓ to manage
 
   ◯ main
-  ● Explore  Inspect long file boundaries                                                                           0s
+  ● Explore Inspect long file boundaries 0s
 
 

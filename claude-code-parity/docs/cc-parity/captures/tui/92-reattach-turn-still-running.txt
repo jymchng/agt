@@ -18,7 +18,7 @@
   then give one sentence per chunk.
 
 ● Reading 1 file…
-  ⎿  long.txt
+  ⎿ long.txt
 
 · Generating… (1m 43s · ↓ 619 tokens)
   ⎿  Tip: Use /btw to ask a side question without interrupting

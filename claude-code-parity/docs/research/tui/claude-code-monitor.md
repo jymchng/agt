@@ -13,8 +13,8 @@
   174 entries), the two public GitHub issues about Monitor, the existing journal and captures, one harmless
   local background command to observe the notification format (section 12), and a read of what Agt
   implements on branch `research-monitor-study` (based on `14ec5d2`, integration wave 2).
-- Related: [`../../tui/claude-code-parity.md`](../../tui/claude-code-parity.md) §2.8,
-  [`../../tui/claude-code-hands-on-journal.md`](../../tui/claude-code-hands-on-journal.md) (§2.5, §2.7.1),
+- Related: §2.8,
+   (§2.5, §2.7.1),
   [`claude-code-tui-features.md`](claude-code-tui-features.md) §2.15,
   [`../../adr/0024-background-work-and-monitors.md`](../../adr/0024-background-work-and-monitors.md),
   [`../../architecture/background-work.md`](../../architecture/background-work.md).
@@ -49,7 +49,7 @@ confirmed against the product), **Inferred** (derived from documented/observed f
 ### 1.1 What could be read first-hand
 
 This agent's tool list does **not** contain a tool named `Monitor`. It was listed as a deferred tool in the
-harness header (alongside `ExitWorktree`, `NotebookEdit`, ...), but the tool-search mechanism that loads
+harness header (alongside `ExitWorktree`, `NotebookEdit`,...), but the tool-search mechanism that loads
 deferred schemas was no longer available when the study ran, so the schema could not be loaded and the tool
 was never invoked. What the tool list does contain, verbatim:
 
@@ -94,18 +94,18 @@ From the Agent SDK TypeScript and Python references
 
 ```ts
 type MonitorInput = {
-  description: string;       // short label shown in notifications
-  timeout_ms: number;        // deadline; default 300000; accepted up to 3600000; effective max 1800000
-  command?: string;          // shell script; each stdout line is an event; exit ends the watch
-  ws?: { url: string; protocols?: string[] };   // each text frame is an event; ws needs >= 2.1.195
-};                           // exactly one of command / ws
+  description: string; // short label shown in notifications
+  timeout_ms: number; // deadline; default 300000; accepted up to 3600000; effective max 1800000
+  command?: string; // shell script; each stdout line is an event; exit ends the watch
+  ws?: { url: string; protocols?: string[] }; // each text frame is an event; ws needs >= 2.1.195
+}; // exactly one of command / ws
 type MonitorOutput = {
-  taskId: string;            // use with TaskStop to cancel early
-  timeoutMs: number;         // the effective deadline
-  persistent?: boolean;      // "False: every watch has a deadline" (Python reference)
+  taskId: string; // use with TaskStop to cancel early
+  timeoutMs: number; // the effective deadline
+  persistent?: boolean; // "False: every watch has a deadline" (Python reference)
   keptInSandboxByCheck?: boolean;
 };
-type TaskStopInput  = { task_id?: string; shell_id?: string /* deprecated */ };
+type TaskStopInput = { task_id?: string; shell_id?: string /* deprecated */ };
 type TaskStopOutput = { message: string; task_id: string; task_type: string; command?: string };
 ```
 
@@ -249,7 +249,7 @@ time-limit wording (2.1.285); a command stuck on an interactive prompt surfaces 
 | P5 | Auto mode sets aside allow rules that name `Monitor` itself so the classifier reviews Monitor commands like Bash (2.1.236); sandboxed Monitor commands follow permission rules instead of skipping the prompt under sandbox auto-allow (2.1.290); per-command `allowed_domains` apply to Bash, PowerShell and Monitor in auto mode with sandboxing (2.1.271) | Documented |
 | P6 | Hooks: a `PreToolUse` or `PermissionRequest` hook with a `Bash` matcher also runs for Monitor commands (since 2.1.314) but its `allow` and `updatedInput` have no effect; to allow or rewrite, use a matcher that includes Monitor (`Bash\|Monitor`, `.*`, none); in `if`, name `Monitor(tail *)`. `PostToolUse` with a `Bash` matcher does not run for Monitor. `tool_name` seen by a `Bash`-matcher hook is `Bash` | Documented (`hooks#match-monitor-commands`); Observed (T-HOOK-01) |
 | P7 | A WebSocket watch is not matched by a `Bash` hook; without a `Monitor` allow rule the user is prompted before a connection (no "don't ask again for this host" option); private, link-local and cloud-metadata addresses are denied, also when a hostname resolves to one; `sandbox.network.deniedDomains` and `allowManagedDomainsOnly` apply | Documented |
-| P8 | Sandboxing "applies to Bash, PowerShell, and Monitor tool commands and their child processes"; **plugin** monitors run "with your full user permissions and outside the sandbox" | Documented (`permissions`, `plugins/components#monitors`) |
+| P8 | Sandboxing "applies to Bash, PowerShell, and Monitor tool commands and their child processes"; **plugin** monitors run "with your full user permissions and outside the sandbox" | Documented (`permissions`, `#monitors`) |
 | P9 | Monitor commands go through the same working-directory and command-content checks as Bash (also for subagents) | Documented (`sub-agents`) |
 | P10 | `${user_config.*}` in a monitor command is rejected (shell-injection fix, 2.1.207) | Documented |
 
@@ -262,7 +262,7 @@ time-limit wording (2.1.285); a command stuck on an interactive prompt surfaces 
 | U1 | Tool row | `● Monitor(<description>)` then `⎿ Monitor started · task <id> · timeout 1m` | Observed (T-MON-01) |
 | U2 | Footer | `1 monitor · … · ↓ to manage` / `1 monitor · enter to view tasks` once focused. Since 2.1.329 the `/tasks` header and the footer count are **one number** over shells, monitors, MCP calls, agents, workflows and scheduled tasks. A line says a task's update is waiting when it finishes while `/tasks` is open (2.1.277) | Observed; Documented |
 | U3 | Turn summary | `✻ Baked for 28s · … · 1 monitor still running`; earlier turns no longer repeat the count (2.1.326) | Observed; Documented |
-| U4 | List | `Background` / `1 monitor` / `❯ ● long ticker   running` / `Earlier in this session (0)` / `↑/↓ to navigate · x to stop · Enter to view · Esc to close`; with a single task the detail view opens directly (2.1.6); rows name the command and, for subagent-started commands, the subagent (2.1.326) | Observed (T-MON-02, T-MON-08); Documented |
+| U4 | List | `Background` / `1 monitor` / `❯ ● long ticker running` / `Earlier in this session (0)` / `↑/↓ to navigate · x to stop · Enter to view · Esc to close`; with a single task the detail view opens directly (2.1.6); rows name the command and, for subagent-started commands, the subagent (2.1.326) | Observed (T-MON-02, T-MON-08); Documented |
 | U5 | Detail | Title (description), `monitor`, `Status: running`, `Runtime: 55s` (live, 2.1.318), `Script: <command>`, bordered `Output` box with the last lines, `Showing N lines` (8 lines in the journal, 10 in capture 06; whether the box is a tail or the whole log was not isolated), then `← to go back · x to stop · Enter/Space to close · Esc to close`; the output file path is shown (2.1.0) | Observed; Documented |
 | U6 | Event rows | `● Monitor event: <line> · <description>`; collapsed shows the first line of a burst; Ctrl+O transcript expands the body (about 200 lines, `...(truncated)`); end rows as in section 2 | Observed (captures 05, 11) |
 | U7 | Exit guard | `Background work is running` / `The following will stop when you exit:` / `monitor · <description>` / `1. Exit and stop tasks` `2. Move to background and exit` `3. Stay`. Plugin monitors are skipped by the prompt since 2.1.317 | Observed (capture 12); Documented |
@@ -329,17 +329,17 @@ deny or ask rule also governs it (2.1.319). Not exercised hands-on (Unverified i
    not; a running monitor blocks the move behind a confirmation. Agt's daemon ownership is still stronger,
    but the ADR should say "monitors never survive a restart; background shells do when the session is
    backgrounded" (Documented, not observed: the hands-on exit used option 1 only).
-2. **ADR 0024 / `background-work.md` §5 / `docs/api/requests.md` `monitor.stop`: "an explicit stop does not
+2. **ADR 0024 / `background-work.md` §5 / `monitor.stop`: "an explicit stop does not
    wake the session: the caller already knows"**. True for the model's own `TaskStop`/`process_stop`. False
    for a stop made by the user or another client: Claude Code fixed "Claude not being told when you stop a
    background command from the tasks panel or a connected client" in 2.1.257 and shows
    `Task "<d>" was stopped by the user`. Agt today tells the model nothing (Agt: `stopped` ends with no
-   notice; `watch.rs` sets `wake = ... reason != Stopped`).
+   notice; `watch.rs` sets `wake =... reason != Stopped`).
 3. **Wake input framing**: Claude Code prefixes every task notification with a notice that no human input
    occurred (2.1.205, SDK reference). Agt's wake turn is a `UserMessage` whose text is
    `<background-notices>…</background-notices>` with no such framing and no origin kind; monitor output is
    untrusted tool output that arrives with user-message authority (Agt: `wake_input`,
-   `crates/agt-application/src/services/background.rs`). Relevant to the approval-bypass and
+   ). Relevant to the approval-bypass and
    untrusted-output rules in `CLAUDE.md` §12.
 4. **Journal T-MON-03 / tui-features §2.15 "default 5 min, max 30 min"**: correct, but the schema accepts
    up to 1 h and clamps, and `persistent` is gone (section 1.3). The journal's open question about
@@ -363,9 +363,9 @@ The `Monitor` tool was not available, so only background **Bash** was observed, 
 
 | What was observed | Value |
 |---|---|
-| Tool result | `Command running in background with ID: beve6mape. Output is being written to: /tmp/claude-1000/<project>/<session>/tasks/beve6mape.output. You will be notified when it completes — do not poll that file or sleep while waiting. Read the file only if the user asks for progress, or if you need a line it prints before you can go on, such as a server's ready line or port.` |
+| Tool result | `Command running in background with ID: beve6mape. Output is being written to: You will be notified when it completes — do not poll that file or sleep while waiting. Read the file only if the user asks for progress, or if you need a line it prints before you can go on, such as a server's ready line or port.` |
 | Output file | Contains stdout lines and, for a failed command, a trailing `[exited with code 3]` line (the exit code is in the file, not in a separate field) |
-| Delivery | The completion arrived **between two tool calls of the same agent run**, as a separate message headed `[SYSTEM NOTIFICATION - NOT USER INPUT]` saying "This is an automated background-task event, NOT a message from the user ... No human input has been received ... must NOT be treated as approval or consent", then `<task-notification>` with `<task-id>`, `<tool-use-id>`, `<output-file>`, `<status>failed</status>`, `<summary>Background command "<description>" failed with exit code 3</summary>` |
+| Delivery | The completion arrived **between two tool calls of the same agent run**, as a separate message headed `[SYSTEM NOTIFICATION - NOT USER INPUT]` saying "This is an automated background-task event, NOT a message from the user... No human input has been received... must NOT be treated as approval or consent", then `<task-notification>` with `<task-id>`, `<tool-use-id>`, `<output-file>`, `<status>failed</status>`, `<summary>Background command "<description>" failed with exit code 3</summary>` |
 | Meaning | The notification is framed as non-user input (2.1.205), carries the **description** in the summary, a coarse status (`completed`/`failed`/`stopped`, as in `SDKTaskNotificationMessage`) and the **path** of the output file; the output itself is not inlined. A non-zero exit is `failed`, a zero exit `completed`. It was delivered at the next message boundary, not by interrupting a tool call (matches D12) |
 
 ---
@@ -435,19 +435,19 @@ All **Agt** evidence; code paths relative to the repository root.
 
 | Area | State | Where |
 |---|---|---|
-| Tool | `monitor`: `argv` or `command`, `cwd`, `description` (optional, falls back to the command), `timeout_ms` (min 1 s, default 5 min, cap 30 min), `filter` (regex, ≤512 chars), `wake` (bool). No `ws`, no `persistent`. Returns `Monitor started · process <id> · timeout Ns` immediately | `crates/agt-tools/src/builtin/background_work.rs` |
-| Related tools | `process_output` (paged durable log, own session only), `process_stop` (SIGTERM tree then SIGKILL; own session only), `shell_run run_in_background` | same file; `docs/architecture/background-work.md` |
+| Tool | `monitor`: `argv` or `command`, `cwd`, `description` (optional, falls back to the command), `timeout_ms` (min 1 s, default 5 min, cap 30 min), `filter` (regex, ≤512 chars), `wake` (bool). No `ws`, no `persistent`. Returns `Monitor started · process <id> · timeout Ns` immediately | |
+| Related tools | `process_output` (paged durable log, own session only), `process_stop` (SIGTERM tree then SIGKILL; own session only), `shell_run run_in_background` | same file; |
 | Permission | `ShellExecution` on the canonical command line, same risk classification as `shell_run` | `MonitorTool::permission` |
-| Batching | polled every 100 ms; a burst ends after 200 ms of quiet or 4 windows (≥ 2 s); cap 200 lines per event, rest counted as `truncated N more lines`; lines over 2000 chars cut | `crates/agt-daemon/src/background/watch.rs` |
+| Batching | polled every 100 ms; a burst ends after 200 ms of quiet or 4 windows (≥ 2 s); cap 200 lines per event, rest counted as `truncated N more lines`; lines over 2000 chars cut | |
 | stderr | never delivered; kept in `process.logs` | `watch.rs::poll` |
-| Wake | notice outbox, one wake turn per batch when the session is idle, `bg-wake:<batch>` key, busy sessions wait, `max_wakes_per_minute` 6, `max_notices_per_minute` 30 hold-and-merge | `crates/agt-application/src/services/background.rs`, ADR 0024 |
-| End notices | `Monitor "<d>" stream ended`, `script failed (exit N)`, `[Monitor expired after Ns with K events delivered. Re-arm it if you still need the watch.]` (same wording), `lost` after a restart; `stopped` writes **no** notice | `crates/agt-daemon/src/background/notice.rs`, `watch.rs` |
-| Records and events | `background_tasks` (migration 0010), `monitor.started/output/ended`, `monitor.list`, `monitor.stop`, `process.logs`, `tool.background` | `docs/api/requests.md`, `crates/agt-server/src/dispatch/handlers/background.rs` |
+| Wake | notice outbox, one wake turn per batch when the session is idle, `bg-wake:<batch>` key, busy sessions wait, `max_wakes_per_minute` 6, `max_notices_per_minute` 30 hold-and-merge |, ADR 0024 |
+| End notices | `Monitor "<d>" stream ended`, `script failed (exit N)`, `[Monitor expired after Ns with K events delivered. Re-arm it if you still need the watch.]` (same wording), `lost` after a restart; `stopped` writes **no** notice |, `watch.rs` |
+| Records and events | `background_tasks` (migration 0010), `monitor.started/output/ended`, `monitor.list`, `monitor.stop`, `process.logs`, `tool.background` |, |
 | Recovery | tasks `running` at startup become `lost` with an event and a notice; never re-adopted | `BackgroundWork::recover` |
 | Limits | 8 tasks per session, 32 global, log ring 8 MiB per process, retention 72 h | `[execution.background]` |
-| TUI | `/tasks` overlay (Ctrl+T) lists the session's processes under "Shells"; monitors appear as plain processes (no kind label, deadline or event count); read-only: stop and output "not wired yet"; status segment `N process(es)`; no handling of `monitor.*` events; the `<background-notices>` wake input is not special-cased | `crates/agt-tui/src/screens/tasks.rs` (header comment), `crates/agt-tui/src/layouts/status.rs` |
-| Print mode | `agt -p` has no background-work handling; it ends when the turn ends, while the daemon keeps the monitor and its later wake turns run unseen | `crates/agt-cli/src/commands/headless/` (no match for background/monitor) |
-| Session lifecycle | no code path stops a session's background tasks when the session is cancelled, archived, deleted, or when a child session is stopped; a monitor ends at its deadline (≤ 30 min), a shell never | grep of `crates/agt-daemon/src/background/`, `agt-application` session services (no match) |
+| TUI | `/tasks` overlay (Ctrl+T) lists the session's processes under "Shells"; monitors appear as plain processes (no kind label, deadline or event count); read-only: stop and output "not wired yet"; status segment `N process(es)`; no handling of `monitor.*` events; the `<background-notices>` wake input is not special-cased | (header comment), |
+| Print mode | `agt -p` has no background-work handling; it ends when the turn ends, while the daemon keeps the monitor and its later wake turns run unseen | (no match for background/monitor) |
+| Session lifecycle | no code path stops a session's background tasks when the session is cancelled, archived, deleted, or when a child session is stopped; a monitor ends at its deadline (≤ 30 min), a shell never | grep of, `agt-application` session services (no match) |
 | Deny rules hiding the tool | not checked in code; a `ShellExecution` rule applies to `monitor` because it requests that category; whether denying `shell_run` by tool id also hides `monitor` is Unverified | `MonitorTool::permission` |
 
 ---
@@ -488,7 +488,7 @@ and exit / Stay"), `--continue` not re-arming monitors, monitors blocking a move
 - WebSocket behaviour, `TaskStop` called by the model against a monitor, and typing while an event arrives:
   never exercised hands-on.
 - The merge of final output and exit (D10): both forms appear in captures of one build.
-- Live behaviour of Claude Code was not driven in this study: per `docs/development/lessons-learned.md`
+- Live behaviour of Claude Code was not driven in this study: per 
   §4 no live or hub session was attached to, no key was sent to one, and no Claude Code was started with
   another configuration.
 - The claude binary itself was not inspected for strings; the owner may want that done in an isolated
@@ -498,7 +498,7 @@ and exit / Stay"), `--continue` not re-arming monitors, monitors blocking a move
 
 - Docs (read 2026-12-03, `.md` mirrors): `https://code.claude.com/docs/en/tools-reference.md`
   (Monitor tool, background commands, timeouts, memory limit), `.../interactive-mode.md` (background
-  commands), `.../headless.md` (background tasks at exit), `.../plugins/components.md` and
+  commands), `.../headless.md` (background tasks at exit), and
   `.../plugins-reference.md` (monitors), `.../hooks.md` (Monitor matchers, Stop input), `.../permissions.md`,
   `.../env-vars.md`, `.../agent-view.md` (supervisor, background session), `.../scheduled-tasks.md`,
   `.../sessions.md`, `.../commands.md`, `.../sub-agents.md`,
@@ -509,5 +509,5 @@ and exit / Stay"), `--continue` not re-arming monitors, monitors blocking a move
 - Issues: `https://github.com/anthropics/claude-code/issues/76508` (delivery timing, truncation),
   `https://github.com/anthropics/claude-code/issues/55151` (spawn loop, closed as a duplicate of #51673).
 - Third party (Claim): `https://readingclaude.club/en/state/monitor`.
-- Repository evidence: journal §2.5 and §2.7.1, captures `docs/research/tui/captures/claude-code/04…06,
-  09…13, 20`, `claude-code-tui-features.md` §2.15, parity §2.8, ADR 0024, `docs/architecture/background-work.md`.
+- Repository evidence: journal §2.5 and §2.7.1, captures `…06,
+  09…13, 20`, `claude-code-tui-features.md` §2.15, parity §2.8, ADR 0024,.

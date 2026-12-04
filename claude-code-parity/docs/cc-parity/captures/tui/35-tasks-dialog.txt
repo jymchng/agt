@@ -15,7 +15,7 @@
   Background
   1 shell
 
-  ❯ ● for i in $(seq 1 60); do echo tock $i; sleep 1; d…   running
+  ❯ ● for i in $(seq 1 60); do echo tock $i; sleep 1; d… running
 
       Earlier in this session (0)
 
@@ -27,19 +27,19 @@
   No tasks currently running
 
     Earlier in this session (2)
-  ❯ Inspect long file boundaries   Explore · started 2m ago
-    List project functions         Explore · started 2m ago · last active 1m ago
+  ❯ Inspect long file boundaries Explore · started 2m ago
+    List project functions Explore · started 2m ago · last active 1m ago
 
   ↑/↓ to navigate · Enter to view · Esc to close
 
 === /agents in this version prints text instead of opening a dialog ===
 ❯ /agents
-  ⎿  The /agents wizard has been removed.
+  ⎿ The /agents wizard has been removed.
 
-     Ask Claude to create or update subagents for you (e.g. "create a code-reviewer subagent that ..."),
+     Ask Claude to create or update subagents for you (e.g. "create a code-reviewer subagent that..."),
      or edit the files directly:
-       • .claude/agents/       (this project)
-       • ~/.claude/agents/     (all projects)
+       • (this project)
+       • (all projects)
 
      Docs: https://code.claude.com/docs/en/sub-agents
 

@@ -31,4 +31,4 @@
   ⏸ manual mode on · ? for shortcuts · ↓ to manage
 
   ● main
-  ◯ general-purpose  Reading long.txt                                                             56s · ↓ 29.0k tokens
+  ◯ general-purpose Reading long.txt 56s · ↓ 29.0k tokens

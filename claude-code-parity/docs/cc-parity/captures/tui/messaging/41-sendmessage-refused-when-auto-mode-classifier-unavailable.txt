@@ -11,4 +11,4 @@
 ✻ Cooked for 27s · done 7:50 AM
 
   Needs input
-  ✻ <session>  switch to another permission mode                                                           1m
+  ✻ <session> switch to another permission mode 1m

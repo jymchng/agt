@@ -43,14 +43,14 @@ owner (PRD 28 Phase 0 exit criterion "implementation roadmap approved"). Inputs:
 
 ## 2. Implementation roadmap
 
-Waves align with `docs/roadmap.md` and PRD 28. Each wave ends in a merged, tested, documented
+Waves align with and PRD 28. Each wave ends in a merged, tested, documented
 state. Gates mirror AGENTS 19 and CLAUDE 13. AC numbers refer to PRD 29.
 
 ### 2.1 Waves
 
 | Wave | Crates and work | PRD phases | Exit criteria | Acceptance criteria advanced |
 |---|---|---|---|---|
-| 1. Contracts | `agt-domain`, `agt-protocol`, `agt-config`, `agt-observability`; research, ADRs, architecture docs; `Makefile`, `scripts/check-crate-deps.sh`; CI skeleton | 0, 1 (domain) | Crates compile with unit tests; state-transition tables tested; protocol JSON round-trip and golden fixtures; dependency check passes; docs reconciled with code | AC-013, AC-023 (groundwork) |
+| 1. Contracts | `agt-domain`, `agt-protocol`, `agt-config`, `agt-observability`; research, ADRs, architecture docs; `Makefile`,; CI skeleton | 0, 1 (domain) | Crates compile with unit tests; state-transition tables tested; protocol JSON round-trip and golden fixtures; dependency check passes; docs reconciled with code | AC-013, AC-023 (groundwork) |
 | 2. Ports and leaf infrastructure | `agt-application` (ports, core services skeleton), `agt-storage` (SQLite, migrations, contract tests), `agt-provider` (trait, mock, OpenAI-compatible, Anthropic), `agt-execution` (local executor, process manager), `agt-git`, `agt-permissions` (policy engine, broker) | 1, 3 (provider), 5, 7 | Session lifecycle works **without an LLM** against SQLite; migration tests on fresh and N-1 databases; shared adapter contract suites pass for in-memory and SQLite stores; mock provider scripts a turn; local executor tests incl. cancellation and tree kill | AC-015, AC-016, AC-018, AC-022 |
 | 3. Services and server | Session, turn, event, approval, client services; `agt-server` (HTTP, WS, JSON-RPC, SSE, Unix socket, auth, daemon lock); `agt-client` | 2 | A standalone program creates and inspects sessions; multiple clients subscribe; replay after reconnect; no TUI dependency; replay-to-live property tests pass | AC-001, AC-003, AC-004, AC-005, AC-011, AC-014, AC-019, AC-023 |
 | 4. Runtime | `agt-tools`, `agt-runtime` (agent loop, context engine, supervisor, scheduler, worker host, recovery, orchestrator), `agt-worker` | 3, 4, 5, 6 | PRD Phase 4 scenario passes with the real client process killed; approval persisted and resolved by a second client; crash and restart recovery table covered by fault injection; child sessions with limits | AC-002, AC-006, AC-007, AC-008, AC-009, AC-010, AC-012 |

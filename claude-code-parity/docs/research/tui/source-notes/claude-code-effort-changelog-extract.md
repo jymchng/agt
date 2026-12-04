@@ -2,7 +2,7 @@
 
 Source: <https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md>, fetched 2026-12-03 (head of the file at fetch time: version 2.1.335). Status: Documented (first-party changelog).
 
-Method: every top-level bullet of the changelog whose text matches `effort`, `ultrathink`, `ultracode`, `think hard`, `thinking`, `fast mode`, `/fast`, `reasoning`, `Alt+T`/`Option+T` or `Tab to toggle` was extracted by a script, verbatim, with the version heading it sits under. Entries are grouped by the first matching category (A, then B, C, D) and keep the changelog order (newest first). The `[VSCode]`, `[Claude Tag]` and similar prefixes are part of the original text. Some entries match only because they mention "thinking" in passing (for example spinner or gateway fixes); they are kept so the extract is complete rather than curated. The summary timeline in the study (`docs/research/tui/claude-code-effort.md` section 8) is derived from these lines.
+Method: every top-level bullet of the changelog whose text matches `effort`, `ultrathink`, `ultracode`, `think hard`, `thinking`, `fast mode`, `/fast`, `reasoning`, `Alt+T`/`Option+T` or `Tab to toggle` was extracted by a script, verbatim, with the version heading it sits under. Entries are grouped by the first matching category (A, then B, C, D) and keep the changelog order (newest first). The `[VSCode]`, `[Claude Tag]` and similar prefixes are part of the original text. Some entries match only because they mention "thinking" in passing (for example spinner or gateway fixes); they are kept so the extract is complete rather than curated. The summary timeline in the study ( section 8) is derived from these lines.
 
 Counts: 335 entries total.
 
@@ -111,7 +111,7 @@ Counts: 335 entries total.
 - **2.1.203**: Fixed background sessions ignoring `effortLevel` changes in settings.json when forked through the daemon
 - **2.1.202**: Changed `/review <pr>` back to a fast single-pass review; use `/code-review <level> <pr#>` for the multi-agent review at a chosen effort level
 - **2.1.186**: Fixed agent teams: teammates spawned via tmux/pane backends now inherit the leader's `--effort` level
-- **2.1.181**: Fixed settings changes (such as `/effort` or `/model`) failing with ENOENT when `~/.claude/settings.json` is a relative symlink under a symlinked `~/.claude`
+- **2.1.181**: Fixed settings changes (such as `/effort` or `/model`) failing with ENOENT when is a relative symlink under a symlinked 
 - **2.1.162**: `/effort` now confirms when your chosen level will persist as the default for new sessions
 - **2.1.161**: Fixed the `/effort` dialog, workflow animations, and prompt keyword shimmer not honoring the "Reduce motion" setting
 - **2.1.160**: Fixed `/effort ultracode` incorrectly blaming the dynamic workflows setting when the model cannot run xhigh; ultracode is no longer offered on models that do not support it

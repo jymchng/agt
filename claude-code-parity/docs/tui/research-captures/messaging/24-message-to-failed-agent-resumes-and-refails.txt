@@ -5,7 +5,7 @@
 ● Agent "failprobe" failed: Agent terminated early due to an API error: API Error: 400 Unknown model "<model>".
   Supported: <gateway model list removed> (error type unknown, HTTP 400, request id <id>, model sent to the API: <model>)
 
-  ⎿  Resuming agent <short-id>
+  ⎿ Resuming agent <short-id>
   {"success":true,"message":"Resuming agent <short-id>","resumedAgentId":"<id>","pin":{"id":"<id>","name":"<id>","ref":"<ref>"}}
 
 ● Agent "failprobe" failed: Agent terminated early due to an API error: API Error: 400 Unknown model "<model>". (same text)
@@ -13,5 +13,5 @@
 ● The resumed agent also failed with the same unsupported model error, so it did not reply to the follow-up message.
 
   ● main
-  ◯ general-purpose  failprobe                                                                            failed · 21s
-  ◯ general-purpose  failprobe                                                                             failed · 1s
+  ◯ general-purpose failprobe failed · 21s
+  ◯ general-purpose failprobe failed · 1s

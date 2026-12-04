@@ -5,7 +5,7 @@ Source: `https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG
 `monitor`, `TaskStop`, `TaskOutput`, `KillShell`, `BashOutput`,
 `background (task|shell|bash|command|process)`, `ctrl+b` and `run_in_background`; unrelated matches
 (Azure Monitor, multi-monitor setups, Cloud Monitoring, CloudWatch) were dropped. Entries are
-quoted verbatim, newest version first. Used by `docs/research/tui/claude-code-monitor.md`.
+quoted verbatim, newest version first. Used by.
 
 | Version | Entry (verbatim) |
 |---|---|
@@ -147,7 +147,7 @@ quoted verbatim, newest version first. Used by `docs/research/tui/claude-code-mo
 | 2.1.141 | Fixed `/tui` silently dropping running background shells and subagents — now refuses and asks to wait for them to finish |
 | 2.1.140 | Fixed `/loop` scheduling redundant wakeups to poll for background tasks that already notify on completion |
 | 2.1.136 | Fixed Backspace and Ctrl+Backspace getting swapped after using Ctrl+G to open an external editor on terminals with persistent extended-key modes |
-| 2.1.129 | Plugin manifests: `themes` and `monitors` should now be declared under `"experimental": { ... }`. Top-level declarations still work but `claude plugin validate` will warn |
+| 2.1.129 | Plugin manifests: `themes` and `monitors` should now be declared under `"experimental": {... }`. Top-level declarations still work but `claude plugin validate` will warn |
 | 2.1.117 | Fixed idle re-render loop when background tasks are present, reducing memory growth on Linux |
 | 2.1.113 | Windows: `Ctrl+Backspace` now deletes the previous word |
 | 2.1.105 | Added background monitor support for plugins via a top-level `monitors` manifest key that auto-arms at session start or on skill invoke |

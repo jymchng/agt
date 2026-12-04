@@ -1,11 +1,11 @@
 
 Claude Code v2.1.333
 New sessions: gpt-6-luna · high effort
-~/.cache/agt-ux-research/sandbox
+
 1 completed
 
   Completed
-❯ ✻ agt-ux-probe directory listing  Current directory con…  58s
+❯ ✻ agt-ux-probe directory listing Current directory con… 58s
 
 
 
@@ -21,10 +21,10 @@ New sessions: gpt-6-luna · high effort
 
 
 ╭───────────────────────────────────────────────────────────────╮
-│ Current directory contains .claude/, .git/, Makefile,         │
-│ README.md, calc.py, docs/, greet.js, long.txt, and            │
-│ scratch.txt.                                                  │
-│                                                               │
-│ ❯ reply                                                       │
+│ Current directory contains, Makefile, │
+│ README.md, calc.py, greet.js, long.txt, and │
+│ scratch.txt. │
+│ │
+│ ❯ reply │
 ╰───────────────────────────────────────────────────────────────╯
   enter to open · space to close · ctrl+x to remove

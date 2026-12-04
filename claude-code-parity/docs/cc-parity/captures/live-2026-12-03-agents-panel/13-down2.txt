@@ -34,7 +34,7 @@
   enter to view · x to stop · ctrl+x ctrl+k to stop all agents
 
   ● main
-❯ ◯ general-purpose  Running sleep via Monitor                                                    48s · ↓ 29.8k tokens
-  ◯ general-purpose  Running sleep then counting test_calc.py                                     47s · ↓ 29.8k tokens
-  ◯ general-purpose  Waiting on sleep command                                                     46s · ↓ 29.8k tokens
+❯ ◯ general-purpose Running sleep via Monitor 48s · ↓ 29.8k tokens
+  ◯ general-purpose Running sleep then counting test_calc.py 47s · ↓ 29.8k tokens
+  ◯ general-purpose Waiting on sleep command 46s · ↓ 29.8k tokens
 
