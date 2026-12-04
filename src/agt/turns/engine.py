@@ -574,13 +574,6 @@ class TurnEngine:
         has (otherwise the dialog's "manually approve edits" would be overwritten
         by the ``acceptEdits`` default a moment later).
         """
-        await self.runtime.dispatcher.emit(
-            "session.plan_proposed",
-            session_id=session_id,
-            agent_id=agent["id"],
-            turn_id=turn["id"],
-            plan=plan,
-        )
         path = None
         try:
             path = str(write_plan_file(self.runtime.config, session_id, plan))
@@ -615,6 +608,19 @@ class TurnEngine:
                 operation="ExitPlanMode",
                 args={"plan": plan, "path": path},
                 reason="The agent finished planning and asks to start work",
+                # The dialog opens from this event, so the request id it
+                # answers must already be in the daemon's table: announcing
+                # the plan before the request existed left the answer pointing
+                # at nothing (the turn then waited out its timeout, and the
+                # screen said "Plan rejected" while the mode said "manual").
+                on_requested=lambda request_id: self.runtime.dispatcher.emit(
+                    "session.plan_proposed",
+                    session_id=session_id,
+                    agent_id=agent["id"],
+                    turn_id=turn["id"],
+                    plan=plan,
+                    request_id=request_id,
+                ),
             )
             approved = decision.get("status") in {"approved", "auto_approved"}
         except Exception:
@@ -648,13 +654,25 @@ class TurnEngine:
         )
         if approved and not client_decided:
             await self.runtime.modes.set(session_id, "acceptEdits", by="plan-approval")
-        await self.runtime.items.append(
-            session_id,
-            "plan",
-            content="Plan approved" if approved else "Plan rejected",
-            agent_id=agent["id"],
-            turn_id=turn["id"],
-            payload={"approved": approved, "path": path},
+        # Record the decision on the plan's own item rather than appending a
+        # second ``plan`` item whose *content* is a status word: the item log is
+        # what the transcript draws, and a "Plan rejected" plan read back as a
+        # plan is exactly the kind of claim the screen must not make.
+        decided_payload = {
+            "path": path,
+            "approved": approved,
+            "decision": str(current.get("decision") or ("approve" if approved else "reject")),
+            "awaiting_approval": False,
+        }
+        await self.runtime.items.set_payload(
+            session_id, "plan", decided_payload, turn_id=turn["id"]
+        )
+        await self.runtime.dispatcher.emit(
+            "session.plan_updated",
+            session_id=session_id,
+            approved=approved,
+            decision=decided_payload["decision"],
+            path=path,
         )
         if not client_decided:
             await self.runtime.dispatcher.emit(

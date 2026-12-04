@@ -62,16 +62,16 @@ def spoken_items(items: list[dict]) -> list[dict]:
 def plan_items(items: list[dict]) -> list[dict]:
     """The plans in the item log, in order: a plan the model wrote out.
 
-    Only a plan that was *not* approved is drawn: an approved one has already
-    become work, and repeating it would push the answer the user is reading off
-    the screen. ``payload["approved"]`` is the daemon's word for it.
+    Every plan stays in the list, including a decided one, because the screen
+    shows the plan *with* its decision (``⎿ Plan approved · accept edits on``,
+    the capture's own shape). What the payload decides is the closing row, not
+    whether the plan is drawn: a plan the user approved is the plan that became
+    the work, and hiding it would hide what was agreed to.
     """
     return [
         item
         for item in items
-        if item.get("kind") in PLAN_KINDS
-        and str(item.get("content") or "").strip()
-        and not (item.get("payload") or {}).get("approved", False)
+        if item.get("kind") in PLAN_KINDS and str(item.get("content") or "").strip()
     ]
 
 
@@ -158,13 +158,22 @@ def fill_transcript(
         entry.timestamp = _stamp(summary_item.get("created_at")) or entry.timestamp
         plan = plans_by_turn.pop(str(item.get("turn_id")), None)
         if plan is not None:
-            transcript.add_plan(
-                str(plan.get("content") or ""), approved=False, agent=entry.agent
-            )
+            _add_plan(transcript, plan, entry.agent)
     # A plan whose turn has no spoken answer still belongs on screen.
     for item in plans_by_turn.values():
         agent = known.get(str(item.get("agent_id") or "")) or {}
-        transcript.add_plan(
-            str(item.get("content") or ""), approved=False, agent=str(agent.get("name") or "Claude")
-        )
+        _add_plan(transcript, item, str(agent.get("name") or "Claude"))
     return len(rows)
+
+
+def _add_plan(transcript: Transcript, item: dict, agent: str) -> None:
+    """Draw one plan item, keeping the decision the daemon recorded on it."""
+    payload = item.get("payload") or {}
+    awaiting = bool(payload.get("awaiting_approval", "approved" not in payload))
+    transcript.add_plan(
+        str(item.get("content") or ""),
+        approved=bool(payload.get("approved", False)),
+        agent=agent,
+        decision=str(payload.get("decision") or ""),
+        awaiting=awaiting,
+    )

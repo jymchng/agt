@@ -81,6 +81,7 @@ __all__ = [
     "editor_name",
     "editor_row",
     "options_for",
+    "plan_decision_row",
     "plan_dialog_rows",
     "plan_text",
     "planning_header",
@@ -520,12 +521,16 @@ def rejected_plan_rows(
     note: str = "Plan rejected",
     assistant: str = "Claude",
 ) -> list[Text]:
-    """The plan a user rejected, kept in the transcript in a rounded box.
+    """The plan kept in the transcript in a rounded box, under its decision.
 
-    Claude Code leaves the plan in the transcript after a rejection (capture
-    ``07-modes-agt.txt``: the box follows ``⎿ Plan approved · accept edits on``),
-    so the model's next revision is read against what was turned down. The box
-    uses the theme's glyph set, so the ASCII set draws ``+---+``.
+    Claude Code leaves the plan in the transcript after the decision (capture
+    ``07-modes-agt.txt``: the box is followed by ``⎿ Plan approved · accept edits
+    on``), so the model's next revision is read against what was turned down.
+    The box uses the theme's glyph set, so the ASCII set draws ``+---+``.
+
+    *note* is that closing line and nothing else — ``Plan rejected`` for a
+    rejection, :func:`plan_decision_row` for an approval, ``""`` while the plan
+    is still *awaiting* an answer (a pending plan is not a rejected one).
     """
     glyph = glyphs()
     top_left, top_right, bottom_left, bottom_right, horizontal, vertical = glyph.box
@@ -546,3 +551,35 @@ def rejected_plan_rows(
         label.append(_fit(sanitize(note), max(1, width - 2)), style=style("warning"))
         rows.append(label)
     return rows
+
+
+#: The footer pill each approving mode wears, as the closing row spells it
+#: (``accept edits on``, ``manual mode on``) — the same words as the status line.
+_DECISION_MODES = {"acceptEdits": "accept edits on", "default": "manual mode on"}
+
+
+def plan_decision_row(
+    *,
+    approved: bool,
+    decision: str = "",
+    width: int = 80,
+    awaiting: bool = False,
+) -> str:
+    """The ``⎿`` line under a decided plan; ``""`` when nothing is decided yet.
+
+    Claude Code's row is ``⎿ Plan approved · accept edits on`` (capture
+    ``07-modes-agt.txt``). agt says the same thing, and says *nothing* while the
+    plan is still waiting for an answer: an unanswered plan is not a rejected
+    one, and a transcript that claims otherwise is the screen lying about the
+    daemon's state.
+    """
+    if awaiting:
+        return ""
+    if not approved:
+        return "Plan rejected"
+    pill = _DECISION_MODES.get(decision, "")
+    if not pill and decision in {"accept_edits", "clear_context"}:
+        pill = _DECISION_MODES["acceptEdits"]
+    if not pill and decision in {"accept_manual", "approve"}:
+        pill = _DECISION_MODES["default"]
+    return f"Plan approved · {pill}" if pill else "Plan approved"

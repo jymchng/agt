@@ -168,6 +168,30 @@ class ItemStore:
                 row["payload"] = {}
         return row
 
+    async def set_payload(
+        self, session_id: str, kind: str, payload: dict[str, Any], *, turn_id: str | None = None
+    ) -> int:
+        """Rewrite the payload of existing items rather than appending new ones.
+
+        A plan's *decision* is a fact about the plan already in the log, not a
+        second plan: appending a row whose content is ``Plan rejected`` made the
+        transcript read a status word as a plan (and, worse, drew a pending plan
+        as a rejected one). Returns how many rows the session now has of *kind*.
+        """
+        sql = "UPDATE conversation_items SET payload = ? WHERE session_id = ? AND kind = ?"
+        params: list[Any] = [json.dumps(payload, default=str), session_id, kind]
+        if turn_id is not None:
+            sql += " AND turn_id = ?"
+            params.append(turn_id)
+        await self.db.execute(sql, tuple(params))
+        count_sql = "SELECT COUNT(*) AS n FROM conversation_items WHERE session_id = ? AND kind = ?"
+        count_params: list[Any] = [session_id, kind]
+        if turn_id is not None:
+            count_sql += " AND turn_id = ?"
+            count_params.append(turn_id)
+        rows = await self.db.fetch_all(count_sql, tuple(count_params))
+        return int(rows[0]["n"]) if rows else 0
+
     async def hide_after(self, session_id: str, seq: int) -> int:
         """Soft-hide every visible item with ``seq > *seq*`` (rewind)."""
         rows = await self.db.fetch_all(

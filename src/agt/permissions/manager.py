@@ -60,11 +60,19 @@ class PermissionManager:
         operation: str,
         args: dict | None = None,
         reason: str | None = None,
+        on_requested: Callable[[str], Awaitable[None]] | None = None,
     ) -> dict:
         """Evaluate a permission request; returns the decision record.
 
         ``allow`` auto-approves, ``deny`` raises PermissionDeniedError,
         ``ask`` parks the request until a user approves or rejects it.
+
+        *on_requested* is awaited with the request id once the request exists
+        and is waiting, before the daemon blocks on the answer. A caller that
+        has chrome to open for this request (the plan approval dialog, PLAN-04)
+        passes it here so the id it puts in the event is one ``respond`` can
+        find: announcing the request before it is inserted, as the plan flow
+        used to, produced an answer the daemon could not match.
         """
         decision = self.policies.decide(category)
         request_id = new_request_id()
@@ -129,6 +137,8 @@ class PermissionManager:
         loop = asyncio.get_running_loop()
         future: asyncio.Future = loop.create_future()
         self._pending_futures[request_id] = future
+        if on_requested is not None:
+            await on_requested(request_id)
         try:
             if self.request_timeout is not None:
                 answer = await asyncio.wait_for(future, timeout=self.request_timeout)
