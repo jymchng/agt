@@ -18,6 +18,18 @@ highlighted row.
 
 A mention token is the run of non-space characters before the cursor, so
 ``read @src/ag`` offers ``src/agt/…`` and completion replaces only ``@src/ag``.
+
+Where the file rows come from (COMP-17)
+---------------------------------------
+The daemon, not a local walk. ``workspace.files`` lists the *session's*
+workspace (bounded, ``.gitignore``-aware — :mod:`agt.workspaces.listing`), and
+:func:`file_entries_mention` ranks those rows with the pure matcher in
+:mod:`agt.tui.file_mentions` so they can be matched anywhere in the path, paged
+and ordered deterministically. Directory rows are marked ``+`` and insert with
+a trailing slash, so Tab on a directory descends into it
+(``tui-design.md`` §5.4). :func:`file_references` then turns the tokens the user
+actually sent into the structured references the turn carries — the mention is
+not only text.
 """
 
 from __future__ import annotations
@@ -25,16 +37,26 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from agt.tui.file_mentions import rank_entries
+
 __all__ = [
+    "FILE_MARKER",
     "MENTION_LIMIT",
     "Mention",
     "agents_mention",
     "definitions_mention",
+    "file_entries_mention",
+    "file_references",
     "files_mention",
     "mention_token",
     "route_mention",
     "unknown_mention_at_start",
 ]
+
+#: Claude Code's mark for a workspace path in the ``@`` menu. Agents and agent
+#: definitions carry their own marks; a path is ``+`` (``tui-design.md`` §5.4),
+#: and a directory is ``+ path/`` so pressing Tab on it descends.
+FILE_MARKER = "+"
 
 #: How many rows the popup shows at once. A popup taller than this is noise:
 #: the token is the filter, and a user who wants a shorter list types more.
@@ -77,6 +99,8 @@ class Mention:
     kind: str = ""
     #: Where the agent sits, so the same name in two places stays distinct.
     detail: str = ""
+    #: The mark the row draws before its label (``+`` for a workspace path).
+    marker: str = ""
 
 
 def mention_token(text: str, cursor: int) -> tuple[str, int] | None:
@@ -253,6 +277,96 @@ def files_mention(
         rows.append((key, Mention(f"@{path}", path, "file")))
     rows.sort(key=lambda pair: (pair[0], pair[1].label.lower()))
     return [mention for _key, mention in rows[:limit]]
+
+
+def file_entries_mention(
+    entries: list[dict] | list[str],
+    query: str = "",
+    *,
+    limit: int = MENTION_LIMIT,
+    page_index: int = 0,
+) -> list[Mention]:
+    """File rows from the daemon's ``workspace.files`` listing (COMP-17).
+
+    *entries* is the listing's ``entries`` list: dicts with ``path`` and
+    ``kind``, or plain path strings. Ranking, paging and determinism all come
+    from :mod:`agt.tui.file_mentions` — the popup shows one page of the best
+    rows, not the whole tree.
+
+    A row's ``insert`` is the path *with* its trailing slash when it is a
+    directory: completing ``@src`` to ``@src/`` is what lets the next keystroke
+    narrow into it instead of re-listing the root. Its ``label`` stays the bare
+    path, because that is what the row reads as.
+    """
+    from agt.tui.file_mentions import page as page_of
+
+    ranked = rank_entries(entries, query)
+    rows: list[Mention] = []
+    for match in page_of(ranked, page_index, limit):
+        path = match.path
+        if match.is_dir:
+            insert = f"@{path.rstrip('/')}/"
+            rows.append(Mention(insert, path, "dir", "", FILE_MARKER))
+        else:
+            rows.append(Mention(f"@{path}", path, "file", "", FILE_MARKER))
+    return rows
+
+
+def file_references(
+    text: str,
+    entries: list[dict] | list[str],
+    *,
+    agents: list[dict] | None = None,
+) -> list[dict]:
+    """The ``@`` tokens in *text* that name a workspace path, as references.
+
+    This is the "not only text" half of COMP-17: the composer sends the words
+    the user typed *and* the paths they actually meant, so the daemon can put
+    the files' contents in front of the model instead of leaving it to guess
+    which ``mentions.py`` was meant.
+
+    Only a token that is an exact entry path counts (a bare ``@rev`` that names
+    an agent must not become a reference to ``rev``). An agent name wins over a
+    file of the same name, because the mention is routed to that agent — the
+    same precedence :func:`route_mention` applies.
+    """
+    if not text:
+        return []
+    kinds: dict[str, str] = {}
+    for entry in entries:
+        if isinstance(entry, dict):
+            path = str(entry.get("path") or "")
+            kind = str(entry.get("kind") or "file")
+        else:
+            path, kind = str(entry), "file"
+        if path:
+            kinds[path.rstrip("/")] = kind
+    agent_names = {
+        str(agent.get("name") or "")
+        for agent in (agents or [])
+        if agent.get("name")
+    }
+    found: list[dict] = []
+    seen: set[str] = set()
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char != "@" or (index and not text[index - 1].isspace()):
+            index += 1
+            continue
+        end = index + 1
+        while end < len(text) and not text[end].isspace():
+            end += 1
+        token = text[index + 1 : end].rstrip("/")
+        index = end
+        if not token or token in seen or token in agent_names:
+            continue
+        kind = kinds.get(token)
+        if kind is None:
+            continue
+        seen.add(token)
+        found.append({"path": token, "kind": kind})
+    return found
 
 
 def route_mention(text: str, agents: list[dict]) -> tuple[str | None, str]:
