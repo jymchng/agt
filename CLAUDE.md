@@ -20,9 +20,14 @@ Short version:
   Ctrl+D exit, Shift+Tab modes, Ctrl+O transcript, Ctrl+T todos, Ctrl+R
   search, Ctrl+G editor, Alt+P model; Ctrl+P is history-previous, not a
   palette).
-- **Verification**: drive agt's own TUI with Textual `run_test()` and a pty
-  harness. Never run Claude Code, never use tmux. Expected text comes from
-  `claude-code-parity/docs/cc-parity/captures/`.
+- **Verification**: drive agt's own TUI. **RULE: tmux is used for `agt` only**
+  — never Claude Code, never another agent, never a general command. The
+  acceptance gate is `uv run agt` in **tmux** — `tmux send-keys` to type, `tmux capture-pane -p` to read the
+  screen back — because only the real runtime shows what a user sees. Textual
+  `run_test()` and the pty harness stay the cheap gates the test suite uses.
+  Never run Claude Code. Expected text comes from
+  `claude-code-parity/docs/cc-parity/captures/`. Kill stale daemons before a
+  tmux run.
 - **Tests**: every row lands with tests, and the row's `tests` field names
   them.
 - **Git**: commit straight to `main`, one small commit per passing slice.

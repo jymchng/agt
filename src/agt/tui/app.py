@@ -264,7 +264,16 @@ class AgtApp(App):
         the runtime refuses, home is still a useful place to be.
         """
         try:
-            created = await self.runtime.request("session.create", {"name": "session"})
+            created = await self.runtime.request(
+                "session.create",
+                {
+                    "name": "session",
+                    # The directory `agt` was started in is the workspace, or
+                    # the `@` file popup and the tool sandbox have no root to
+                    # work from and a session is bound to nothing.
+                    "workspace_path": str(Path.cwd()),
+                },
+            )
             session_id = created["session"]["id"]
         except Exception as exc:
             logger.debug("could not create a session on launch: %s", exc)

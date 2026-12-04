@@ -12,6 +12,7 @@ The model — grouping, counts, row geometry, selection — lives in
 from __future__ import annotations
 
 import time
+from pathlib import Path
 from typing import ClassVar
 
 from rich.text import Text
@@ -306,7 +307,10 @@ class HubPage(PageBase):
             self._safe_notify("a task needs at least four characters", "warning")
             return
         try:
-            result = await self.client.request("session.create", {"name": text[:40]})
+            result = await self.client.request(
+                "session.create",
+                {"name": text[:40], "workspace_path": str(Path.cwd())},
+            )
             session = result["session"]
             self.show_notice("success", f"started {session['name']}")
             try:

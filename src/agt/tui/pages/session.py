@@ -87,6 +87,9 @@ class SessionPage(PageBase):
         #: The workspace's agent definitions, listed by the ``@`` popup so a
         #: *type* can be told apart from a live agent of that name.
         self._definitions: list[dict] = []
+        #: The project's own slash commands (``.agt/commands/*.md``), which join
+        #: the ``/`` menu after the built-ins.
+        self._custom_commands: list[dict] = []
 
     # ── layout ───────────────────────────────────────────────────────────────
 
@@ -159,6 +162,7 @@ class SessionPage(PageBase):
         await self._publish_mode()
         await self._publish_workspace(session)
         await self._publish_definitions()
+        await self._publish_custom_commands()
         self.page_note = ""
         self._redraw_title()
         await self._update_transcript()
@@ -180,6 +184,22 @@ class SessionPage(PageBase):
         except Exception:
             return
         self._definitions = result.get("definitions") or []
+
+    async def _publish_custom_commands(self) -> None:
+        """Fetch the workspace's custom commands for the ``/`` menu.
+
+        They are read by the daemon, not the client, so the menu lists the files
+        of the *session's* workspace even when the TUI was started elsewhere.
+        """
+        if self._custom_commands:
+            return
+        try:
+            result = await self.client.request(
+                "commands.list", {"session_id": self.session_id or None}
+            )
+        except Exception:
+            return
+        self._custom_commands = result.get("commands") or []
 
     async def _publish_workspace(self, session: dict) -> None:
         """Resolve the workspace path the ``@`` file popup walks.
@@ -301,6 +321,7 @@ class SessionPage(PageBase):
         # name is never invented) and the session's workspace path, so the file
         # half of the popup lists the tree the agent will actually read.
         composer.set_mention_sources(agents, self._workspace_path, self._definitions)
+        composer.set_custom_commands(self._custom_commands)
 
     # ── interaction ──────────────────────────────────────────────────────────
 
@@ -326,6 +347,8 @@ class SessionPage(PageBase):
             agents = session["agents"]
             if not self._definitions:
                 await self._publish_definitions()
+            if not self._custom_commands:
+                await self._publish_custom_commands()
             unknown = unknown_mention_at_start(text, agents)
             # A mention that names no *live* agent may still name a definition
             # the session can spawn from (the popup lists both). Spawning on the

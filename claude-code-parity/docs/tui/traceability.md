@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 13 | 186 | 215 | 4 | 21 | 439 |
+| all | 14 | 188 | 212 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -193,7 +193,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | CMD-43 | `/debug [field]` (`CommandActions._do_debug`) packs `version`, `mode`, `model`, `socket`, `db` and `uptime`… — No `/doctor` (no checks, no proposed fixes), no `/release-notes`, no `/feedback`/`/bug`… | partial |
 | CMD-44 | No bundled skills or workflows: there is no skill loader (`agt/instructions` reads instruction files and… | gap |
 | CMD-45 | Not applicable: these are Anthropic account, cloud and product commands (`/login`, `/logout`, `/upgrade`,… | n.a. |
-| CMD-46 | Custom command files (`.agt/commands/<name>.md`) are not read: `agt.tui.commands` resolves only the literal… | gap |
+| CMD-46 | `agt.tui.templates` reads `.agt/commands/*.md` (then `~/.config/agt/commands`), with subdirectories… | done |
 | CMD-47 | There is no MCP client (CMD-39), so MCP prompts cannot become commands. EXT-11 delegates here and has nothing… | gap |
 | CMD-48 | Skill stacking (`/a /b text`) is impossible because skills are not loaded at all (CMD-37). EXT-06 is… | gap |
 | CMD-49 | An unknown `/name` is answered locally by `CommandActions.run` (`unknown command /<name> — type / to see the… — The wording is agt's, not Claude Code's `● Unknown command: /x`, and it is a notice row… | partial |
@@ -428,7 +428,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | MSG-18 | No hub and no peek: `agt.tui.pages.sessions.SessionsPage` is a flat table and the agents page groups by… | gap |
 | MSG-19 | `SendMessage` accepts `notify_when_idle` and `Messenger.waiting_messages` reports a peer's queued depth. — No notice is ever delivered when the target goes idle: there is no watcher, no stored… | partial |
 | MSG-20 | The broker enforces its own limits on every inbox (`agt.config.models.BrokerSection`): `max_message_size`… — These are transport guards, not messaging guards: there is no per-pair burst limit, no… | partial |
-| MSG-21 | No `agt message send/list` and no `agt peers`: `agt.cli.build_parser` has version, config, daemon, attach,… | gap |
+| MSG-21 | `commands.list` and the `SendMessage` tool give the model and the menu the same view, and `agt agents… — No `agt message send/list` and no `agt peers` subcommand yet. | partial |
 | MSG-22 | Teams are not started. The schema has a slot for them — `sessions.team_id` exists (migration 0003) — but no… | planned |
 | MSG-23 | Message hooks wait for the hook mechanism, which does not exist yet (EXT-01). | planned |
 | MSG-24 | Not applicable: agt has no cross-session inbound gating because every session is equivalent and none is… | n.a. |
@@ -467,7 +467,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | EXT-04 | The only trace is `InstructionLoader.system_prompt(..., skills=[...])`, which renders a `# Skills` list of… — That parameter is dead: `TurnEngine._build_request` calls `system_prompt` without it, and… | gap |
 | EXT-05 | `/skills` exists only as a fixed negative answer (`CommandActions._do_skills` → `No skills`), and there is no… | gap |
 | EXT-06 | No skills at all (EXT-04), so applying several at the start of one message has nothing to build on; the… | gap |
-| EXT-07 | Slash commands come from a fixed in-code registry (`agt.tui.commands.NAVIGATION`/`ACTIONS`) and are… — No custom command files: nothing reads `.agt/commands/<name>.md` or any other directory,… | gap |
+| EXT-07 | Custom command files are real: see CMD-46. `.agt/commands/<name>.md` with frontmatter and `$ARGUMENTS`… — No `dir:name` rule, and the source label appears only as the menu row's detail (no… | partial |
 | EXT-08 | No MCP client: no stdio/HTTP/SSE transport, no server scopes, no OAuth, no `mcp__<server>__<tool>` naming, no… | gap |
 | EXT-09 | `/mcp`/`/mcps` answer `No MCP servers` — a single notice, not a dialog, because there is no `mcp.list`, no… | gap |
 | EXT-10 | Nothing MCP exists (EXT-08), so elicitation, channels, `list_changed` updates, deferred tool definitions and… | gap |
