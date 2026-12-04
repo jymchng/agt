@@ -348,16 +348,37 @@ def test_absorb_opens_a_tail_from_started_and_reads_the_timeout() -> None:
     assert tail.tool == "Bash"
 
 
+def test_absorb_opens_no_tail_for_a_call_without_a_command() -> None:
+    """A ``Read`` call has no output to tail and no timeout to name."""
+    tails = LiveTails()
+    assert (
+        tails.absorb(
+            _envelope(
+                "tool.execution.started",
+                execution_id="ex2",
+                tool="Read",
+                args={"file_path": "README.md"},
+            )
+        )
+        is False
+    )
+    assert len(tails) == 0
+
+
 def test_absorb_defaults_the_timeout_when_the_call_named_none() -> None:
     tails = LiveTails()
-    tails.absorb(_envelope("tool.execution.started", execution_id="ex1", tool="Bash", args={}))
+    tails.absorb(
+        _envelope("tool.execution.started", execution_id="ex1", tool="Bash", args={"command": "sleep 30"})
+    )
     assert tails.get("ex1").timeout == 120.0
 
 
 def test_absorb_feeds_output_and_closes_on_completion() -> None:
     """The full cycle the page runs: start → output → completed (preview takes over)."""
     tails = LiveTails()
-    tails.absorb(_envelope("tool.execution.started", execution_id="ex1", tool="Bash", args={}))
+    tails.absorb(
+        _envelope("tool.execution.started", execution_id="ex1", tool="Bash", args={"command": "make slow"})
+    )
     assert tails.absorb(_envelope("tool.execution.output", execution_id="ex1", output="tick 1")) is True
     assert tails.absorb(_envelope("tool.execution.output", execution_id="ex1", output="\x1b[2Jtick 2")) is True
     assert tails.get("ex1").lines == ["tick 1", "tick 2"]
@@ -369,7 +390,9 @@ def test_absorb_feeds_output_and_closes_on_completion() -> None:
 def test_absorb_closes_on_failure_and_cancellation() -> None:
     for event_type in ("tool.execution.failed", "tool.execution.cancelled"):
         tails = LiveTails()
-        tails.absorb(_envelope("tool.execution.started", execution_id="ex1", tool="Bash", args={}))
+        tails.absorb(
+            _envelope("tool.execution.started", execution_id="ex1", tool="Bash", args={"command": "sleep 5"})
+        )
         assert tails.absorb(_envelope(event_type, execution_id="ex1")) is True
         assert len(tails) == 0
 
