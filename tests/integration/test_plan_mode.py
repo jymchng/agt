@@ -416,3 +416,120 @@ def test_a_title_is_taken_from_the_plans_first_heading():
     assert is_placeholder_name("session") is True
     assert is_placeholder_name("Untitled") is True
     assert is_placeholder_name("Plan: Add power operation") is False
+
+
+# ── the request id the dialog answers (the live-run bug, PLAN-04) ────────────
+async def test_plan_proposed_carries_a_request_id_the_daemon_can_answer(runtime):
+    """The dialog answers the id in the event, so that id must be answerable.
+
+    The first live run of the plan dialog was announced *before* the permission
+    request existed, so ``session.plan.decide`` was handed the plan's own text
+    as a request id, the daemon replied "permission request '…' not found", and
+    the turn sat until its timeout while the transcript said "Plan rejected".
+    This drives the real manager (nothing stubbed) and asserts the event's id
+    is pending in the table and that answering it approves the plan.
+    """
+    session_id, agent_id = await _session_with_agent(runtime)
+    await runtime.modes.set(session_id, "plan")
+
+    seen: list[str] = []
+    original_emit = runtime.dispatcher.emit
+
+    async def spy(event_type, **payload):
+        if event_type == "session.plan_proposed":
+            seen.append(str(payload.get("request_id") or ""))
+            # Answer it the way the TUI does, from inside the event handler —
+            # the same moment the dialog appears.
+            await runtime.api._session_plan_decide(
+                _tui_conn(),
+                _frame(
+                    {
+                        "session_id": session_id,
+                        "choice": "accept_manual",
+                        "approve": True,
+                        "request_id": payload.get("request_id"),
+                    }
+                ),
+            )
+        return await original_emit(event_type, **payload)
+
+    runtime.dispatcher.emit = spy  # type: ignore[assignment]
+    provider = scripted_provider(
+        [
+            [
+                _noop_tool_call("ExitPlanMode", {"plan": "1. read\n2. write"}),
+                ScriptStep("text", text="plan ready"),
+            ],
+            [ScriptStep("text", text="working")],
+        ]
+    )
+    runtime.turn_engine.provider_factory = lambda _config: provider
+    await runtime.turn_engine.submit(session_id, "make a plan", agent_id=agent_id)
+    await runtime.turn_engine.wait_idle(session_id)
+
+    assert seen and all(seen), "the plan event carried no request id"
+    row = await runtime.db.fetch_one(
+        "SELECT status, resolved_by FROM permission_requests WHERE id = ?", (seen[0],)
+    )
+    assert row is not None, "the announced id is not a real permission request"
+    assert row["status"] == "approved"
+    assert row["resolved_by"] == "user"
+    # Option 2 approves with manual edits, so the mode is `default`, not the
+    # engine's `acceptEdits` default: the dialog's answer wins.
+    assert await runtime.modes.get(session_id) == "default"
+
+
+async def test_the_plan_item_records_the_decision_rather_than_appending_one(runtime):
+    """A decided plan is one item whose payload says so — not a second plan.
+
+    The transcript draws every ``plan`` item as a plan, so the old
+    ``Plan rejected`` *item* was read back as a plan whose text was a status
+    word (and a pending plan was drawn as rejected).
+    """
+    session_id, agent_id = await _session_with_agent(runtime)
+    await runtime.modes.set(session_id, "plan")
+
+    async def reject(**_kwargs):
+        return {"status": "rejected"}
+
+    runtime.permissions.request = reject  # type: ignore[assignment]
+    provider = scripted_provider(
+        [
+            [
+                _noop_tool_call("ExitPlanMode", {"plan": "do the thing"}),
+                ScriptStep("text", text="plan ready"),
+            ],
+            [ScriptStep("text", text="revising")],
+        ]
+    )
+    runtime.turn_engine.provider_factory = lambda _config: provider
+    await runtime.turn_engine.submit(session_id, "make a plan", agent_id=agent_id)
+    await runtime.turn_engine.wait_idle(session_id)
+
+    rows = await runtime.db.fetch_all(
+        "SELECT content, payload FROM conversation_items WHERE session_id = ? AND kind = 'plan'",
+        (session_id,),
+    )
+    assert len(rows) == 1, "a decision appended a second plan item"
+    assert rows[0]["content"] == "do the thing"
+    payload = json.loads(rows[0]["payload"])
+    assert payload["approved"] is False
+    assert payload["decision"] == "reject"
+    assert payload["awaiting_approval"] is False
+
+
+def _tui_conn():
+    from agt.ipc.protocol import KIND_TUI
+
+    class _Conn:
+        client_kind = KIND_TUI
+        agent_id = None
+        connection_id = "conn_test"
+
+    return _Conn()
+
+
+def _frame(payload: dict):
+    from agt.ipc.protocol import Frame
+
+    return Frame(message_id="m-plan-decide", type="session.plan.decide", payload=payload)

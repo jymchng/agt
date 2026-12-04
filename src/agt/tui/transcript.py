@@ -489,6 +489,11 @@ class TranscriptEntry:
     mode: str = ""
     #: On a tool: how many thoughts the runtime reported alongside it.
     thoughts: int = 0
+    #: On a plan: the decision that was recorded (a mode name, or ``"reject"``),
+    #: and whether the daemon is still waiting for an answer. A pending plan is
+    #: neither approved nor rejected, so the transcript must not pick one.
+    decision: str = ""
+    awaiting: bool = False
 
     def sanitized(self) -> TranscriptEntry:
         """A copy with every untrusted string passed through the sanitiser.
@@ -516,6 +521,8 @@ class TranscriptEntry:
             tokens_out=self.tokens_out,
             mode=sanitize(self.mode),
             thoughts=self.thoughts,
+            decision=sanitize(self.decision),
+            awaiting=self.awaiting,
         )
 
 
@@ -591,10 +598,30 @@ class Transcript:
             )
         )
 
-    def add_plan(self, plan: str, *, approved: bool = False, agent: str = "Claude") -> TranscriptEntry:
-        """Append a plan the model wrote; a rejected one is drawn in its box."""
+    def add_plan(
+        self,
+        plan: str,
+        *,
+        approved: bool = False,
+        agent: str = "Claude",
+        decision: str = "",
+        awaiting: bool = False,
+    ) -> TranscriptEntry:
+        """Append a plan the model wrote; it is drawn in its box.
+
+        *awaiting* means the daemon is still waiting for the answer, so the
+        entry carries the plan and no decision; *decision* is what was recorded
+        once it is answered (a mode name for an approval).
+        """
         return self._add(
-            TranscriptEntry(kind="plan", text=plan, ok=approved, agent=agent)
+            TranscriptEntry(
+                kind="plan",
+                text=plan,
+                ok=approved,
+                agent=agent,
+                decision=decision,
+                awaiting=awaiting,
+            )
         )
 
     def add_notice(self, severity: str, title: str, body: str = "") -> TranscriptEntry:
@@ -694,14 +721,20 @@ class Transcript:
         if kind == "notice":
             return _notice_rows(entry.text, entry.output, severity_of(entry.severity), width)
         if kind == "plan":
-            # A rejected plan stays on screen in a rounded box (PLAN-04), so the
-            # model's next revision is read against what was turned down.
-            from agt.tui.plan_prompt import rejected_plan_rows
+            # The plan the daemon recorded, in its box, under its decision
+            # (PLAN-04). An *awaiting* plan carries no closing row: the answer
+            # has not arrived, and drawing "Plan rejected" over a question the
+            # user was still being asked is the transcript inventing state.
+            from agt.tui.plan_prompt import plan_decision_row, rejected_plan_rows
 
             return rejected_plan_rows(
                 entry.text,
                 width,
-                note="" if entry.ok else "Plan rejected",
+                note=plan_decision_row(
+                    approved=entry.ok,
+                    decision=entry.decision or entry.mode,
+                    awaiting=entry.awaiting,
+                ),
                 assistant=entry.agent or "Claude",
             )
         rows = _answer_rows(entry.text, width)

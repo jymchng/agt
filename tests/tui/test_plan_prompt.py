@@ -523,7 +523,13 @@ async def test_a_plan_decision_goes_through_the_decide_route():
     assert payload["request_id"] == "req_1"
 
 
-async def test_a_rejected_plan_is_drawn_in_a_box_and_an_approved_one_is_not():
+async def test_a_plan_is_drawn_in_a_box_with_its_decision_underneath():
+    """Both plans stay on screen, each under the decision the daemon recorded.
+
+    The capture (``07-modes-agt.txt``) shows the *approved* plan in the box
+    followed by ``⎿ Plan approved · accept edits on``: an approved plan is the
+    plan that became the work, so hiding it would hide what was agreed to.
+    """
     from agt.tui.items import fill_transcript
     from agt.tui.transcript import Transcript
 
@@ -534,7 +540,7 @@ async def test_a_rejected_plan_is_drawn_in_a_box_and_an_approved_one_is_not():
             "content": "# Plan: add pow",
             "turn_id": "t1",
             "agent_id": "a",
-            "payload": {"approved": False},
+            "payload": {"approved": False, "decision": "reject", "awaiting_approval": False},
         },
         {"kind": "assistant", "content": "Here is the plan.", "role": "assistant",
          "turn_id": "t1", "agent_id": "a"},
@@ -543,16 +549,45 @@ async def test_a_rejected_plan_is_drawn_in_a_box_and_an_approved_one_is_not():
             "content": "# Plan: already done",
             "turn_id": "t2",
             "agent_id": "a",
-            "payload": {"approved": True},
+            "payload": {"approved": True, "decision": "acceptEdits", "awaiting_approval": False},
         },
     ]
     transcript = Transcript()
     fill_transcript(transcript, items, agents={"a": {"name": "main"}})
-    kinds = [entry.kind for entry in transcript.entries]
-    assert kinds.count("plan") == 1
-    plan_entry = next(entry for entry in transcript.entries if entry.kind == "plan")
-    assert plan_entry.ok is False
     rows = [row.plain for row in transcript.render(60)]
     assert any("Plan: add pow" in row for row in rows)
+    assert any("Plan: already done" in row for row in rows)
     assert any(row.startswith("╭") or row.startswith("+") for row in rows)
-    assert not any("already done" in row for row in rows)
+    blob = "\n".join(rows)
+    assert f"{glyphs().elbow} Plan rejected" in blob
+    assert f"{glyphs().elbow} Plan approved · accept edits on" in blob
+
+
+async def test_an_awaiting_plan_is_not_drawn_as_a_rejection():
+    """The bug the first live run showed: a pending plan read as rejected.
+
+    The dialog is on screen, the user has not answered, and the transcript said
+    ``Plan rejected`` — a claim about a decision nobody had made.
+    """
+    from agt.tui.items import fill_transcript
+    from agt.tui.transcript import Transcript
+
+    items = [
+        {
+            "kind": "plan",
+            "content": "# Plan: add pow",
+            "turn_id": "t1",
+            "agent_id": "a",
+            "payload": {"awaiting_approval": True, "path": "/p.md"},
+        },
+        {"kind": "assistant", "content": "Here is the plan.", "role": "assistant",
+         "turn_id": "t1", "agent_id": "a"},
+    ]
+    transcript = Transcript()
+    fill_transcript(transcript, items, agents={"a": {"name": "main"}})
+    entry = next(entry for entry in transcript.entries if entry.kind == "plan")
+    assert entry.awaiting is True
+    blob = "\n".join(row.plain for row in transcript.render(60))
+    assert "Plan: add pow" in blob
+    assert "Plan rejected" not in blob
+    assert "Plan approved" not in blob
