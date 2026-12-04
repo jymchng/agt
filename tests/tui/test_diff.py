@@ -339,6 +339,28 @@ def test_a_bare_hunk_with_no_header_still_numbers_its_lines() -> None:
     assert any("new" in row and "+" in row for row in rows)
 
 
+def test_a_content_line_that_looks_like_a_header_is_not_one() -> None:
+    """A removed ``+++`` or an added ``---`` inside a hunk is content, not a header."""
+    text = (
+        "diff --git a/x.md b/x.md\n--- a/x.md\n+++ b/x.md\n"
+        "@@ -1,3 +1,3 @@\n --- a separator\n-+++ not a header\n+ -- a markdown rule\n keep\n"
+    )
+    rows = render_diff(text, 60)
+    plain = [row.plain for row in rows]
+    # One file header row, and the header-looking lines keep their markers.
+    assert sum(1 for row in plain if "◆" in row) == 1
+    assert any(row.split()[2:] == ["---", "a", "yaml", "doc", "separator"] or "--- a separator" in row for row in plain)
+    assert any("not a header" in row and "-" in row for row in plain)
+    assert any("a markdown rule" in row and "+" in row for row in plain)
+
+
+def test_a_binary_file_diff_is_still_reported() -> None:
+    text = "diff --git a/i.png b/i.png\nindex 1..2 100644\nBinary files a/i.png and b/i.png differ\n"
+    rows = _plain(text, 60)
+    assert any("i.png" in row for row in rows)
+    assert any("Binary files" in row for row in rows)
+
+
 # ── syntax colour, bounded ───────────────────────────────────────────────────
 
 
@@ -501,3 +523,19 @@ def test_a_plain_tool_result_keeps_its_preview() -> None:
 
     rows = _result_rows("84 lines", ok=True, width=60)
     assert [row.plain.strip() for row in rows] == ["└ 84 lines"]
+
+
+def test_a_mode_change_only_diff_is_not_rendered_as_nothing() -> None:
+    text = "diff --git a/x.sh b/x.sh\nold mode 100644\nnew mode 100755\n"
+    rows = _plain(text, 60)
+    assert any("x.sh" in row for row in rows)
+    assert any("old mode 100644" in row for row in rows)
+    assert any("new mode 100755" in row for row in rows)
+
+
+def test_a_rename_only_diff_names_both_paths() -> None:
+    text = "diff --git a/o.py b/n.py\nsimilarity index 95%\nrename from o.py\nrename to n.py\n"
+    rows = _plain(text, 60)
+    assert any("n.py" in row for row in rows)
+    assert any("rename from o.py" in row for row in rows)
+    assert not any("similarity index" in row for row in rows)

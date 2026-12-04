@@ -80,9 +80,12 @@ _MINUS_FILE = re.compile(r"^--- (?P<path>[^\t]+)")
 _PLUS_FILE = re.compile(r"^\+\+\+ (?P<path>[^\t]+)")
 _HUNK = re.compile(r"^@@ -(?P<old>\d+)(?:,(?P<old_count>\d+))? \+(?P<new>\d+)(?:,(?P<new_count>\d+))? @@")
 #: Header lines that carry no meaning for a reader of the change itself.
-_NOISE = re.compile(
-    r"^(index |old mode |new mode |new file mode |deleted file mode |similarity index "
-    r"|dissimilarity index |rename from |rename to |copy from |copy to )"
+_NOISE = re.compile(r"^(index |similarity index |dissimilarity index )")
+#: Header lines that *are* the whole change when a file has no hunks (a mode
+#: change, a rename): dropping them would render such a diff as nothing at all.
+_METADATA = re.compile(
+    r"^(old mode |new mode |new file mode |deleted file mode |rename from "
+    r"|rename to |copy from |copy to )"
 )
 
 # ── bounded syntax colour: comments and strings only ─────────────────────────
@@ -282,7 +285,8 @@ def _parse(text: str) -> list[_File]:
         if _NOISE.match(line):
             continue
         if line.strip() and current is not None:
-            # ``Binary files … differ``, ``GIT binary patch``: worth a row.
+            # A mode change, a rename, ``Binary files … differ``: with no hunks
+            # these *are* the change, so they get a dim row of their own.
             current.lines.append(_Line("note", text=line.strip()))
     if current is not None and current.lines:
         files.append(current)
