@@ -282,44 +282,140 @@ async def test_fork_opens_the_new_session(tui_app, runtime):
     assert app.screen.session_id
 
 
-async def test_goal_is_recorded_paused_and_cleared(tui_app, runtime):
+async def test_goal_is_set_read_and_cleared_through_the_daemon(tui_app, runtime):
+    """``/goal`` drives the runtime's own goal, the one the turn engine checks.
+
+    The goal is not a TUI note: ``goal.set``/``goal.get``/``goal.clear`` are
+    runtime routes and the engine evaluates the condition after every turn, so
+    the test reads the row back from the daemon.
+    """
     app, pilot = tui_app
     session_id = await _session(runtime, "tui-goal")
     await _open(app, pilot, session_id)
 
     await app.run_slash_command("/goal ship the parity work")
     await pilot.pause()
-    assert _notice(app) == "goal recorded: ship the parity work"
+    assert _notice(app) == "goal: ship the parity work"
+    goal = await runtime.goals.get(session_id)
+    assert goal["condition"] == "ship the parity work"
 
     await app.run_slash_command("/goal")
     await pilot.pause()
     assert _notice(app) == "goal (active): ship the parity work"
 
-    await app.run_slash_command("/goal pause")
-    await pilot.pause()
-    assert _notice(app) == "goal paused: ship the parity work"
-
     await app.run_slash_command("/goal clear")
     await pilot.pause()
-    assert _notice(app) == "goal cleared: ship the parity work"
+    assert _notice(app) == "goal cleared"
+    assert await runtime.goals.get(session_id) is None
 
     await app.run_slash_command("/goal clear")
     await pilot.pause()
     assert _notice(app) == "no goal to clear"
 
 
-async def test_timeline_counts_the_prompts(tui_app, runtime):
+async def test_branch_forks_and_opens_the_copy(tui_app, runtime):
+    """``/branch`` is Claude Code's name for the fork-and-switch agt has."""
     app, pilot = tui_app
-    session_id = await _session(runtime, "tui-timeline")
-    await _append(runtime, session_id, "user", "first prompt")
-    await _append(runtime, session_id, "assistant", "an answer")
-    await _append(runtime, session_id, "user", "second prompt")
+    session_id = await _session(runtime, "tui-branch")
+    await _append(runtime, session_id, "user", "branch me")
     await _open(app, pilot, session_id)
 
-    await app.run_slash_command("/timeline")
+    await app.run_slash_command("/branch a branch")
     await pilot.pause()
 
-    assert _notice(app) == "2 prompts; the last one: second prompt"
+    assert _notice(app) == "forked to a branch"
+    assert app.screen.session_id != session_id
+    assert app.screen.session_id
+
+
+async def test_loop_creates_a_real_schedule(tui_app, runtime):
+    """``/loop 5m <prompt>`` stores a schedule the daemon fires; bare ``/loop`` is 10m."""
+    app, pilot = tui_app
+    session_id = await _session(runtime, "tui-loop")
+    await _open(app, pilot, session_id)
+
+    await app.run_slash_command("/loop 5m /status")
+    await pilot.pause()
+    assert _notice(app).startswith("every 5m: /status")
+
+    rows = await runtime.schedules.list(session_id)
+    assert [row["prompt"] for row in rows] == ["/status"]
+    assert rows[0]["spec"] == "5m"
+
+    await app.run_slash_command("/loop keep going")
+    await pilot.pause()
+    assert _notice(app).startswith("every 10m: keep going")
+
+    await app.run_slash_command("/loop")
+    await pilot.pause()
+    assert "usage: /loop" in _notice(app)
+
+
+async def test_context_reports_the_runtime_accounting(tui_app, runtime):
+    """``/context`` reads ``session.usage``'s context grid, not a local guess."""
+    app, pilot = tui_app
+    session_id = await _session(runtime, "tui-context")
+    await _append(runtime, session_id, "user", "z" * 400)
+    await _open(app, pilot, session_id)
+
+    await app.run_slash_command("/context")
+    await pilot.pause()
+
+    line = _notice(app)
+    assert line.startswith("≈")
+    assert "system prompt" in line
+
+
+async def test_plan_turns_plan_mode_on(tui_app, runtime):
+    """``/plan`` sets the runtime's plan mode and records the description."""
+    app, pilot = tui_app
+    session_id = await _session(runtime, "tui-plan")
+    await _open(app, pilot, session_id)
+
+    await app.run_slash_command("/plan sketch the change")
+    await pilot.pause()
+
+    assert _notice(app).startswith("plan mode on")
+    assert await runtime.modes.get(session_id) == "plan"
+    row = await runtime.db.fetch_one(
+        "SELECT plan_state FROM sessions WHERE id = ?", (session_id,)
+    )
+    assert "sketch the change" in row["plan_state"]
+
+
+async def test_permissions_lists_the_mode_and_grants(tui_app, runtime):
+    app, pilot = tui_app
+    session_id = await _session(runtime, "tui-permissions")
+    await _open(app, pilot, session_id)
+
+    await app.run_slash_command("/permissions")
+    await pilot.pause()
+    assert _notice(app).startswith("mode ")
+
+    await runtime.grants.add(
+        session_id=session_id, scope="session", kind="command", pattern="git status"
+    )
+    await app.run_slash_command("/permissions")
+    await pilot.pause()
+    assert "1 grant(s)" in _notice(app)
+    assert "command:git status" in _notice(app)
+
+
+async def test_memory_lists_the_instruction_files(tui_app, runtime, tmp_path):
+    app, pilot = tui_app
+    repo = make_git_workspace(tmp_path)
+    (repo / "CLAUDE.md").write_text("# memory\n", encoding="utf-8")
+    workspace = await runtime.workspaces.register(repo)
+    session_id = (
+        await runtime.sessions.create("tui-memory", workspace_id=workspace["id"])
+    )["id"]
+    await _open(app, pilot, session_id)
+
+    await app.run_slash_command("/memory")
+    await pilot.pause()
+
+    assert "memory file(s)" in _notice(app)
+    assert "CLAUDE.md" in _notice(app)
 
 
 async def test_usage_reads_the_estimate(tui_app, runtime):
@@ -337,15 +433,21 @@ async def test_usage_reads_the_estimate(tui_app, runtime):
     assert "context" in line
 
 
-async def test_stats_counts_from_the_database(tui_app, runtime):
+async def test_stats_is_a_hidden_alias_of_usage(tui_app, runtime):
+    """``/stats`` resolves to ``/usage`` (a Claude Code hidden alias) and is unlisted."""
+    from agt.tui.commands import suggestions
+
+    assert "/stats" not in {row.syntax for row in suggestions("")}
+
     app, pilot = tui_app
     session_id = await _session(runtime, "tui-stats")
     await _append(runtime, session_id, "user", "counted")
+    await _open(app, pilot, session_id)
 
     await app.run_slash_command("/stats")
     await pilot.pause()
 
-    assert "1 messages" in _notice(app)
+    assert _notice(app).startswith("≈")
 
 
 async def test_reload_reports_no_config_file(runtime):
