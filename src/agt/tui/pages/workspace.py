@@ -259,8 +259,8 @@ class WorkspacePage(PageBase):
         width = max(20, self._width() - 2)
         if request_type == "workspace.diff" and is_unified_diff(text):
             # REND-08: a diff is numbered, banded and word-emphasised rather
-            # than printed as raw `+`/`-` lines. The same renderer serves edit
-            # prompts and edit results.
+            # than printed as raw `+`/`-` lines. `tool_execution._result_rows`
+            # uses the same renderer for an edit result.
             rows = render_diff(text, width)
             if rows:
                 body.append_text(Text("\n").join(rows))
