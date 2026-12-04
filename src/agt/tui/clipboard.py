@@ -2,17 +2,28 @@
 
 A terminal program cannot reach the clipboard directly, so it shells out to the
 one helper the platform provides: ``pbcopy`` on macOS, ``wl-copy`` on Wayland,
-``xclip``/``xsel`` on X11. agt bundles none of them and installs nothing, so the
-honest answer when none is present is "no clipboard tool is available" — not a
-silent failure, and certainly not a claim that the text was copied.
+``xclip``/``xsel`` on X11. Inside tmux there is a second route that needs no
+helper at all — ``tmux set-buffer`` — and it is the one that works over ssh.
+agt bundles none of them and installs nothing, so the honest answer when none
+is present is "no clipboard tool is available" — not a silent failure, and
+certainly not a claim that the text was copied.
 """
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
+from dataclasses import dataclass
 
-__all__ = ["CLIPBOARD_TOOLS", "copy_to_clipboard", "find_clipboard_tool"]
+__all__ = [
+    "CLIPBOARD_TOOLS",
+    "TmuxCopy",
+    "copy_to_clipboard",
+    "copy_to_tmux_buffer",
+    "find_clipboard_tool",
+    "in_tmux",
+]
 
 #: The helpers that can take text on stdin, in the order they are preferred.
 #: Wayland before X11 because a Wayland session usually also has XWayland and
@@ -58,3 +69,42 @@ def copy_to_clipboard(text: str, *, timeout: float = 5.0) -> tuple[bool, str]:
         detail = completed.stderr.decode(errors="replace").strip()
         return False, f"{name} failed: {detail or f'exit {completed.returncode}'}"
     return True, f"copied via {name}"
+
+
+def in_tmux() -> bool:
+    """Whether this process runs inside a tmux pane."""
+    return bool(os.environ.get("TMUX"))
+
+
+@dataclass(frozen=True)
+class TmuxCopy:
+    """The result of putting text on the tmux buffer."""
+
+    ok: bool
+    message: str
+
+
+def copy_to_tmux_buffer(text: str, *, timeout: float = 5.0) -> TmuxCopy:
+    """Put *text* on tmux's own buffer, so ``prefix + ]`` can paste it.
+
+    Inside tmux this is the route that needs no clipboard helper, and the only
+    one that reaches the user's terminal when agt runs over ssh. The text goes
+    in on stdin (``tmux load-buffer -``) so it never has to be escaped into an
+    argv the shell could re-interpret.
+    """
+    if not in_tmux() or shutil.which("tmux") is None:
+        return TmuxCopy(False, "not inside tmux")
+    try:
+        completed = subprocess.run(
+            ["tmux", "load-buffer", "-"],
+            input=text.encode(),
+            capture_output=True,
+            timeout=timeout,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return TmuxCopy(False, f"tmux load-buffer failed: {exc}")
+    if completed.returncode != 0:
+        detail = completed.stderr.decode(errors="replace").strip()
+        return TmuxCopy(False, f"tmux load-buffer failed: {detail or 'exit'}")
+    return TmuxCopy(True, "copied to the tmux buffer (prefix + ] to paste)")

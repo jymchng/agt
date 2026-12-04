@@ -72,10 +72,10 @@
     "tests": "tests/unit/test_config.py::test_explicit_paths_are_absolute"
   },
   "ARCH-13": {
-    "impl": "",
-    "notes": "Not implemented: no directory is vetted. `agt.ipc.server` creates the parent with `mkdir(parents=True, exist_ok=True)` and `chmod 0o600`s the socket, but never checks that the runtime directory is a real directory, owned by the user, mode 0700, under non-world-writable ancestors. Impact: a socket directory owned by another user or a world-writable one is used silently. Remaining: a vet step before binding, a refusal message naming the path/owner/mode, and a `runtime.capabilities`-style report.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`agt.ipc.sockets.ensure_socket_directory` vets the directory before every bind, exactly as Claude Code does (`runtime-dirs.md` §2.3): the leaf may not be a symlink, must be a directory and must be owned by us; every ancestor must be a directory owned by us or root and not group/world-writable unless sticky; a missing level is created 0700 and a level we own with a wider mode is tightened to 0700 rather than refused. `agt.ipc.server.IPCServer.start` calls it, records the reason on `socket_warning` and falls back to `<tmp>/agt-socks-<uid>`; a second refusal raises with the described reason rather than binding in a directory someone else controls. The client side is `agt.config.paths.socket_candidates`/`resolve_socket_path`, used by `agt.cli._client` and `cmd_attach`, so a daemon that fell back is still found.",
+    "notes": "Divergence: the fallback directory is `agt-socks-<uid>` under the temp dir, not Claude Code's `cc-socks-<uid>`; the name is agt's, the shape and the rules are Claude Code's. The path-length rule (Claude Code jumps to the fallback past the 103-byte `sun_path` limit) is not checked: a too-long path fails at bind with the OS error rather than pre-emptively.",
+    "status": "done",
+    "tests": "tests/unit/test_socket_dirs.py::test_a_private_directory_we_own_is_accepted, tests/unit/test_socket_dirs.py::test_a_missing_directory_is_created_private, tests/unit/test_socket_dirs.py::test_our_own_directory_with_a_wider_mode_is_tightened_not_refused, tests/unit/test_socket_dirs.py::test_a_symlinked_leaf_is_refused, tests/unit/test_socket_dirs.py::test_a_file_where_the_directory_should_be_is_refused, tests/unit/test_socket_dirs.py::test_a_world_writable_ancestor_is_refused, tests/unit/test_socket_dirs.py::test_a_sticky_world_writable_ancestor_is_allowed, tests/unit/test_socket_dirs.py::test_a_directory_owned_by_another_user_is_refused, tests/unit/test_socket_dirs.py::test_a_refused_directory_falls_back_to_the_per_uid_one, tests/unit/test_socket_dirs.py::test_when_even_the_fallback_is_refused_there_is_no_directory, tests/unit/test_socket_dirs.py::test_the_server_vets_its_directory, tests/unit/test_socket_dirs.py::test_the_client_resolves_to_whichever_exists"
   },
   "ARCH-14": {
     "impl": "`agt.ipc.server` probes an existing socket path with `open_unix_connection` before binding: a live listener makes startup fail (`another runtime appears to be listening on <path>`), a dead socket file is unlinked, and `stop()` removes the socket it created.",
@@ -210,8 +210,8 @@
     "tests": ""
   },
   "LAUNCH-22": {
-    "impl": "`agt.config.loader.load_config` reads `~/.config/agt/config.toml` (or `--config FILE`) into the pydantic `AgtConfig`; `[model]` requires `base_url` and `name`, defaults to `http://localhost:4000` / `gpt-6-luna` with `protocol = \"anthropic\"`, and `agt.providers.registry.build_provider` resolves the protocol to a provider.",
-    "notes": "Missing: `$AGT_CONFIG`/`$XDG_CONFIG_HOME` handling, JSON config, API-key auto-detection (`ANTHROPIC_API_KEY`/`OPENAI_API_KEY` are not read anywhere), and a first-run notice when no provider is configured - the defaults point at a localhost gateway and a first run simply fails at the first model call.",
+    "impl": "`agt.config.loader.load_config` reads `agt.config.paths.config_file_path()` - `$XDG_CONFIG_HOME/agt/config.toml`, else `~/.config/agt/config.toml` - or `--config FILE` into the pydantic `AgtConfig`; `[model]` requires `base_url` and `name`, defaults to `http://localhost:4000` / `gpt-6-luna` with `protocol = \"anthropic\"`, and `agt.providers.registry.build_provider` resolves the protocol to a provider.",
+    "notes": "Missing: `$AGT_CONFIG`, JSON config, API-key auto-detection (`ANTHROPIC_API_KEY`/`OPENAI_API_KEY` are not read anywhere), and a first-run notice when no provider is configured - the defaults point at a localhost gateway and a first run simply fails at the first model call. `$XDG_CONFIG_HOME` is honoured as of 2026-12-04 (`config_file_path`), which also matters for testing: a probe with XDG set used to read the real `~/.config` instead.",
     "status": "partial",
     "tests": "tests/unit/test_config.py::test_load_valid_toml_resolves_paths, tests/unit/test_config.py::test_load_missing_default_file_yields_defaults, tests/unit/test_providers.py::test_registry_knows_the_shipped_providers"
   },
@@ -240,22 +240,22 @@
     "tests": "tests/tui/test_follow.py::test_a_viewport_at_the_end_follows, tests/tui/test_follow.py::test_scrolling_up_pauses_following, tests/tui/test_follow.py::test_content_that_fits_always_follows, tests/tui/test_follow.py::test_the_pill_text_is_claude_codes, tests/tui/test_follow.py::test_new_content_is_counted_and_pluralised, tests/tui/test_follow.py::test_scrolling_up_pauses_and_ctrl_end_resumes, tests/tui/test_follow.py::test_the_pill_is_painted_on_the_last_transcript_row"
   },
   "TERM-05": {
-    "impl": "",
-    "notes": "Not implemented: agt never enables mouse reporting (no `mouse` handling anywhere in `agt.tui`), so the wheel is whatever the terminal does natively and clicks do nothing. There is no config switch because there is nothing to switch.",
-    "status": "gap",
-    "tests": ""
+    "impl": "Mouse reporting is on by Textual's driver: `LinuxDriver._enable_mouse_support` writes ``CSI ?1000h`` (buttons and wheel), ``CSI ?1003h`` (any-event) and ``CSI ?1006h`` (SGR coordinates), and nothing in `agt.tui` passes ``mouse=False``. The wheel therefore arrives as `MouseScrollUp`/`MouseScrollDown` on the page's `VerticalScroll`, which is what scrolls the transcript (see TERM-04).",
+    "notes": "There is no `[ui] mouse` switch: the row asks for mouse on by default, and a user who wants the terminal's own selection holds Shift while dragging, which every terminal implements without agt's help.",
+    "status": "done",
+    "tests": "tests/tui/test_mouse.py::test_the_linux_driver_enables_extended_mouse_reporting, tests/tui/test_mouse.py::test_the_app_does_not_pass_mouse_false, tests/tui/test_mouse.py::test_the_wheel_scrolls_the_transcript"
   },
   "TERM-06": {
-    "impl": "",
-    "notes": "Not implemented: no click handlers and no in-app selection. Textual's built-in text selection is all a user gets; clicking an item cannot collapse or expand it, and Ctrl+click cannot open a URL.",
-    "status": "gap",
-    "tests": ""
+    "impl": "Selection and copy work through Textual: a drag selects across widgets, `Screen.get_selected_text` returns the text, `AgtApp.on_selection_updated` copies it when the drag ends, and ``Ctrl+Shift+C`` copies again on demand (`AgtApp.action_copy_selection`). Clicking a collapsed tool row is *not* wired: agt has no per-row click targets because the transcript is one `Static`.",
+    "notes": "Missing: click to expand a collapsed item, click to place the cursor, and Ctrl+click to open a URL. All three need the transcript split into widgets (or a margin-to-row map), which is a rendering change rather than a handler.",
+    "status": "partial",
+    "tests": "tests/tui/test_mouse.py::test_ctrl_shift_c_with_nothing_selected_says_so, tests/tui/test_mouse.py::test_a_selection_is_copied_down_the_chain"
   },
   "TERM-07": {
-    "impl": "",
-    "notes": "Not implemented as a selection feature: `agt.tui.clipboard.copy_to_clipboard` shells out to `pbcopy`/`wl-copy`/`xclip`/`xsel` for `/copy` and reports when none is installed. There is no in-app selection, no copy-on-release, no Ctrl+Shift+C, no OSC 52 fallback and no tmux buffer path.",
-    "status": "gap",
-    "tests": "tests/tui/test_commands_backends.py::test_copy_reports_the_tool_that_ran, tests/tui/test_commands_backends.py::test_copy_without_a_tool_names_the_missing_ones"
+    "impl": "`AgtApp._copy_with_fallback` tries the platform helper (`agt.tui.clipboard.copy_to_clipboard`: `pbcopy`/`wl-copy`/`xclip`/`xsel`), then the tmux buffer (`agt.tui.clipboard.copy_to_tmux_buffer`, ``tmux load-buffer -`` with the text on stdin), then OSC 52 (`App.copy_to_clipboard`), and reports which route worked. A selection is copied when the drag ends (`on_selection_updated`) and again on ``Ctrl+Shift+C``; nothing selected answers ``nothing selected``.",
+    "notes": "",
+    "status": "done",
+    "tests": "tests/tui/test_mouse.py::test_outside_tmux_there_is_no_buffer_route, tests/tui/test_mouse.py::test_inside_tmux_the_buffer_route_loads_stdin, tests/tui/test_mouse.py::test_a_tmux_failure_is_reported_not_raised, tests/tui/test_mouse.py::test_a_selection_is_copied_down_the_chain, tests/tui/test_mouse.py::test_a_working_helper_is_reported_verbatim, tests/tui/test_commands_backends.py::test_every_clipboard_tool_takes_text_on_stdin"
   },
   "TERM-08": {
     "impl": "Ctrl+O toggles `AgtApp.detailed_transcript`, which pages consult when drawing entries; the binding exists app-wide (also forwarded from the composer) and is announced in the notice row as `transcript: detailed`/`transcript: compact`.",

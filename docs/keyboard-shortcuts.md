@@ -19,6 +19,10 @@ Global bindings (available on every page):
 | `f7` | Approvals page |
 | `f8` | Activity page |
 | `f9` | Settings page |
+| `ctrl+l` | Force a full redraw (a terminal that painted garbage) |
+| `ctrl+z` | Suspend to the shell; the TUI repaints when you come back |
+| `ctrl+shift+c` | Copy the mouse selection (a selection is also copied when the drag ends) |
+| `ctrl+end` | Jump to the bottom of the transcript and resume auto-follow |
 | `ctrl+c` | Quit the TUI (never stops the runtime) |
 
 ## Page actions

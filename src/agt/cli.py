@@ -17,7 +17,7 @@ from pathlib import Path
 
 from agt import __version__
 from agt.config import DEFAULT_CONFIG_TOML, load_config
-from agt.config.paths import config_file_path
+from agt.config.paths import config_file_path, resolve_socket_path
 from agt.exceptions import AgtError
 from agt.ipc.client import RuntimeClient
 
@@ -27,7 +27,10 @@ CONNECT_TIMEOUT = 3.0
 # --------------------------------------------------------------------------- helpers
 def _client(config_path: str | None = None) -> RuntimeClient:
     config = load_config(config_path)
-    return RuntimeClient(str(config.runtime.socket_path))
+    # A daemon whose socket directory was refused binds in the per-uid fallback
+    # instead, so look there too rather than reporting "no runtime" while one
+    # is running (ARCH-13).
+    return RuntimeClient(str(resolve_socket_path(config.runtime.socket_path)))
 
 
 async def _with_client(config_path, handler):
@@ -187,7 +190,7 @@ def cmd_prompt(args) -> int:
         return 2
 
     config = load_config(args.config)
-    socket_path = str(config.runtime.socket_path)
+    socket_path = str(resolve_socket_path(config.runtime.socket_path))
     if not _runtime_alive(socket_path):
         if args.no_start:
             print(
