@@ -31,6 +31,10 @@ class TuiRuntimeClient:
         self.on_connection_change = on_connection_change
         self.reconnect = reconnect
         self.client: RuntimeClient | None = None
+        #: The daemon's own report of what it supports, from
+        #: ``runtime.capabilities``. ``None`` until asked, ``set()`` for a daemon
+        #: too old to answer — which is exactly the case worth warning about.
+        self.methods: set[str] | None = None
         self._stopping = asyncio.Event()
         self._monitor_task: asyncio.Task | None = None
 
@@ -53,10 +57,42 @@ class TuiRuntimeClient:
             return False
         client.on_push(PUSH_EVENT, self._handle_event)
         self.client = client
+        self.methods = await self._read_capabilities(client)
         await client.subscribe_events(["*"])
         if self.on_connection_change:
             self.on_connection_change(True)
         return True
+
+    async def _read_capabilities(self, client: RuntimeClient) -> set[str] | None:
+        """Ask the daemon which request types it serves.
+
+        ``None`` means the question failed, and a pre-parity daemon answers with
+        :class:`AgtError` because the route does not exist; both are reported by
+        the caller as ``set()``, i.e. "this daemon predates the capability
+        report", which is the condition the TUI warns about.
+        """
+        try:
+            reply = await client.request("runtime.capabilities", {})
+        except Exception as exc:
+            logger.info("daemon does not report capabilities (%s)", exc)
+            return set()
+        return set(reply.get("methods") or ())
+
+    def missing_methods(self, methods: tuple[str, ...]) -> list[str]:
+        """The *methods* this daemon does not serve, in the order given.
+
+        Empty when the daemon did not report, so a client never warns on a
+        guess.
+        """
+        if self.methods is None:
+            return []
+        return [method for method in methods if method not in self.methods]
+
+    def supports(self, method: str) -> bool:
+        """Whether the daemon serves *method* (``True`` when it did not say)."""
+        if self.methods is None:
+            return True
+        return method in self.methods
 
     async def _handle_event(self, frame) -> None:
         envelope = frame.payload

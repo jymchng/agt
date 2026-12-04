@@ -42,6 +42,7 @@ class ApiRouter:
         self._routes = {
             "runtime.hello": self._hello,
             "runtime.status": self._status,
+            "runtime.capabilities": self._capabilities,
             "runtime.shutdown": self._shutdown,
             "events.subscribe": self._events_subscribe,
             "events.history": self._events_history,
@@ -193,6 +194,24 @@ class ApiRouter:
     async def _status(self, conn: Connection, frame: Frame) -> dict:
         _ = conn, frame
         return await self.runtime.status()
+
+    async def _capabilities(self, conn: Connection, frame: Frame) -> dict:
+        """What this daemon can do, by request type and feature name.
+
+        A client that attaches to a daemon older than itself cannot tell a
+        refused feature from a missing one, and silently degrades: a TUI whose
+        footer asks a pre-parity daemon for ``session.mode`` gets "unknown
+        request type" and shows no mode pill, which reads as a TUI bug rather
+        than a stale daemon. Reporting the route table lets a client say
+        "restart the daemon" instead.
+        """
+        _ = conn, frame
+        return {
+            "version": __version__,
+            "protocol_version": PROTOCOL_VERSION,
+            "methods": sorted(self._routes),
+            "pid": None,
+        }
 
     async def _shutdown(self, conn: Connection, frame: Frame) -> dict:
         _ = conn, frame
