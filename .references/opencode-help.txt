@@ -1,0 +1,34 @@
+
+
+
+
+
+
+
+
+
+
+                            Help                                         esc/enter
+
+                            Press ctrl+p to see all available actions and commands
+                            in any context.
+
+
+                                                                          ok enter
+                  ┃
+                  ┃  Ask anything… "Fix a TODO in the codebase"
+                  ┃
+                  ┃  Build · DeepSeek V4.1 Flash Free Default / OpenCode · high
+                  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+                  /tmp/agt-ref-0de7/help:master             shift+tab agents  ctrl+p commands
+
+
+
+
+
+
+
+
+
+                                                                                                       2.4.3
+
