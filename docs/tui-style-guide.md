@@ -12,6 +12,7 @@ from agt.tui.theme import glyphs, palette, style, style as _s
 from agt.tui.widgets import fit, rule_text, badge, kv_rows
 from agt.tui.pages.base import PageBase, rule
 from agt.tui.notice import Notice
+from agt.tui.permission_prompt import prompt_rows   # a request as the approval prompt
 ```
 
 - `style("muted")` → a Rich `Style`. Use `Text.append(..., style=style("muted"))`.
@@ -82,3 +83,15 @@ cd /root/python_projects/agt/agt-0.1.0
 Widget ids that tests query (keep them): `#sessions-table`, `#tasks-table`,
 `#task-title`, `#approval-detail`, `#activity-table`, `#workspaces-table`,
 `#settings-runtime`, `#agent-meta`, `#palette-input`, `#palette-list`.
+
+## The approval prompt
+
+A permission request is drawn by `agt.tui.permission_prompt.prompt_rows(request,
+width, ...)` — pure rows, no Textual import — and not hand-built by a page
+(PERM-01). The anatomy is fixed: title (with `· from the <name> agent` for a
+child), optional `Tip:`, the call's intent, a rule, the exact subject, a rule,
+the reason, the question, `❯`-marked numbered options, then the agt line
+(requester, risk, expiry, other clients) and `Esc to cancel · Tab to amend`.
+Every subject wraps internally and is never truncated — the user is approving
+that text — and anything the daemon does not report (`risk`, `expires_at`) is
+omitted, never defaulted.
