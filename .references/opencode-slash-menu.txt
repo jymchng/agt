@@ -1,0 +1,34 @@
+
+
+
+
+
+
+
+                  ┃ /agents       Switch agent                                              ┃
+                  ┃ /auth         Connect an integration                                    ┃
+                  ┃ /automation   create an automation, or list, pause, resume and delete t ┃
+                  ┃ /btw          One-shot answer from the session's context without adding ┃
+                  ┃ /cd           Change working directory                                  ┃
+                  ┃ /clear        Clear session                                             ┃
+                  ┃ /connect      Connect an integration                                    ┃
+                  ┃ /continue     Switch session                                            ┃
+                  ┃ /debug        View debug info                                           ┃
+                  ┃ /diff         Open diff viewer                                          ┃
+                  ┃
+                  ┃  /
+                  ┃
+                  ┃  Build · DeepSeek V4.1 Flash Free Default / OpenCode · high
+                  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+                  /tmp/agt-ref-0de7/slash-menu:master       shift+tab agents  ctrl+p commands
+
+
+
+
+
+
+
+
+
+                                                                                                       2.4.3
+

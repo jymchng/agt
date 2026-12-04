@@ -1,5 +1,8 @@
 # OpenCode TUI reference (captured from the real app, tmux, 110-120x34-40)
 
+PNG screenshots of these same screens, rendered from `tmux capture-pane -e`, live
+in [`../.references/`](../.references/).
+
 ## Chrome grammar
 - No full-width box borders on the composer. The prompt area is delimited by a
   heavy left/right bar pair: `┃` on both sides, and a `╹` + `▀▀▀▀` bottom edge:

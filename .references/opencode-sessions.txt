@@ -1,0 +1,34 @@
+   Running sleep 8 in bash       +
+
+  ┃
+  ┃  Run `sleep 8` in bash, then tell me it is done.
+  ┃
+
+     I'll run that and wait for it to finish.
+
+     + 1 command
+
+     Done —    Search sessions in sessions-1                                                esc
+
+     Build     Today
+           ┃ ▪ Running sleep 8 in bash
+
+
+               all projects ctrl+a                                delete ctrl+d   rename ctrl+r
+
+
+
+
+
+
+
+
+
+
+  ┃
+  ┃
+  ┃
+  ┃  Build · DeepSeek V4.1 Flash Free Default / OpenCode · high
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  /tmp/agt-ref-0de7/sessions-1:master                                            12.7K (6%)  ctrl+p commands
+
