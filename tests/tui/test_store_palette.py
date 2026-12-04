@@ -111,7 +111,12 @@ async def test_command_palette_filter_and_execute(tui_app):
     await pilot.pause()
     option_list = palette.query_one("#palette-list", OptionList)
     assert option_list.option_count >= 1
-    # Execute the highlighted command navigates somewhere.
+    # Executing the highlighted row navigates somewhere and closes the palette.
+    # The old assertion called the private _execute_highlighted and then only
+    # checked that the palette had gone, which stayed true even when the row did
+    # nothing: assert the destination instead.
+    assert palette.highlighted_row() is not None
     palette._execute_highlighted()
     await pilot.pause()
-    assert not isinstance(app.screen, CommandPalette)
+    await wait_for(lambda: not isinstance(app.screen, CommandPalette), timeout=3)
+    assert app.screen.page_name in {"settings", "home"}

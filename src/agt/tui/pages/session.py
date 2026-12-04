@@ -1,36 +1,37 @@
-"""Session page: the conversation, the composer, and the agents at work (PRD 14.6).
+"""Session page: the conversation and the composer, drawn like OpenCode (PRD 14.6).
 
 Layout, top to bottom::
 
-    ── session ───────────────────────────────────────── web-refactor · running ──
-    ❯ add retry to the queue poll
-       and a test for it
+     One-line repo explanation     +
 
-    ◆ main · opus-4.8 · 14:02
-    I'll start with the poll loop in broker/queue.py.
+      ┃
+      ┃  explain what this repo does in one line
+      ┃
 
-    ● Read src/agt/broker/queue.py                                    12 ms
-      └ 84 lines
-    ● Bash pytest tests/broker -q                                      4.1s
-      └ 12 passed
-    ✾ Worked for 18s
+         + 6 commands, 7 thoughts
 
-     ● main     root     idle
-     ● worker   child    running
+         /tmp/craft-rewrite is a multi-client, session-oriented AI coding-agent
+         platform: a persistent daemon-hosted agent runtime.
 
-    ╭─ web-refactor ──────────────────────────────────────────────── Safe ─╮
-    │ ❯ ask, or type / for commands, @ for agents                          │
-    ╰─────────────────────────────────────────────────────────────────────╯
-     ● Idle · opus-4.8 · ctx 12% ▰▱▱▱▱ · 2 sessions · main*        ? shortcuts
+         Build · gpt-6-luna · 22.8s · 123.8 tok/s
 
-The transcript is rendered by :mod:`agt.tui.transcript`: a narrative of what
-was said and done, never raw protocol frames.
+      ┃
+      ┃
+      ┃
+      ┃  Safe · gpt-6-luna · high
+      ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+      /tmp/craft-rewrite                      17.0K (8%)  ctrl+p commands
+
+The top row is the session's title with the new-session mark, the transcript is
+rendered by :mod:`agt.tui.transcript`, and the composer is the only control
+surface.
 """
 
 from __future__ import annotations
 
 from typing import ClassVar
 
+from rich.cells import cell_len
 from rich.text import Text
 from textual.containers import Vertical, VerticalScroll
 from textual.widgets import Static
@@ -38,9 +39,14 @@ from textual.widgets import Static
 from agt.tui.commands import resolve_command
 from agt.tui.components.composer import Composer
 from agt.tui.pages.base import PageBase
+from agt.tui.theme import glyphs, style
 from agt.tui.transcript import Transcript
 
 __all__ = ["SessionPage"]
+
+#: Where the session title starts: the reference draws it in column 3, level
+#: with the composer's heavy gutter rather than flush against the edge.
+TITLE_INDENT = 2
 
 
 class SessionPage(PageBase):
@@ -58,13 +64,16 @@ class SessionPage(PageBase):
     SessionPage { background: ansi_default; }
     SessionPage #conversation {
         height: 1fr;
-        padding: 0 1;
+        padding: 1 1 0 2;
         background: ansi_default;
         scrollbar-size-vertical: 1;
     }
     SessionPage .section { height: 1; padding: 0 1; background: ansi_default; }
     SessionPage #session-tools { height: auto; max-height: 6; }
-    SessionPage #session-composer { padding: 0 1; }
+    /* Two columns of margin and none on the right: the reference's heavy bar
+       sits in column 3, and its bottom edge runs all the way to the last
+       column, which a right inset would cut short. */
+    SessionPage #session-composer { padding: 0 0 0 2; }
     """
 
     def __init__(self, app_ref, params: dict | None = None, **kwargs) -> None:
@@ -72,11 +81,10 @@ class SessionPage(PageBase):
         self.session_id = (params or {}).get("session_id", "")
         self._transcript = Transcript()
         self._seen_messages = 0
-        #: How many of the session's messages ``/clear`` has hidden from view.
-        #: The runtime store is never touched; this is only where the page
-        #: starts drawing, so a refresh cannot resurrect the cleared history.
+        #: How many leading messages ``/clear`` has hidden from this view.
         self._hidden_messages = 0
-        self._worked_seconds = 0.0
+        self._title = ""
+        self._status = ""
 
     # ── layout ───────────────────────────────────────────────────────────────
 
@@ -88,6 +96,33 @@ class SessionPage(PageBase):
             yield Composer(target_label="root agent", id="session-composer")
         yield from self.compose_dock()
 
+    def title_row(self) -> Text:
+        """`` One-line repo explanation     +``: the session's name, and nothing else.
+
+        The reference's first row is the session title with a ``+`` at the far
+        right; the status word the page used to append (``· running``) is not
+        part of it, and a title that will not fit is cut rather than wrapped so
+        the row stays one line tall.
+        """
+        g = glyphs()
+        try:
+            width = self.size.width or self.app.size.width
+        except Exception:
+            width = 80
+        name = self._title or "session"
+        row = Text(no_wrap=True, overflow="crop")
+        # The reference indents the title to column 3, level with the
+        # composer's gutter two rows below it.
+        row.append(" " * TITLE_INDENT)
+        room = max(1, width - TITLE_INDENT - 3)
+        if cell_len(name) > room:
+            name = name[: max(1, room - 1)].rstrip() + g.ellipsis
+        row.append(name, style=style("text"))
+        row.append(" " * max(2, width - TITLE_INDENT - cell_len(name) - 2))
+        row.append(g.plus, style=style("muted"))
+        row.append(" ")
+        return row
+
     async def on_mount(self) -> None:
         await self.refresh_data()
 
@@ -97,6 +132,7 @@ class SessionPage(PageBase):
 
     def on_resize(self) -> None:
         super().on_resize()
+        self._redraw_title()
         self._redraw_transcript()
 
     # ── data ─────────────────────────────────────────────────────────────────
@@ -112,10 +148,19 @@ class SessionPage(PageBase):
         for agent in agents:
             self.store.agents[agent["id"]] = agent
 
-        self.page_note = f"{session['name']} · {session['status']}"
+        self._title = str(session["name"])
+        self._status = str(session["status"])
+        self.page_note = ""
+        self._redraw_title()
         await self._update_transcript()
         self._update_composer(session, agents)
         self.refresh_status()
+
+    def _redraw_title(self) -> None:
+        try:
+            self.query_one("#page-title", Static).update(self.title_row())
+        except Exception:
+            return
 
     async def _update_transcript(self) -> None:
         """Load new messages and append them to the narrative."""
@@ -138,7 +183,9 @@ class SessionPage(PageBase):
                 agent = message.get("agent_id") or ""
                 row = self.store.agents.get(agent) or {}
                 self._transcript.add_agent(
-                    content, agent=row.get("name") or ("assistant" if role == "assistant" else role)
+                    content,
+                    agent=row.get("name") or ("assistant" if role == "assistant" else role),
+                    mode=self.store.mode,
                 )
         self._seen_messages = len(rows)
         self._redraw_transcript()
@@ -162,13 +209,10 @@ class SessionPage(PageBase):
             widget = self.query_one("#conversation-text", Static)
         except Exception:
             return
-        width = max(20, (widget.size.width or self.size.width) - 2)
+        # The transcript is laid out at the pane's full width: an echoed user
+        # message must line up, bar for bar, with the composer below it.
+        width = max(20, widget.size.width or self.size.width)
         rows = self._transcript.render(width)
-        if self._worked_seconds:
-            from agt.tui.transcript import timing_row
-
-            rows.append(Text(""))
-            rows.append(timing_row(self._worked_seconds))
         text = Text()
         for index, row in enumerate(rows):
             if index:
@@ -181,14 +225,20 @@ class SessionPage(PageBase):
             pass
 
     def _update_composer(self, session: dict, agents: list[dict]) -> None:
+        """Name the mode and the model the next message will be sent with.
+
+        The model comes from the session's root agent: it is the one that will
+        answer, so it is the truthful thing for the metadata row to say. When
+        the agent has no model yet the field is left out rather than guessed.
+        """
         try:
             composer = self.query_one("#session-composer", Composer)
         except Exception:
             return
-        composer.set_title(session["name"])
         composer.set_mode(self.store.mode)
         root = session.get("root_agent_id")
-        row = self.store.agents.get(root) or {}
+        row = next((a for a in agents if a.get("id") == root), {})
+        composer.set_model(str(row.get("model") or ""))
         composer.set_target(f"@{row['name']}" if row.get("name") else "root agent")
 
     # ── interaction ──────────────────────────────────────────────────────────
@@ -281,6 +331,7 @@ class SessionPage(PageBase):
             ok=ok,
             duration_ms=payload.get("duration_ms"),
             output=output,
+            thoughts=int(payload.get("thoughts") or 0),
         )
         return True
 

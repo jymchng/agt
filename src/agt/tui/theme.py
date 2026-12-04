@@ -136,12 +136,28 @@ class Glyphs:
     progress_half: str = "-"
     progress_track: str = "."
     """An empty cell of a progress bar."""
+    bar_heavy: str = "|"
+    """The heavy vertical bar that delimits the composer and an echoed prompt."""
+    tool_spinner: tuple[str, ...] = ("|", "/", "-", "\\")
+    """One turn of the spinner in front of a tool that is still running."""
+    foot_left: str = "+"
+    """The composer's bottom-left corner, where the heavy bar stops."""
+    foot_fill: str = "-"
+    """The heavy block that makes up the composer's bottom edge."""
+    picker_mark: str = ">"
+    """Marks the cursor row of a list dialog."""
     working_fill: str = "#"
     """A lit cell of the working meter (the marquee that marks a running turn)."""
     working_track: str = "."
     """An unlit cell of the working meter."""
     tool_spinner: tuple[str, ...] = ("|", "/", "-", "\\")
     """One turn of the spinner in front of a tool that is still running."""
+    plus: str = "+"
+    """Opens a collapsed line (``+ 6 commands``)."""
+    wordmark: tuple[str, ...] = ("agt",)
+    """The landing screen's banner, one string per row."""
+    wordmark_caret: str = "^"
+    """The small mark that sits above the wordmark."""
 
 
 UNICODE_GLYPHS = Glyphs(
@@ -176,9 +192,20 @@ UNICODE_GLYPHS = Glyphs(
     progress_fill="━",
     progress_half="╸",
     progress_track="─",
+    bar_heavy="┃",
+    foot_left="╹",
+    foot_fill="▀",
+    picker_mark="▪",
     working_fill="■",
     working_track="⬝",
     tool_spinner=("\u280b", "\u2819", "\u2839", "\u2838", "\u283c", "\u2834", "\u2826", "\u2827", "\u2807", "\u280f"),
+    plus="+",
+    wordmark=(
+        "█▀▀█ █▀▀▀ █▀▀█",
+        "█▄▄█ █ ▀█  █  ",
+        "▀  ▀ ▀▀▀▀  ▀  ",
+    ),
+    wordmark_caret="▄",
 )
 
 ASCII_GLYPHS = Glyphs(
@@ -211,6 +238,19 @@ ASCII_GLYPHS = Glyphs(
     progress_fill="=",
     progress_half="-",
     progress_track=".",
+    bar_heavy="|",
+    foot_left="+",
+    foot_fill="-",
+    picker_mark=">",
+    working_fill="#",
+    working_track=".",
+    plus="+",
+    wordmark=(
+        "+-----------------------------------+",
+        "|  agt                              |",
+        "+-----------------------------------+",
+    ),
+    wordmark_caret="^",
 )
 
 

@@ -150,14 +150,16 @@ class PageBase(Screen):
     def compose_dock(self) -> ComposeResult:
         """The chrome every page shares, docked to the bottom: yield this last.
 
-        Order matters and matches the reference: the status line is the last
-        row of the frame and a notice sits *below* it, never above.
+        Order matters and matches the reference: the footer is a single row and
+        the version sits beneath it, in the bottom-right corner. A notice is
+        drawn *above* the footer and only while there is one, so the composer
+        and the footer stay adjacent as they do in the reference.
         """
         with Vertical(id="status-dock") as dock:
             dock.styles.dock = "bottom"
             dock.styles.height = "auto"
-            yield StatusBar(self.agt_app.status_state() if self.agt_app else None)
             yield Static("", id="notice-row")
+            yield StatusBar(self.agt_app.status_state() if self.agt_app else None)
 
     async def focus_composer(self) -> None:
         """Put the cursor in this page's composer, if it has one.
