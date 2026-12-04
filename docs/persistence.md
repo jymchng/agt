@@ -25,7 +25,7 @@ Current migrations:
 
 | Table | Purpose | Key columns |
 | --- | --- | --- |
-| `sessions` | Session aggregates | id, name, status, root_agent_id, workspace_id, prompt, execution_config |
+| `sessions` | Session aggregates | id, name, status, root_agent_id, workspace_id, prompt, execution_config, permission_mode, plan_state (JSON: `content`, `approved`, `decision`, `updated_at`) |
 | `agents` | Agent records and hierarchy | id, session_id (FK), parent_id (FK), name, role, status, model, worktree_id |
 | `processes` | Process instance history | instance_id PK, agent_id, os_pid, status, argv, restart_count, last_heartbeat, exit_* |
 | `tasks` | Tasks and dependencies | id PK, session_id (FK), agent_id, parent_task_id, status, progress, result, failure_reason, depends_on (JSON) |
