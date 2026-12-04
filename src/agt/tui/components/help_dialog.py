@@ -56,6 +56,8 @@ class HelpDialog(Screen):
         padding: 0 1;
     }
     HelpDialog .help-row { height: 1; background: ansi_default; }
+    /* The body is two lines: a one-row Static would crop the second. */
+    HelpDialog #help-body { height: 2; }
     """
 
     def __init__(self, app_ref=None, **kwargs) -> None:

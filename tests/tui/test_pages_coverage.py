@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from agt.ipc.client import RuntimeClient
+from agt.tui.components.help_dialog import HELP_BODY
 from tests.fixtures.conftest import wait_for
 
 
@@ -385,6 +386,13 @@ async def test_help_opens_the_opencode_modal(tui):
     # It is a modal, not a page.
     assert from_dialog(app)
     assert not hasattr(app.screen, "page_name")
+
+    # Every body line must actually get a row. Reading the widget tree is not
+    # enough here: a one-row Static still *holds* both lines and silently crops
+    # the second, which is exactly the bug this pins (found in a real pty, not
+    # in run_test).
+    body = app.screen.query_one("#help-body")
+    assert body.size.height >= len(HELP_BODY)
 
 
 def written_text(widget, depth: int = 0) -> list[str]:
