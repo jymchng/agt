@@ -151,10 +151,22 @@ def cmd_stop(args) -> int:
     return asyncio.run(_with_client(args.config, handler))
 
 
-def _launch_tui(socket_path: str) -> int:
+def _launch_tui(socket_path: str, config=None) -> int:
+    """Start the TUI, passing the user's own display settings through.
+
+    The TUI never reads configuration itself (the daemon owns state); the few
+    *display* choices it needs — the theme and whether the terminal's progress
+    indicator is wanted (TERM-15) — are handed over here.
+    """
     from agt.tui.app import run_tui
 
-    return run_tui(socket_path)
+    theme = "dark"
+    progress = True
+    if config is not None:
+        ui = getattr(config, "ui", None)
+        theme = getattr(ui, "theme", theme) or theme
+        progress = bool(getattr(ui, "progress", progress))
+    return run_tui(socket_path, theme_name=theme, progress=progress)
 
 
 def cmd_prompt(args) -> int:
@@ -228,7 +240,7 @@ def cmd_attach(args) -> int:
         if not asyncio.run(_wait_for_runtime(socket_path, config.runtime.attach_timeout)):
             print("runtime did not become ready in time; see ~/.local/share/agt/daemon.out")
             return 1
-    return _launch_tui(socket_path)
+    return _launch_tui(socket_path, config)
 
 
 def cmd_sessions_list(args) -> int:

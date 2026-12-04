@@ -420,10 +420,9 @@
     "tests": "tests/tui/test_pages_coverage.py::test_composer_history_navigation"
   },
   "COMP-03": {
-    "impl": "",
-    "notes": "No kill ring and no ``ctrl+y`` yank: ``ctrl+y`` is bound by Textual to *redo* (`TextArea.BINDINGS`), and ``ctrl+u`` deletes to line start in place with no toast. Nothing in `agt/tui/components/composer.py` overrides TextArea's editing actions. Remaining: a kill buffer shared by ``ctrl+k``/``ctrl+u``/``ctrl+w``, ``alt+y`` rotation, the ``ctrl+y to paste deleted text`` notice.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`agt/tui/composer_text.py::KillRing` keeps every kill (bounded at 60, repeats coalesced); `Composer.edit_key` handles `ctrl+k`/`ctrl+u`/`ctrl+w`/`alt+d` through `Composer._kill_range`, pushing what it removed onto the ring, and `ctrl+y`/`alt+y` yank and yank-pop. `ctrl+u` puts `ctrl+y to paste deleted text` on the footer's right side for 5 s (`app.show_toast`, `KILL_HINT_SECONDS`). The kill keys are intercepted in `_PromptArea._on_key` because TextArea binds them itself and its unnamed edits never reach a ring.",
+    "status": "done",
+    "tests": "tests/tui/test_composer_editing.py::test_yank_returns_the_newest_kill, ::test_yank_pop_walks_back_through_older_kills, ::test_yank_pop_without_a_yank_returns_nothing, ::test_a_repeated_kill_of_the_same_text_is_one_entry, ::test_the_ring_is_bounded, ::test_ctrl_u_kills_to_the_start_and_shows_the_hint, ::test_ctrl_y_yanks_the_kill_back, ::test_ctrl_k_kills_to_the_end_of_the_line, ::test_ctrl_w_kills_the_previous_word, ::test_a_toast_goes_on_the_right_side_of_the_footer"
   },
   "COMP-04": {
     "impl": "`Composer.DEFAULT_CSS` and `_redraw_frame` draw the OpenCode frame: a heavy ``┃`` gutter column, blank gutter rows above and below the prompt, a metadata row (``Safe · model · effort``) and a ``╹▀▀▀…`` foot edge. The prompt grows with its content (`#composer-input { height: 1; max-height: 8 }`) and the whole composer is capped at ``max-height: 60%`` of its parent, so it can never push the footer off screen.",
@@ -444,10 +443,9 @@
     "tests": "tests/tui/test_claude_code_keys.py::test_history_search_opens_only_with_history, tests/tui/test_claude_code_keys.py::test_history_search_offers_sent_prompts, tests/tui/test_claude_code_keys.py::test_history_search_matches_and_chooses"
   },
   "COMP-07": {
-    "impl": "",
-    "notes": "No stash. ``ctrl+s`` is bound on `Composer` to *submit* (`BINDINGS`), not to a stash toggle, and there is no ``draft stashed`` toast anywhere in `agt/tui`. Remaining: the toggle, the saved cursor and paste state, and the indicator.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`Composer.stash_or_restore` (bound to `ctrl+s` in `_PromptArea._on_key`; `ctrl+s` no longer submits) holds one `StashedDraft` — text, cursor, paste cache — in `Composer.stash`. A second press restores it and keeps any newly typed draft on the stash, so the two swap; the footer shows `draft stashed` and then `draft stashed · stash restored`, right-aligned, retired on the next key.",
+    "status": "done",
+    "tests": "tests/tui/test_composer_editing.py::test_the_stash_holds_one_draft, ::test_ctrl_s_stashes_and_restores_the_draft"
   },
   "COMP-08": {
     "impl": "`AgtApp.composer_interrupt` implements the Ctrl+C half: with text in the prompt it clears (`Composer.set_text(\"\")`) and says ``draft cleared · press ctrl+c again to exit``; with an empty prompt it arms `action_quit_confirm` (4 s window, `agt.tui.app.QUIT_CONFIRM_SECONDS`), and a second press exits.",
@@ -456,10 +454,9 @@
     "tests": "tests/tui/test_claude_code_keys.py::test_ctrl_c_clears_the_draft_before_arming_exit, tests/tui/test_claude_code_keys.py::test_ctrl_c_twice_on_an_empty_draft_arms_the_exit, tests/tui/test_claude_code_keys.py::test_escape_does_nothing_on_an_idle_draft"
   },
   "COMP-09": {
-    "impl": "",
-    "notes": "Paste collapse is not implemented: there is no ``[Pasted text #N +L lines]`` token, no threshold and no expand-in-place anywhere in `agt/tui/components/composer.py`; a bracketed paste arrives through Textual's `TextArea` and is inserted verbatim, however long. Remaining: the capture, the token, the toast and expansion on submit.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`agt/tui/composer_text.py::collapse_pasted` applies Claude Code's threshold (more than 800 characters or more than three lines) and `PasteCache` maps `[Pasted text #N +L lines]` to the full text, numbering without reuse. `_PromptArea._on_paste` hands every bracketed paste to `Composer.paste`, which inserts small pastes verbatim (newlines included), collapses large ones with the hint `paste again to expand`, expands the token in place when the same text is pasted again, and `Composer.submit` sends `PasteCache.expand_all(text)` so the turn carries the pasted words and never the chip.",
+    "status": "done",
+    "tests": "tests/tui/test_composer_editing.py::test_a_large_paste_collapses_to_one_token, ::test_a_two_line_paste_is_inserted_verbatim, ::test_three_lines_still_do_not_collapse_but_four_do, ::test_more_than_eight_hundred_characters_collapses, ::test_the_token_says_one_line_in_the_singular, ::test_a_collapsed_paste_expands_back_to_the_original_text, ::test_numbers_are_not_reused, ::test_a_trailing_newline_is_restored_on_expansion, ::test_a_small_paste_is_inserted_verbatim, ::test_a_large_paste_becomes_a_token_with_the_hint, ::test_pasting_the_same_text_again_expands_the_token, ::test_submitting_sends_the_pasted_text_not_the_token"
   },
   "COMP-10": {
     "impl": "",
@@ -468,10 +465,9 @@
     "tests": ""
   },
   "COMP-11": {
-    "impl": "",
-    "notes": "Pasted text is not sanitised: no stripping of zero-width, bidi-override or tag characters and no one-line notice exists in `agt/tui` (the only sanitiser-ish code is ``agt.utils.truncate``). Everything a paste contains is inserted verbatim into the draft and sent to the model.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`agt/tui/composer_text.py::sanitize_pasted` strips zero-width characters, bidi embeddings/overrides/isolates, the BOM, the soft hyphen and the whole Unicode tag block (`U+E0000`–`U+E007F`) from every paste, and `stripped_note` turns the count into the one-line notice `removed N invisible characters` on the footer. `Composer.paste` applies it before the collapse rule, so neither the draft nor the turn can carry an invisible smuggled character.",
+    "status": "done",
+    "tests": "tests/tui/test_composer_editing.py::test_zero_width_and_joiners_are_stripped, ::test_bidi_overrides_are_stripped, ::test_tag_characters_are_stripped, ::test_ordinary_text_is_untouched, ::test_the_notice_counts_what_was_removed, ::test_an_invisible_character_paste_is_noticed"
   },
   "COMP-12": {
     "impl": "`Composer.menu_row` draws Claude Code's shape: name, one space, description, padded to the frame — no box, no `┃` bars, no fixed name column. It and the `@` rows are cropped, never wrapped, so a row is exactly `cols` cells at every width.",

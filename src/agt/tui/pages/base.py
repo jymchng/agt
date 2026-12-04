@@ -162,6 +162,18 @@ class PageBase(Screen):
         if app is not None:
             app.current_session_id = session_id or None
 
+    def publish_window_title(self, title: str) -> None:
+        """Name the terminal tab after the session this page shows (TERM-14).
+
+        Like :meth:`publish_session`, only the page knows the session's name, so
+        only the page can title the tab. The app owns the escape sequence; the
+        page contributes the words.
+        """
+        app = self.agt_app
+        setter = getattr(app, "set_session_title", None)
+        if setter is not None:
+            setter(title)
+
     def publish_mode(self, mode: str) -> None:
         """Report the permission mode the footer's pill should name.
 

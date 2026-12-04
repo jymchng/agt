@@ -54,9 +54,18 @@ from agt.tui.pages.workspace import WorkspacePage
 from agt.tui.runtime_client import TuiRuntimeClient
 from agt.tui.state.store import Notice, UIState
 from agt.tui.statusline import StatusState
+from agt.tui.terminal import (
+    FORCE_REDRAW,
+    clear_title,
+    focus_sequence,
+    progress_sequence,
+    set_title,
+    tmux_advice,
+)
 from agt.tui.theme import (
     Theme,
     current_theme,
+    glyphs,
     load_theme,
     on_theme_change,
     textual_theme_colors,
@@ -76,6 +85,10 @@ GLOBAL_BINDINGS = [
     ("ctrl+r", "history_search", "History"),
     ("ctrl+g", "edit_prompt", "Editor"),
     ("alt+p", "model_picker", "Model"),
+    # ``Ctrl+L`` repaints and ``Ctrl+Z`` suspends: both are terminal-level
+    # escape hatches, and both are Claude Code's keys (TERM-12, TERM-21).
+    ("ctrl+l", "redraw", "Redraw"),
+    ("ctrl+z", "suspend", "Suspend"),
     ("question_mark", "help", "Shortcuts"),  # printable "?"
     # Page jumps stay on F-keys: Claude Code has no equivalent and the palette
     # is the `/` menu, so there is nothing for Ctrl+P to open.
@@ -99,6 +112,11 @@ _LIVE_AGENT_STATUSES = frozenset({"created", "starting", "idle", "running", "wai
 
 #: How long a notice stays under the status row.
 NOTICE_SECONDS = 6.0
+#: How long a composer toast (``ctrl+y to paste deleted text``) stays on the
+#: footer's right side. Claude Code's observed durations (``tui-design.md``
+#: §2.1): 5 s for the kill-ring hint, and "until the next key" for the stash and
+#: paste hints, which the composer retires itself.
+TOAST_SECONDS = 5.0
 #: How long a first Ctrl+C stays armed before it is forgotten.
 QUIT_CONFIRM_SECONDS = 4.0
 #: How often the status line's spinner advances while work runs.
@@ -172,6 +190,10 @@ class AgtApp(App):
             logger.debug("theme %r unavailable; keeping the current one", theme_name)
         self._unsubscribe_theme = on_theme_change(self._apply_theme)
         self._notice_deadline = 0.0
+        #: A composer toast and when it retires; separate from the notice row
+        #: because a toast is a one-line hint on the footer, not news.
+        self._toast = ""
+        self._toast_deadline = 0.0
         self._spin_timer = None
         #: True once the first Ctrl+C has asked for confirmation.
         self._quit_armed = False
@@ -195,6 +217,24 @@ class AgtApp(App):
         #: ``current_mode``: Textual's ``App`` already uses that name for the
         #: screen-mode stack.
         self.permission_mode: str = ""
+        #: The tab title we set, so an exit can put the old one back (TERM-14).
+        self._entered_title: str | None = None
+        #: Whether the terminal is reporting focus (``CSI ?1004``), which is
+        #: what lets a blurred window stop decorative animation (TERM-18).
+        self.focused_terminal: bool = True
+        #: ``True`` while a progress indicator is on the terminal's tab
+        #: (``OSC 9;4``), so it is cleared exactly once (TERM-15).
+        self._progress_drawn = False
+        #: Whether the user allows the progress indicator (``ui.progress``).
+        self.show_progress: bool = True
+        #: Run ``Ctrl+Z`` as a real suspend; off in tests, which have no shell
+        #: to return from.
+        self.can_suspend: bool = True
+        #: What this run should tell a tmux user, worked out at start (TERM-22).
+        self.tmux_hints: list[str] = []
+        #: ``True`` once a blurred window has frozen the decorative animation
+        #: (TERM-18); any key or focus clears it.
+        self.animations_stopped: bool = False
 
     # ── chrome ───────────────────────────────────────────────────────────────
 
@@ -215,6 +255,11 @@ class AgtApp(App):
 
     def on_mount(self) -> None:
         self._apply_theme(current_theme())
+        # Focus reporting, so a blurred window can stop the spinner (TERM-18),
+        # and the tab title, so a row of terminals is navigable (TERM-14).
+        self._write_terminal(focus_sequence(True))
+        self._install_title("agt")
+        self.tmux_hints = tmux_advice().hints()
         self.navigator = PageNavigator(self, self.build_page)
         self.runtime = TuiRuntimeClient(
             self.socket_path,
@@ -347,8 +392,17 @@ class AgtApp(App):
             monitors=int(background.get("monitors") or 0),
             transcript=self.detailed_transcript,
             flash=self.state.notice.message if (self.state.notice and self.state.notice.severity == "info") else "",
+            # A toast is the composer's own line and outranks a notice flash:
+            # `ctrl+y to paste deleted text` is the last thing the user did.
+            toast=self.active_toast(),
         )
         self._driving = bool(agents.get("active"))
+        # The tab's progress indicator follows the same signal as the spinner:
+        # a turn (or the agents it launched) is running (TERM-15).
+        if connected:
+            self.watch_work(self._driving or bool(status.get("working")))
+        else:
+            self.clear_progress()
         if not connected:
             state.state = "offline"
         elif status.get("working"):
@@ -366,7 +420,10 @@ class AgtApp(App):
         ):
             self.state.notice = None
             changed = True
-        if self._driving:
+        if self._toast and self._toast_deadline and time.monotonic() >= self._toast_deadline:
+            self._toast = ""
+            changed = True
+        if self._driving and not self.animations_stopped:
             self.state.frame += 1
             changed = True
         if changed:
@@ -447,6 +504,134 @@ class AgtApp(App):
                 except Exception:
                     continue
 
+    # ── the terminal itself ──────────────────────────────────────────────────
+
+    def _write_terminal(self, sequence: str) -> None:
+        """Write a raw sequence, ignoring a terminal that has already gone."""
+        driver = getattr(self, "_driver", None)
+        if driver is None:
+            return
+        try:
+            driver.write(sequence)
+        except Exception:  # teardown, or a headless run
+            logger.debug("terminal write skipped", exc_info=True)
+
+    def _install_title(self, title: str) -> None:
+        """Name the tab ``agt`` and remember what to put back on exit (TERM-14)."""
+        self._entered_title = title
+        self.set_title(title)
+
+    def set_title(self, title: str) -> None:
+        """Set the tab title, with the session's name when there is one.
+
+        Claude Code names the tab after the session so a row of terminals says
+        which is which. The *sub title* is the session title and the *title* is
+        ``agt``; a terminal tab shows both, and the hub shows its own count.
+        """
+        self.title = title
+        self._write_terminal(set_title(self.format_window_title()))
+
+    def format_window_title(self) -> str:
+        """``agt · <session title>``, or the hub's ``N need you · agt agents``.
+
+        The hub's wording is Claude Code's (TERM-14): a count of the approvals
+        waiting, which is the only number that means "come back to this tab".
+        """
+        page = getattr(self, "_title_page", "")
+        if not page:
+            try:
+                page = getattr(self.screen, "page_name", "")
+            except Exception:  # no screen on the stack yet (app not mounted)
+                page = ""
+        if page == "hub":
+            waiting = len(self.state.approvals)
+            if waiting:
+                return f"{waiting} need you {glyphs().sep} agt agents"
+            return "agt agents"
+        return f"agt {glyphs().sep} {self.title}" if self.title and self.title != "agt" else "agt"
+
+    def set_session_title(self, title: str) -> None:
+        """Name the tab after the session the user is looking at."""
+        self.title = title or "agt"
+        self._write_terminal(set_title(self.format_window_title()))
+
+    def restore_terminal(self) -> None:
+        """Put the terminal back: title, focus reporting and progress (TERM-20)."""
+        self._write_terminal(focus_sequence(False))
+        if self._entered_title is not None:
+            self._write_terminal(clear_title())
+            self._entered_title = None
+        self.clear_progress()
+
+    def action_redraw(self) -> None:
+        """Ctrl+L: clear the screen and repaint from scratch (TERM-12).
+
+        A terminal that has been resized, resynced or scribbled on can leave
+        debris no ordinary refresh removes. Claude Code binds Ctrl+L as the
+        user's escape hatch, so agt writes the clear-and-home sequence and
+        refreshes the screen; the next frame draws everything again.
+        """
+        self._write_terminal(FORCE_REDRAW)
+        self.refresh(repaint=True, layout=True)
+        self._notify("info", "redrawn")
+
+    def action_suspend(self) -> None:
+        """Ctrl+Z: hand the terminal to the shell, repaint when we come back."""
+        if not self.can_suspend:
+            return
+        try:
+            with self.suspend():
+                import signal as _signal
+
+                _signal.raise_signal(_signal.SIGTSTP)
+        except Exception:
+            self._notify("warning", "this terminal cannot be suspended")
+            return
+        # ``SIGCONT``: Textual resumes application mode and refreshes; a full
+        # repaint is what Claude Code does, because the shell may have scrolled.
+        self.refresh(repaint=True, layout=True)
+
+    def watch_work(self, running: bool) -> None:
+        """Track whether a turn runs, for the tab's progress indicator (TERM-15)."""
+        if not self.show_progress:
+            return
+        if running:
+            if self._progress_drawn:
+                return
+            self._progress_drawn = True
+            self._write_terminal(progress_sequence(running=True))
+        else:
+            self.clear_progress()
+
+    def clear_progress(self) -> None:
+        """Remove the tab's progress indicator, if one is showing."""
+        if not self._progress_drawn:
+            return
+        self._progress_drawn = False
+        self._write_terminal(progress_sequence(running=False))
+
+    def on_app_focus(self, event) -> None:
+        """The terminal has focus again: resume animation (TERM-18)."""
+        self.focused_terminal = True
+        self.animations_stopped = False
+
+    def on_app_blur(self, event) -> None:
+        """Focus left: after 2 s the decorative animation stops (TERM-18).
+
+        Claude Code freezes the spinner rather than continuing to repaint a
+        window nobody is looking at; the freeze keeps the frame number still,
+        so every animation derived from it stops without a second switch.
+        """
+        self.focused_terminal = False
+        if not self.is_running:
+            return
+        self.set_timer(2.0, self._freeze_animation)
+
+    def _freeze_animation(self) -> None:
+        """Stop advancing the spinner frame while the window is blurred."""
+        if not self.focused_terminal:
+            self.animations_stopped = True
+
     # ── notices ──────────────────────────────────────────────────────────────
 
     def _notify(self, severity: str, message: str) -> None:
@@ -454,6 +639,40 @@ class AgtApp(App):
         self.state.notice = Notice(severity, message, created=time.monotonic())
         self._notice_deadline = time.monotonic() + NOTICE_SECONDS
         self._redraw_status()
+
+    # ── composer toasts ──────────────────────────────────────────────────────
+
+    def show_toast(self, text: str, *, seconds: float | None = None) -> None:
+        """Put *text* on the footer's right side (``draft stashed``).
+
+        Claude Code's toasts live on the footer row, one at a time, a newer one
+        replacing the current one (``tui-design.md`` §2.1). ``seconds=None``
+        means "until the next key", which the composer clears by calling
+        :meth:`clear_toast`.
+        """
+        self._toast = text
+        self._toast_deadline = (
+            time.monotonic() + (TOAST_SECONDS if seconds is None else seconds)
+            if seconds is not None
+            else 0.0
+        )
+        self._redraw_status()
+
+    def clear_toast(self) -> None:
+        """Retire the current toast (the next key arrived)."""
+        if not self._toast:
+            return
+        self._toast = ""
+        self._toast_deadline = 0.0
+        self._redraw_status()
+
+    def active_toast(self) -> str:
+        """The toast to draw, honouring its own deadline."""
+        if not self._toast:
+            return ""
+        if self._toast_deadline and time.monotonic() >= self._toast_deadline:
+            return ""
+        return self._toast
 
     def notify(  # type: ignore[override]
         self,
@@ -767,6 +986,9 @@ class AgtApp(App):
 
     async def on_unmount(self) -> None:
         """Closing the TUI never stops the runtime (PRD section 3.4)."""
+        # Put the terminal back before the driver tears down: title, focus
+        # reporting and the tab's progress indicator (TERM-20).
+        self.restore_terminal()
         if self._spin_timer is not None:
             self._spin_timer.stop()
             self._spin_timer = None
@@ -779,8 +1001,22 @@ class AgtApp(App):
         self.runtime = None
 
 
-def run_tui(socket_path: str, default_page: str = "home") -> int:
+def run_tui(
+    socket_path: str,
+    default_page: str = "home",
+    *,
+    theme_name: str = "dark",
+    progress: bool = True,
+) -> int:
     """Blocking entry point for the TUI (used by ``agt attach`` and default ``agt``)."""
-    app = AgtApp(socket_path, default_page=default_page, start_session=True)
+    app = AgtApp(
+        socket_path,
+        default_page=default_page,
+        theme_name=theme_name,
+        start_session=True,
+    )
+    # ``ui.progress = false`` turns the tab's OSC 9;4 indicator off (TERM-15);
+    # it is read here so the setting is honoured without the app reading config.
+    app.show_progress = progress
     app.run()
     return 0

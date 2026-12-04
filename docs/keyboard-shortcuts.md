@@ -4,7 +4,12 @@ Global bindings (available on every page):
 
 | Key | Action |
 | --- | --- |
-| `ctrl+p` | Command palette (fuzzy navigation + `/` commands) |
+| `ctrl+o` | Toggle the detailed transcript |
+| `ctrl+t` | Toggle the todo checklist |
+| `ctrl+r` | Search prompt history |
+| `ctrl+g` | Edit the draft in `$EDITOR` |
+| `shift+tab` | Cycle the permission mode |
+| `alt+p` | Model picker |
 | `?` | Help page — keys, commands and aliases (empty prompt only) |
 | `f2` | Home page |
 | `f3` | Sessions page |
@@ -49,12 +54,26 @@ Global bindings (available on every page):
 | --- | --- |
 | plain text | Send to the session's root agent (on an Agent page, to that agent) |
 | `@agent-name message` | Address a specific agent in the session |
-| `ctrl+enter` or `ctrl+s` | Submit |
+| `enter`, `ctrl+enter` | Submit |
+| `\` then `enter`, `ctrl+j`, `alt+enter` | Newline |
+| `ctrl+p` / `ctrl+n` | Older / newer prompt (history) |
 | `ctrl+up` / `ctrl+down` | Input history |
+| `ctrl+s` | Stash the draft (`draft stashed`); again restores it |
+| `ctrl+k` / `ctrl+u` | Kill to end / start of line, into the kill ring (`ctrl+u` shows `ctrl+y to paste deleted text`) |
+| `ctrl+w`, `alt+d` | Kill the previous / next word, into the ring |
+| `ctrl+y` / `alt+y` | Yank the newest kill / yank-pop to an older one |
 | `↑` / `↓` | Move through the slash menu while it is open |
 | `tab` | Complete the highlighted command |
 | `escape` | Close the slash menu without submitting |
 | `/name` | Run a command (see below) |
+| `?` on an empty prompt | The shortcut panel |
+
+A bracketed paste of more than 800 characters or more than three lines
+collapses to one atomic `[Pasted text #N +L lines]` token with the hint
+`paste again to expand`; pasting the same text again expands it in place, and
+`enter` sends the pasted words rather than the token. Invisible characters —
+zero-width, bidi overrides and the Unicode tag block — are stripped from every
+paste, with a one-line notice on the footer.
 
 Typing `/` at the start of the prompt opens a menu of commands, filtered as you
 type. A slash only means *command* at the **start** of the prompt followed by a

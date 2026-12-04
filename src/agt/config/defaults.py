@@ -49,6 +49,7 @@ theme = "dark"
 default_page = "home"
 show_timestamps = true
 tool_output_verbosity = "compact"
+progress = true
 
 [notifications]
 agent_completed = true

@@ -1,0 +1,273 @@
+"""Composer editing rules that are pure functions: paste, kill ring, stash.
+
+Three Claude Code composer behaviours live here, separated from the widget so
+they can be tested without a terminal:
+
+* **Paste hygiene** (:func:`sanitize_pasted`) — zero-width, bidi-override and
+  tag characters are invisible but change what the model reads, so a paste is
+  cleaned before it enters the draft (COMP-11).
+* **Paste collapse** (:class:`PasteCache`) — a bracketed paste over the
+  threshold becomes one atomic token ``[Pasted text #N +L lines]``, the full
+  text is kept beside the draft and substituted back on submit, and pasting
+  again expands it in place (COMP-09).
+* **The kill ring** (:class:`KillRing`) — every kill is remembered, ``Ctrl+Y``
+  yanks the newest and ``Alt+Y`` walks back through the older ones (COMP-03).
+* **The stash** (:class:`Stash`) — ``Ctrl+S`` puts the draft aside with its
+  cursor and ``Ctrl+S`` again brings it back (COMP-07).
+
+Nothing here draws anything: each rule returns the value and the *toast* the
+composer should show, so the wording is decided once and the footer stays the
+only place it appears.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+__all__ = [
+    "PASTE_CHAR_THRESHOLD",
+    "PASTE_LINE_THRESHOLD",
+    "KillRing",
+    "PasteCache",
+    "PastedText",
+    "Stash",
+    "StashedDraft",
+    "collapse_pasted",
+    "expand_pasted",
+    "sanitize_pasted",
+    "stripped_note",
+]
+
+#: Claude Code's documented collapse threshold: a paste over this many
+#: characters *or* this many lines becomes one ``[Pasted text …]`` token.
+PASTE_CHAR_THRESHOLD = 800
+PASTE_LINE_THRESHOLD = 3
+
+#: The characters a paste may carry that must never reach the model. Grouped by
+#: what they do, because the notice says how many were removed, not why:
+#:
+#: * zero-width and other invisible formatting characters (``U+200B``–``U+200F``,
+#:   ``U+2060``–``U+2064``, the BOM, the soft hyphen);
+#: * bidi overrides and isolates (``U+202A``–``U+202E``, ``U+2066``–``U+2069``),
+#:   which can make source code read backwards in a terminal;
+#: * the Unicode *tag* block (``U+E0000``–``U+E007F``), the "invisible ASCII"
+#:   smuggling channel used to hide text inside an emoji.
+_INVISIBLE = re.compile(
+    "["
+    "\u200b-\u200f"  # ZWSP, ZWNJ, ZWJ, LRM, RLM
+    "\u2060-\u2064"  # word joiner, invisible times/separator/plus
+    "\u202a-\u202e"  # bidi embedding and override
+    "\u2066-\u2069"  # bidi isolates
+    "\ufeff"  # zero-width no-break space / BOM
+    "\u00ad"  # soft hyphen
+    "\U000e0000-\U000e007f"  # tag characters
+    "]"
+)
+
+
+def sanitize_pasted(text: str) -> tuple[str, int]:
+    """Remove invisible and bidi characters from *text*; ``(clean, removed)``.
+
+    A paste is the one input the user did not type, so it is the one place
+    where characters that render as nothing can arrive. Removing them keeps
+    what the model reads identical to what the user sees.
+    """
+    if not text:
+        return "", 0
+    clean = _INVISIBLE.sub("", text)
+    return clean, len(text) - len(clean)
+
+
+def stripped_note(removed: int) -> str:
+    """The one-line notice for a cleaned paste, or ``""`` when nothing was removed."""
+    if removed <= 0:
+        return ""
+    noun = "character" if removed == 1 else "characters"
+    return f"removed {removed} invisible {noun}"
+
+
+@dataclass
+class PastedText:
+    """One collapsed paste: the token in the draft and the text behind it."""
+
+    #: The paste's number, as it appears in ``[Pasted text #N …]``.
+    number: int
+    #: The full text, with any leading newline trimmed (the token implies one).
+    text: str = ""
+    #: Whether the paste ended with a newline, restored on expansion.
+    trailing_newline: bool = False
+
+    @property
+    def lines(self) -> int:
+        """How many lines the token advertises as ``+L``."""
+        return self.text.count("\n") + (1 if self.text else 0)
+
+    @property
+    def token(self) -> str:
+        """``[Pasted text #1 +30 lines]`` — the atomic chip the draft carries."""
+        count = self.lines
+        noun = "line" if count == 1 else "lines"
+        return f"[Pasted text #{self.number} +{count} {noun}]"
+
+
+def collapse_pasted(text: str, number: int) -> PastedText | None:
+    """The collapsed form of a paste, or ``None`` when it is small enough to inline.
+
+    Claude Code's documented rule: more than 800 characters or more than three
+    lines collapses. A two-line paste is inserted verbatim, so the threshold is
+    over *lines*, not at them.
+    """
+    if not text:
+        return None
+    carries_newline = text.endswith("\n")
+    body = text[:-1] if carries_newline else text
+    if len(body) <= PASTE_CHAR_THRESHOLD and body.count("\n") + 1 <= PASTE_LINE_THRESHOLD:
+        return None
+    return PastedText(number=number, text=body, trailing_newline=carries_newline)
+
+
+@dataclass
+class PasteCache:
+    """The pastes a draft refers to, keyed by their ``#N``.
+
+    The draft holds a token, the cache holds the text. Submitting substitutes
+    every token back, and a second paste of the same size — or a click on the
+    token — expands it in place, which is what makes ``paste again to expand``
+    true rather than decorative.
+    """
+
+    #: ``token → the paste it stands for``, in insertion order.
+    entries: dict[str, PastedText] = field(default_factory=dict)
+    #: The highest number handed out, so a number is never reused.
+    _next: int = 1
+
+    def next_number(self) -> int:
+        number = self._next
+        self._next += 1
+        return number
+
+    def add(self, pasted: PastedText) -> str:
+        """Remember *pasted* and return the token to put in the draft."""
+        self.entries[pasted.token] = pasted
+        return pasted.token
+
+    def expand(self, token: str) -> str:
+        """The full text behind *token* (the token itself when it is not a paste)."""
+        pasted = self.entries.get(token)
+        if pasted is None:
+            return token
+        text = pasted.text + ("\n" if pasted.trailing_newline else "")
+        del self.entries[token]
+        return text
+
+    def expand_all(self, draft: str) -> str:
+        """*draft* with every paste token replaced by its text.
+
+        This is the form the turn receives, so the model reads what the user
+        pasted rather than the chip that stood in for it.
+        """
+        if not self.entries:
+            return draft
+        out = draft
+        for token in sorted(self.entries, key=len, reverse=True):
+            out = out.replace(token, self.expand(token))
+        return out
+
+    def clear(self) -> None:
+        """Forget every paste (after a submit, when the draft is gone)."""
+        self.entries.clear()
+
+    def __len__(self) -> int:
+        return len(self.entries)
+
+
+@dataclass
+class StashedDraft:
+    """A draft put aside by ``Ctrl+S``: the text, where the caret was, and the pastes."""
+
+    text: str = ""
+    cursor: tuple[int, int] = (0, 0)
+    pastes: dict[str, PastedText] = field(default_factory=dict)
+    shell_mode: bool = False
+
+
+@dataclass
+class Stash:
+    """The one draft ``Ctrl+S`` is holding, if any."""
+
+    held: StashedDraft | None = None
+
+    @property
+    def filled(self) -> bool:
+        return self.held is not None
+
+    def put(self, draft: StashedDraft) -> None:
+        self.held = draft
+
+    def take(self) -> StashedDraft | None:
+        held, self.held = self.held, None
+        return held
+
+
+@dataclass
+class KillRing:
+    """Emacs' kill ring: every kill is kept, and ``Alt+Y`` walks back through it.
+
+    ``Ctrl+Y`` yanks the newest kill. ``Alt+Y`` straight afterwards replaces
+    that yank with the next older one, and keeps cycling, which is the whole
+    point of a *ring* rather than a single clipboard.
+    """
+
+    #: Newest last, so ``kills[-1]`` is what ``Ctrl+Y`` gives.
+    kills: list[str] = field(default_factory=list)
+    #: Where ``Alt+Y`` currently is, counted from the end. ``0`` = the newest.
+    index: int = 0
+    #: Whether the last editing command was a yank, which is what makes a
+    #: following ``Alt+Y`` a yank-pop rather than an unrelated kill.
+    yanked: bool = False
+    capacity: int = 60
+
+    def push(self, text: str) -> None:
+        """Record a kill (empty kills are not recorded) and leave yank-pop mode."""
+        self.yanked = False
+        self.index = 0
+        if not text:
+            return
+        if self.kills and self.kills[-1] == text:
+            # A repeated kill of the same text is one entry, as Emacs does.
+            return
+        self.kills.append(text)
+        if len(self.kills) > self.capacity:
+            del self.kills[0]
+
+    def yank(self) -> str:
+        """The newest kill, and mark that a yank-pop may follow."""
+        if not self.kills:
+            return ""
+        self.index = 0
+        self.yanked = True
+        return self.kills[-1]
+
+    def yank_pop(self) -> str:
+        """The next older kill; ``""`` when the last command was not a yank.
+
+        Cycling wraps, so repeated ``Alt+Y`` walks the whole ring rather than
+        stopping at the oldest entry.
+        """
+        if not self.kills or not self.yanked:
+            return ""
+        self.index = min(self.index + 1, len(self.kills) - 1)
+        if self.index >= len(self.kills) and len(self.kills):
+            self.index = 0
+        return self.kills[-1 - self.index]
+
+    def end_yank(self) -> None:
+        """Any non-yank command ends the yank-pop window."""
+        self.yanked = False
+        self.index = 0
+
+
+def expand_pasted(draft: str, cache: PasteCache) -> str:
+    """Module-level alias kept for callers that do not want the method form."""
+    return cache.expand_all(draft)

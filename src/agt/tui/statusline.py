@@ -87,6 +87,11 @@ class StatusState:
     transcript: bool = False
     #: A transient line Claude Code shows beside the hint (``draft stashed``).
     flash: str = ""
+    #: A right-aligned toast (``ctrl+y to paste deleted text``). Claude Code
+    #: puts the toast on the *right* of the footer, in front of the status
+    #: fields, so it never shoves the mode pill off the left edge
+    #: (``tui-design.md`` §2.1).
+    toast: str = ""
     #: The directory the session works in. Claude Code's stock footer omits it;
     #: it is kept for the screen reader sentence and the version row.
     cwd: str = ""
@@ -171,8 +176,18 @@ class StatusLine:
         return ", ".join(counts)
 
     def right_segments(self) -> list[str]:
-        """The right side: the context fill, then the model, both if reported."""
+        """The right side: the toast, then the context fill, then the model.
+
+        Claude Code's order (``tui-design.md`` §2.1): a toast *replaces* the
+        status while it is up, because a toast is news and the status is
+        wallpaper.
+        """
         parts: list[str] = []
+        if self.state.toast:
+            # A toast *replaces* the right status while it is up
+            # (``tui-design.md`` §2.1, region 9): it is news, and the model name
+            # is wallpaper.
+            return [self.state.toast]
         percent = context_percent(self.state.context_tokens, self.state.context_window)
         if percent is not None:
             parts.append(f"ctx {percent}%")

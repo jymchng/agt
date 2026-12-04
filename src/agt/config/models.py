@@ -147,6 +147,10 @@ class UiSection(BaseModel):
     timestamp_format: str = "%H:%M:%S"
     tool_output_verbosity: ToolVerbosity = ToolVerbosity.COMPACT
     activity_verbosity: ToolVerbosity = ToolVerbosity.COMPACT
+    #: Whether the terminal's own progress indicator (``OSC 9;4``) is driven
+    #: while a turn runs (TERM-15). On by default; off for terminals whose tab
+    #: bar shows it badly.
+    progress: bool = True
 
 
 class NotificationsSection(BaseModel):
