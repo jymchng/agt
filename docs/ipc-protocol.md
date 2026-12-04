@@ -87,7 +87,8 @@ queue at hello.
 | `items.list` | `{session_id, after_seq?, limit?, include_hidden?}` | the typed conversation items a client renders |
 | `items.hide` | `{session_id, after_seq}` | soft-hides items (rewind) |
 | `session.mode` / `session.mode.set` / `session.mode.cycle` | `{session_id, mode?}` | permission mode |
-| `session.plan` / `session.plan.set` | `{session_id, plan?}` | plan state |
+| `session.plan` / `session.plan.set` | `{session_id, plan?}` | plan state; both return `{plan: {content, approved, updated_at, path}, mode}`, where `path` is `<data dir>/plans/<session-id>.md` **only when that file exists**, else `null` (PLAN-02) |
+| `session.plan.decide` | `{session_id, request_id?, choice?, approve?, feedback?, submit_feedback?}` | answers the plan approval permission request (PLAN-04). `choice` is `accept_edits` (→ `acceptEdits`) / `accept_manual` (→ `default`) / `feedback` / `clear_context`; a bare `approve` is accepted too. Returns `{plan, mode, approved, name, choice, request, turn}`. Client connections only: an agent connection is refused (`AuthorizationError`), because a model never approves its own plan |
 | `session.rewind` / `session.checkpoints` / `session.usage` | `{session_id, ...}` | rewind, checkpoints, usage |
 | `grant.list` / `add` / `remove` | rule fields | permission grants |
 | `todos.get` / `replace` / `update` | `{session_id, ...}` | the todo checklist |

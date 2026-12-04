@@ -40,6 +40,7 @@ from agt.providers.base import (
     StreamEvent,
     Usage,
 )
+from agt.sessions.plans import write_plan_file
 from agt.turns.tools import (
     ToolContext,
     ToolResult,
@@ -562,6 +563,16 @@ class TurnEngine:
 
         Approving leaves plan mode (``acceptEdits``, Claude Code's choice after
         a plan is accepted); rejecting keeps plan mode so the model revises.
+
+        The plan goes to its file before the human is asked (design D21), so the
+        approval dialog's last row can name a path that exists (PLAN-04) and the
+        planning header above the composer can too (PLAN-02).
+
+        The decision belongs to the *client*: ``session.plan.decide`` records its
+        choice in ``plan_state.decision`` and applies the mode and the name
+        itself, so this method applies its own bookkeeping only when no client
+        has (otherwise the dialog's "manually approve edits" would be overwritten
+        by the ``acceptEdits`` default a moment later).
         """
         await self.runtime.dispatcher.emit(
             "session.plan_proposed",
@@ -570,13 +581,30 @@ class TurnEngine:
             turn_id=turn["id"],
             plan=plan,
         )
+        path = None
+        try:
+            path = str(write_plan_file(self.runtime.config, session_id, plan))
+        except OSError:
+            logger.warning("could not write the plan file for %s", session_id, exc_info=True)
         await self.runtime.items.append(
             session_id,
             "plan",
             content=plan,
             agent_id=agent["id"],
             turn_id=turn["id"],
-            payload={"awaiting_approval": True},
+            payload={"awaiting_approval": True, "path": path},
+        )
+        # Clear the decision marker *before* asking, so a decision left over
+        # from an earlier plan cannot be mistaken for this one's answer.
+        await self.runtime.db.execute(
+            "UPDATE sessions SET plan_state = ?, updated_at = ? WHERE id = ?",
+            (
+                json.dumps(
+                    {"content": plan, "approved": False, "decision": "", "updated_at": iso_now()}
+                ),
+                iso_now(),
+                session_id,
+            ),
         )
         approved = False
         try:
@@ -585,19 +613,40 @@ class TurnEngine:
                 session_id=session_id,
                 category="plan",
                 operation="ExitPlanMode",
-                args={"plan": plan},
+                args={"plan": plan, "path": path},
                 reason="The agent finished planning and asks to start work",
             )
             approved = decision.get("status") in {"approved", "auto_approved"}
         except Exception:
             logger.debug("plan approval failed", exc_info=True)
             approved = False
-        stored = json.dumps({"content": plan, "approved": approved, "updated_at": iso_now()})
+
+        row = await self.runtime.db.fetch_one(
+            "SELECT plan_state FROM sessions WHERE id = ?", (session_id,)
+        )
+        current = json.loads(row["plan_state"]) if row and row["plan_state"] else {}
+        if not isinstance(current, dict):
+            current = {}
+        # A client answered through ``session.plan.decide``: it owns the
+        # decision, the mode and the name, and has already emitted the event.
+        client_decided = bool(current.get("decision")) and current.get("content") == plan
+        if client_decided:
+            approved = bool(current.get("approved", approved))
+            stored = json.dumps({**current, "content": plan, "updated_at": iso_now()})
+        else:
+            stored = json.dumps(
+                {
+                    "content": plan,
+                    "approved": approved,
+                    "decision": "approve" if approved else "reject",
+                    "updated_at": iso_now(),
+                }
+            )
         await self.runtime.db.execute(
             "UPDATE sessions SET plan_state = ?, updated_at = ? WHERE id = ?",
             (stored, iso_now(), session_id),
         )
-        if approved:
+        if approved and not client_decided:
             await self.runtime.modes.set(session_id, "acceptEdits", by="plan-approval")
         await self.runtime.items.append(
             session_id,
@@ -605,11 +654,12 @@ class TurnEngine:
             content="Plan approved" if approved else "Plan rejected",
             agent_id=agent["id"],
             turn_id=turn["id"],
-            payload={"approved": approved},
+            payload={"approved": approved, "path": path},
         )
-        await self.runtime.dispatcher.emit(
-            "session.plan_decided", session_id=session_id, approved=approved
-        )
+        if not client_decided:
+            await self.runtime.dispatcher.emit(
+                "session.plan_decided", session_id=session_id, approved=approved
+            )
         return approved
 
     async def _snapshot_files(self, session_id: str, turn: dict, tool, args: dict) -> None:
