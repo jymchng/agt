@@ -43,6 +43,7 @@ from agt.tui.pages.agents import AgentsPage
 from agt.tui.pages.approvals import ApprovalsPage
 from agt.tui.pages.base import PageBase
 from agt.tui.pages.home import HomePage
+from agt.tui.pages.hub import HubPage
 from agt.tui.pages.registry import PageRegistry
 from agt.tui.pages.session import SessionPage
 from agt.tui.pages.sessions import SessionsPage
@@ -154,6 +155,7 @@ class AgtApp(App):
             SessionsPage,
             SessionPage,
             AgentsPage,
+            HubPage,
             AgentPage,
             TasksPage,
             TaskPage,

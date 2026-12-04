@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 11 | 174 | 229 | 4 | 21 | 439 |
+| all | 13 | 186 | 215 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -383,26 +383,26 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | ID | Feature | Status |
 |---|---|---|
-| HUB-01 | There is an agents page reachable with F4 or `/agents` (`agt.tui.pages.agents.AgentsPage`), and `agt agents… — There is no hub: `agt agents` is a listing command, not an interactive first screen (no… | gap |
+| HUB-01 | `HubPage` (`agt.tui.pages.hub`, page name `hub`) is the fleet view: `/agents` with no argument opens it, and… | done |
 | HUB-02 | No hub to leave to: no detach-and-select behaviour, no `came from` row marker, no `left <title> — still… | gap |
-| HUB-03 | Grouping data exists on `session.list` (status, `updated_at`, `created_at`, `parent_session_id`, agent… — No grouping: the sessions page is a flat `DataTable` sorted by the daemon's list order… | gap |
-| HUB-04 | No counts line (`2 need you · 3 running · 1 failed · 12 idle`) and no terminal title (`N need you · agt… | gap |
-| HUB-05 | No hub row layout: the sessions page draws `● name status N agents sess_id` from `_STATUS_TOKENS`, with no… | gap |
+| HUB-03 | Sessions are grouped into `Pinned`, `Needs input`, `Ready for review`, `Working` and `Completed` in that… — Directory grouping (`Ctrl+S`) is not implemented: there is one grouping mode. | partial |
+| HUB-04 | `counts_line` builds `N awaiting input · N working · N completed` in the hub's fixed order, naming only… — No terminal title (`N need you · agt`): the TUI does not set the window title. | partial |
+| HUB-05 | `Hub.row_text` draws marker, state glyph, a fixed 27-cell name cut with an ellipsis, the activity column two… — No pull-request `#N` label yet — the column exists on `HubSession` (`pull`) but nothing… | partial |
 | HUB-06 | No hub attach semantics: Enter on the sessions page opens the session page (which is real), but there is no… | gap |
-| HUB-07 | No peek: Space is not bound on the sessions page, and there is no bordered panel above the footer with… | gap |
+| HUB-07 | `Space` toggles the peek panel, which shows the selected session's name, its activity and the keys that act… — The peek is a text panel, not a bordered frame, and it shows no transcript tail. | partial |
 | HUB-08 | No peek reply. The daemon does have `turn.submit`, `turn_steer`-equivalent via `session.undo`/`turn.submit`… | gap |
 | HUB-09 | No approve-from-peek keys (`a`/`s`/`r`/`c`/digits): decisions are made on the approvals page with `y`/`n`,… | gap |
-| HUB-10 | No dispatch input: the hub does not exist, so there is no `start a task — @ for agent or workspace, ! for a… | gap |
-| HUB-11 | No hub keymap: nothing implements the `screen:agents` scope, Alt+arrow group jumps, Tab child expansion,… | gap |
-| HUB-12 | Stopping exists elsewhere: `session.terminate`/`session.archive`/`session.delete` are routes, and the… — No `Alt+x` interrupt-then-archive ladder, no `Alt+x again to archive` notice, no group… | gap |
-| HUB-13 | Parent/child structure is recorded (`sessions.parent_session_id`) and drawn as a tree on the agents page. — No hub tree: no `↳N` marker on parent rows, no Tab-expanded child rows in a hub, no… | gap |
-| HUB-14 | Notifications exist for `agent.completed`/`agent.failed`/`permission.requested`… — No attention routing: the footer has no `← for agents`/`← N need you`/`← N done` segment… | gap |
+| HUB-10 | The hub's input dispatches: `!cmd` starts a shell job, a short task is rejected with a reason, and anything… — No `@` target picker, no `/model`/`/effort`/`/fast` defaults, no `#123` PR targeting and… | partial |
+| HUB-11 | The hub binds `Space` (peek), `Alt+↑`/`Alt+↓` (previous/next group), `Ctrl+T` (pin), `Ctrl+X` (stop/archive),… — No Tab agent-definition picker on an empty input, no file dispatch, no rename and no… | partial |
+| HUB-12 | A group header folds and unfolds with the cursor plus `Enter` (`Hub.toggle_collapse`), and a folded header… — No `Alt+X` interrupt-then-archive ladder and no `Alt+X again to archive` notice. | partial |
+| HUB-13 | A group header is itself a selectable row (`Hub.rows`), folding hides a group's rows while keeping the… — No `↳N` child marker, no Tab-expanded child rows and no `approval ×` marker — the hub… | partial |
+| HUB-14 | The hint row carries `N need you` whenever a session is waiting, and `← for agents` for the first ten seconds… — The footer segment is on the hub's own hint row, not on the conversation footer; `← N… | partial |
 | HUB-15 | One clock exists for the app (`AgtApp._tick` at `SPINNER_SECONDS`) and the layout is tested at many widths… — No hub animation: no 160 ms row spinner, no shared phase, no 5 s activity window, no… | gap |
-| HUB-16 | No hub sizes: the sessions table and the agents tree are proportional and would degrade, but none of the… | gap |
+| HUB-16 | Row geometry is width-driven and asserted at 60/80/100/120/160: the name column is fixed, the activity… | done |
 | HUB-17 | The pieces to poll exist: `session.list`, `permission.pending` (whole-daemon), `runtime.status`,… — There is no hub poll loop and no cross-session feed: nothing polls every 2 s/10 s,… | gap |
-| HUB-18 | No pins, manual order, group mode or seen markers — neither client-local nor daemon-stored; there is no… | gap |
-| HUB-19 | No `!` dispatch and no session-less shell job: the supervisor scopes processes to a session and the hub input… | gap |
-| HUB-20 | `session.fork` creates a fork that starts idle with no turn, which is the state the row describes. — There is no hub to show it under `Idle` with a fork mark or an activity line like `send a… | gap |
+| HUB-18 | Pinning is real (`Hub.toggle_pin` moves a session into `Pinned` above everything and unpins it again, keeping… — Pins and folds are client-local and not persisted; no manual reordering and no seen… | partial |
+| HUB-19 | `!command` in the hub input dispatches a shell job through `process.start` instead of starting a session. — The job is not session-less: `process.start` still scopes it to a session record, and no… | partial |
+| HUB-20 | An empty fleet draws `Nothing is running yet.` plus a one-line explanation of what dispatching a task does. — No `Idle` section, no fork mark and no activity line per row in the empty state. | partial |
 
 ## 1.15 MSG — messaging between agents and sessions
 

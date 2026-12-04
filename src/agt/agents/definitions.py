@@ -149,23 +149,35 @@ def _unquote(value: str) -> str:
     return value
 
 
-def _scalar(value: str) -> str | bool | int:
+#: The fields whose values are booleans, so ``no``/``off`` mean false there.
+#: Coercing *every* key would turn an unknown ``futureKey: on`` into ``True`` and
+#: quietly change what a file says; coercing only the known booleans keeps
+#: ``background: no`` honest without touching anything else.
+_BOOLEAN_FIELDS = frozenset({"background", "omitClaudeMd", "omit_claude_md"})
+
+
+def _scalar(value: str, *, key: str = "") -> str | bool | int:
     """Interpret a frontmatter scalar.
 
     Only the shapes the reference actually uses: booleans, integers and text.
-    ``true``/``false`` are booleans because the reference has boolean fields
-    (``background``, ``omitClaudeMd``), and a number is a number because
-    ``maxTurns`` is one.
+    ``true``/``false`` (and YAML's ``yes``/``no``/``on``/``off``) are booleans on
+    the fields that are booleans, because ``background: no`` meaning *true* — the
+    string ``"no"`` is truthy — would be an invisible inversion; a number is a
+    number because ``maxTurns`` is one.
     """
-    text = _unquote(value.strip())
+    raw = value.strip()
+    text = _unquote(raw)
+    if text is not raw:
+        # Quoted is a string on purpose: `description: "on"` must stay "on".
+        return text
     lowered = text.lower()
-    # YAML's other spellings for booleans. Without them `background: no` is the
-    # *string* "no", which `bool(...)` reads as true — a silent inversion of
-    # exactly the field it is least obvious about.
-    if lowered in ("true", "yes", "on"):
-        return True
-    if lowered in ("false", "no", "off"):
-        return False
+    if key in _BOOLEAN_FIELDS or lowered in ("true", "false"):
+        if lowered in ("true", "yes", "on"):
+            return True
+        if lowered in ("false", "no", "off"):
+            return False
+        if key in _BOOLEAN_FIELDS:
+            return text
     if text.isdigit():
         return int(text)
     return text
@@ -220,7 +232,7 @@ def parse_frontmatter(text: str) -> tuple[dict, str, str | None]:
             data[key] = []
             current_list = key
             continue
-        data[key] = _inline_list(value) if key in _LIST_FIELDS else _scalar(value)
+        data[key] = _inline_list(value) if key in _LIST_FIELDS else _scalar(value, key=key)
     body = "\n".join(lines[end + 1 :]).strip("\n")
     return data, body, None
 

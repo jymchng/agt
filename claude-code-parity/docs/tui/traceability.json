@@ -1800,10 +1800,10 @@
     "tests": ""
   },
   "HUB-01": {
-    "impl": "There is an agents page reachable with F4 or `/agents` (`agt.tui.pages.agents.AgentsPage`), and `agt agents list|inspect|terminate` exists as a CLI subcommand.",
-    "notes": "There is no hub: `agt agents` is a listing command, not an interactive first screen (no `--workspace` scoping, no TUI), and inside the conversation Left does not hint `press ← again for the agent list` or go anywhere on a second press. There is no `left_opens_hub` config key — `agt.config.models` has no such section.",
-    "status": "gap",
-    "tests": "tests/integration/test_cli_live.py::test_cli_agents_flow"
+    "impl": "`HubPage` (`agt.tui.pages.hub`, page name `hub`) is the fleet view: `/agents` with no argument opens it, and `agt.tui.hub.Hub` groups every session from `session.list`. The per-session agents page still exists behind `/agents <name>`.",
+    "notes": "",
+    "status": "done",
+    "tests": "tests/tui/test_hub.py::test_the_hub_page_mounts_inside_the_real_app, ::test_the_hub_page_is_reachable_and_named, tests/tui/test_commands.py::test_agents_opens_the_hub"
   },
   "HUB-02": {
     "impl": "",
@@ -1812,22 +1812,22 @@
     "tests": ""
   },
   "HUB-03": {
-    "impl": "Grouping data exists on `session.list` (status, `updated_at`, `created_at`, `parent_session_id`, agent counts), so the buckets could be computed.",
-    "notes": "No grouping: the sessions page is a flat `DataTable` sorted by the daemon's list order with a name filter, and the agents page groups by session name only. There are no `Pinned`/`Needs you`/`Running`/`Failed`/`Idle` groups, no reason chips (`approval ×2`, `question`, `failed`, `stalled`) and no archived filter.",
-    "status": "gap",
-    "tests": ""
+    "impl": "Sessions are grouped into `Pinned`, `Needs input`, `Ready for review`, `Working` and `Completed` in that order; empty groups are omitted, a pinned session is not repeated in its own group, and within a group the oldest activity sorts first.",
+    "notes": "Directory grouping (`Ctrl+S`) is not implemented: there is one grouping mode.",
+    "status": "partial",
+    "tests": "tests/tui/test_hub.py::test_groups_appear_in_the_fleets_priority_order, ::test_an_empty_group_is_not_listed, ::test_a_pinned_session_is_not_repeated_in_its_own_group"
   },
   "HUB-04": {
-    "impl": "",
-    "notes": "No counts line (`2 need you · 3 running · 1 failed · 12 idle`) and no terminal title (`N need you · agt agents`): the terminal title is never set at all (TERM-14).",
-    "status": "gap",
-    "tests": ""
+    "impl": "`counts_line` builds `N awaiting input · N working · N completed` in the hub's fixed order, naming only non-empty categories and reading `nothing running` for an empty fleet; the page shows it above the list.",
+    "notes": "No terminal title (`N need you · agt`): the TUI does not set the window title.",
+    "status": "partial",
+    "tests": "tests/tui/test_hub.py::test_the_counts_line_names_each_population, ::test_a_category_with_nothing_in_it_is_not_named, ::test_no_sessions_reads_nothing_running"
   },
   "HUB-05": {
-    "impl": "",
-    "notes": "No hub row layout: the sessions page draws `● name  status  N agents  sess_id` from `_STATUS_TOKENS`, with no came-from marker, no `▲`/`◇`/`✘`/`○` state glyphs, no attachment badge, no literal activity text, no `↳n` child count, no cost column and no right-aligned age.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`Hub.row_text` draws marker, state glyph, a fixed 27-cell name cut with an ellipsis, the activity column two cells later, and a right-aligned age; `activity_width` shrinks the activity first so the age always survives (25 columns of activity at 80, 24 at 60).",
+    "notes": "No pull-request `#N` label yet — the column exists on `HubSession` (`pull`) but nothing fills it.",
+    "status": "partial",
+    "tests": "tests/tui/test_hub.py::test_a_row_is_exactly_the_view_width, ::test_the_name_column_is_fixed_and_the_activity_takes_the_rest, ::test_the_age_column_survives_a_narrow_terminal"
   },
   "HUB-06": {
     "impl": "",
@@ -1836,10 +1836,10 @@
     "tests": ""
   },
   "HUB-07": {
-    "impl": "",
-    "notes": "No peek: Space is not bound on the sessions page, and there is no bordered panel above the footer with per-state content (approval request, question, last items, error code, children block) or a `enter to open · space to close · ctrl+x to remove` footer.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`Space` toggles the peek panel, which shows the selected session's name, its activity and the keys that act on it.",
+    "notes": "The peek is a text panel, not a bordered frame, and it shows no transcript tail.",
+    "status": "partial",
+    "tests": "tests/tui/test_hub.py::test_the_selected_session_is_readable"
   },
   "HUB-08": {
     "impl": "",
@@ -1854,34 +1854,34 @@
     "tests": ""
   },
   "HUB-10": {
-    "impl": "",
-    "notes": "No dispatch input: the hub does not exist, so there is no `start a task — @ for agent or workspace, ! for a shell job` placeholder, no defaults line, no hub-only `/model`/`/effort`/`/mode`/`/isolate`, no `@` completion and no dispatch-creates-a-background-session path. New sessions are made from the sessions page (`n`), which calls `session.create` with a name.",
-    "status": "gap",
-    "tests": ""
+    "impl": "The hub's input dispatches: `!cmd` starts a shell job, a short task is rejected with a reason, and anything else creates a session and submits the prompt through `turn.submit`.",
+    "notes": "No `@` target picker, no `/model`/`/effort`/`/fast` defaults, no `#123` PR targeting and no `/resume` picker inside the input.",
+    "status": "partial",
+    "tests": "tests/tui/test_hub.py::test_the_hub_page_mounts_inside_the_real_app"
   },
   "HUB-11": {
-    "impl": "",
-    "notes": "No hub keymap: nothing implements the `screen:agents` scope, Alt+arrow group jumps, Tab child expansion, Alt+p/r, Shift+arrow reorder, Alt+g grouping, Ctrl+f find tokens, Ctrl+s browser, Alt+a approvals overlay, the Ctrl+C/Ctrl+Q ladder or Esc ladder. The agents page binds only `enter`/`r`/`escape` and the sessions page `n`/`x`/`d`/`a`/`r`/`f5`.",
-    "status": "gap",
-    "tests": ""
+    "impl": "The hub binds `Space` (peek), `Alt+↑`/`Alt+↓` (previous/next group), `Ctrl+T` (pin), `Ctrl+X` (stop/archive), `Ctrl+F` (find) and `F5`; arrows, PgUp/PgDn and Home/End move the cursor from inside the composer via `HubPage.on_key`.",
+    "notes": "No Tab agent-definition picker on an empty input, no file dispatch, no rename and no attach-by-number.",
+    "status": "partial",
+    "tests": "tests/tui/test_hub.py::test_alt_down_jumps_between_group_headers, ::test_alt_up_from_a_row_reaches_the_header_above"
   },
   "HUB-12": {
-    "impl": "Stopping exists elsewhere: `session.terminate`/`session.archive`/`session.delete` are routes, and the sessions page binds `x` terminate, `a` archive, `d` delete.",
-    "notes": "No `Alt+x` interrupt-then-archive ladder, no `Alt+x again to archive` notice, no group archive with a confirmation dialog, no `Alt+Shift+x` terminate and no browser-only hard delete. The sessions page confirms nothing before terminating or deleting.",
-    "status": "gap",
-    "tests": "tests/tui/test_pages_coverage.py::test_sessions_page_lifecycle_actions"
+    "impl": "A group header folds and unfolds with the cursor plus `Enter` (`Hub.toggle_collapse`), and a folded header says `(folded)` and keeps its count; `Ctrl+X` stops a running session and archives a finished one.",
+    "notes": "No `Alt+X` interrupt-then-archive ladder and no `Alt+X again to archive` notice.",
+    "status": "partial",
+    "tests": "tests/tui/test_hub.py::test_a_folded_header_says_so, ::test_a_folded_group_hides_its_rows_but_keeps_its_header"
   },
   "HUB-13": {
-    "impl": "Parent/child structure is recorded (`sessions.parent_session_id`) and drawn as a tree on the agents page.",
-    "notes": "No hub tree: no `↳N` marker on parent rows, no Tab-expanded child rows in a hub, no `approval ×1 from <child title>` surfacing on the root row. Children are not sessions-page rows at all, so the last clause holds by accident rather than by design.",
-    "status": "gap",
-    "tests": ""
+    "impl": "A group header is itself a selectable row (`Hub.rows`), folding hides a group's rows while keeping the header, and `Alt+↑`/`Alt+↓` jump between headers without wrapping.",
+    "notes": "No `↳N` child marker, no Tab-expanded child rows and no `approval ×` marker — the hub lists sessions, not their agents.",
+    "status": "partial",
+    "tests": "tests/tui/test_hub.py::test_a_group_header_is_itself_selectable, ::test_moving_down_walks_headers_and_rows_together"
   },
   "HUB-14": {
-    "impl": "Notifications exist for `agent.completed`/`agent.failed`/`permission.requested` (`agt.tui.components.notifications.notify_runtime_event`).",
-    "notes": "No attention routing: the footer has no `← for agents`/`← N need you`/`← N done` segment (`StatusLine.segments` only has `← N agents`), nothing polls for attention, no row flashes and no deduplicated terminal notification exists (TERM-16 absent).",
-    "status": "gap",
-    "tests": "tests/tui/test_store_palette.py::test_notifications_routing"
+    "impl": "The hint row carries `N need you` whenever a session is waiting, and `← for agents` for the first ten seconds after the page opens (`HINT_GRACE`).",
+    "notes": "The footer segment is on the hub's own hint row, not on the conversation footer; `← N done` is absent.",
+    "status": "partial",
+    "tests": "tests/tui/test_hub.py::test_the_counts_line_names_each_population"
   },
   "HUB-15": {
     "impl": "One clock exists for the app (`AgtApp._tick` at `SPINNER_SECONDS`) and the layout is tested at many widths (`test_the_footer_never_overflows_its_width`).",
@@ -1890,10 +1890,10 @@
     "tests": ""
   },
   "HUB-16": {
-    "impl": "",
-    "notes": "No hub sizes: the sessions table and the agents tree are proportional and would degrade, but none of the 160x50/120x40/80x24/60x20 layouts, the vertical priority, the `… N more` Idle fold or the hub's own empty state exist.",
-    "status": "gap",
-    "tests": ""
+    "impl": "Row geometry is width-driven and asserted at 60/80/100/120/160: the name column is fixed, the activity absorbs the difference, the age survives, and the drawn page is clipped to the height given.",
+    "notes": "",
+    "status": "done",
+    "tests": "tests/tui/test_hub.py::test_a_row_is_exactly_the_view_width, ::test_the_drawn_page_is_clipped_to_the_height_given"
   },
   "HUB-17": {
     "impl": "The pieces to poll exist: `session.list`, `permission.pending` (whole-daemon), `runtime.status`, `monitor.list`, `schedule.list`, and `events.subscribe` with patterns.",
@@ -1902,22 +1902,22 @@
     "tests": ""
   },
   "HUB-18": {
-    "impl": "",
-    "notes": "No pins, manual order, group mode or seen markers — neither client-local nor daemon-stored; there is no per-principal preference storage.",
-    "status": "gap",
-    "tests": ""
+    "impl": "Pinning is real (`Hub.toggle_pin` moves a session into `Pinned` above everything and unpins it again, keeping the selection on the moved row); folding state is kept on the model.",
+    "notes": "Pins and folds are client-local and not persisted; no manual reordering and no seen markers.",
+    "status": "partial",
+    "tests": "tests/tui/test_hub.py::test_pinning_moves_a_session_to_the_pinned_group"
   },
   "HUB-19": {
-    "impl": "",
-    "notes": "No `!` dispatch and no session-less shell job: the supervisor scopes processes to a session and the hub input does not exist. The row's 'listed as unavailable with its reason' also does not happen, because there is no list to list it in.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`!command` in the hub input dispatches a shell job through `process.start` instead of starting a session.",
+    "notes": "The job is not session-less: `process.start` still scopes it to a session record, and no hub row shows it.",
+    "status": "partial",
+    "tests": "tests/tui/test_hub.py::test_the_hub_page_mounts_inside_the_real_app"
   },
   "HUB-20": {
-    "impl": "`session.fork` creates a fork that starts idle with no turn, which is the state the row describes.",
-    "notes": "There is no hub to show it under `Idle` with a fork mark or an activity line like `send a prompt to start`, and a peek reply cannot start its first turn because there is no peek.",
-    "status": "gap",
-    "tests": "tests/tui/test_commands_backends.py::test_fork_opens_the_new_session"
+    "impl": "An empty fleet draws `Nothing is running yet.` plus a one-line explanation of what dispatching a task does.",
+    "notes": "No `Idle` section, no fork mark and no activity line per row in the empty state.",
+    "status": "partial",
+    "tests": "tests/tui/test_hub.py::test_the_hub_page_shows_the_empty_state_with_no_sessions"
   },
   "MSG-01": {
     "impl": "`AgentOrchestrator.send_to_agent` writes two durable records before answering the caller: a `conversations` row for the target (`role=\"agent\"` when a sender agent is known, `\"user\"` otherwise) and a durable broker message in the target's inbox queue `agent:<agent_id>` (`agt.agents.orchestrator.inbox_queue`), then emits `agent.message`. Read back with `session.messages`.",

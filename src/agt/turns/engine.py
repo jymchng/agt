@@ -640,7 +640,13 @@ class TurnEngine:
         self, session_id: str, turn: dict, agent: dict, tools: list
     ) -> Request:
         system = await self.runtime.instructions.system_prompt(
-            session_id=session_id, agent=agent, session=turn
+            session_id=session_id,
+            agent=agent,
+            session=turn,
+            # Without the runtime there is no way to turn the session into a
+            # directory, and both the workspace instructions and the agent
+            # definition's body are looked up under it.
+            runtime=self.runtime,
         )
         messages = await self._messages(session_id, agent["id"])
         config = self._model_config(turn, agent)

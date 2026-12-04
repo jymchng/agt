@@ -111,7 +111,7 @@ async def context_report(runtime, session_id: str, *, include_all: bool = False)
         "system tools": 0,
         "messages": 0,
     }
-    system = await runtime.instructions.system_prompt(session_id=session_id)
+    system = await runtime.instructions.system_prompt(session_id=session_id, runtime=runtime)
     counts["system prompt"] = _estimate(system)
     for spec in runtime.tool_specs():
         counts["system tools"] += _estimate(spec.description + str(spec.input_schema))

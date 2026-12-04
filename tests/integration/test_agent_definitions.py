@@ -29,7 +29,6 @@ from pathlib import Path
 import pytest
 
 from agt.ipc.client import RuntimeClient
-from agt.runtime.lifecycle import Runtime
 from tests.fixtures.conftest import make_git_workspace, wait_for
 
 REVIEWER_BODY = "You review code for correctness. Be specific and terse."
@@ -102,16 +101,6 @@ async def _agent_names(client: RuntimeClient, session_id: str) -> list[str]:
 
 
 # ── the list route ──────────────────────────────────────────────────────────
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "BUG: Runtime._resolve_session_workspace returns sessions.workspace_id (a "
-        "'ws_...' row id) instead of workspaces.path, so every session-scoped caller "
-        "(this route, instructions.list, InstructionLoader.system_prompt, the turn "
-        "engine) looks for .agt/agents and CLAUDE.md/AGENTS.md under a directory that "
-        "does not exist. Remove this marker once the helper returns the path."
-    ),
-)
 async def test_definitions_route_lists_a_sessions_project_definitions(client, tmp_path):
     """``agents.definitions`` is what ``/agents`` and the ``@`` popup read.
 
@@ -270,6 +259,32 @@ async def test_an_unknown_definition_is_refused_and_spawns_nothing(client, tmp_p
     assert ".agt/agents" in str(error)
     assert getattr(error, "code", "") == "NOT_FOUND"
     assert await _agent_names(client, session["id"]) == before
+
+
+async def test_the_session_scoped_prompt_reaches_the_workspace(client, runtime, tmp_path):
+    """The turn engine passes a ``session_id``, never a path — that must work.
+
+    ``TurnEngine._build_request`` calls ``system_prompt(session_id=..., agent=...)``
+    with no ``workspace``, because the session already names one. If resolving
+    that session to a directory is wrong, a definition-spawned subagent runs
+    with the base prompt only: it looks configured in ``/agents`` and behaves
+    like a blank agent at runtime, which is the worst kind of silent failure.
+    """
+    workspace = make_git_workspace(tmp_path)
+    _write_definition(workspace, "reviewer.md", REVIEWER)
+    _write_workspace_instructions(workspace)
+    session = await _session_in(workspace, client)
+    detail = await client.request("session.get", {"session_id": session["id"]})
+    root = detail["agents"][0]
+    spawned = await client.request(
+        "agent.spawn", {"parent_id": root["id"], "name": "review-1", "definition": "reviewer"}
+    )
+    row = (await client.request("agent.get", {"agent_id": spawned["agent"]["id"]}))["agent"]
+
+    prompt = await runtime.instructions.system_prompt(session_id=session["id"], agent=row)
+
+    assert REVIEWER_BODY in prompt
+    assert WORKSPACE_INSTRUCTIONS.strip() in prompt
 
 
 # ── the system prompt ───────────────────────────────────────────────────────
