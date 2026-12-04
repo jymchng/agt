@@ -478,6 +478,9 @@ class TurnEngine:
             )
             return result
         except PermissionDeniedError as exc:
+            # ``⎿ Not run · rejected`` is Claude Code's result line for a call
+            # the user refused (capture 19); the tool result carries it to the
+            # model, and the transcript row draws the failure.
             await self.runtime.dispatcher.emit(
                 TOOL_FAILED,
                 session_id=session_id,
@@ -485,8 +488,9 @@ class TurnEngine:
                 execution_id=execution_id,
                 tool=call.name,
                 error=str(exc),
+                rejected=True,
             )
-            return ToolResult(content=f"Error: {exc}", is_error=True)
+            return ToolResult(content=f"{exc}", is_error=True)
         except Exception as exc:
             await self.runtime.dispatcher.emit(
                 TOOL_FAILED,
@@ -546,7 +550,12 @@ class TurnEngine:
             reason=f"{tool.name} requested by {agent['name']}",
         )
         if decision.get("status") not in {"approved", "auto_approved"}:
-            raise PermissionDeniedError(f"{tool.name} was not approved")
+            # A rejection may carry the comment the user typed (PERM-04): the
+            # tool did not run, and the model is told what to do differently.
+            note = decision.get("note")
+            raise PermissionDeniedError(
+                f"Not run · rejected{': ' + str(note) if note else ''}"
+            )
 
     async def _approve_plan(self, session_id: str, turn: dict, agent: dict, plan: str) -> bool:
         """Record the plan, ask the human, and apply the answer.

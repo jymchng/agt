@@ -40,8 +40,11 @@ from agt.tui.commands import resolve_command
 from agt.tui.components.composer import Composer
 from agt.tui.follow import follows, pill_text
 from agt.tui.items import fill_transcript
+from agt.tui.live_tail import LiveTails, LiveTailTicker
 from agt.tui.mentions import route_mention, unknown_mention_at_start
 from agt.tui.pages.base import PageBase
+from agt.tui.permission_actions import Decision, prompt_for
+from agt.tui.permission_prompt_widget import PermissionPrompt
 from agt.tui.theme import glyphs, style
 from agt.tui.transcript import Transcript
 
@@ -80,12 +83,18 @@ class SessionPage(PageBase):
        (``captures/tui/06-first-exchange.txt``), and the ``❯`` caret is now the
        composer's own leading column rather than a padded gutter. */
     SessionPage #session-composer { padding: 0; }
+    /* The prompt takes the composer's place (PERM-01), so while a request is
+       pending the input is not merely obscured — it is not there at all. */
+    SessionPage .hidden-by-prompt { display: none; }
     """
 
     def __init__(self, app_ref, params: dict | None = None, **kwargs) -> None:
         super().__init__(app_ref, params, **kwargs)
         self.session_id = (params or {}).get("session_id", "")
         self._transcript = Transcript()
+        #: Live tails of the shell commands still running (REND-10).
+        self._live_tails = LiveTails()
+        self._live_ticker: LiveTailTicker | None = None
         #: How many spoken messages the last rebuild drew, so ``/clear`` knows
         #: where to start hiding and the echo can be redrawn.
         self._seen_messages = 0
@@ -118,6 +127,9 @@ class SessionPage(PageBase):
         with Vertical(id="session-body"):
             with VerticalScroll(id="conversation"):
                 yield Static("", id="conversation-text")
+            # The approval prompt takes the composer's place while a request is
+            # pending (PERM-01): exactly one of the two is displayed at a time.
+            yield PermissionPrompt(id="permission-prompt")
             yield Composer(target_label="root agent", id="session-composer")
         yield from self.compose_dock()
 
@@ -146,6 +158,11 @@ class SessionPage(PageBase):
 
     async def on_mount(self) -> None:
         self.publish_session(self.session_id)
+        # REND-10: the elapsed time in a live tail ticks once a second.
+        self._live_ticker = LiveTailTicker(
+            self._redraw_transcript, active=lambda: self._live_tails.active
+        )
+        self._live_ticker.attach(self)
         await self.refresh_data()
 
     @property
@@ -326,6 +343,11 @@ class SessionPage(PageBase):
         # message must line up, bar for bar, with the composer below it.
         width = max(20, widget.size.width or self.size.width)
         rows = self._transcript.render(width)
+        # A running shell command's tail hangs under the conversation at the
+        # answer's indent, above the composer that will replace it (REND-10).
+        live = self._live_tails.render(width, indent=2)
+        if live:
+            rows = [*rows, Text(""), *live]
         if not self._following:
             # New output arrived while the user was reading history: count it
             # for the pill instead of yanking the viewport away (TERM-04).
@@ -556,10 +578,129 @@ class SessionPage(PageBase):
         touched = self.store.apply_event(envelope)
         if envelope.get("session_id") != self.session_id:
             return
+        # A running command's output streams into its live tail (REND-10);
+        # the finished call's 3-line preview is what replaces it on completion.
+        if self._live_tails.absorb(envelope):
+            self._redraw_transcript()
         if self._absorb_tool_event(envelope):
             self._redraw_transcript()
+        self._sync_permission_prompt(envelope)
         if touched:
             await self.refresh_data()
+
+    # ── the approval prompt (PERM-01) ────────────────────────────────────────
+
+    def _sync_permission_prompt(self, envelope: dict) -> None:
+        """Show the pending request in the composer's place, or give it back.
+
+        The prompt is driven by the store, not by this one event: a request can
+        land while the page is mounted, be answered by *another* client, or be
+        expired by the daemon, and each of those must leave the page showing
+        exactly what is still waiting. So the event is only a cue to re-read the
+        store, and :func:`agt.tui.permission_actions.prompt_for` decides which
+        request — if any — holds this page's composer.
+        """
+        event_type = envelope.get("event_type", "")
+        try:
+            prompt = self.query_one("#permission-prompt", PermissionPrompt)
+        except Exception:
+            return
+        if event_type in {
+            "permission.requested",
+            "permission.approved",
+            "permission.rejected",
+        }:
+            wanted = prompt_for(self.store.approvals.values(), self.session_id)
+            current = prompt.request or {}
+            if wanted is not None and wanted.get("id") == current.get("id"):
+                # Same request still waiting: keep the user's focus and any
+                # half-typed amendment rather than resetting the prompt.
+                prompt.agents = self.store.agents
+                return
+            if wanted is not None:
+                prompt.show(wanted, self.store.agents)
+                prompt.focus()
+                self._sync_composer_visibility(False)
+                return
+            if prompt.visible:
+                prompt.hide()
+                self._sync_composer_visibility(True)
+
+    def _sync_composer_visibility(self, composer_visible: bool) -> None:
+        """Show exactly one of the prompt and the composer."""
+        try:
+            composer = self.query_one("#session-composer", Composer)
+        except Exception:
+            return
+        if composer_visible:
+            composer.remove_class("hidden-by-prompt")
+            self.composer.focus_input()
+        else:
+            composer.add_class("hidden-by-prompt")
+
+    def on_permission_prompt_decided(self, event: PermissionPrompt.Decided) -> None:
+        """Carry out the prompt's decision: mode, grant, then the answer."""
+        event.stop()
+        self._sync_composer_visibility(True)
+        self.agt_app.run_worker(self._apply_decision(event.decision), exclusive=False)
+
+    def on_permission_prompt_cancelled(self, _event: PermissionPrompt.Cancelled) -> None:
+        self._sync_composer_visibility(True)
+
+    async def _apply_decision(self, decision: Decision) -> None:
+        """Send the decision's parts in the order that makes them true.
+
+        The grant goes first, so the rule is durable before the call it
+        authorises runs; then the mode change, because a ``switch to accept
+        edits`` decision is about the *session*, not this one call; then the
+        answer itself, which is what unblocks the waiting tool.
+        """
+        if decision.grant:
+            try:
+                await self.client.request(
+                    "grant.add",
+                    {
+                        "session_id": self.session_id,
+                        "scope": "session",
+                        "kind": decision.category or "shell",
+                        "pattern": decision.grant,
+                        "decision": "allow",
+                    },
+                )
+            except Exception as exc:
+                self._safe_notify(f"could not record the grant: {exc}", "error")
+        if decision.mode:
+            try:
+                await self.client.request(
+                    "session.mode.set",
+                    {"session_id": self.session_id, "mode": decision.mode},
+                )
+                await self._publish_mode()
+                self._update_composer(
+                    {"root_agent_id": ""}, list(self.store.agents.values())
+                )
+            except Exception as exc:
+                self._safe_notify(f"could not switch mode: {exc}", "error")
+        try:
+            await self.client.request(
+                "permission.respond",
+                {
+                    "request_id": decision.request_id,
+                    "approve": decision.approve,
+                    "note": decision.note,
+                },
+            )
+        except Exception as exc:
+            self._safe_notify(f"response failed: {exc}", "error")
+            return
+        self.store.approvals.pop(decision.request_id, None)
+        try:
+            prompt = self.query_one("#permission-prompt", PermissionPrompt)
+            if prompt.request.get("id") == decision.request_id:
+                prompt.hide()
+                self._sync_composer_visibility(True)
+        except Exception:
+            pass
 
     def _absorb_tool_event(self, envelope: dict) -> bool:
         """Add a tool call to the transcript; ``True`` when a row was added."""

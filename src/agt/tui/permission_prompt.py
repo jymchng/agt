@@ -601,6 +601,7 @@ def prompt_rows(
     focused: int = 0,
     now: datetime | None = None,
     clients: Iterable[str] = (),
+    amend: str | None = None,
 ) -> list[Text]:
     """A pending request as the rows of the approval prompt (PERM-01).
 
@@ -608,7 +609,10 @@ def prompt_rows(
     subject longer than the width wraps inside itself — a shell command under
     its gutter, a diff under its line numbers — and is never cut, because the
     user is approving the exact text. *focused* indexes :func:`prompt_options`;
-    *now* is injected so the expiry countdown is testable.
+    *now* is injected so the expiry countdown is testable. *amend*, when not
+    ``None``, is the rejection comment being typed: the focused option's row
+    becomes that text after ``No,`` so the user sees the note they are about to
+    send (capture ``19-deny-with-comment.txt``).
     """
     width = max(1, width)
     rows: list[Text] = []
@@ -640,6 +644,10 @@ def prompt_rows(
         marker = glyphs().prompt if index == focused else " "
         first = f"{marker} {number}"
         rest = " " * (2 + cell_len(number))
+        if amend is not None and index == focused:
+            # The row *is* the field while it is being amended: what is typed
+            # is what will be sent, so it is drawn where the label was.
+            label = f"No, {amend.strip()}" if amend.strip() else "No, "
         for position, (indent, chunk) in enumerate(
             _padded(label, first=first, rest=rest, width=width)
         ):
