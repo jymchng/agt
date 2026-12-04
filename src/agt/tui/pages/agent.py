@@ -22,7 +22,7 @@ Layout, top to bottom::
      ● worker   child    running
 
     ╭─ this agent ──────────────────────────────────────────────── Safe ─╮
-    │ ❯ ask, or type / for commands, @ for files                          │
+    │ ❯ ask, or type / for commands, @ for agents                          │
     ╰─────────────────────────────────────────────────────────────────────╯
      ● Idle · opus-4.8 · ctx 12% ▰▱▱▱▱ · 2 sessions · main*        ? shortcuts
 

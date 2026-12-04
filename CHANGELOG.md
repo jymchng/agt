@@ -18,6 +18,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
   A stop the supervisor asked for is now classified as `explicit` however the
   process dies.
 
+### Changed
+
+- The composer placeholder said `@ for files`, which has never existed; `@`
+  addresses an agent in the session, so it now says `@ for agents`.
+
 ### Removed
 
 - The `sent to <agent id>` notice after submitting a message. The message
@@ -26,6 +31,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- A help page (`/help`, or `?` on an empty prompt) replacing the one-line
+  notice. It lists every page key, every composer key and every command,
+  generated from `agt.tui.commands` so it cannot drift from what works, and it
+  re-lays itself out at narrow widths instead of wrapping past the frame.
+  The status line has always advertised `? shortcuts`; nothing was bound to it.
 - `[model]` configuration section (`base_url`, `name`, `api_key`, `timeout`,
   `temperature`) as the single place a model endpoint is configured. The
   orchestrator forwards it to every spawned agent as `AGT_MODEL_BASE_URL`,

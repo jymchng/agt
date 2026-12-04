@@ -4,7 +4,7 @@ The composer is a rule whose right end carries the session title and the mode
 badge, with the prompt below it::
 
     ── fix flaky scheduler test ────────────────────────────── Safe ─
-     ❯ ask, or type / for commands, @ for files
+     ❯ ask, or type / for commands, @ for agents
      enter send · ctrl+enter newline · ctrl+p commands
 
 There is no box. Rounded corners and side walls cost two columns of every
@@ -44,7 +44,7 @@ __all__ = ["Composer", "ComposerBar"]
 
 #: The placeholder forms, longest first: the widest one that fits is shown.
 PLACEHOLDER = (
-    "ask, or type / for commands, @ for files",
+    "ask, or type / for commands, @ for agents",
     "ask, or type / for commands",
     "ask anything",
 )
@@ -111,6 +111,17 @@ class _PromptArea(TextArea):
             event.prevent_default()
             if composer is not None:
                 composer.submit()
+            return
+        if key == "question_mark" and not self.text:
+            # The status line advertises "? shortcuts", but a focused TextArea
+            # consumes printable keys before app bindings are consulted, so the
+            # app-level binding never fires here. Only an *empty* prompt opens
+            # the reference: mid-sentence, "?" is punctuation the user meant.
+            event.stop()
+            event.prevent_default()
+            navigator = getattr(self.app, "navigator", None)
+            if navigator is not None:
+                self.app.run_worker(navigator.navigate("help"), exclusive=False)
             return
         await super()._on_key(event)
         if composer is not None:
