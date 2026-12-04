@@ -377,3 +377,182 @@ async def test_escape_on_the_dialog_rejects_it() -> None:
 
     assert decisions and decisions[0].approve is False
     assert decisions[0].mode == "plan"
+
+
+# ── the page's wiring: the header and the dialog (PLAN-02/04) ────────────────
+
+
+class _PlanClient:
+    """Answers the routes a session page reads, and records the rest."""
+
+    def __init__(self, plan: dict | None = None) -> None:
+        self.requests: list[tuple[str, dict]] = []
+        self.plan = plan or {"plan": None, "mode": "plan"}
+
+    async def request(self, request_type: str, payload=None, timeout: float = 30.0):
+        _ = timeout
+        self.requests.append((request_type, dict(payload or {})))
+        if request_type == "session.get":
+            return {
+                "session": {"id": "sess_1", "name": "plan", "status": "idle",
+                            "root_agent_id": "a"},
+                "agents": [{"id": "a", "name": "main"}],
+            }
+        if request_type == "items.list":
+            return {"items": []}
+        if request_type == "session.plan":
+            return self.plan
+        return {}
+
+
+class _PlanState:
+    def __init__(self) -> None:
+        self.agents: dict[str, dict] = {"a": {"id": "a", "name": "main"}}
+        self.approvals: dict[str, dict] = {}
+        self.sessions: dict[str, dict] = {"sess_1": {"root_agent_id": "a"}}
+        self.mode = "plan"
+        self.runtime_status = {}
+        self.frame = 0
+
+
+class _PlanApp:
+    working_directory = ""
+    version = "test"
+    permission_mode = "plan"
+    current_session_id = None
+    clear_context_on_plan = False
+    edit_session_plan = None
+
+    def __init__(self, client) -> None:
+        self.runtime = client
+        self.state = _PlanState()
+        self.pushed: list = []
+
+    def run_worker(self, *args, **kwargs):
+        # No worker pool in this harness: close a coroutine handed over so it is
+        # not left unawaited (the real app runs it).
+        for argument in args:
+            close = getattr(argument, "close", None)
+            if close is not None:
+                close()
+        return None
+
+    def status_state(self):
+        from agt.tui.statusline import StatusState
+
+        return StatusState()
+
+    def set_session_title(self, _title: str) -> None:
+        return None
+
+    def push_screen(self, screen) -> None:
+        self.pushed.append(screen)
+
+
+async def test_the_planning_row_names_the_path_the_daemon_reported():
+    from agt.tui.pages.session import SessionPage
+
+    client = _PlanClient(
+        {"plan": {"path": "/data/plans/sess_1.md", "content": "# Plan\n"}, "mode": "plan"}
+    )
+    page = SessionPage(_PlanApp(client), {"session_id": "sess_1"})
+    await page._publish_plan()
+    assert page._plan.active
+    assert page._plan.header_text() == "Planning: /data/plans/sess_1.md"
+
+
+async def test_the_planning_row_says_planning_alone_when_the_daemon_names_no_file():
+    from agt.tui.pages.session import SessionPage
+
+    client = _PlanClient({"plan": {"path": None, "content": "# Plan\n"}, "mode": "plan"})
+    page = SessionPage(_PlanApp(client), {"session_id": "sess_1"})
+    await page._publish_plan()
+    assert page._plan.header_text() == "Planning"
+
+
+async def test_a_session_outside_plan_mode_has_no_planning_row():
+    from agt.tui.pages.session import SessionPage
+
+    client = _PlanClient({"plan": {"path": "/p.md", "content": "x"}, "mode": "default"})
+    app = _PlanApp(client)
+    app.state.mode = "default"
+    page = SessionPage(app, {"session_id": "sess_1"})
+    await page._publish_plan()
+    assert not page._plan.active
+    assert planning_header(page._plan, "sess_1", width=60, mode="default") == []
+
+
+async def test_a_proposed_plan_opens_the_dialog_once():
+    from agt.tui.pages.session import SessionPage
+
+    app = _PlanApp(_PlanClient())
+    page = SessionPage(app, {"session_id": "sess_1"})
+    envelope = {
+        "event_type": "session.plan_proposed",
+        "session_id": "sess_1",
+        "payload": {"plan": "# Plan: add pow", "request_id": "req_1"},
+    }
+    page._sync_plan(envelope)
+    page._sync_plan(envelope)  # a repeat must not stack a second dialog
+    assert len(app.pushed) == 1
+    from agt.tui.components.plan_dialog import PlanDialog
+
+    assert isinstance(app.pushed[0], PlanDialog)
+
+
+async def test_a_plan_decision_goes_through_the_decide_route():
+    from agt.tui.pages.session import SessionPage
+    from agt.tui.plan_prompt import decision_for
+
+    client = _PlanClient()
+    app = _PlanApp(client)
+    page = SessionPage(app, {"session_id": "sess_1"})
+    page._sync_plan(
+        {
+            "event_type": "session.plan_proposed",
+            "session_id": "sess_1",
+            "payload": {"plan": "# Plan", "request_id": "req_1"},
+        }
+    )
+    await page._decide_plan(decision_for(0))
+    kinds = [request_type for request_type, _ in client.requests]
+    assert "session.plan.decide" in kinds
+    payload = next(body for kind, body in client.requests if kind == "session.plan.decide")
+    assert payload["choice"] == "accept_edits"
+    assert payload["approve"] is True
+    assert payload["request_id"] == "req_1"
+
+
+async def test_a_rejected_plan_is_drawn_in_a_box_and_an_approved_one_is_not():
+    from agt.tui.items import fill_transcript
+    from agt.tui.transcript import Transcript
+
+    items = [
+        {"kind": "user", "content": "add pow", "role": "user", "turn_id": "t1"},
+        {
+            "kind": "plan",
+            "content": "# Plan: add pow",
+            "turn_id": "t1",
+            "agent_id": "a",
+            "payload": {"approved": False},
+        },
+        {"kind": "assistant", "content": "Here is the plan.", "role": "assistant",
+         "turn_id": "t1", "agent_id": "a"},
+        {
+            "kind": "plan",
+            "content": "# Plan: already done",
+            "turn_id": "t2",
+            "agent_id": "a",
+            "payload": {"approved": True},
+        },
+    ]
+    transcript = Transcript()
+    fill_transcript(transcript, items, agents={"a": {"name": "main"}})
+    kinds = [entry.kind for entry in transcript.entries]
+    assert kinds.count("plan") == 1
+    plan_entry = next(entry for entry in transcript.entries if entry.kind == "plan")
+    assert plan_entry.ok is False
+    rows = [row.plain for row in transcript.render(60)]
+    assert any("Plan: add pow" in row for row in rows)
+    assert any(row.startswith("╭") or row.startswith("+") for row in rows)
+    assert not any("already done" in row for row in rows)

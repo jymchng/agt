@@ -16,7 +16,7 @@ import pytest
 from rich.cells import cell_len
 
 from agt.tui.diff import WORD_RATIO, is_unified_diff, render_diff
-from agt.tui.theme import BUILTIN_THEMES, current_theme, palette, style, use_theme
+from agt.tui.theme import BUILTIN_THEMES, current_theme, glyphs, palette, style, use_theme
 
 SIMPLE = """diff --git a/calc.py b/calc.py
 index 1111111..2222222 100644
@@ -514,7 +514,7 @@ def test_an_edit_results_diff_goes_through_the_renderer() -> None:
     backgrounds = {span.style.bgcolor for span in added.spans if span.style.bgcolor}
     assert style("text", background="diff_add_bg").bgcolor in backgrounds
     # Indented under the tool row's elbow, and still inside the width.
-    assert rows[0].plain.startswith("└ ") or rows[0].plain.startswith("` ")
+    assert rows[0].plain.startswith(f"{glyphs().elbow} ")
     assert all(cell_len(row.plain) <= 60 for row in rows)
 
 
@@ -522,7 +522,7 @@ def test_a_plain_tool_result_keeps_its_preview() -> None:
     from agt.tui.components.tool_execution import _result_rows
 
     rows = _result_rows("84 lines", ok=True, width=60)
-    assert [row.plain.strip() for row in rows] == ["└ 84 lines"]
+    assert [row.plain.strip() for row in rows] == [f"{glyphs().elbow} 84 lines"]
 
 
 def test_a_mode_change_only_diff_is_not_rendered_as_nothing() -> None:

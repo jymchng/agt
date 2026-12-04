@@ -26,12 +26,23 @@ from datetime import UTC, datetime
 
 from agt.tui.transcript import Transcript
 
-__all__ = ["SPOKEN_KINDS", "fill_transcript", "spoken_items", "summaries_by_turn"]
+__all__ = [
+    "PLAN_KINDS",
+    "SPOKEN_KINDS",
+    "fill_transcript",
+    "plan_items",
+    "spoken_items",
+    "summaries_by_turn",
+]
 
 #: Item kinds that are *spoken*: what a reader sees as a prompt or an answer.
 #: Tool calls, thinking, notices and the turn's closing summary are not speech;
-#: each has its own row type.
+#: each has its own row type. A ``plan`` item is not speech either, but it is
+#: drawn — by :func:`fill_plans`.
 SPOKEN_KINDS = ("user", "assistant", "agent")
+
+#: Item kinds drawn as a plan block rather than as speech (PLAN-04).
+PLAN_KINDS = ("plan",)
 
 
 def spoken_items(items: list[dict]) -> list[dict]:
@@ -45,6 +56,22 @@ def spoken_items(items: list[dict]) -> list[dict]:
         item
         for item in items
         if item.get("kind") in SPOKEN_KINDS and str(item.get("content") or "")
+    ]
+
+
+def plan_items(items: list[dict]) -> list[dict]:
+    """The plans in the item log, in order: a plan the model wrote out.
+
+    Only a plan that was *not* approved is drawn: an approved one has already
+    become work, and repeating it would push the answer the user is reading off
+    the screen. ``payload["approved"]`` is the daemon's word for it.
+    """
+    return [
+        item
+        for item in items
+        if item.get("kind") in PLAN_KINDS
+        and str(item.get("content") or "").strip()
+        and not (item.get("payload") or {}).get("approved", False)
     ]
 
 
@@ -99,11 +126,13 @@ def fill_transcript(
     is what keeps a rewind, a compaction or an edited history honest.
     """
     rows = spoken_items(items)
-    if not rows:
+    plans = plan_items(items)
+    if not rows and not plans:
         return 0
     summaries = summaries_by_turn(items)
     known = agents or {}
     transcript.clear()
+    plans_by_turn = {str(item.get("turn_id")): item for item in plans}
     for item in rows[hidden:]:
         role = str(item.get("role") or "")
         content = str(item.get("content") or "")
@@ -127,4 +156,15 @@ def fill_transcript(
         # The closing line names when the turn *finished*, which is when its
         # summary item was written (Claude Code: ``done 12:58 PM``).
         entry.timestamp = _stamp(summary_item.get("created_at")) or entry.timestamp
+        plan = plans_by_turn.pop(str(item.get("turn_id")), None)
+        if plan is not None:
+            transcript.add_plan(
+                str(plan.get("content") or ""), approved=False, agent=entry.agent
+            )
+    # A plan whose turn has no spoken answer still belongs on screen.
+    for item in plans_by_turn.values():
+        agent = known.get(str(item.get("agent_id") or "")) or {}
+        transcript.add_plan(
+            str(item.get("content") or ""), approved=False, agent=str(agent.get("name") or "Claude")
+        )
     return len(rows)
