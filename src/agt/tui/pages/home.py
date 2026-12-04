@@ -122,12 +122,14 @@ class HomePage(PageBase):
         g = glyphs()
         block: list[Text] = []
 
+        for mascot_row in g.mascot:
+            block.append(_centred(Text(mascot_row, style=style("accent")), width))
+        block.append(Text(""))
         block.append(_centred(Text(g.wordmark_caret, style=style("subtle")), width))
         for wordmark_row in g.wordmark:
             block.append(_centred(Text(wordmark_row, style=style("accent")), width))
         block.append(Text(""))
         block.append(_centred(Text(HINT, style=style("subtle")), width))
-
         rendered = Text(no_wrap=True, overflow="crop")
         for index, row in enumerate(block):
             if index:

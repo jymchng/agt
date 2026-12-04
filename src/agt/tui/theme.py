@@ -158,6 +158,13 @@ class Glyphs:
     """The landing screen's banner, one string per row."""
     wordmark_caret: str = "^"
     """The small mark that sits above the wordmark."""
+    mascot: tuple[str, ...] = ()
+    """The landing screen's mascot, one string per row.
+
+    Drawn above the wordmark on the empty state. Kept in the glyph set so
+    ``glyphs = "ascii"`` swaps it for a terminal-safe version rather than
+    leaving half-block characters in a terminal that cannot draw them.
+    """
 
 
 UNICODE_GLYPHS = Glyphs(
@@ -206,6 +213,19 @@ UNICODE_GLYPHS = Glyphs(
         "▀  ▀ ▀▀▀▀  ▀  ",
     ),
     wordmark_caret="▄",
+    mascot=(
+        "       ▄▄▄       ",
+        "       ▀█▀       ",
+        "      ▄▄█▄▄      ",
+        "   ▄█████████▄   ",
+        "  ██▀ ▀███▀ ▀██  ",
+        " ███   ███   ███ ",
+        " ███████████████ ",
+        " █████▀▀▀▀▀█████ ",
+        "  ██████▄██████  ",
+        "   ▀█████████▀   ",
+        "      ▀▀▀▀▀      ",
+    ),
 )
 
 ASCII_GLYPHS = Glyphs(
@@ -251,6 +271,18 @@ ASCII_GLYPHS = Glyphs(
         "+-----------------------------------+",
     ),
     wordmark_caret="^",
+    mascot=(
+        "       .---.       ",
+        "       | o |       ",
+        "      .+---+.      ",
+        "   .--'     '--.   ",
+        "  |  .-.   .-.  |  ",
+        "  |  '-'   '-'  |  ",
+        "  |             |  ",
+        "  |   '-----'   |  ",
+        "   '--.     .--'   ",
+        "      '-----'      ",
+    ),
 )
 
 
