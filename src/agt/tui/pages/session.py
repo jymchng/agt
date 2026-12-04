@@ -661,7 +661,7 @@ class SessionPage(PageBase):
                     "grant.add",
                     {
                         "session_id": self.session_id,
-                        "scope": "session",
+                        "scope": decision.scope,
                         "kind": decision.category or "shell",
                         "pattern": decision.grant,
                         "decision": "allow",

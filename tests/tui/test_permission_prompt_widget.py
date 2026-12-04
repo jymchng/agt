@@ -330,7 +330,8 @@ async def test_a_decision_sends_grant_then_mode_then_the_answer():
     grant = client.requests[0][1]
     assert grant["pattern"] == "make test *"
     assert grant["kind"] == "shell"
-    assert grant["scope"] == "session"
+    # Claude Code's "don't ask again" for a command is per repository.
+    assert grant["scope"] == "workspace"
     answer = client.requests[3][1]
     assert answer["request_id"] == "perm_1"
     assert answer["approve"] is True
@@ -454,3 +455,34 @@ async def test_a_second_request_takes_the_prompt_after_the_first_is_answered():
         await pilot.pause()
         assert prompt.visible
         assert prompt.request["id"] == "b"
+
+
+async def test_shift_tab_picks_the_approve_and_switch_option():
+    """Shift+Tab inside a prompt selects "approve and switch", not the mode behind it."""
+    app = _PromptApp()
+    async with app.run_test(size=(80, 24)) as pilot:
+        prompt = _prompt(app)
+        prompt.show({**BASH, "operation": "Edit", "category": "file_write",
+                     "args": {"file_path": "calc.py", "diff": "@@ -1 +1 @@\n-a\n+b\n"}})
+        prompt.focus()
+        await pilot.pause()
+        await pilot.press("shift+tab")
+        await pilot.pause()
+        assert prompt.focused == 1
+        await pilot.press("enter")
+        await pilot.pause()
+        decision = app.decisions[0]
+        assert decision.approve is True
+        assert decision.mode == "acceptEdits"
+
+
+async def test_shift_tab_does_nothing_when_no_option_switches_mode():
+    app = _PromptApp()
+    async with app.run_test(size=(80, 24)) as pilot:
+        prompt = _prompt(app)
+        prompt.show({**BASH, "operation": "Task", "category": "tool", "args": {}})
+        prompt.focus()
+        await pilot.pause()
+        await pilot.press("shift+tab")
+        await pilot.pause()
+        assert prompt.focused == 0

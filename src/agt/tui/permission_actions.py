@@ -54,6 +54,7 @@ __all__ = [
     "amend_target",
     "decision_for",
     "grant_pattern",
+    "mode_option",
     "move_focus",
     "prompt_actions",
     "prompt_for",
@@ -107,6 +108,11 @@ class Decision:
     grant: str | None = None
     #: The tool category the grant applies to (``shell``, ``monitor``, …).
     category: str | None = None
+    #: Where the grant is recorded. A shell rule is per *repository*
+    #: (``workspace``), which is what Claude Code's "don't ask again" means for
+    #: a command; a file-edit rule would be session-lifetime, but agt offers
+    #: the mode switch for edits instead, so no edit grant is ever written.
+    scope: str = "workspace"
 
     @property
     def decided(self) -> bool:
@@ -173,6 +179,20 @@ def prompt_actions(request: Mapping) -> list[PromptAction]:
             if not action.approve:
                 actions[index] = PromptAction(action.label, approve=False, amendable=True)
     return actions[:MAX_OPTIONS]
+
+
+def mode_option(actions: list[PromptAction]) -> int | None:
+    """The index of the option that changes the session's mode, or ``None``.
+
+    Claude Code selects that option with Shift+Tab inside the prompt
+    (``confirm:cycleMode``): the key does not cycle the mode behind the prompt,
+    it *picks* the "approve and switch" row, so one keystroke says both what the
+    session should become and that this call is allowed.
+    """
+    for index, action in enumerate(actions):
+        if action.mode:
+            return index
+    return None
 
 
 def move_focus(focused: int, step: int, count: int) -> int:
@@ -244,4 +264,5 @@ def decision_for(
         mode=action.mode,
         grant=action.grant,
         category=_GRANT_CATEGORY.get(kind) if action.grant else None,
+        scope="workspace" if kind in ("shell", "monitor") else "session",
     )
