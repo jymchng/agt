@@ -135,6 +135,7 @@ class Runtime:
         sessions_repo = SessionRepository(self.db)
         tasks_repo = TaskRepository(self.db)
         processes_repo = ProcessRepository(self.db)
+        self.processes_repo = processes_repo
         permissions_repo = PermissionRepository(self.db)
         workspaces_repo = WorkspaceRepository(self.db)
         broker_repo = BrokerRepository(self.db)
@@ -355,6 +356,14 @@ class Runtime:
         # The chrome's token meter needs a number on every poll; it is an
         # estimate, and ``usage_status`` says so (see agt.runtime.usage).
         usage = await runtime_usage(self)
+        # Background work for the footer's pills: running shells (surviving
+        # processes the tools started) and running monitors.
+        shells = await self.processes_repo.list_by_status(
+            ["starting", "ready", "running", "restarting"]
+        )
+        monitors = await self.db.fetch_one(
+            "SELECT COUNT(*) AS n FROM monitors WHERE state = 'running'"
+        )
         return {
             "version": __version__,
             "protocol_version": 1,
@@ -369,8 +378,17 @@ class Runtime:
                 "total": len(agent_rows),
                 "active": len(active_agents),
             },
+            # The welcome header names the model the next turn will use, with its
+            # effort and protocol; the footer shows the model name alone.
+            "model": self.config.model.name,
+            "effort": self.config.model.effort,
+            "provider": self.config.model.protocol,
             "broker": self.broker.status(),
             "pending_permissions": len(pending_permissions),
+            "background": {
+                "shells": len(shells),
+                "monitors": int((monitors or {}).get("n") or 0),
+            },
             "socket_path": str(self.config.runtime.socket_path),
             "database_path": str(self.config.runtime.database_path),
             **usage,

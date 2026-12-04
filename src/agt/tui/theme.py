@@ -154,17 +154,10 @@ class Glyphs:
     """One turn of the spinner in front of a tool that is still running."""
     plus: str = "+"
     """Opens a collapsed line (``+ 6 commands``)."""
-    wordmark: tuple[str, ...] = ("agt",)
-    """The landing screen's banner, one string per row."""
-    wordmark_caret: str = "^"
-    """The small mark that sits above the wordmark."""
-    mascot: tuple[str, ...] = ()
-    """The landing screen's mascot, one string per row.
-
-    Drawn above the wordmark on the empty state. Kept in the glyph set so
-    ``glyphs = "ascii"`` swaps it for a terminal-safe version rather than
-    leaving half-block characters in a terminal that cannot draw them.
-    """
+    mode_go: str = "\u23f5\u23f5"
+    """The footer's mode mark while a mode auto-approves (``⏵⏵``)."""
+    mode_pause: str = "\u23f8"
+    """The footer's mode mark while a mode asks first (``⏸``)."""
 
 
 UNICODE_GLYPHS = Glyphs(
@@ -207,25 +200,8 @@ UNICODE_GLYPHS = Glyphs(
     working_track="⬝",
     tool_spinner=("\u280b", "\u2819", "\u2839", "\u2838", "\u283c", "\u2834", "\u2826", "\u2827", "\u2807", "\u280f"),
     plus="+",
-    wordmark=(
-        "█▀▀█ █▀▀▀ █▀▀█",
-        "█▄▄█ █ ▀█  █  ",
-        "▀  ▀ ▀▀▀▀  ▀  ",
-    ),
-    wordmark_caret="▄",
-    mascot=(
-        "       ▄▄▄       ",
-        "       ▀█▀       ",
-        "      ▄▄█▄▄      ",
-        "   ▄█████████▄   ",
-        "  ██▀ ▀███▀ ▀██  ",
-        " ███   ███   ███ ",
-        " ███████████████ ",
-        " █████▀▀▀▀▀█████ ",
-        "  ██████▄██████  ",
-        "   ▀█████████▀   ",
-        "      ▀▀▀▀▀      ",
-    ),
+    mode_go="\u23f5\u23f5",
+    mode_pause="\u23f8",
 )
 
 ASCII_GLYPHS = Glyphs(
@@ -265,25 +241,8 @@ ASCII_GLYPHS = Glyphs(
     working_fill="#",
     working_track=".",
     plus="+",
-    wordmark=(
-        "+-----------------------------------+",
-        "|  agt                              |",
-        "+-----------------------------------+",
-    ),
-    wordmark_caret="^",
-    mascot=(
-        "       .-.       ",
-        "      ( o )      ",
-        "       | |       ",
-        "    .--+ +--.    ",
-        "  .'         '.  ",
-        " |   .-. .-.   | ",
-        " |   '-' '-'   | ",
-        " |             | ",
-        " |    '---'    | ",
-        "  '.         .'  ",
-        "    '-------'    ",
-    ),
+    mode_go=">>",
+    mode_pause="||",
 )
 
 

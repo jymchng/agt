@@ -1,47 +1,41 @@
-"""Home page: OpenCode's empty state — a centred wordmark and one hint line.
+"""Home page: Claude Code's empty state — a short welcome header, then the hub.
 
-The landing screen is not a dashboard. It is the banner the reference shows
-before the first prompt::
+Claude Code's first screen is not a dashboard and has no mascot::
 
-                                        ▄
-                  █▀▀█ █▀▀▀ █▀▀█
-                  █▄▄█ █ ▀█  █
-                  ▀  ▀ ▀▀▀▀  ▀
+           Claude Code v2.1.333
+           gpt-6-luna with xhigh effort · API Usage Billing
 
-                        /help to see the keys
+``claude-code-parity/docs/cc-parity/captures/tui/03-welcome-120x40.txt`` is the
+whole of it: a left-indented version line and a model line, both above the
+transcript, both scrolled away by the first prompt. agt draws the same two
+lines — its own version, then the model and provider the next turn will use —
+left-aligned in the same columns, and nothing above them. The footer carries the
+keys, so the empty state does not repeat them.
 
-Every block is centred on the rendered cells, so it stays centred as the
-terminal resizes, and it degrades by dropping lines rather than by wrapping.
-There is no table, no identity block and no key map: the reference's empty
-state is a wordmark and a hint, and the footer carries the keys.
+The header is drawn from *runtime* facts only (``runtime.status`` names the
+model), and a line whose fact the daemon does not know is left out rather than
+filled with a placeholder.
 
 Keys: ``s`` sessions, ``a`` agents, ``t`` tasks, ``p`` approvals, ``v``
 activity, ``w`` workspace, ``c`` settings, ``r`` refresh. Those stay bound but
-are not drawn: the reference's empty state advertises no key map.
+are not drawn: Claude Code's empty state advertises no key map.
 """
 
 from __future__ import annotations
 
 from typing import ClassVar
 
-from rich.cells import cell_len
 from rich.text import Text
 from textual.containers import Vertical
 from textual.widgets import Static
 
 from agt.tui.pages.base import PageBase
-from agt.tui.theme import glyphs, style
+from agt.tui.theme import style
 
 __all__ = ["HomePage"]
 
-#: The hint under the wordmark; the reference names the command that lists more.
-HINT = "/help to see the keys"
-
-
-def _centred(line: Text, width: int) -> Text:
-    """*line* padded on the left so it sits in the middle of *width* cells."""
-    pad = max(0, (width - cell_len(line.plain)) // 2)
-    return Text(" " * pad) + line
+#: Where the header lines start: Claude Code indents them past the logo column.
+WELCOME_INDENT = 11
 
 
 class HomePage(PageBase):
@@ -62,8 +56,7 @@ class HomePage(PageBase):
     HomePage { background: ansi_default; }
     HomePage #home-panel { height: 1fr; background: ansi_default; }
     HomePage #home-identity {
-        height: 1fr;
-        content-align: center middle;
+        height: auto;
         background: ansi_default;
     }
     """
@@ -78,7 +71,7 @@ class HomePage(PageBase):
         self._render_identity()
 
     def title_row(self) -> Text:
-        """No title rule: the empty state opens with the wordmark, as the reference does."""
+        """No title rule: the empty state opens with the welcome header."""
         return Text("")
 
     def on_resize(self) -> None:
@@ -90,9 +83,9 @@ class HomePage(PageBase):
     async def refresh_data(self) -> None:
         """Keep the store fed from the runtime so the rest of the TUI agrees.
 
-        The landing screen draws nothing but its wordmark, but it is the first
-        page that runs on launch: filling the store here is what makes the
-        session and agent counts correct by the time the user navigates.
+        The landing screen draws only its header, but it is the first page that
+        runs on launch: filling the store here is what makes the session and
+        agent counts correct by the time the user navigates.
         """
         try:
             status = await self.client.request("runtime.status", {})
@@ -107,35 +100,41 @@ class HomePage(PageBase):
         self.refresh_status()
 
     def _render_identity(self) -> None:
-        """The wordmark block, vertically centred, with the hint under it.
+        """``agt v<version>`` and ``<model> with <effort> effort · <provider>``.
 
-        The banner is drawn from the theme's glyph set, so ``glyphs = "ascii"``
-        replaces it with a boxed ``agt`` rather than leaving block characters
-        in a terminal that cannot draw them. An empty spacer row above and
-        below is what centres the block in the panel the way the reference does.
+        Two lines, in Claude Code's order and indent. A fact the daemon does not
+        report is dropped with the punctuation that would have introduced it, so
+        the line never ends in a dangling separator or claims an unknown model.
         """
         try:
             widget = self.query_one("#home-identity", Static)
         except Exception:
             return
-        width = widget.size.width or self.size.width or 80
-        g = glyphs()
-        block: list[Text] = []
+        status = self.store.runtime_status or {}
+        title = Text(" " * WELCOME_INDENT)
+        title.append("agt", style=style("accent", bold=True))
+        if self.agt_app is not None and self.agt_app.version:
+            title.append(f" v{self.agt_app.version}", style=style("muted"))
 
-        for mascot_row in g.mascot:
-            block.append(_centred(Text(mascot_row, style=style("accent")), width))
-        block.append(Text(""))
-        block.append(_centred(Text(g.wordmark_caret, style=style("subtle")), width))
-        for wordmark_row in g.wordmark:
-            block.append(_centred(Text(wordmark_row, style=style("accent")), width))
-        block.append(Text(""))
-        block.append(_centred(Text(HINT, style=style("subtle")), width))
-        rendered = Text(no_wrap=True, overflow="crop")
-        for index, row in enumerate(block):
+        subtitle = Text(" " * WELCOME_INDENT)
+        model = str(status.get("model") or "")
+        effort = str(status.get("effort") or "")
+        provider = str(status.get("provider") or "")
+        pieces: list[tuple[str, str]] = []
+        if model:
+            pieces.append((f"{model} with {effort} effort" if effort else model, "muted"))
+        if provider:
+            pieces.append((provider, "subtle"))
+        for index, (fragment, token) in enumerate(pieces):
             if index:
-                rendered.append("\n")
-            rendered.append_text(row)
-        widget.update(rendered)
+                subtitle.append(" · ", style=style("subtle"))
+            subtitle.append(fragment, style=style(token))
+
+        body = Text(no_wrap=True, overflow="crop")
+        body.append_text(title)
+        body.append("\n")
+        body.append_text(subtitle)
+        widget.update(body)
 
     # ── interaction ──────────────────────────────────────────────────────────
 

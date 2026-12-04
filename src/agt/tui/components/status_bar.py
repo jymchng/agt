@@ -3,7 +3,7 @@
 Every screen draws the same two rows at the bottom, so the working directory,
 the context meter and the keys never move::
 
-      /tmp/craft-rewrite                                 17.0K (8%)  ctrl+p commands
+      /tmp/craft-rewrite                                 17.0K (8%)  ? for shortcuts
 
                                                                          2.4.3
 

@@ -28,7 +28,7 @@ command, with the name padded to a fixed column::
 Every colour is a theme token and every character a theme glyph.
 
 Keystrokes: Enter (or the newline key, Ctrl+J) submits, Ctrl+Enter and Ctrl+S
-submit too, and Ctrl+↑/Ctrl+↓ walk the history. ``ctrl+p`` belongs to the app's
+submit too, and Ctrl+↑/Ctrl+↓ walk the history. ``ctrl+p`` walks history like Claude Code's
 command palette, not to the prompt. Submissions are allowed while agents run;
 the runtime defines the queuing semantics.
 """

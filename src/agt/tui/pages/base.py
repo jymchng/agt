@@ -8,7 +8,7 @@ two footer rows::
      name        status   agents
      ...
      ! 2 approvals are waiting.
-      /tmp/craft-rewrite             17.0K (8%)  ctrl+p commands
+      /tmp/craft-rewrite             17.0K (8%)  ? for shortcuts
                                                       0.1.0
 
 The title row and the status dock come from :meth:`compose_base`, which every
@@ -184,6 +184,17 @@ class PageBase(Screen):
         app = self.agt_app
         if app is not None:
             app.current_session_id = session_id or None
+
+    def publish_mode(self, mode: str) -> None:
+        """Report the permission mode the footer's pill should name.
+
+        Like :meth:`publish_session`, only the page knows which session it is
+        showing, so only the page can say what mode that session is in. A page
+        with no session publishes ``""`` and the footer shows no pill.
+        """
+        app = self.agt_app
+        if app is not None:
+            app.permission_mode = mode or ""
 
     def title_row(self) -> Text:
         """The page header: a centred title rule.

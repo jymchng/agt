@@ -13,7 +13,7 @@ there is no idle state, no placeholder row and no zeroed bar.
 
 The row also carries two right-aligned facts, both from the runtime's usage
 report: how many tokens the context holds (``15.9K (8%)``) and the key that
-opens the command palette (``ctrl+p commands``).
+shows the shortcut hint (``? for shortcuts``).
 
 Everything here is pure: :func:`meter_cells_at` and :func:`working_row` take a
 frame number and a width and return text. The widget that drives them lives in
@@ -48,8 +48,8 @@ FRAME_INTERVAL = 0.12
 #: What the meter is followed by while the root agent runs.
 INTERRUPT_LABEL = "esc interrupt"
 
-#: The palette hint that sits at the right edge of the working row.
-COMMANDS_HINT = "ctrl+p commands"
+#: The shortcut hint Claude Code puts at the right edge of the working row.
+COMMANDS_HINT = "? for shortcuts"
 
 
 def _compact(count: int) -> str:

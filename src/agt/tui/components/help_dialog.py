@@ -6,8 +6,8 @@ can do::
 
     Help                                         esc/enter
 
-    Press ctrl+p to see all available actions and commands
-    in any context.
+    Use / to see all available commands,
+    or press ? for shortcuts.
 
                                                  ok enter
 
@@ -32,8 +32,8 @@ __all__ = ["HELP_BODY", "HelpDialog"]
 
 #: The modal's body, wrapped the way OpenCode wraps it (two lines at ~52 cols).
 HELP_BODY = (
-    "Press ctrl+p to see all available actions and commands",
-    "in any context.",
+    "Use / to see all available commands,",
+    "or press ? for shortcuts.",
 )
 
 
