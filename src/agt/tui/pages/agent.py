@@ -48,6 +48,7 @@ from textual.widgets import DataTable, Static
 
 from agt.tui.commands import resolve_command
 from agt.tui.components.composer import Composer
+from agt.tui.mentions import route_mention, unknown_mention_at_start
 from agt.tui.pages.base import PageBase, rule
 from agt.tui.theme import glyphs, style
 from agt.tui.transcript import Transcript
@@ -230,10 +231,42 @@ class AgentPage(PageBase):
         self.store.agents[agent["id"]] = agent
 
         self.page_note = agent["status"]
+        await self._feed_composer(agent)
         self.on_resize()
         self._fill_conversation(messages.get("messages", []) or [], output.get("output") or [])
         self._fill_children()
         self.refresh_status()
+
+    async def _feed_composer(self, agent: dict) -> None:
+        """Tell the composer what an ``@`` may name on this page.
+
+        Addressing a sibling subagent is the point of ``@`` here, so the popup
+        needs the session's agent names before the user types one. The file half
+        walks the same workspace the session page does; a failure leaves agents
+        only rather than guessing a directory.
+        """
+        try:
+            composer = self.query_one("#agent-composer", Composer)
+        except Exception:
+            return
+        agents: list[dict] = []
+        workspace = ""
+        try:
+            session_id = self.session_id or str(agent.get("session_id") or "")
+            if session_id:
+                siblings = await self.client.request("session.get", {"session_id": session_id})
+                agents = siblings.get("agents", []) or []
+                summary = siblings.get("session") or {}
+                workspace_id = str(summary.get("workspace_id") or "")
+                if workspace_id:
+                    found = await self.client.request("workspace.list", {})
+                    for row in found.get("workspaces", []):
+                        if str(row.get("id")) == workspace_id:
+                            workspace = str(row.get("path") or "")
+                            break
+        except Exception:
+            agents = agents or []
+        composer.set_mention_sources(agents, workspace)
 
     def _redraw_meta(self) -> None:
         """``◆ main  root · running`` — the page's one-line identity.
@@ -409,24 +442,27 @@ class AgentPage(PageBase):
         hand work to a subagent without going back to the session page. An
         unknown name keeps the text intact and points at the mistake.
         """
-        if not text.startswith("@"):
-            return self.agent_id, text
-        head, _, rest = text.partition(" ")
-        name = head[1:].strip()
-        if not name:
+        if "@" not in text:
             return self.agent_id, text
         try:
             session_id = self.session_id or self._session_from_store()
             if not session_id:
                 return self.agent_id, text
             result = await self.client.request("session.get", {"session_id": session_id})
-            match = next((a for a in result.get("agents", []) if a["name"] == name), None)
+            agents = result.get("agents", []) or []
         except Exception:
             return self.agent_id, text
-        if match is None:
-            self._safe_notify(f"no agent named {name!r} in this session", "warning")
+        unknown = unknown_mention_at_start(text, agents)
+        if unknown is not None:
+            # Opens with a mention that names nobody: say so rather than let the
+            # text go to this agent and leave the user wondering.
+            self._safe_notify(f"no agent named {unknown!r} in this session", "warning")
             return self.agent_id, text
-        return match["id"], rest
+        # Any position: a mention is one token inside a sentence, not a prefix.
+        target, content = route_mention(text, agents)
+        if target is None:
+            return self.agent_id, text
+        return target, content
 
     def _session_from_store(self) -> str:
         """The session id, from the conversation store when refresh has not run yet."""

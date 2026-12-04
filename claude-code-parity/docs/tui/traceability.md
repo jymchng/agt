@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 6 | 169 | 239 | 4 | 21 | 439 |
+| all | 7 | 170 | 237 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -72,7 +72,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | TERM-06 | Not implemented: no click handlers and no in-app selection. Textual's built-in text selection is all a user… | gap |
 | TERM-07 | Not implemented as a selection feature: `agt.tui.clipboard.copy_to_clipboard` shells out to… | gap |
 | TERM-08 | Ctrl+O toggles `AgtApp.detailed_transcript`, which pages consult when drawing entries; the binding exists… — There is no navigable transcript screen: no `/` search with highlighting, no n/N, j/k,… | partial |
-| TERM-09 | Not implemented: there is no sticky prompt header. The session page's top row is the session title rule… | gap |
+| TERM-09 | Not implemented: there is no sticky prompt header. The session page's top row is agt's own header… | gap |
 | TERM-10 | Not implemented: there is no `/focus` command, no focus view and no persisted focus setting (the command… | gap |
 | TERM-11 | Every page implements `on_resize` and redraws (`SessionPage.on_resize`, `Composer.on_resize`), widths are… — Missing: the `Terminal too small` guard - there is no minimum-size notice and no layout… | partial |
 | TERM-12 | Not implemented: Ctrl+L is not bound and there is no force-redraw action. Textual repaints on its own; there… | gap |
@@ -117,13 +117,13 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | COMP-09 | Paste collapse is not implemented: there is no ``[Pasted text #N +L lines]`` token, no threshold and no… | gap |
 | COMP-10 | No image input at all: no ``[Image #N]`` chip, no attachment keys, no image bytes in a turn payload… | gap |
 | COMP-11 | Pasted text is not sanitised: no stripping of zero-width, bidi-override or tag characters and no one-line… | gap |
-| COMP-12 | `Composer.refresh_menu`/`_paint_menu`/`menu_row` draw a one-line-per-command popup above the prompt for a… — Claude Code's menu, not OpenCode's box: there is no ``❯`` marker, no ``↓ N more`` footer… | partial |
+| COMP-12 | `Composer.menu_row` draws Claude Code's shape: name, one space, description, padded to the frame — no box, no… — Still missing: the `↓ N more` footer for rows that do not fit (`#composer-menu` is capped… | partial |
 | COMP-13 | Every command agt cannot back still exists and answers honestly rather than disappearing:… — The answers are notices, not dimmed rows in the ``/`` menu: `suggestions()` returns every… | partial |
 | COMP-14 | A leading slash is always resolved by `agt.tui.commands.resolve_command` and never reaches the agent; an… — That wording is not Claude Code's ``No commands match "/x"`` and there is no ``did you… | partial |
 | COMP-15 | ``/`` completion only fires while the prompt is a single token: `Composer.refresh_menu` returns early when… | gap |
 | COMP-16 | No argument hint: after Tab, `Composer.complete_from_menu` inserts ``/name `` and the menu closes;… | gap |
 | COMP-17 | ``@`` is not a file-completion trigger: in `SessionPage._send_message` an ``@name`` at the start of a prompt… | gap |
-| COMP-18 | None of the other ``@`` targets exist: no agent-definition mentions (there is no ``.agt/agents`` loader… | gap |
+| COMP-18 | The composer's `@` popup has two sources, both in `agt.tui.mentions`: agent names (`agents_mention`, from the… — Agent-*definition* mentions (`.agt/agents` Markdown files) are still absent, because… | partial |
 | COMP-19 | Shell mode is missing: ``!`` is an ordinary printable character in the prompt (`_PromptArea._on_key` has no… | gap |
 | COMP-20 | Not applicable: Claude Code sends a leading `#` as an ordinary prompt (the quick-add was removed upstream),… | n.a. |
 | COMP-21 | No emoji shortcodes: nothing in `agt/tui` maps ``:name:`` to an emoji, and there is no popup source for them… | gap |
@@ -139,7 +139,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | COMP-31 | A prompt queued while a turn runs is delivered by the running turn at its next tool boundary:… — The delivery is a bare user message, not Claude Code's ``The user sent a new message… | partial |
 | COMP-32 | Esc while a turn runs reaches the daemon: `AgtApp.composer_interrupt` → `request_interrupt` → `turn.cancel`… — Whether a turn is running is guessed from `AgtApp._turn_is_running`, which reads a… | partial |
 | COMP-33 | Ctrl+C on an empty prompt arms exit: `action_quit_confirm` shows ``press ctrl+c again to exit (agents keep… — The wording and the window differ from Claude Code (``Press Ctrl-C again to exit``, 0.8… | partial |
-| COMP-34 | The session title is drawn in the page's first row by `SessionPage.title_row` (`` <name> +``), from… — The title is *above* the transcript, not right-aligned in the composer's top rule (which… | partial |
+| COMP-34 | The session page says whose it is in its own header row (`SessionPage.title_row`: `◆ <session name>`,… — The title is still *above* the transcript, not right-aligned in the composer's top rule —… | partial |
 | COMP-35 | `agt.tui.statusline.StatusLine` composes the footer from state: the mode pill (``⏸ manual mode on``/``⏵⏵… — The hints are not fully state-driven: the ``hint`` field is a constant `SHORTCUTS_HINT`,… | partial |
 | COMP-36 | No queued-message selection: `Composer.history_up` has one meaning, and there is no ``AGT_KB_COHESION_FIXES``… | gap |
 | COMP-37 | No queue-only Enter and no opt-in flag: `Composer.submit` returns on empty text, so Enter on an empty… | gap |
@@ -420,7 +420,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | MSG-10 | Discovery is `agent.list`/`agent.get` plus the agents page and `agt.tui.components.agent_tree.AgentTree`. — No `list_agents` model tool and no `session.peers`: the model has no way to see who it… | gap |
 | MSG-11 | Neither `send_message` nor `list_agents` exists as a tool, so there is no default policy, no result text… | gap |
 | MSG-12 | No `in_reply_to` field, no `@reply` resolution and no `answered_client` outcome: `agent.message` writes a… | gap |
-| MSG-13 | The composer has no `@` completion: `agt.tui.components.composer.Composer` completes slash commands only, and… | gap |
+| MSG-13 | `agt.tui.mentions` is the mention source, and `Composer.refresh_menu` runs it on every keystroke:… | done |
 | MSG-14 | No received-message line. The session page renders `session.messages` rows as plain user or agent prose… | gap |
 | MSG-15 | No sent-message rows: `agent.message` is issued by the agent page's composer, not as a tool call, so there is… | gap |
 | MSG-16 | Nothing shows waiting messages. A queued broker message is only visible through `broker.inspect`, which the… | gap |

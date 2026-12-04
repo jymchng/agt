@@ -38,16 +38,12 @@ from textual.widgets import Static
 
 from agt.tui.commands import resolve_command
 from agt.tui.components.composer import Composer
+from agt.tui.mentions import route_mention, unknown_mention_at_start
 from agt.tui.pages.base import PageBase
 from agt.tui.theme import glyphs, style
 from agt.tui.transcript import Transcript
 
 __all__ = ["SessionPage"]
-
-#: Where the session title starts: the reference draws it in column 3, level
-#: with the composer's heavy gutter rather than flush against the edge.
-TITLE_INDENT = 2
-
 
 class SessionPage(PageBase):
     page_name = "session"
@@ -70,10 +66,10 @@ class SessionPage(PageBase):
     }
     SessionPage .section { height: 1; padding: 0 1; background: ansi_default; }
     SessionPage #session-tools { height: auto; max-height: 6; }
-    /* Two columns of margin and none on the right: the reference's heavy bar
-       sits in column 3, and its bottom edge runs all the way to the last
-       column, which a right inset would cut short. */
-    SessionPage #session-composer { padding: 0 0 0 2; }
+    /* No inset: Claude Code's composer rules run edge to edge
+       (``captures/tui/06-first-exchange.txt``), and the ``❯`` caret is now the
+       composer's own leading column rather than a padded gutter. */
+    SessionPage #session-composer { padding: 0; }
     """
 
     def __init__(self, app_ref, params: dict | None = None, **kwargs) -> None:
@@ -85,6 +81,9 @@ class SessionPage(PageBase):
         self._hidden_messages = 0
         self._title = ""
         self._status = ""
+        #: The session's workspace path, resolved once for the ``@`` file popup.
+        #: Empty until the daemon answers, which keeps the popup to agents only.
+        self._workspace_path = ""
 
     # ── layout ───────────────────────────────────────────────────────────────
 
@@ -97,12 +96,12 @@ class SessionPage(PageBase):
         yield from self.compose_dock()
 
     def title_row(self) -> Text:
-        """`` One-line repo explanation     +``: the session's name, and nothing else.
+        """``◆ session name``: agt's mark, then the session, and nothing else.
 
-        The reference's first row is the session title with a ``+`` at the far
-        right; the status word the page used to append (``· running``) is not
-        part of it, and a title that will not fit is cut rather than wrapped so
-        the row stays one line tall.
+        The mark is agt's own brand glyph in the agent colour
+        (``brand/README.md``); the status word the page used to append
+        (``· running``) is not part of it, and a title that will not fit is cut
+        rather than wrapped so the row stays one line tall.
         """
         g = glyphs()
         try:
@@ -111,16 +110,12 @@ class SessionPage(PageBase):
             width = 80
         name = self._title or "session"
         row = Text(no_wrap=True, overflow="crop")
-        # The reference indents the title to column 3, level with the
-        # composer's gutter two rows below it.
-        row.append(" " * TITLE_INDENT)
-        room = max(1, width - TITLE_INDENT - 3)
+        row.append(g.diamond, style=style("agent"))
+        row.append(" ")
+        room = max(1, width - 2)
         if cell_len(name) > room:
             name = name[: max(1, room - 1)].rstrip() + g.ellipsis
-        row.append(name, style=style("text"))
-        row.append(" " * max(2, width - TITLE_INDENT - cell_len(name) - 2))
-        row.append(g.plus, style=style("muted"))
-        row.append(" ")
+        row.append(name, style=style("text", bold=True))
         return row
 
     async def on_mount(self) -> None:
@@ -159,11 +154,31 @@ class SessionPage(PageBase):
         # The footer's pill names the mode this session will send with; the
         # daemon owns it, so it is read rather than remembered.
         await self._publish_mode()
+        await self._publish_workspace(session)
         self.page_note = ""
         self._redraw_title()
         await self._update_transcript()
         self._update_composer(session, agents)
         self.refresh_status()
+
+    async def _publish_workspace(self, session: dict) -> None:
+        """Resolve the workspace path the ``@`` file popup walks.
+
+        The session row carries a ``workspace_id``, not a path, so the path is
+        read from the workspace list once and cached. A failure leaves the
+        popup offering agents only rather than guessing a directory.
+        """
+        workspace_id = str(session.get("workspace_id") or "")
+        if not workspace_id or self._workspace_path:
+            return
+        try:
+            result = await self.client.request("workspace.list", {})
+        except Exception:
+            return
+        for row in result.get("workspaces", []):
+            if str(row.get("id")) == workspace_id:
+                self._workspace_path = str(row.get("path") or "")
+                return
 
     async def _publish_mode(self) -> None:
         """Read the session's permission mode and hand it to the footer."""
@@ -262,6 +277,10 @@ class SessionPage(PageBase):
         row = next((a for a in agents if a.get("id") == root), {})
         composer.set_model(str(row.get("model") or ""))
         composer.set_target(f"@{row['name']}" if row.get("name") else "root agent")
+        # What an ``@`` may name: this session's agents (its daemon rows, so a
+        # name is never invented) and the session's workspace path, so the file
+        # half of the popup lists the tree the agent will actually read.
+        composer.set_mention_sources(agents, self._workspace_path)
 
     # ── interaction ──────────────────────────────────────────────────────────
 
@@ -284,17 +303,20 @@ class SessionPage(PageBase):
             if not root_agent:
                 self._safe_notify("session has no root agent", "error")
                 return
-            content = text
-            if text.startswith("@"):
-                # explicit addressing: @agent-name rest of message
-                head, _, rest = text.partition(" ")
-                name = head[1:]
-                match = next((a for a in session["agents"] if a["name"] == name), None)
-                if match is None:
-                    self._safe_notify(f"no agent named {name!r} in this session", "error")
-                    return
-                root_agent = match["id"]
-                content = rest
+            agents = session["agents"]
+            unknown = unknown_mention_at_start(text, agents)
+            if unknown is not None:
+                # A message that *opens* with a mention and names nobody is a
+                # mistyped address, not prose: saying so beats sending it to the
+                # root agent and letting the user wonder why it answered.
+                self._safe_notify(f"no agent named {unknown!r} in this session", "error")
+                return
+            # A mention may sit anywhere in the line (the popup offers it
+            # anywhere); the first one that names an agent takes the message.
+            target, content = route_mention(text, agents)
+            if target is not None:
+                root_agent = target
+            content = content.strip()
             await self.client.request(
                 "agent.message",
                 {"target_agent_id": root_agent, "content": content},
