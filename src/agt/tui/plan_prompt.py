@@ -252,16 +252,15 @@ def planning_header(
     state = plan_state if isinstance(plan_state, PlanState) else planning_state(plan_state, mode=mode)
     if not state.active or width <= 0:
         return []
-    label = state.header_text()
-    room = max(1, width - cell_len(DIALOG_INDENT))
-    path = _middle_fit(label, room)
+    lead = "Planning: " if state.path else "Planning"
+    room = max(1, width - cell_len(DIALOG_INDENT) - cell_len(lead))
     row = Text(no_wrap=True, overflow="crop")
     row.append(DIALOG_INDENT if width > 1 else "")
-    if state.path and path.startswith("Planning: "):
-        row.append("Planning: ", style=style("info", bold=True))
-        row.append(path[len("Planning: ") :], style=style("subtle"))
-    else:
-        row.append(path, style=style("info", bold=True))
+    row.append(lead, style=style("info", bold=True))
+    if state.path:
+        # Only the path is shortened (from its middle, so the file name
+        # survives); the word ``Planning:`` is the row's reason to exist.
+        row.append(_middle_fit(state.path, room), style=style("subtle"))
     return [_rule_row(width), row, _rule_row(width)]
 
 

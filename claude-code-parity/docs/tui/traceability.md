@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 34 | 186 | 194 | 4 | 21 | 439 |
+| all | 34 | 188 | 192 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -284,9 +284,9 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | ID | Feature | Status |
 |---|---|---|
 | PLAN-01 | Plan mode is daemon session state (`agt.sessions.parity.ModeService`, `is_plan`) enforced by… — There is no `/plan [description]` command and no default-mode config key, and read-only… | partial |
-| PLAN-02 | No `Planning: <plan file path>` header above the composer and no plan path anywhere in the TUI: the plan is… | gap |
+| PLAN-02 | `agt.tui.plan_prompt.planning_header(plan_state, session_id, width=…)` builds the three rows the capture… — The pure rows and the daemon path are done and tested; what is left is the session-page… | partial |
 | PLAN-03 | The plan is daemon-owned: `TurnEngine._approve_plan` writes `{"content": plan, "approved": …, "updated_at":… — There is no plan file, no `ctrl+g to edit in <editor>` in an approval footer, no… | gap |
-| PLAN-04 | The approval itself exists as a daemon request: `TurnEngine._approve_plan` emits `session.plan_proposed`,… — There is no dialog: no `Ready to code?`, no `Here is <assistant>'s plan:`, no markdown… | gap |
+| PLAN-04 | `agt.tui.plan_prompt.plan_dialog_rows(request_or_plan, width, focused=0, assistant="Claude", editor="vi",… — The row is `partial` because the dialog is not yet *opened* by the session page, and the… | partial |
 | PLAN-05 | A delegated child is a separate session created by `agt.agents.delegation.DelegationService.run`, and… — Children do not inherit the parent's mode automatically: `DelegationService.run` does not… | partial |
 | PLAN-06 | The daemon holds the question durably: `agt.sessions.parity.QuestionService.ask` writes a `questions` row,… — There is no question dialog in the TUI: no `☐ <header>` chip, no numbered option rows… | partial |
 | PLAN-07 | `QuestionService.ask` accepts a single question with options; nothing models several sub-questions in one… — No multi-question sequence, no `☐`-to-`☑` progression and no review step, and no UI to… | gap |
