@@ -63,6 +63,7 @@ class ApiRouter:
             "agent.spawn": self._agent_spawn,
             "agent.list": self._agent_list,
             "agents.definitions": self._agents_definitions,
+            "session.peers": self._session_peers,
             "agent.get": self._agent_get,
             "agent.message": self._agent_message,
             "agent.interrupt": self._agent_interrupt,
@@ -377,6 +378,23 @@ class ApiRouter:
                 session, model=payload.get("model")
             )
         return {"agent": agent}
+
+    async def _session_peers(self, conn: Connection, frame: Frame) -> dict:
+        """Who ``SendMessage`` can address in a session, and what is queued for them.
+
+        This is what the TUI's ``ListAgents``-equivalent view and the model tool
+        both read, so an agent and the person watching it agree on the names.
+        """
+        _ = conn
+        from agt.agents.messaging import Messenger
+
+        session_id = self._require(frame.payload, "session_id")
+        me = str(frame.payload.get("agent_id") or "")
+        messenger = Messenger(self.runtime)
+        rows = await messenger.list_agents(session_id, me=me)
+        for row in rows:
+            row["waiting"] = await messenger.waiting_messages(row["id"])
+        return {"peers": rows}
 
     async def _agents_definitions(self, conn: Connection, frame: Frame) -> dict:
         """Every ``.agt/agents/*.md`` definition for a session's workspace.

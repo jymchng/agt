@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 7 | 170 | 237 | 4 | 21 | 439 |
+| all | 10 | 172 | 232 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -416,17 +416,17 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | MSG-06 | No framing. A message becomes an ordinary `conversations` row and reaches the model as plain text with… | gap |
 | MSG-07 | No escaping or neutralisation of framing tags anywhere: `send_to_agent` stores the content, and tool output… | gap |
 | MSG-08 | `DelegationService.run` returns the child's final assistant text as the `Task` tool's result, and… — No `<task_notification …>` envelope: a foreground child's report is a tool result, and a… | gap |
-| MSG-09 | The agent page resolves a typed `@name text` against `session.get`'s agents by exact `name` inside the same… — There are no canonical handles or slugs, no resolution order (id, handle, unique handle… | gap |
-| MSG-10 | Discovery is `agent.list`/`agent.get` plus the agents page and `agt.tui.components.agent_tree.AgentTree`. — No `list_agents` model tool and no `session.peers`: the model has no way to see who it… | gap |
-| MSG-11 | Neither `send_message` nor `list_agents` exists as a tool, so there is no default policy, no result text… | gap |
-| MSG-12 | No `in_reply_to` field, no `@reply` resolution and no `answered_client` outcome: `agent.message` writes a… | gap |
+| MSG-09 | `agt.agents.messaging.resolve_handle` resolves a handle in a fixed order — id, then exact name, then a unique… | done |
+| MSG-10 | `ListAgents` is a real model tool (`BUILTIN_TOOLS`) listing every agent in the session with its handle, role,… | done |
+| MSG-11 | `SendMessage` is a real model tool: `to`, `message`, `summary`, `in_reply_to` and `notify_when_idle`, with… | done |
+| MSG-12 | `SendMessage` takes `in_reply_to` and `notify_when_idle` and both ride back in the result; `summary` labels… — The plumbing exists and is tested, but nothing yet *renders* a reply as a reply… | partial |
 | MSG-13 | `agt.tui.mentions` is the mention source, and `Composer.refresh_menu` runs it on every keystroke:… | done |
 | MSG-14 | No received-message line. The session page renders `session.messages` rows as plain user or agent prose… | gap |
 | MSG-15 | No sent-message rows: `agent.message` is issued by the agent page's composer, not as a tool call, so there is… | gap |
 | MSG-16 | Nothing shows waiting messages. A queued broker message is only visible through `broker.inspect`, which the… | gap |
 | MSG-17 | Typing in the session page's composer submits a turn (`SessionPage` → `turn.submit`, `source="user"`); typing… — The relay case is recorded as user text rather than a `client_relay` relation, so nothing… | partial |
 | MSG-18 | No hub and no peek: `agt.tui.pages.sessions.SessionsPage` is a flat table and the agents page groups by… | gap |
-| MSG-19 | No `notify_when_idle` anywhere: `send_to_agent` takes no such parameter, no column stores it, and nothing… | gap |
+| MSG-19 | `SendMessage` accepts `notify_when_idle` and `Messenger.waiting_messages` reports a peer's queued depth. — No notice is ever delivered when the target goes idle: there is no watcher, no stored… | partial |
 | MSG-20 | The broker enforces its own limits on every inbox (`agt.config.models.BrokerSection`): `max_message_size`… — These are transport guards, not messaging guards: there is no per-pair burst limit, no… | partial |
 | MSG-21 | No `agt message send/list` and no `agt peers`: `agt.cli.build_parser` has version, config, daemon, attach,… | gap |
 | MSG-22 | Teams are not started. The schema has a slot for them — `sessions.team_id` exists (migration 0003) — but no… | planned |

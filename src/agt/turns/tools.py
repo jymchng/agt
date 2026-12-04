@@ -311,6 +311,55 @@ async def _task(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     return ToolResult(content=record.get("result") or record.get("status", ""), data=record)
 
 
+async def _send_message(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
+    """Deliver a message to another agent in this session.
+
+    The model names a *handle* (``@reviewer``, ``reviewer``, ``rev`` or an id);
+    resolution refuses an ambiguous one instead of guessing, so a message never
+    lands on the wrong agent.
+    """
+    from agt.agents.messaging import Messenger
+
+    if ctx.runtime is None:
+        raise ProtocolError("SendMessage needs a runtime")
+    target = str(args.get("to") or args.get("target") or "").strip()
+    content = str(args.get("message") or args.get("content") or "")
+    if not target:
+        raise ProtocolError("SendMessage needs a `to` handle")
+    if not content:
+        raise ProtocolError("SendMessage needs a `message`")
+    result = await Messenger(ctx.runtime).send(
+        sender_agent_id=ctx.agent_id,
+        session_id=ctx.session_id,
+        target=target,
+        content=content,
+        summary=str(args.get("summary") or ""),
+        in_reply_to=str(args.get("in_reply_to") or ""),
+        notify_when_idle=bool(args.get("notify_when_idle", False)),
+    )
+    if not result.get("delivered"):
+        # A tool error the model can act on: list the agents and retry.
+        return ToolResult(content=str(result.get("error")), is_error=True, data=result)
+    return ToolResult(
+        content=f"Message delivered to {result.get('to')}", data=result
+    )
+
+
+async def _list_agents(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
+    """Who is in this session, with the handles ``SendMessage`` accepts."""
+    from agt.agents.messaging import Messenger
+
+    if ctx.runtime is None:
+        raise ProtocolError("ListAgents needs a runtime")
+    _ = args
+    rows = await Messenger(ctx.runtime).list_agents(ctx.session_id, me=ctx.agent_id)
+    lines = []
+    for row in rows:
+        marker = " (you)" if row["self"] else ""
+        lines.append(f"{row['handle']} — {row['status']}{marker}")
+    return ToolResult(content="\n".join(lines) or "no agents", data={"agents": rows})
+
+
 async def _exit_plan_mode(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     """Ask the human to approve the plan; the engine applies the answer.
 
@@ -563,6 +612,40 @@ BUILTIN_TOOLS: dict[str, ToolSpecEntry] = {
         },
         category="agent_spawn",
         handler=_task,
+        mutating=False,
+    ),
+    "SendMessage": ToolSpecEntry(
+        name="SendMessage",
+        description=(
+            "Send a message to another agent in this session (a teammate or a "
+            "subagent). Use `ListAgents` to see who can be addressed. The "
+            "target may be a name or a unique prefix of one."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "to": {"type": "string", "description": "An agent name or @handle"},
+                "message": {"type": "string"},
+                "summary": {"type": "string", "description": "A short label"},
+                "in_reply_to": {"type": "string", "description": "The message id being answered"},
+                "notify_when_idle": {
+                    "type": "boolean",
+                    "description": "Ask to be told when the target has nothing left to do",
+                },
+            },
+            "required": ["to", "message"],
+        },
+        category="agent_message",
+        handler=_send_message,
+        # Sending is not mutating: it changes no file and asks no permission.
+        mutating=False,
+    ),
+    "ListAgents": ToolSpecEntry(
+        name="ListAgents",
+        description="List the agents in this session and the handles they answer to.",
+        input_schema={"type": "object", "properties": {}},
+        category=None,
+        handler=_list_agents,
         mutating=False,
     ),
     "ExitPlanMode": ToolSpecEntry(
