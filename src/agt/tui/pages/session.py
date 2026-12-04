@@ -29,6 +29,7 @@ surface.
 
 from __future__ import annotations
 
+import os
 from typing import ClassVar
 
 from rich.cells import cell_len
@@ -45,10 +46,20 @@ from agt.tui.mentions import route_mention, unknown_mention_at_start
 from agt.tui.pages.base import PageBase
 from agt.tui.permission_actions import Decision, prompt_for
 from agt.tui.permission_prompt_widget import PermissionPrompt
+from agt.tui.plan_prompt import PlanState, editor_name, planning_header, planning_state
 from agt.tui.theme import glyphs, style
 from agt.tui.transcript import Transcript
 
 __all__ = ["SessionPage"]
+
+
+def _chosen_editor() -> str:
+    """The editor ``$VISUAL``/``$EDITOR`` names, or ``vi``.
+
+    The dialog prints the editor it would launch (``ctrl+g to edit in Vim``), so
+    the name has to be the real one rather than a fixed string.
+    """
+    return os.environ.get("VISUAL") or os.environ.get("EDITOR") or "vi"
 
 class SessionPage(PageBase):
     page_name = "session"
@@ -86,6 +97,7 @@ class SessionPage(PageBase):
     /* The prompt takes the composer's place (PERM-01), so while a request is
        pending the input is not merely obscured — it is not there at all. */
     SessionPage .hidden-by-prompt { display: none; }
+    SessionPage #plan-header { height: auto; padding: 0; background: ansi_default; }
     """
 
     def __init__(self, app_ref, params: dict | None = None, **kwargs) -> None:
@@ -119,6 +131,10 @@ class SessionPage(PageBase):
         self._following = True
         #: How many redraws have arrived since the view was paused, for the pill.
         self._new_since_pause = 0
+        #: The session's plan, as the daemon reports it (PLAN-02).
+        self._plan: PlanState = PlanState()
+        #: The plan-approval request the dialog is currently open for, if any.
+        self._plan_dialog_request: str | None = None
 
     # ── layout ───────────────────────────────────────────────────────────────
 
@@ -127,6 +143,9 @@ class SessionPage(PageBase):
         with Vertical(id="session-body"):
             with VerticalScroll(id="conversation"):
                 yield Static("", id="conversation-text")
+            # `Planning: <plan path>` above the composer while the session is
+            # in plan mode (PLAN-02); empty and zero-height otherwise.
+            yield Static("", id="plan-header", markup=False)
             # The approval prompt takes the composer's place while a request is
             # pending (PERM-01): exactly one of the two is displayed at a time.
             yield PermissionPrompt(id="permission-prompt")
@@ -177,6 +196,7 @@ class SessionPage(PageBase):
     def on_resize(self) -> None:
         super().on_resize()
         self._redraw_title()
+        self._redraw_plan_header()
         self._redraw_transcript()
 
     # ── data ─────────────────────────────────────────────────────────────────
@@ -200,6 +220,7 @@ class SessionPage(PageBase):
         # The footer's pill names the mode this session will send with; the
         # daemon owns it, so it is read rather than remembered.
         await self._publish_mode()
+        await self._publish_plan()
         await self._publish_workspace(session)
         await self._publish_definitions()
         await self._publish_custom_commands()
@@ -208,6 +229,46 @@ class SessionPage(PageBase):
         await self._update_transcript()
         self._update_composer(session, agents)
         self.refresh_status()
+
+    async def _publish_plan(self) -> None:
+        """Read the session's plan and paint the ``Planning:`` row (PLAN-02).
+
+        The path comes from the daemon or not at all: a client that derived one
+        would name a file that may not exist. A failure leaves the previous
+        state rather than blanking a row the user is reading.
+        """
+        if not self.session_id:
+            self._plan = PlanState()
+            self._redraw_plan_header()
+            return
+        try:
+            result = await self.client.request(
+                "session.plan", {"session_id": self.session_id}
+            )
+        except Exception:
+            self._plan = PlanState(active=self.store.mode == "plan")
+            self._redraw_plan_header()
+            return
+        self._plan = planning_state(result, mode=self.store.mode)
+        self._redraw_plan_header()
+
+    def _redraw_plan_header(self) -> None:
+        """Paint ``Planning: <plan path>`` above the composer, or clear it."""
+        try:
+            widget = self.query_one("#plan-header", Static)
+        except Exception:
+            return
+        width = max(20, widget.size.width or self.size.width or 80)
+        rows = planning_header(self._plan, self.session_id, width=width, mode=self.store.mode)
+        if not rows:
+            widget.update("")
+            return
+        body = Text()
+        for index, row in enumerate(rows):
+            if index:
+                body.append("\n")
+            body.append_text(row)
+        widget.update(body)
 
     async def _publish_definitions(self) -> None:
         """Fetch the workspace's agent definitions for the ``@`` popup.
@@ -585,8 +646,96 @@ class SessionPage(PageBase):
         if self._absorb_tool_event(envelope):
             self._redraw_transcript()
         self._sync_permission_prompt(envelope)
+        self._sync_plan(envelope)
         if touched:
             await self.refresh_data()
+
+    # ── plan mode (PLAN-02/04) ───────────────────────────────────────────────
+
+    def _sync_plan(self, envelope: dict) -> None:
+        """React to the plan events: the header and the approval dialog.
+
+        The header is repainted whenever the plan or the mode changes, because
+        ``Planning:`` is shown only while the session really is in plan mode.
+        The dialog opens once per proposed plan: ``session.plan_proposed`` is
+        emitted by the engine *before* it raises the ``ExitPlanMode`` request, so
+        the user sees the plan the moment the model stops to ask, rather than a
+        generic permission row.
+        """
+        event_type = envelope.get("event_type", "")
+        if event_type in {
+            "session.plan_updated",
+            "session.plan_proposed",
+            "session.plan_decided",
+        }:
+            self.agt_app.run_worker(self._publish_plan(), exclusive=False)
+        if event_type in {"session.mode_changed", "session.mode"}:
+            self._redraw_plan_header()
+        if event_type == "session.plan_proposed":
+            payload = envelope.get("payload") or {}
+            plan = str(payload.get("plan") or "")
+            request_id = str(payload.get("request_id") or "") or None
+            if plan.strip():
+                self._open_plan_dialog(plan, request_id)
+
+    def _open_plan_dialog(self, plan: str, request_id: str | None) -> None:
+        """Push the ``Ready to code?`` dialog for *plan* (PLAN-04)."""
+        marker = request_id or plan[:64]
+        if self._plan_dialog_request == marker:
+            # Already open (or already answered) for this exact plan: a second
+            # event must not stack a second dialog on the stack.
+            return
+        self._plan_dialog_request = marker
+        from agt.tui.components.plan_dialog import PlanDialog
+
+        root = self.agt_app.state.agents.get(
+            self.agt_app.state.sessions.get(self.session_id, {}).get("root_agent_id", ""),
+            {},
+        )
+        assistant = str(root.get("name") or "Claude")
+        dialog = PlanDialog(
+            {"args": {"plan": plan}},
+            decide=self._decide_plan,
+            assistant=assistant,
+            editor=editor_name(_chosen_editor()),
+            plan_path=self._plan.path,
+            clear_context=bool(getattr(self.agt_app, "clear_context_on_plan", False)),
+            on_edit=self._edit_plan,
+        )
+        try:
+            self.agt_app.push_screen(dialog)
+        except Exception:
+            self._plan_dialog_request = None
+
+    async def _decide_plan(self, decision) -> None:
+        """Send the dialog's answer through ``session.plan.decide``."""
+        request_id = self._plan_dialog_request
+        payload = {
+            "session_id": self.session_id,
+            "choice": decision.key,
+            "approve": decision.approve,
+        }
+        if decision.feedback:
+            payload["feedback"] = decision.feedback
+        if request_id and not request_id.startswith(("plan", "accept", "reject")):
+            payload["request_id"] = request_id
+        try:
+            await self.client.request("session.plan.decide", payload)
+        except Exception as exc:
+            self._safe_notify(f"could not record the plan decision: {exc}", "error")
+        finally:
+            self._plan_dialog_request = None
+        await self._publish_mode()
+        await self._publish_plan()
+        await self.refresh_data()
+
+    def _edit_plan(self) -> None:
+        """``ctrl+g`` in the dialog: hand the plan file to ``$EDITOR``."""
+        edit = getattr(self.agt_app, "edit_session_plan", None)
+        if edit is None:
+            self._safe_notify("no editor available", "error")
+            return
+        self.agt_app.run_worker(edit(self.session_id), exclusive=False)
 
     # ── the approval prompt (PERM-01) ────────────────────────────────────────
 

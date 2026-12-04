@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 34 | 188 | 192 | 4 | 21 | 439 |
+| all | 45 | 181 | 188 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -237,9 +237,9 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | REND-05 | Streaming reaches the TUI as `agt.events` envelopes and is applied by… — There is no open-item caret `▍`, no guaranteed one-frame close on… | partial |
 | REND-06 | `agt.tui.components.tool_execution` renders one row per tool event: `_tool_line` builds `<glyph> Name(args)`… — The glyphs and strings are OpenCode's, not Claude Code's: no `⎿` hanging result marker,… | partial |
 | REND-07 | `agt.tui.components.tool_execution._output_lines` caps a preview at six lines and `_detail_line` wraps the… — There is no `… +N lines (ctrl+o to expand)` string, no per-item Enter/click expansion, no… | partial |
-| REND-08 | No diff renderer at all: no numbered lines, no added/removed backgrounds, no word-level emphasis and no… | gap |
+| REND-08 | `agt.tui.diff` is the one diff renderer: `render_diff(text, width) -> list[Text]` parses unified diff text… | done |
 | REND-09 | `agt.tui.transcript.summary_row(commands, thoughts)` collapses a run of tool calls into one muted line, `+ 6… — Only that one form exists: no `● Thinking for 7s, reading 2 files… (ctrl+o to expand)`… | partial |
-| REND-10 | No live tail: a running command does not stream its output into the row, there is no `… +N lines (<elapsed> ·… | gap |
+| REND-10 | `agt.tui.live_tail` is the whole live tail: `live_rows()` draws the block from the buffered lines, the… | done |
 | REND-11 | `agt.tui.transcript` has no `∴` reasoning rows: `summary_row` counts `thoughts` but the text of a reasoning… | gap |
 | REND-12 | No `Thought for Ns` line and no `reasoning` activity label with an elapsed ticker; the summary row's… | gap |
 | REND-13 | `agt.tui.transcript.turn_summary` builds Claude Code's closing line: `✻ <verb> for <elapsed> · done <clock>`,… — Shell and monitor counts are still inputs `turn_summary` accepts but the session page… | partial |
@@ -258,24 +258,24 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | ID | Feature | Status |
 |---|---|---|
-| PERM-01 | Requests exist: `agt.permissions.manager.PermissionManager.request` parks a future, emits… — There is no permission *prompt* in place of the composer: no title (`Bash command`/`Edit… | gap |
-| PERM-02 | `ApprovalsPage.action_approve` (`y`) calls `permission.respond` with `approve=True`, which resolves the… — There is no `1. Yes` option list and no digit/Enter approve: the prompt is not a prompt… | partial |
-| PERM-03 | `agt.sessions.parity.GrantService` persists "don't ask again" rules at `session`, `workspace` and `project`… — Nothing offers the scopes at decision time: there is no `Yes, and don't ask again for:… | partial |
-| PERM-04 | `PermissionManager.respond(request_id, approve, note=..., by=...)` records a `note` and… — The UI has no comment field: `ApprovalsPage` sends `approve` only, with no `note`, so… | partial |
+| PERM-01 | `agt.tui.permission_prompt` builds the whole anatomy as pure rows (`list[rich.text.Text]` at a width, no… | done |
+| PERM-02 | `agt.tui.permission_prompt_widget.PermissionPrompt` draws the numbered options and decides them: a digit… | done |
+| PERM-03 | The options are the daemon's rules, not client-invented strings: `agt.tui.permission_actions.prompt_actions`… | done |
+| PERM-04 | `Tab` in `PermissionPrompt` turns the focused rejection row into a real one-line field (`No, ` plus what is… | done |
 | PERM-05 | There is no amend-and-approve: a request carries `args` and the decision is a bare `approve`/`reject`, with… | gap |
 | PERM-06 | Decisions are single-shot and durable enough for a second client: `PermissionManager.respond` rejects a… — There is no expiry by default: `PermissionManager` accepts a `request_timeout`, and when… | partial |
 | PERM-07 | Modes are daemon session state: `agt.sessions.parity.ModeService` stores… — Mode changes are durable and broadcast, and policy is enforced in the daemon; what is… | partial |
 | PERM-08 | `ModeService.cycle` advances `MODE_CYCLE = ("default", "acceptEdits", "plan", "bypassPermissions")` and… — The cycle order and the exclusion of `dontAsk` match. What is missing: the `(shift+tab to… | partial |
-| PERM-09 | No approve-and-switch-mode option: the decision is a boolean, so a permission prompt cannot offer `Yes, and… | gap |
+| PERM-09 | An edit or create prompt offers `Yes, and switch to accept edits (auto-approve file edits and common file… | done |
 | PERM-10 | Not applicable: there is no classifier and therefore no auto mode to degrade.… | n.a. |
 | PERM-11 | `PermissionManager` supports a three-valued policy table per category (`ALLOW`/`DENY`/`ASK` from… — There is no rule language: no `Tool(specifier)` parsing, no shell wildcards, no compound… | gap |
-| PERM-12 | `GrantService.add(scope, pattern, kind)` writes a durable allow rule to SQLite (`permission.grant.add`),… — Nothing writes a grant from the client: there is no `don't ask again` control in the UI… | partial |
+| PERM-12 | "Don't ask again" is a durable rule written by the client from the prompt: `SessionPage._apply_decision`… | done |
 | PERM-13 | Data exists — `GrantService.list` for allow rules, `PermissionManager.list_pending`/`list_recent` for… — There is no `/permissions` dialog: no `Allow · Ask · Deny · Workspace` tabs, no `Recently… | gap |
 | PERM-14 | `PermissionManager.list_recent(limit=100)` returns decided requests with their outcome, so the data for a… — No `Recently blocked` view: policy, hook and dontAsk denials are not recorded as requests… | gap |
 | PERM-15 | `TurnEngine._authorize` has a `_is_protected(args)` check that keeps asking even in `bypassPermissions`, and… — There is no path policy: `.git` and the agt config are not singled out, `rm`/`rmdir` on… | gap |
 | PERM-16 | `agt.turns.engine` resolves a sandbox root per session (`runtime._resolve_session_workspace(session_id)`) and… — One root only: there is no extra-root list, no `--add-dir`/`/add-dir` (CMD-41), no config… | partial |
 | PERM-17 | No OS-level confinement: `agt.turns.tools._exec` runs argv with `subprocess` and no bubblewrap/seccomp, no… | gap |
-| PERM-18 | Requests carry `agent_id`, `permission.pending` lists them across the daemon, and the approvals page shows an… — No `· from the <name> agent` attribution in a prompt (there is no prompt), no… | partial |
+| PERM-18 | `prompt_title(request, agents)` appends `· from the <name> agent` for a child agent, using… | done |
 | PERM-19 | `agt.tui.components.notifications.notify_runtime_event` maps `permission.requested` to a warning notice (with… — No highlighted pending-approvals count in the status line (`StatusState` has no approvals… | partial |
 | PERM-20 | `agt.turns.tools` confines every file tool to the session's sandbox root and `_validate_tool_path` rejects… — There is no dedicated daemon-state protection: nothing names the runtime directories, the… | partial |
 
@@ -284,9 +284,9 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | ID | Feature | Status |
 |---|---|---|
 | PLAN-01 | Plan mode is daemon session state (`agt.sessions.parity.ModeService`, `is_plan`) enforced by… — There is no `/plan [description]` command and no default-mode config key, and read-only… | partial |
-| PLAN-02 | `agt.tui.plan_prompt.planning_header(plan_state, session_id, width=…)` builds the three rows the capture… — The pure rows and the daemon path are done and tested; what is left is the session-page… | partial |
+| PLAN-02 | The plan has a real file and the header names it. `agt.sessions.plans.plan_file`/`plans_dir` fix the plan at… | done |
 | PLAN-03 | The plan is daemon-owned: `TurnEngine._approve_plan` writes `{"content": plan, "approved": …, "updated_at":… — There is no plan file, no `ctrl+g to edit in <editor>` in an approval footer, no… | gap |
-| PLAN-04 | `agt.tui.plan_prompt.plan_dialog_rows(request_or_plan, width, focused=0, assistant="Claude", editor="vi",… — The row is `partial` because the dialog is not yet *opened* by the session page, and the… | partial |
+| PLAN-04 | The dialog is real, end to end. `agt.tui.plan_prompt.plan_dialog_rows` builds the capture's anatomy (`Ready… | done |
 | PLAN-05 | A delegated child is a separate session created by `agt.agents.delegation.DelegationService.run`, and… — Children do not inherit the parent's mode automatically: `DelegationService.run` does not… | partial |
 | PLAN-06 | The daemon holds the question durably: `agt.sessions.parity.QuestionService.ask` writes a `questions` row,… — There is no question dialog in the TUI: no `☐ <header>` chip, no numbered option rows… | partial |
 | PLAN-07 | `QuestionService.ask` accepts a single question with options; nothing models several sub-questions in one… — No multi-question sequence, no `☐`-to-`☑` progression and no review step, and no UI to… | gap |

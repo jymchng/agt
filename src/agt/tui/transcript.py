@@ -591,6 +591,12 @@ class Transcript:
             )
         )
 
+    def add_plan(self, plan: str, *, approved: bool = False, agent: str = "Claude") -> TranscriptEntry:
+        """Append a plan the model wrote; a rejected one is drawn in its box."""
+        return self._add(
+            TranscriptEntry(kind="plan", text=plan, ok=approved, agent=agent)
+        )
+
     def add_notice(self, severity: str, title: str, body: str = "") -> TranscriptEntry:
         """Append a notice; *severity* is ``error``, ``warning``, ``info`` or ``success``."""
         return self._add(
@@ -687,6 +693,17 @@ class Transcript:
             )
         if kind == "notice":
             return _notice_rows(entry.text, entry.output, severity_of(entry.severity), width)
+        if kind == "plan":
+            # A rejected plan stays on screen in a rounded box (PLAN-04), so the
+            # model's next revision is read against what was turned down.
+            from agt.tui.plan_prompt import rejected_plan_rows
+
+            return rejected_plan_rows(
+                entry.text,
+                width,
+                note="" if entry.ok else "Plan rejected",
+                assistant=entry.agent or "Claude",
+            )
         rows = _answer_rows(entry.text, width)
         # The turn summary is Claude Code's closing line; the older metadata row
         # stays available but only prints when there is no duration to report,
