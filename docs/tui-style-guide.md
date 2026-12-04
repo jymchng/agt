@@ -23,8 +23,14 @@ from agt.tui.permission_prompt import prompt_rows   # a request as the approval 
 - `fit(text, width)` → truncates with `…`. `kv_rows([(label, value)], width)`
   → aligned label/value rows.
 - Tokens: `text muted subtle frame accent user_bg success warning danger info
-  agent diff_add diff_del`. Mode tokens: Safe→`success`, Plan→`info`,
+  agent diff_add diff_del diff_add_bg diff_del_bg diff_add_word_bg
+  diff_del_word_bg`. Mode tokens: Safe→`success`, Plan→`info`,
   Yolo→`danger`.
+- A diff (a `workspace.diff` reply, a tool result that is unified diff text) is
+  never printed line by line: run it through `agt.tui.diff.render_diff(text,
+  width)`, which numbers the lines, bands added/removed rows, emphasises changed
+  words and bounds its syntax colour to comments and strings. Use
+  `is_unified_diff(text)` to decide.
 - `sanitize(text)` → the one sanitiser for daemon text (`agt.tui.sanitize`):
   it strips ESC/C1 sequences, bidi and zero-width characters, shows other
   control cells as `^G`, simulates `\r` and expands tabs. Every transcript

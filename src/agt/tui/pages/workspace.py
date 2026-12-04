@@ -15,8 +15,11 @@
 
 The two tables are selection sources: picking a workspace in the upper table
 reloads the worktree list for it, and the worktree cursor decides which path
-``enter``/``s``/``l`` ask the runtime about. The detail pane below echoes the
-reply line by line, additions in the success token and removals in danger.
+``enter``/``s``/``l`` ask the runtime about. The detail pane below renders the
+reply: a ``workspace.diff`` body goes through :func:`agt.tui.diff.render_diff`,
+so it arrives numbered, banded and word-emphasised (REND-08) rather than as raw
+``+``/``-`` lines; ``workspace.status`` and ``workspace.log`` are plain lines,
+additions in the success token and removals in danger.
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ from rich.text import Text
 from textual.containers import Vertical
 from textual.widgets import DataTable, Static
 
+from agt.tui.diff import is_unified_diff, render_diff
 from agt.tui.pages.base import PageBase, rule
 from agt.tui.theme import glyphs, style
 from agt.tui.widgets import fit
@@ -251,18 +255,31 @@ class WorkspacePage(PageBase):
         header.append(f"  {fit(path, max(8, self._width() - len(request_type) - 4))}", style=style("muted"))
         body.append_text(header)
         body.append("\n")
-        lines = str(data or "").splitlines()
-        if not lines:
-            body.append(_EMPTY_DIFF, style=style("muted"))
-        for line in lines:
-            if line.startswith("+"):
-                token = "success"
-            elif line.startswith("-"):
-                token = "danger"
+        text = str(data or "")
+        width = max(20, self._width() - 2)
+        if request_type == "workspace.diff" and is_unified_diff(text):
+            # REND-08: a diff is numbered, banded and word-emphasised rather
+            # than printed as raw `+`/`-` lines. `tool_execution._result_rows`
+            # uses the same renderer for an edit result.
+            rows = render_diff(text, width)
+            if rows:
+                body.append_text(Text("\n").join(rows))
+                body.append("\n")
             else:
-                token = "muted"
-            body.append(fit(line, self._width() - 2), style=style(token))
-            body.append("\n")
+                body.append(_EMPTY_DIFF, style=style("muted"))
+        else:
+            lines = text.splitlines()
+            if not lines:
+                body.append(_EMPTY_DIFF, style=style("muted"))
+            for line in lines:
+                if line.startswith("+"):
+                    token = "success"
+                elif line.startswith("-"):
+                    token = "danger"
+                else:
+                    token = "muted"
+                body.append(fit(line, width), style=style(token))
+                body.append("\n")
         try:
             self.query_one("#workspace-detail", Static).update(body)
         except Exception:
