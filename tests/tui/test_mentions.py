@@ -26,6 +26,7 @@ from agt.tui.mentions import (
     MENTION_LIMIT,
     agents_mention,
     files_mention,
+    looks_like_path,
     mention_token,
     route_mention,
     unknown_mention_at_start,
@@ -399,3 +400,40 @@ async def test_a_mid_line_mention_reaches_the_subagent(tui_app, runtime) -> None
     sent = [str(row.get("content", "")) for row in rows]
     assert any("the parser" in text for text in sent), f"reviewer saw nothing: {sent}"
     assert all("@reviewer" not in text for text in sent), "the mention routes, it is not text"
+
+
+# ── a path mention is not a mistyped agent (COMP-17) ─────────────────────────
+
+
+def test_a_path_at_the_start_is_not_reported_as_an_unknown_agent() -> None:
+    """``@README.md summarise`` is a file mention, not a bad address.
+
+    Before COMP-17 the session page refused the prompt with "no agent or
+    definition named 'README.md'", which made the file half of the popup
+    unusable at the one position a mention is most natural.
+    """
+    assert unknown_mention_at_start("@src/agt/tui/mentions.py explain", _AGENTS) is None
+    assert unknown_mention_at_start("@README.md summarise this", _AGENTS) is None
+
+
+def test_a_bare_name_is_still_reported() -> None:
+    """The typo case the check exists for must survive the new rule."""
+    assert unknown_mention_at_start("@nope hello", _AGENTS) == "nope"
+
+
+def test_a_known_paths_listing_is_the_authority() -> None:
+    rows = [{"path": "Makefile", "kind": "file"}]
+    assert unknown_mention_at_start("@Makefile build it", _AGENTS, rows) is None
+    assert unknown_mention_at_start("@Missing build it", _AGENTS, rows) == "Missing"
+
+
+def test_an_agent_name_still_wins_over_the_path_heuristic() -> None:
+    agents = [{"name": "reviewer.ts", "id": "1", "role": "worker"}]
+    assert unknown_mention_at_start("@reviewer.ts look", agents) is None
+
+
+def test_the_path_heuristic_needs_a_slash_or_an_extension() -> None:
+    assert looks_like_path("src/agt/tui/mentions.py")
+    assert looks_like_path("README.md")
+    assert not looks_like_path("reviewer")
+    assert not looks_like_path("")

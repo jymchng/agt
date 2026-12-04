@@ -49,6 +49,7 @@ __all__ = [
     "file_entries_mention",
     "file_references",
     "files_mention",
+    "looks_like_path",
     "mention_token",
     "route_mention",
     "unknown_mention_at_start",
@@ -419,16 +420,70 @@ def route_mention(text: str, agents: list[dict]) -> tuple[str | None, str]:
     return None, text
 
 
-def unknown_mention_at_start(text: str, agents: list[dict]) -> str | None:
+#: A final path segment with a short alphanumeric extension (``.py``, ``.md``,
+#: ``.env``): the shape people type when they mean a file.
+_EXTENSION = None
+
+
+def _entry_path(row) -> str:
+    """The path of a listing row: a dict, a ``FileMatch``/``Mention``, or a string."""
+    if isinstance(row, str):
+        return row
+    if isinstance(row, dict):
+        return str(row.get("path") or "")
+    return str(getattr(row, "path", "") or "")
+
+
+def looks_like_path(token: str) -> bool:
+    """Whether a mention token reads as a workspace path rather than a name.
+
+    ``@src/agt/tui/mentions.py`` and ``@README.md`` are files, not agents, and a
+    prompt that opens with one must not be reported as a mistyped address
+    (COMP-17). The test is deliberately narrow — a slash, or a final segment
+    whose extension is 1-10 alphanumeric characters — so an agent called
+    ``reviewer.ts`` is still addressable by its full name, and the caller that
+    knows the real listing (:func:`unknown_mention_at_start`'s ``known_paths``)
+    always wins over this heuristic.
+    """
+    global _EXTENSION
+    if _EXTENSION is None:
+        import re
+
+        _EXTENSION = re.compile(r"\.[A-Za-z0-9]{1,10}\Z")
+    if not token:
+        return False
+    if "/" in token:
+        return True
+    return bool(_EXTENSION.search(token))
+
+
+def unknown_mention_at_start(
+    text: str,
+    agents: list[dict],
+    known_paths=None,
+) -> str | None:
     """The unknown ``@name`` that opens *text*, when no agent answers to it.
 
     ``None`` when the message does not open with a mention, when it opens with
-    one that names an agent, or when there are no agents to compare against.
+    one that names an agent, when there are no agents to compare against, or
+    when the token is a workspace path (COMP-17: ``@README.md summarise this``
+    is a file mention, not a mistyped agent name).
+
+    *known_paths* is the daemon listing — a collection of root-relative paths —
+    and is the authority when it is passed; without it
+    :func:`looks_like_path` decides, so a page that has not been taught about
+    file mentions still behaves sensibly.
     """
     if not text.startswith("@") or not agents:
         return None
     head = text.split(None, 1)[0]
     name = head[1:]
     if not name or name in {str(agent.get("name") or "") for agent in agents}:
+        return None
+    if known_paths is not None:
+        listed = {_entry_path(row).rstrip("/") for row in known_paths}
+        if name.rstrip("/") in listed:
+            return None
+    if looks_like_path(name):
         return None
     return name
