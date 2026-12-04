@@ -49,6 +49,7 @@ from agt.tui.permission_actions import (
     PromptAction,
     amend_target,
     decision_for,
+    mode_option,
     move_focus,
     prompt_actions,
 )
@@ -236,6 +237,15 @@ class PermissionPrompt(Widget):
             return
         if key in {"tab"}:
             self._begin_amend()
+            event.stop()
+            return
+        if key in {"shift+tab", "backtab"}:
+            # Shift+Tab does not cycle the mode behind the prompt: it *picks*
+            # the "approve and switch" option (PERM-09, ``confirm:cycleMode``).
+            index = mode_option(self._actions)
+            if index is not None:
+                self.focused = index
+                self._redraw()
             event.stop()
             return
         if key in {"enter"}:
