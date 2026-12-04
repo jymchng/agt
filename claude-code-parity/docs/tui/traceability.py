@@ -140,11 +140,19 @@ def render(rows: dict) -> str:
         out.append("| ID | Feature | Status |")
         out.append("|---|---|---|")
         for row_id, row in entries:
-            feature = _first_sentence(row.get("impl") or row.get("notes") or "")
+            impl = " ".join((row.get("impl") or "").split())
+            note = " ".join((row.get("notes") or "").split())
             status = row.get("status", "")
-            if row.get("notes") and row.get("status") in {"partial", "gap", "n.a.", "planned"}:
-                note = _first_sentence(row["notes"], 90)
-                feature = f"{feature}" if not note else f"{feature} — {note}"
+            # A row with no implementation has only its notes to say what the
+            # feature is; printing them twice (cell + suffix) reads like a bug.
+            if not impl:
+                feature = _first_sentence(note)
+            else:
+                feature = _first_sentence(impl)
+                # Skip a note that merely restates the implementation line.
+                repeated = note[:40] and note[:40] in impl
+                if note and not repeated and status in {"partial", "gap", "n.a.", "planned"}:
+                    feature = f"{feature} — {_first_sentence(note, 90)}"
             out.append(f"| {row_id} | {feature.replace('|', '/')} | {status} |")
         out.append("")
     return "\n".join(out).rstrip() + "\n"
