@@ -22,6 +22,7 @@ import json
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Any
 
 from agt.events.models import (
@@ -736,8 +737,48 @@ class TurnEngine:
             thinking_budget=config.thinking_budget,
         )
 
+    def _with_references(self, item: dict, workspace_root: str | None) -> str:
+        """The user's words, followed by the current contents of what they mentioned.
+
+        ``@src/agt/tui/mentions.py`` in the prompt is only a *hint* to the
+        model; the reference block is the file. It is rendered here rather than
+        stored so the model sees the file as it is when the turn runs, and it is
+        bounded (``MAX_TOTAL_BYTES``) so a mention of a huge log cannot crowd
+        out the conversation (COMP-17).
+        """
+        content = item["content"]
+        references = (item.get("payload") or {}).get("references") or []
+        if not references or not workspace_root:
+            return content
+        from agt.workspaces.references import FileReference, render_references
+
+        root = Path(workspace_root)
+        block = render_references(
+            [
+                FileReference(
+                    path=str(reference.get("path") or ""),
+                    kind=str(reference.get("kind") or "file"),
+                    absolute=str(root / str(reference.get("path") or "")),
+                )
+                for reference in references
+                if isinstance(reference, dict) and reference.get("path")
+            ]
+        )
+        if not block:
+            return content
+        return f"{content}\n\n{block}"
+
     async def _messages(self, session_id: str, agent_id: str) -> list[dict[str, Any]]:
         items = await self.runtime.items.list(session_id, include_hidden=False)
+        # The workspace root is what a stored ``@`` reference is relative to;
+        # resolving it once per request keeps ``_messages`` one pass.
+        workspace_root = None
+        resolver = getattr(self.runtime, "_resolve_session_workspace", None)
+        if resolver is not None:
+            try:
+                workspace_root = await resolver(session_id)
+            except Exception:  # pragma: no cover - a session without a workspace
+                workspace_root = None
         messages: list[dict[str, Any]] = []
         pending_tool_results: list[ContentBlock] = []
 
@@ -753,7 +794,9 @@ class TurnEngine:
             kind = item["kind"]
             if kind == "user" or kind == "inbound_message":
                 flush_tool_results()
-                messages.append({"role": "user", "content": item["content"]})
+                messages.append(
+                    {"role": "user", "content": self._with_references(item, workspace_root)}
+                )
             elif kind == "assistant":
                 flush_tool_results()
                 messages.append({"role": "assistant", "content": item["content"]})
@@ -839,6 +882,25 @@ class TurnEngine:
         return row
 
     async def _append_user_item(self, session_id: str, turn: dict, agent_id: str) -> None:
+        """Record the prompt, with the structured ``@`` references kept on it.
+
+        The user item's *content* is the words the user typed, because that is
+        what the transcript shows and what a rewind restores. The references the
+        composer attached ride in the payload (COMP-17): they are a fact about
+        the turn, so they survive a restart and a fork, and the model context is
+        built from them at request time.
+        """
+        payload: dict[str, Any] = {"source": turn["source"]}
+        references = [
+            reference
+            for reference in ((turn.get("payload") or {}).get("references") or [])
+            if isinstance(reference, dict) and reference.get("path")
+        ]
+        if references:
+            payload["references"] = [
+                {"path": str(reference["path"]), "kind": str(reference.get("kind") or "file")}
+                for reference in references
+            ]
         await self.runtime.items.append(
             session_id,
             "user",
@@ -846,7 +908,7 @@ class TurnEngine:
             role="user",
             agent_id=agent_id,
             turn_id=turn["id"],
-            payload={"source": turn["source"]},
+            payload=payload,
         )
 
     async def _checkpoint(self, session_id: str, turn: dict) -> None:

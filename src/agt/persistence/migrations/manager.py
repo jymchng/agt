@@ -401,11 +401,21 @@ ALTER TABLE agents ADD COLUMN definition TEXT;
 """
 
 
+#: ``turn.submit``'s ``payload`` — which carries the structured file references
+#: an ``@`` mention produces (COMP-17) — was accepted by the route and then
+#: dropped on the floor, because ``turns`` had no column for it. Without it the
+#: model saw only the words ``@src/agt/tui/mentions.py`` and had to guess.
+MIGRATION_0005_TURN_PAYLOAD = """
+ALTER TABLE turns ADD COLUMN payload TEXT NOT NULL DEFAULT '{}';
+"""
+
+
 MIGRATIONS: list[tuple[str, str]] = [
     ("0001_init", MIGRATION_0001_INIT),
     ("0002_session_execution_config", MIGRATION_0002_NOTIFICATION_PREFERENCES),
     ("0003_parity_core", MIGRATION_0003_PARITY_CORE),
     ("0004_agent_definition", MIGRATION_0004_AGENT_DEFINITION),
+    ("0005_turn_payload", MIGRATION_0005_TURN_PAYLOAD),
 ]
 
 
