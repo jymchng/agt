@@ -136,14 +136,10 @@ class Glyphs:
     progress_half: str = "-"
     progress_track: str = "."
     """An empty cell of a progress bar."""
-    bar_heavy: str = "|"
-    """The heavy vertical bar that delimits the composer and an echoed prompt."""
+
     tool_spinner: tuple[str, ...] = ("|", "/", "-", "\\")
     """One turn of the spinner in front of a tool that is still running."""
-    foot_left: str = "+"
-    """The composer's bottom-left corner, where the heavy bar stops."""
-    foot_fill: str = "-"
-    """The heavy block that makes up the composer's bottom edge."""
+
     picker_mark: str = ">"
     """Marks the cursor row of a list dialog."""
     working_fill: str = "#"
@@ -192,9 +188,6 @@ UNICODE_GLYPHS = Glyphs(
     progress_fill="━",
     progress_half="╸",
     progress_track="─",
-    bar_heavy="┃",
-    foot_left="╹",
-    foot_fill="▀",
     picker_mark="▪",
     working_fill="■",
     working_track="⬝",
@@ -234,9 +227,6 @@ ASCII_GLYPHS = Glyphs(
     progress_fill="=",
     progress_half="-",
     progress_track=".",
-    bar_heavy="|",
-    foot_left="+",
-    foot_fill="-",
     picker_mark=">",
     working_fill="#",
     working_track=".",
@@ -434,7 +424,10 @@ def style(token: str, *, bold: bool = False, background: str | None = None) -> S
     if background is not None:
         bg = _concrete(background)
         if bg not in ("", "default", "none"):
-            base = base + Style.from_color(Color.parse(bg))
+            # ``bgcolor``, not ``from_color``: the latter sets the *foreground*,
+            # which silently turned every requested background into coloured
+            # text (found by the user band's grey tint).
+            base = base + Style(bgcolor=Color.parse(bg))
     return base
 
 

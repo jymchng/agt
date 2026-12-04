@@ -37,8 +37,9 @@ async def _render_full(syntax: str, description: str, width: int, *, selected: b
 
 
 def _inner(row: str) -> str:
-    """*row* without its frame bars and the single cell between bar and text."""
-    return row[2:-1] if row.startswith("\u2503 ") else row
+    """*row* without its frame bars (Claude Code's menu has none, so this is
+    the row unchanged; the helper stays for the older boxed layout)."""
+    return row
 
 
 async def _render(syntax: str, description: str, width: int, *, selected: bool = False) -> str:
@@ -70,11 +71,11 @@ async def test_a_long_description_is_cropped_rather_than_wrapped() -> None:
 
 
 async def test_a_name_too_long_for_the_frame_is_cropped_not_overflowed() -> None:
-    """A 24-cell name in a narrow frame must not break the box."""
+    """A 24-cell name in a narrow frame is cropped, never wrapped or overflowed."""
     full = await _render_full(_WIDE, _WIDE_DESCRIPTION, 24)
     assert len(full) == 24
-    assert full.startswith("\u2503 /fewer")
-    assert full.endswith("\u2503")
+    assert full.startswith("/fewer")
+    assert "\n" not in full
 
 
 async def test_the_row_never_exceeds_the_width() -> None:

@@ -265,7 +265,7 @@
   },
   "TERM-09": {
     "impl": "",
-    "notes": "Not implemented: there is no sticky prompt header. The session page's top row is the session title rule (`SessionPage.title_row`), not the last prompt.",
+    "notes": "Not implemented: there is no sticky prompt header. The session page's top row is agt's own header (`PageBase.title_row`: the `◆` brand mark, then the page or session name), not the last prompt.",
     "status": "gap",
     "tests": ""
   },
@@ -474,10 +474,10 @@
     "tests": ""
   },
   "COMP-12": {
-    "impl": "`Composer.refresh_menu`/`_paint_menu`/`menu_row` draw a one-line-per-command popup above the prompt for a single unterminated token starting with ``/``: the command name, one space (`MENU_NAME_GAP`), its description cropped with `_cut`, the selected row in the accent, ``↑``/``↓`` to move (`move_menu`), Tab to complete into ``/name `` (`complete_from_menu`), Esc to close and keep the text (`close_menu`). Rows come from `agt.tui.commands.suggestions(prefix)`, which lists pages first and then `ACTIONS`. Names are NOT aligned into a column — Claude Code puts one space after the name (`captures/claude-code/07-slash-menu-builtin.txt`) — and both the name and the description are cropped so a row is exactly `cols` wide at any terminal size.",
-    "notes": "Claude Code's menu, not OpenCode's box: there is no ``❯`` marker, no ``↓ N more`` footer for the rows that did not fit (the box is fixed at ``max-height: 8``), no fuzzy ranking (only ``str.startswith``) and no wrapping of the selected row. Descriptions are Claude Code's own purpose text from `AGT_ACTIONS`; the hidden aliases in `agt.tui.commands.ALIASES` resolve but are never listed. There is no hidden-command flag and no live state in descriptions (``Switch model (currently …)``).",
+    "impl": "`Composer.menu_row` draws Claude Code's shape: name, one space, description, padded to the frame — no box, no `┃` bars, no fixed name column. It and the `@` rows are cropped, never wrapped, so a row is exactly `cols` cells at every width.",
+    "notes": "Still missing: the `↓ N more` footer for rows that do not fit (`#composer-menu` is capped by `max-height: 8`), fuzzy ranking (the name column uses `str.startswith`) and the `❯` selection marker.",
     "status": "partial",
-    "tests": "tests/tui/test_pages_coverage.py::test_slash_menu_filters_and_completes, tests/tui/test_commands.py::test_every_advertised_command_is_in_the_slash_menu, tests/tui/test_composer_menu_layout.py::test_a_long_name_starts_its_description_after_one_space, tests/tui/test_composer_menu_layout.py::test_a_name_too_long_for_the_frame_is_cropped_not_overflowed"
+    "tests": "tests/tui/test_composer_menu_layout.py::test_a_name_too_long_for_the_frame_is_cropped_not_overflowed, tests/tui/test_composer_claude_code_frame.py"
   },
   "COMP-13": {
     "impl": "Every command agt cannot back still exists and answers honestly rather than disappearing: `agt.tui.command_actions` replies with the missing capability (``btw is unavailable: agt records every message it sends to an agent``, ``No MCP servers``, ``pairing is unavailable…``, ``editor is unavailable…``).",
@@ -510,10 +510,10 @@
     "tests": ""
   },
   "COMP-18": {
-    "impl": "",
-    "notes": "None of the other ``@`` targets exist: no agent-definition mentions (there is no ``.agt/agents`` loader anywhere in `src/agt`), no MCP resources (no MCP client) and no session-handle completion in the composer (messaging itself does not exist, MSG-02). The only ``@`` behaviour is the explicit ``@agent-name`` routing in `SessionPage._send_message`.",
-    "status": "gap",
-    "tests": ""
+    "impl": "The composer's `@` popup has two sources, both in `agt.tui.mentions`: agent names (`agents_mention`, from the daemon's own `session.get` rows so a name is never invented) and workspace files (`files_mention`, which walks the session's workspace path resolved via `workspace.list`). The acceptance keys are the reference's: Tab and Enter insert, Esc closes, up/down move the highlight.",
+    "notes": "Agent-*definition* mentions (`.agt/agents` Markdown files) are still absent, because there is no agent-definition loader anywhere in `src/agt` (AGENT-10); MCP resources need an MCP client. Both are named rather than silently dropped.",
+    "status": "partial",
+    "tests": "tests/tui/test_mentions.py"
   },
   "COMP-19": {
     "impl": "",
@@ -606,10 +606,10 @@
     "tests": "tests/tui/test_claude_code_keys.py::test_ctrl_c_twice_on_an_empty_draft_arms_the_exit, tests/tui/test_claude_code_keys.py::test_ctrl_c_clears_the_draft_before_arming_exit"
   },
   "COMP-34": {
-    "impl": "The session title is drawn in the page's first row by `SessionPage.title_row` (`` <name>     +``), from `session.name` in the daemon.",
-    "notes": "The title is *above* the transcript, not right-aligned in the composer's top rule (which is a blank gutter row), and ``/color`` does not exist — `ACTIONS` has no ``color`` entry and there is no per-session colour field in `agt.sessions.models`. Title itself is daemon metadata shared with every client; the colour is missing.",
+    "impl": "The session page says whose it is in its own header row (`SessionPage.title_row`: `◆ <session name>`, deliberately agt's brand mark rather than a Claude Code title rule) and the mode in the footer pill.",
+    "notes": "The title is still *above* the transcript, not right-aligned in the composer's top rule — which is now a full-width rule, so the reference's placement no longer exists to align into. `/color` does not exist.",
     "status": "partial",
-    "tests": "tests/tui/test_commands.py::test_rename_renames_the_real_session, tests/tui/test_pages_coverage.py::test_sessions_page_lifecycle_actions"
+    "tests": "tests/tui/test_header_mark.py"
   },
   "COMP-35": {
     "impl": "`agt.tui.statusline.StatusLine` composes the footer from state: the mode pill (``⏸ manual mode on``/``⏵⏵ accept edits on (shift+tab to cycle)``), ``esc interrupt`` while a turn runs, ``← N agents``, a shells/monitors pill, a ``flash`` line and the ``? for shortcuts`` hint, dropping segments from the right as the row narrows.",
@@ -1992,10 +1992,10 @@
     "tests": ""
   },
   "MSG-13": {
-    "impl": "",
-    "notes": "The composer has no `@` completion: `agt.tui.components.composer.Composer` completes slash commands only, and a mention is not a suggestion source. `@name` is parsed after submit by the agent page, so there is no hint, no picker and no ambiguity handling while typing.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`agt.tui.mentions` is the mention source, and `Composer.refresh_menu` runs it on every keystroke: `mention_token` finds the `@`-token under the caret, `agents_mention` lists the session's agents (name, kind, status) and `files_mention` walks the workspace with a skip-list for generated trees. `Composer.complete_from_menu` replaces only that token, so `send @rev` becomes `send @reviewer ` with the sentence intact; `route_mention` in the same module then sends the message to the named agent wherever the mention sits, and `unknown_mention_at_start` reports a mistyped address at position 0 instead of silently falling back to the root.",
+    "notes": "",
+    "status": "done",
+    "tests": "tests/tui/test_mentions.py (33 tests, incl. test_tab_completes_only_the_token, test_enter_accepts_the_popup_instead_of_sending, test_a_mention_anywhere_in_the_line_addresses_that_agent and the live test_a_mid_line_mention_reaches_the_subagent)"
   },
   "MSG-14": {
     "impl": "",

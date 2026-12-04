@@ -30,7 +30,7 @@ from textual.widgets import Static
 from agt.tui.components.status_bar import StatusBar
 from agt.tui.theme import glyphs, style
 
-__all__ = ["PageBase", "centred_rule", "fit_width", "rule"]
+__all__ = ["PageBase", "fit_width", "rule"]
 
 
 def fit_width(text: str, width: int) -> str:
@@ -48,29 +48,6 @@ def fit_width(text: str, width: int) -> str:
         out.append(character)
         used += size
     return "".join(out).rstrip() + ellipsis
-
-
-def centred_rule(title: str, width: int, *, token: str = "muted", title_token: str = "accent") -> Text:
-    """*title* centred in a rule of exactly *width* cells.
-
-    ``────────── session ──────────`` — a heading that reads as a title rather
-    than as a labelled divider, which is what a page's first row should be.
-    A title too wide for the row is shortened with the theme's ellipsis.
-    """
-    g = glyphs()
-    width = max(1, width)
-    label = f" {title} "
-    if cell_len(label) > width:
-        room = max(0, width - 2 - cell_len(g.ellipsis))
-        label = f" {fit_width(title, room)}{g.ellipsis} " if room > 0 else ""
-    left = max(0, (width - cell_len(label)) // 2)
-    right = max(0, width - cell_len(label) - left)
-    line = Text(no_wrap=True, overflow="crop")
-    line.append(g.rule * left, style=style(token))
-    if label:
-        line.append(label, style=style(title_token))
-    line.append(g.rule * right, style=style(token))
-    return line
 
 
 def rule(title: str = "", *, width: int = 0, note: str = "", token: str = "muted") -> Text:
@@ -197,19 +174,26 @@ class PageBase(Screen):
             app.permission_mode = mode or ""
 
     def title_row(self) -> Text:
-        """The page header: a centred title rule.
+        """The page header: agt's own mark, then the page name.
 
-        ``─── session ───────────────────────────────────────────────────``
+        ``◆ session``
 
-        No diamond and no trailing status: the page name alone, set into the
-        rule, is what the frame's first row says. State lives on the status
-        line, where it is always visible and never competes with the title.
+        The diamond is the agt brand mark — the one glyph the product owns
+        (``brand/README.md``: a three-node agent tree knocked out of a diamond),
+        drawn in the agent colour so the header reads as *this* runtime rather
+        than as a generic page rule. It deliberately replaces the centred
+        ``─── session ───`` rule: the rule was Claude Code's, and the header is
+        the one place the frame should say whose it is.
+
+        No trailing status: state lives on the status line, where it is always
+        visible and never competes with the title.
         """
-        try:
-            width = self.size.width or self.app.size.width
-        except Exception:
-            width = 80
-        return centred_rule(self.page_name, width)
+        g = glyphs()
+        row = Text(no_wrap=True, overflow="crop")
+        row.append(g.diamond, style=style("agent"))
+        row.append(" ")
+        row.append(self.page_name, style=style("text", bold=True))
+        return row
 
     def on_resize(self) -> None:
         try:

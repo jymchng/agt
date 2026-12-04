@@ -198,21 +198,16 @@ def _indent(width: int) -> int:
 # ── user message ──────────────────────────────────────────────────────────────
 
 
-def _bar_row(width: int) -> Text:
-    """A gutter row: the heavy bar alone, as the reference's spacers are."""
-    return Text(glyphs().bar_heavy, style=style("frame"), no_wrap=True, overflow="crop")
-
-
 def user_band(text: str, width: int) -> list[Text]:
-    """The user's message echoed inside the composer's heavy gutter.
+    """The user's message echoed under a ``❯`` caret, as Claude Code draws it.
 
-    The reference does not tint or box a user message; it repeats it in exactly
-    the shape the composer had while it was typed — a gutter bar, the text at
-    two columns of inset, and a bare gutter row above and below::
+    There is no box and no tint: the prompt glyph marks the first line and the
+    remaining lines sit at the same two-column inset, exactly as the composer
+    showed them while they were typed
+    (``captures/tui/06-first-exchange.txt``)::
 
-        ┃
-        ┃  explain what this repo does in one line
-        ┃
+        ❯ explain what this repo does in one line
+          and keep it short
 
     A message longer than :data:`USER_BAND_LINES` keeps the first four lines and
     ends with ``[+N more lines]`` in ``muted``.
@@ -228,16 +223,29 @@ def user_band(text: str, width: int) -> list[Text]:
         hidden = len(lines) - _USER_KEEP_LINES
         lines = [*lines[:_USER_KEEP_LINES], f"[+{hidden} more lines]"]
 
-    rows: list[Text] = [_bar_row(width)]
+    # The user's own words sit on a dark grey band so they are findable by
+    # shape when scrolling a long transcript; the band runs the full width of
+    # every row, and the unpainted cells to its right are filled to match so it
+    # reads as one block rather than a ragged run.
+    band = style("text", background="user_bg")
+    caret = style("accent", background="user_bg")
+    faded = style("muted", background="user_bg")
+    rows: list[Text] = []
+    first = True
     for index, line in enumerate(lines):
         marker = condensed and index == len(lines) - 1
         for piece in wrap_display_text(line, room):
             row = Text(no_wrap=True, overflow="crop")
-            row.append(g.bar_heavy, style=style("frame"))
-            row.append(" " * gutter)
-            row.append(piece, style=style("muted") if marker else style("text"))
+            row.append(f"{g.prompt} " if first else " " * gutter, style=caret)
+            # The ``[+N more lines]`` marker is the whole last line, so it is
+            # looked up by position, not by "is this the final row" (wrapping
+            # can put the marker on a row that is not the last one).
+            row.append(piece, style=faded if marker else band)
+            pad = width - cell_len(row.plain)
+            if pad > 0:
+                row.append(" " * pad, style=band)
             rows.append(row)
-    rows.append(_bar_row(width))
+            first = False
     return rows
 
 
