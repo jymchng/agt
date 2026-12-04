@@ -71,6 +71,10 @@ class Palette:
     diff_del: str
     diff_add_bg: str
     diff_del_bg: str
+    #: The brighter band behind a *changed word* in an added/removed line
+    #: (REND-08's word-level emphasis).
+    diff_add_word_bg: str
+    diff_del_word_bg: str
     mode_safe: str
     mode_plan: str
     mode_yolo: str
@@ -267,6 +271,8 @@ _DARK = Palette(
     diff_del="#f7768e",
     diff_add_bg="#153a15",
     diff_del_bg="#3a1515",
+    diff_add_word_bg="#2b6f2b",
+    diff_del_word_bg="#6f2b2b",
     mode_safe="#9ece6a",
     mode_plan="#7dcfff",
     mode_yolo="#f7768e",
@@ -289,6 +295,8 @@ _LIGHT = Palette(
     diff_del="#c62828",
     diff_add_bg="#e6f4e7",
     diff_del_bg="#fbe9e9",
+    diff_add_word_bg="#a8dcab",
+    diff_del_word_bg="#f4bcbc",
     mode_safe="#2e7d32",
     mode_plan="#00639b",
     mode_yolo="#c62828",
@@ -310,6 +318,8 @@ _HIGH_CONTRAST = Palette(
     diff_del="#ff8080",
     diff_add_bg="#003000",
     diff_del_bg="#400000",
+    diff_add_word_bg="#007000",
+    diff_del_word_bg="#800000",
     mode_safe="#7dff7d",
     mode_plan="#80e0ff",
     mode_yolo="#ff8080",
@@ -332,6 +342,8 @@ _ANSI = Palette(
     diff_del="red",
     diff_add_bg="none",
     diff_del_bg="none",
+    diff_add_word_bg="none",
+    diff_del_word_bg="none",
     mode_safe="green",
     mode_plan="cyan",
     mode_yolo="red",
