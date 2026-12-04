@@ -37,3 +37,7 @@ daemon.out
 
 # Local research checkout (nested repos)
 claude-code-parity-research/
+
+# Session transcripts pasted into the repo root by other projects' sessions
+# (e.g. 2026-12-04-larpable-1204-0449.txt). Kept on disk, never tracked.
+/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-*.txt
