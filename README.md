@@ -45,6 +45,25 @@ Requires Python 3.12+.
 uv pip install -e ".[dev]"     # from a checkout
 ```
 
+### Run it from a checkout (`uv run`, not `uvx`)
+
+```bash
+uv run agt          # this checkout: resolves src/agt through the project venv
+uvx agt             # NOT this project — see below
+```
+
+`uvx` runs a **published package by name**, and the name `agt` on PyPI belongs to
+an unrelated project (`agt` 0.6.4, "Modular composable chatbot development",
+`github.com/ConversationalComponents/agent`). `uvx agt` therefore installs and
+runs *that* package, which fails on import with a pydantic `OneTurnFollowup`
+validation error. There is no way to fix that from this repo; use `uv run agt`
+or `uvx --from . agt` to run this checkout.
+
+`uv run agt` never touches the published package: it resolves the `agt` console
+script from this project's own environment. Verify with
+`uv run python -c "import agt; print(agt.__file__)"` — it must print a path under
+`src/agt/`.
+
 ## Quickstart
 
 ```bash
