@@ -1,9 +1,26 @@
 # agt IPC Protocol (v1)
 
-Transport: Unix domain socket (`~/.local/share/agt/agt.sock` or
-`$XDG_RUNTIME_DIR/agt/agt.sock`), mode `0600`. Framing: newline-delimited
+Transport: Unix domain socket (`$XDG_RUNTIME_DIR/agt/agt.sock`, else
+`~/.local/share/agt/runtime/agt.sock`), mode `0600`. Framing: newline-delimited
 JSON (NDJSON). Maximum frame size is `broker.max_message_size` (default
 1 MiB) — larger frames produce an error frame and close the connection.
+
+Before binding, the socket directory is vetted exactly as Claude Code vets its
+own (`claude-code-parity/docs/cc-parity/research/runtime-dirs.md` §2.3): the
+leaf may not be a symlink, must be a directory and must be owned by the user;
+every ancestor must be owned by the user or root and must not be group- or
+world-writable unless it has the sticky bit. A directory the user owns with a
+wider mode is tightened to `0700` rather than refused.
+
+When the configured directory is refused, the daemon binds in
+`<temp dir>/agt-socks-<uid>/agt-<sha256(requested path)[:8]>.sock` and logs the
+reason at warning level. The hash keeps two configurations of one user from
+sharing a socket — the role Claude Code's hashed daemon directory plays. A
+client tries the configured path first and the fallback second
+(`agt.config.paths.socket_candidates`), so a daemon that fell back is still
+found. If the fallback is refused as well, startup fails with the path, owner
+and mode of the offending directory named; it never binds somewhere another
+user controls.
 
 ## Envelope
 

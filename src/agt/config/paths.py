@@ -40,16 +40,17 @@ def socket_candidates(socket_path: Path | str) -> list[Path]:
     """The paths to try for a daemon socket, in order.
 
     A daemon whose requested directory was refused binds in the per-uid
-    fallback instead (``agt.ipc.sockets``), keeping the file name. A client
-    that only looked at the configured path would then report "no runtime"
-    while one is running, so both places are tried - the configured one first,
-    because that is where an unrefused daemon lives.
+    fallback instead (``agt.ipc.sockets.fallback_socket_path``), under a name
+    hashed from the requested path. A client that only looked at the configured
+    path would then report "no runtime" while one is running, so both places
+    are tried - the configured one first, because that is where an unrefused
+    daemon lives.
     """
-    from agt.ipc.sockets import fallback_dir
+    from agt.ipc.sockets import fallback_socket_path
 
     requested = Path(str(socket_path)).expanduser()
     out = [requested]
-    alternative = fallback_dir() / requested.name
+    alternative = fallback_socket_path(requested)
     if alternative != requested:
         out.append(alternative)
     return out

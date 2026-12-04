@@ -17,7 +17,7 @@ from pathlib import Path
 
 from agt import __version__
 from agt.config import DEFAULT_CONFIG_TOML, load_config
-from agt.config.paths import config_file_path, resolve_socket_path
+from agt.config.paths import config_file_path, resolve_socket_path, socket_candidates
 from agt.exceptions import AgtError
 from agt.ipc.client import RuntimeClient
 
@@ -35,7 +35,18 @@ def _client(config_path: str | None = None) -> RuntimeClient:
 
 async def _with_client(config_path, handler):
     client = _client(config_path)
-    await client.connect(client_kind="cli", capabilities={"tool": "cli"})
+    try:
+        await client.connect(client_kind="cli", capabilities={"tool": "cli"})
+    except (ConnectionError, OSError) as exc:
+        # Name every place that was tried: a daemon whose socket directory was
+        # refused binds in the per-uid fallback under a hashed name, so the
+        # configured path alone would misreport where it looked.
+        config = load_config(config_path)
+        tried = ", ".join(str(path) for path in socket_candidates(config.runtime.socket_path))
+        print(f"error: {exc}", file=sys.stderr)
+        print(f"       tried: {tried}", file=sys.stderr)
+        print("hint: start the runtime with 'agt daemon' or run 'agt'", file=sys.stderr)
+        raise SystemExit(1) from None
     try:
         return await handler(client)
     finally:
@@ -68,15 +79,27 @@ def _runtime_alive(socket_path: str) -> bool:
 
 
 async def _wait_for_runtime(socket_path: str, timeout: float) -> bool:
+    """Wait for a daemon the caller just spawned, whichever path it bound on.
+
+    A daemon whose configured socket directory was refused binds in the per-uid
+    fallback instead (`agt.ipc.sockets`), so waiting on the configured path
+    alone would report "the runtime did not start in time" while it is running.
+    Every candidate is tried on each poll, and the first live one wins.
+    """
     deadline = time.monotonic() + timeout
+    candidates = [str(path) for path in socket_candidates(socket_path)]
     while time.monotonic() < deadline:
-        client = RuntimeClient(socket_path)
-        try:
-            await client.connect(client_kind="cli")
-            await client.close()
-            return True
-        except Exception:
-            await asyncio.sleep(0.2)
+        for candidate in candidates:
+            if not Path(candidate).exists():
+                continue
+            client = RuntimeClient(candidate)
+            try:
+                await client.connect(client_kind="cli")
+                await client.close()
+                return True
+            except Exception:
+                continue
+        await asyncio.sleep(0.2)
     return False
 
 
@@ -205,9 +228,15 @@ def cmd_prompt(args) -> int:
             return 1
 
     async def handler(client: RuntimeClient):
+        # -c/--continue and -r/--resume (LAUNCH-02, HEAD-02): a resumed run
+        # keeps the session, so its transcript and its root agent come along.
+        session_id = await _resume_target(client, args)
+        if isinstance(session_id, int):
+            return session_id
         result = await run_headless(
             client,
             prompt,
+            session_id=session_id,
             workspace_path=args.workspace or str(Path.cwd()),
             name=args.name or "headless",
             model=args.model,
@@ -222,6 +251,45 @@ def cmd_prompt(args) -> int:
         return asyncio.run(_with_client(args.config, handler))
     except TimeoutError as exc:
         print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+
+async def _resume_target(client: RuntimeClient, args) -> str | int | None:
+    """Which session ``-c``/``-r`` resume, or ``None`` for a fresh one.
+
+    Returns an exit code instead of an id when the request cannot be honoured:
+    a continuation that silently starts a new session would lose the very
+    conversation the user asked to continue.
+    """
+    from agt.sessions.resume import ResumeError, resolve_continue, resolve_resume
+
+    if not args.continue_session and args.resume_session is None:
+        return None
+    listed = await client.request("session.list", {})
+    sessions = listed.get("sessions") or []
+    paths: dict[str, str] = {}
+    if args.continue_session:
+        # A session row carries a workspace *id*; ``-c`` is scoped by path, so
+        # the id is resolved through the workspace list first.
+        try:
+            known = await client.request("workspace.list", {})
+            paths = {
+                str(row.get("id")): str(row.get("path"))
+                for row in known.get("workspaces") or []
+                if row.get("id") and row.get("path")
+            }
+        except Exception:
+            paths = {}
+    try:
+        if args.continue_session:
+            return resolve_continue(
+                sessions, args.workspace or str(Path.cwd()), paths
+            )
+        return resolve_resume(sessions, args.resume_session)
+    except ResumeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        if not sessions:
+            print("hint: run a prompt first, or drop -c/-r to start a new session", file=sys.stderr)
         return 1
 
 
@@ -243,6 +311,7 @@ def cmd_attach(args) -> int:
         if not asyncio.run(_wait_for_runtime(socket_path, config.runtime.attach_timeout)):
             print("runtime did not become ready in time; see ~/.local/share/agt/daemon.out")
             return 1
+    socket_path = str(resolve_socket_path(socket_path))
     return _launch_tui(socket_path, config)
 
 
@@ -428,6 +497,24 @@ def build_parser() -> argparse.ArgumentParser:
         default="text",
         help="headless output format (default: text)",
     )
+    resume_group = parser.add_mutually_exclusive_group()
+    resume_group.add_argument(
+        "-c",
+        "--continue",
+        dest="continue_session",
+        action="store_true",
+        help="continue the most recent session in this directory",
+    )
+    resume_group.add_argument(
+        "-r",
+        "--resume",
+        dest="resume_session",
+        nargs="?",
+        const="",
+        default=None,
+        metavar="SESSION",
+        help="resume a session by id, name or id prefix (most recent if omitted)",
+    )
     parser.add_argument("--workspace", help="workspace path for the headless session")
     parser.add_argument("--name", help="session name for a headless run")
     parser.add_argument("--model", help="model override")
@@ -539,8 +626,45 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _first_positional(argv: list[str], parser: argparse.ArgumentParser) -> str | None:
+    """The first token that is neither a flag nor a flag's value.
+
+    argparse cannot mix a top-level positional with subparsers, so
+    ``agt "<prompt>"`` is recognised before parsing: the prompt is the first
+    token that is not one of the known options and not the value of one.
+    """
+    takes_value = {
+        name
+        for action in parser._actions
+        for name in action.option_strings
+        if action.nargs != 0
+    }
+    index = 0
+    while index < len(argv):
+        token = argv[index]
+        if token == "--":
+            return argv[index + 1] if index + 1 < len(argv) else None
+        if token.startswith("-") and token != "-":
+            name = token.split("=", 1)[0]
+            if name in takes_value and "=" not in token:
+                index += 2
+                continue
+            index += 1
+            continue
+        return token
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
+    argv = list(sys.argv[1:] if argv is None else argv)
+    # ``agt "<prompt>"`` is Claude Code's positional prompt (LAUNCH-01): when
+    # the first positional is not a subcommand name, it is a prompt, exactly
+    # as ``agt -p "<prompt>"``.
+    suggestions = parser._subparsers._group_actions[0].choices if parser._subparsers else {}
+    token = _first_positional(argv, parser)
+    if token is not None and token not in suggestions:
+        argv = [*argv[: argv.index(token)], "-p", " ".join(argv[argv.index(token):])]
     args = parser.parse_args(argv)
     if getattr(args, "prompt", None) is not None and not hasattr(args, "func"):
         return cmd_prompt(args)

@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 28 | 189 | 197 | 4 | 21 | 439 |
+| all | 31 | 188 | 195 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -37,8 +37,8 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | ID | Feature | Status |
 |---|---|---|
-| LAUNCH-01 | `agt.cli.main` with no subcommand runs `cmd_attach`, which starts or finds the daemon and calls… — There is no positional prompt: `agt "<prompt>"` is not accepted (argparse rejects the… | partial |
-| LAUNCH-02 | Not implemented: `agt` has no `-c/--continue` and no `-r/--resume` flag (the parser only knows `-p`,… | gap |
+| LAUNCH-01 | `agt.cli.main` with no subcommand runs `cmd_attach`, which starts or finds the daemon and calls… | done |
+| LAUNCH-02 | `-c`/`--continue` and `-r`/`--resume [SESSION]` are in `agt.cli.build_parser` as a mutually exclusive group;… | done |
 | LAUNCH-03 | `agt --name <name>` names the headless session it creates (`cmd_prompt` -> `run_headless(name=...)` ->… — The flag exists for `-p` runs only: it does not name an interactive session, and the… | partial |
 | LAUNCH-04 | Not implemented: there is no `--fork-session` flag. Forking exists only as the TUI command `/fork… | gap |
 | LAUNCH-05 | Not implemented: `TrustService` keeps workspace trust (`workspace_trust` rows plus… | gap |
@@ -511,7 +511,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | ID | Feature | Status |
 |---|---|---|
 | HEAD-01 | `agt -p "<prompt>"` (`AGT.cli.cmd_prompt` → `agt.headless.run_headless`) reads the prompt from argv or stdin,… — Gaps against the row: `num_turns` is `--max-turns` (the requested count, not the turns… | partial |
-| HEAD-02 | `run_headless(..., session_id=…)` continues an existing session, but no CLI flag reaches it. — The row's flags do not exist: `agt.cli.build_parser` defines `-p/--print`,… | gap |
+| HEAD-02 | `-c`/`--continue` and `-r`/`--resume [SESSION]` are in `agt.cli.build_parser` as a mutually exclusive group;… | done |
 | HEAD-03 | None of the flags exist: no `--json-schema`, no `--max-budget-usd`, no… | gap |
 | HEAD-04 | `stream-json` emits `system` (`subtype: init`), `assistant` (partial text deltas from `turn.delta` and the… — The event vocabulary is agt's own, not a documented versioned set: there is no `status`,… | partial |
 | HEAD-05 | Nothing decides an approval for the run: `PermissionManager.request` parks the future and the headless run… — The row's contract is not met: there is no `permission_denials` report, no documented… | partial |
