@@ -48,13 +48,17 @@ from textual.widgets import Static, TextArea
 from agt.tui.commands import suggestions
 from agt.tui.theme import glyphs, style
 
-__all__ = ["MENU_NAME_COLUMN", "Composer", "ComposerBar"]
+__all__ = ["Composer", "ComposerBar"]
 
 #: The placeholder, as the reference draws it.
 PLACEHOLDER = 'Ask anything… "Fix broken tests"'
-#: The width the command names are padded to in the slash menu (``/automation``
-#: is the longest of the reference's names, and the descriptions start there).
-MENU_NAME_COLUMN = 14
+#: The gap between a command name and its description. Claude Code does not
+#: align the descriptions into a column — the longest names
+#: (``/fewer-permission-prompts``, 24 cells) would push every short row far
+#: right — it puts one space after the name
+#: (``captures/claude-code/07-slash-menu-builtin.txt``). Rows therefore start
+#: their description at a ragged column, exactly as the reference does.
+MENU_NAME_GAP = 1
 #: The columns between a bar and the text it fences.
 BAR_GAP = 2
 
@@ -415,23 +419,32 @@ class Composer(Widget):
         """One menu row: ``┃ /name        description                     ┃``.
 
         The menu is the one place the frame closes on the right: it floats over
-        the transcript as a box of its own. The name column is fixed so the
-        descriptions line up down the list; the description is cropped rather
-        than wrapped, because a wrapped row would break that column.
+        the transcript as a box of its own. The description follows the name
+        after one space and is cropped rather than wrapped, because a wrapped
+        row would break the one-line-per-command list.
         """
         g = glyphs()
         cols = self._cols
-        room = max(4, cols - 2 - 1 - MENU_NAME_COLUMN - 1)
+        # Between the two bars sit one leading space and the text; the row is
+        # exactly ``cols`` cells wide at every terminal size. A name longer than
+        # that budget (``/fewer-permission-prompts`` in a 24-column frame) is
+        # cropped like the description, because a row that overflows the frame
+        # breaks the box it floats in.
+        # Two bars and one space before the text leave ``cols - 3`` cells.
+        budget = max(1, cols - 3)
+        name = _cut(syntax, budget)
+        room = budget - cell_len(name) - MENU_NAME_GAP
         line = Text(no_wrap=True, overflow="crop")
         line.append(g.bar_heavy, style=style("frame"))
         line.append(" ")
-        line.append(
-            f"{syntax:<{MENU_NAME_COLUMN}}",
-            style=style("accent", bold=True) if selected else style("text"),
+        line.append(name, style=style("accent", bold=True) if selected else style("text"))
+        if room > 0:
+            line.append(" " * MENU_NAME_GAP, style=style("muted"))
+            line.append(_cut(description, room), style=style("muted"))
+        pad = budget - cell_len(name) - (MENU_NAME_GAP if room > 0 else 0) - (
+            cell_len(_cut(description, room)) if room > 0 else 0
         )
-        line.append(_cut(description, room), style=style("muted"))
-        pad = cols - 1 - cell_len(line.plain) - 1
-        line.append(" " * max(1, pad))
+        line.append(" " * max(0, pad))
         line.append(g.bar_heavy, style=style("frame"))
         return line
 

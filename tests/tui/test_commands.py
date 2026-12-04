@@ -1,4 +1,4 @@
-"""The OpenCode slash-command set: resolution, data providers and behaviour.
+"""The Claude Code slash-command set: resolution, data providers and behaviour.
 
 The registry (:mod:`agt.tui.commands`) is checked against itself — every command
 it advertises must resolve, appear in the composer's menu and in the help page —
@@ -19,9 +19,11 @@ import pytest
 from agt.ipc.client import RuntimeClient
 from agt.tui.commands import (
     ACTIONS,
+    ALIASES,
     NAVIGATION,
     CommandInfo,
     parse_command,
+    resolve_alias,
     resolve_command,
     suggestions,
 )
@@ -34,7 +36,6 @@ from agt.tui.commands_data import (
     rename_session,
     resume_session,
     session_groups,
-    switch_effort,
     switch_model,
     switch_theme,
 )
@@ -76,7 +77,7 @@ def test_every_advertised_command_is_in_the_slash_menu():
 def test_argument_is_parsed_and_passed_through():
     assert parse_command("/cd /tmp/project") == ("cd", "/tmp/project")
     assert resolve_command("/cd /tmp/project").argument == "/tmp/project"
-    assert resolve_command("/models  gpt-6-luna ").argument == "gpt-6-luna"
+    assert resolve_command("/model  gpt-6-luna ").argument == "gpt-6-luna"
     assert resolve_command("/clear").argument == ""
     assert resolve_command("/review commit").argument == "commit"
 
@@ -84,7 +85,7 @@ def test_argument_is_parsed_and_passed_through():
 def test_a_slash_only_commands_at_the_start_of_a_prompt():
     """``/`` inside prose stays prose: the agent may be asked about a path."""
     assert parse_command("fix src/agt/tui") is None
-    assert parse_command("what about /models?") is None
+    assert parse_command("what about /model?") is None
     assert parse_command("a / b") is None
     assert resolve_command("explain the /diff in git") is None
     # A leading slash is always settled by the app, never sent.
@@ -99,24 +100,92 @@ def test_unknown_command_resolves_to_an_action_not_chat():
     assert command.name not in ACTIONS
 
 
-def test_opencode_descriptions_are_verbatim():
-    """The menu rows are OpenCode's own words (`.reference/oc-commands.txt`)."""
+def test_claude_code_descriptions_are_used():
+    """The menu rows are Claude Code's own words (§2.4 of the TUI research)."""
     expected = {
-        "clear": "Clear session",
-        "compact": "Compact session",
-        "copy": "Copy last assistant message",
-        "export": "Export session transcript",
-        "diff": "Open diff viewer",
-        "models": "Switch model",
-        "cd": "Change working directory",
-        "continue": "Switch session",
-        "debug": "View debug info",
-        "status": "View status",
-        "themes": "Switch theme",
-        "update": "Update OpenCode",
+        "add-dir": "Add a working directory",
+        "autocompact": "Set the auto-compact window",
+        "btw": "Ask a side question without interrupting Claude",
+        "cd": "Move this session to a new working directory",
+        "clear": "Start a new session with empty context",
+        "compact": "Free up context by summarizing the conversation so far",
+        "copy": "Copy the last response to clipboard",
+        "diff": "Toggle the diff panel showing uncommitted changes",
+        "effort": "Set the model's effort level",
+        "exit": "Exit the CLI",
+        "export": "Export this session to a file or clipboard",
+        "help": "Show help and available commands",
+        "model": "Switch model",
+        "plan": "Turn on plan mode or view the plan",
+        "resume": "Resume a previous session",
+        "rewind": "Restore earlier code, conversation, or both",
+        "status": "Show version, account, model, MCP servers",
+        "theme": "Change the theme",
+        "usage": "Show session cost, plan usage, activity",
     }
     for name, description in expected.items():
         assert ACTIONS[name] == description
+
+
+#: Every command the reference menu capture (``07-slash-menu-builtin.txt``)
+#: lists. The menu must contain all of them: a missing row is a visible gap
+#: against Claude Code.
+CC_MENU_COMMANDS = [
+    "add-dir", "auto-mode-setup", "autocompact", "background", "branch", "btw", "bug",
+    "cd", "clear", "color", "compact", "config", "context", "copy", "diff", "effort",
+    "exit", "export", "fast", "feedback", "focus", "fork", "goal", "help", "hooks",
+    "ide", "keybindings", "list-agents", "login", "logout", "mcp", "memory", "mobile",
+    "model", "output-style", "permissions", "plan", "plugin", "powerup", "radio",
+    "recap", "release-notes", "reload-plugins", "reload-skills", "rename", "resume",
+    "rewind", "sandbox", "skills", "status", "stickers", "subtask", "tasks",
+    "terminal-setup", "theme", "tui", "usage", "workflows",
+]  # fmt: skip
+
+#: The OpenCode commands Claude Code does not have. They must be gone from both
+#: the menu and the resolver: advertising another product's command is exactly
+#: what the parity ruling replaced.
+OPENCODE_ONLY = [
+    "auth", "automation", "connect", "highlights", "open", "pair", "project",
+    "projects", "terminal", "timeline", "update", "variants", "web", "worktrees",
+    "thinking", "themes",
+]  # fmt: skip
+
+
+def test_the_menu_is_the_claude_code_menu():
+    listed = {row.syntax for row in suggestions("")}
+    for name in CC_MENU_COMMANDS:
+        assert f"/{name}" in listed, f"/{name} is in Claude Code's / menu but not agt's"
+
+
+def test_opencode_only_commands_are_gone():
+    listed = {row.syntax for row in suggestions("")}
+    for name in OPENCODE_ONLY:
+        assert name not in ACTIONS, f"/{name} is OpenCode-only and must not be listed"
+        assert f"/{name}" not in listed, f"/{name} is OpenCode-only and is still in the menu"
+        assert resolve_command(f"/{name}").name == name, (
+            f"/{name} should resolve as an unknown action, not as a command"
+        )
+
+
+def test_hidden_aliases_resolve_without_being_listed():
+    """A hidden alias runs the command it stands for and never shows a row."""
+    listed = {row.syntax for row in suggestions("")}
+    for alias, canonical in ALIASES.items():
+        assert canonical in ACTIONS, f"/{alias} points at an unlisted /{canonical}"
+        assert f"/{alias}" not in listed, f"hidden alias /{alias} is in the menu"
+        assert resolve_alias(alias) == canonical
+        command = resolve_command(f"/{alias} with an argument")
+        assert command is not None
+        assert command.name == canonical
+        assert command.argument == "with an argument"
+
+
+def test_every_listed_command_resolves_to_itself():
+    """No listed command is rewritten by the alias table."""
+    for name in (*NAVIGATION, *ACTIONS):
+        command = resolve_command(f"/{name}")
+        assert command is not None
+        assert command.name == name
 
 
 def test_palette_lists_every_action_once():
@@ -195,12 +264,6 @@ def test_model_entries_without_config_is_empty():
     assert model_entries({}) == []
 
 
-def test_switch_effort_reports_that_agt_has_no_variants():
-    result = switch_effort("high")
-    assert result["ok"] is False
-    assert "high" in result["message"]
-
-
 def test_themes_are_listed_with_the_active_one_marked():
     from agt.tui.theme import available_themes, current_theme
 
@@ -248,24 +311,43 @@ async def test_slash_commands_answer_on_the_notice_row(tui_app):
     app, pilot = tui_app
     await app.run_slash_command("/status")
     await pilot.pause()
-    assert _notice(app) == "No MCP servers"
+    assert _notice(app).startswith("agt ")
+    assert "No MCP servers" in _notice(app)
 
     for command, needle in (
-        ("/connect", "No integrations configured"),
-        ("/auth", "No integrations configured"),
-        ("/plugins", "No plugins"),
-        ("/skills", "No skills"),
-        ("/automation", "No automations"),
+        ("/mcp", "/mcp is unavailable"),
+        ("/skills", "/skills is unavailable"),
+        ("/plugin", "/plugin is unavailable"),
+        ("/login", "/login is unavailable"),
+        ("/hooks", "/hooks is unavailable"),
+        ("/sandbox", "/sandbox is unavailable"),
         ("/btw why?", "btw is unavailable"),
-        ("/update", "updating is not available"),
         # /compact is real now, so with no session open it names that rather
         # than claiming the capability is missing.
         ("/compact", "no session open to compact"),
-        ("/effort high", "no model variants"),
+        ("/effort high", "cannot change it live"),
     ):
         await app.run_slash_command(command)
         await pilot.pause()
         assert needle in _notice(app), f"{command}: {_notice(app)!r}"
+
+
+async def test_every_unavailable_command_names_its_missing_capability(tui_app):
+    """Every listed command without a backend answers with the reason, not a lie.
+
+    The menu has to match Claude Code even where agt cannot act, so the refusal
+    is the feature: the notice names the command and the capability it lacks,
+    and never reads like a success.
+    """
+    from agt.tui.command_actions import UNAVAILABLE
+
+    app, pilot = tui_app
+    for name in UNAVAILABLE:
+        await app.run_slash_command(f"/{name}")
+        await pilot.pause()
+        said = _notice(app)
+        assert said.startswith(f"/{name} is unavailable:"), f"{name}: {said!r}"
+        assert len(said) > len(f"/{name} is unavailable:")
 
 
 async def test_undo_deletes_the_last_message_for_real(client, runtime):
@@ -345,12 +427,12 @@ async def test_undo_cannot_reach_into_another_session(client, runtime):
     assert [m["content"] for m in still_there["messages"]] == ["not yours"]
 
 
-async def test_undo_from_the_tui_reports_on_the_notice_row(tui_app):
-    """Typed ``/undo`` with nothing to undo answers honestly instead of raising."""
+async def test_rewind_from_the_tui_lists_checkpoints(tui_app):
+    """Typed ``/rewind`` with nothing to undo answers honestly instead of raising."""
     app, pilot = tui_app
-    await app.run_slash_command("/undo")
+    await app.run_slash_command("/rewind")
     await pilot.pause()
-    assert "nothing to undo" in _notice(app) or "no session open" in _notice(app)
+    assert "no checkpoints" in _notice(app) or "no session open" in _notice(app)
 
 
 async def test_debug_reports_the_live_state(tui_app):
@@ -439,47 +521,50 @@ async def test_rename_renames_the_real_session(tui_app, runtime):
         await client.close()
 
 
-async def test_continue_opens_a_named_session(tui_app, runtime):
+async def test_resume_opens_a_named_session(tui_app, runtime):
+    """``/resume [session]`` attaches by name; with no argument it lists them."""
     app, pilot = tui_app
     session_id, client = await _session_with_message(runtime, name="continue-me")
     try:
-        await app.run_slash_command("/sessions")
+        await app.run_slash_command("/resume")
         await pilot.pause()
-        await app.run_slash_command("/continue continue-me")
+        assert app.screen.page_name == "sessions"
+        await app.run_slash_command("/resume continue-me")
         await pilot.pause()
         assert app.screen.page_name == "session"
         assert app.screen.session_id == session_id
-        await app.run_slash_command("/continue nothing-like-this")
+        await app.run_slash_command("/resume nothing-like-this")
         await pilot.pause()
         assert "no session matching" in _notice(app)
     finally:
         await client.close()
 
 
-async def test_models_lists_and_reports_switch_attempts(tui_app):
+async def test_model_lists_and_reports_switch_attempts(tui_app):
+    """``/model`` is Claude Code's name for the picker agt used to call /models."""
     app, pilot = tui_app
-    await app.run_slash_command("/models")
+    await app.run_slash_command("/model")
     await pilot.pause()
     assert "gpt-6-luna" in _notice(app), _notice(app)
-    await app.run_slash_command("/models anything-else")
+    await app.run_slash_command("/model anything-else")
     await pilot.pause()
     assert "config.toml" in _notice(app), _notice(app)
 
 
-async def test_themes_switches_by_name(tui_app):
+async def test_theme_switches_by_name(tui_app):
     from agt.tui.theme import current_theme, load_theme, use_theme
 
     app, pilot = tui_app
     original = current_theme().name
     try:
-        await app.run_slash_command("/themes light")
+        await app.run_slash_command("/theme light")
         await pilot.pause()
         assert current_theme().name == "light"
         assert _notice(app) == "theme: light"
-        await app.run_slash_command("/themes")
+        await app.run_slash_command("/theme")
         await pilot.pause()
         assert "light" in _notice(app)
-        await app.run_slash_command("/themes nope")
+        await app.run_slash_command("/theme nope")
         await pilot.pause()
         assert "unknown theme" in _notice(app)
     finally:
@@ -614,7 +699,7 @@ async def test_model_listing_reads_the_runtime(runtime):
         await client.close()
 
 
-@pytest.mark.parametrize("name", ["/clear", "/compact", "/copy", "/diff", "/export", "/models"])
+@pytest.mark.parametrize("name", ["/clear", "/compact", "/copy", "/diff", "/export", "/model"])
 def test_command_info_is_constructed_from_resolution(name):
     command = resolve_command(name)
     assert isinstance(command, CommandInfo)
