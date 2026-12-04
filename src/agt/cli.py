@@ -157,6 +157,59 @@ def _launch_tui(socket_path: str) -> int:
     return run_tui(socket_path)
 
 
+def cmd_prompt(args) -> int:
+    """``agt -p "<prompt>"``: one headless run, then exit.
+
+    A daemon is started if one is not already listening (unless ``--no-start``),
+    because the whole point of ``-p`` is that a caller can use it in a script
+    without a TUI. Nothing is drawn and no trust dialog appears.
+    """
+    from agt.headless import run_headless
+
+    prompt = args.prompt
+    if prompt is None or prompt == "-":
+        prompt = sys.stdin.read()
+    prompt = (prompt or "").strip()
+    if not prompt:
+        print("error: -p needs a prompt (or pipe one on stdin)", file=sys.stderr)
+        return 2
+
+    config = load_config(args.config)
+    socket_path = str(config.runtime.socket_path)
+    if not _runtime_alive(socket_path):
+        if args.no_start:
+            print(
+                f"error: no runtime at {socket_path} and --no-start was given",
+                file=sys.stderr,
+            )
+            return 1
+        if _spawn_daemon(args.config) is None:
+            return 1
+        if not asyncio.run(_wait_for_runtime(socket_path, 15.0)):
+            print("error: the runtime did not start in time", file=sys.stderr)
+            return 1
+
+    async def handler(client: RuntimeClient):
+        result = await run_headless(
+            client,
+            prompt,
+            workspace_path=args.workspace or str(Path.cwd()),
+            name=args.name or "headless",
+            model=args.model,
+            output_format=args.output_format,
+            permission_mode=args.permission_mode,
+            max_turns=args.max_turns,
+            timeout=args.timeout,
+        )
+        return 0 if not result["is_error"] else 1
+
+    try:
+        return asyncio.run(_with_client(args.config, handler))
+    except TimeoutError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+
 def cmd_attach(args) -> int:
     """Attach a TUI to an existing runtime (or the default command's flow)."""
     config = load_config(args.config)
@@ -302,6 +355,36 @@ def build_parser() -> argparse.ArgumentParser:
         description="autonomous coding agent runtime and multi-session terminal UI",
     )
     parser.add_argument("--config", help="path to config.toml (default ~/.config/agt/config.toml)")
+    parser.add_argument(
+        "-p",
+        "--print",
+        dest="prompt",
+        nargs="?",
+        const="-",
+        default=None,
+        metavar="PROMPT",
+        help="run one prompt headlessly and print the answer (stdin if omitted)",
+    )
+    parser.add_argument(
+        "--output-format",
+        choices=["text", "json", "stream-json"],
+        default="text",
+        help="headless output format (default: text)",
+    )
+    parser.add_argument("--workspace", help="workspace path for the headless session")
+    parser.add_argument("--name", help="session name for a headless run")
+    parser.add_argument("--model", help="model override")
+    parser.add_argument(
+        "--permission-mode",
+        help="start the session in this permission mode (default, acceptEdits, plan, dontAsk, bypassPermissions)",
+    )
+    parser.add_argument("--max-turns", type=int, default=1, help="maximum turns for a headless run")
+    parser.add_argument(
+        "--timeout", type=float, default=900.0, help="headless run timeout in seconds"
+    )
+    parser.add_argument(
+        "--no-start", action="store_true", help="never spawn a runtime for a headless run"
+    )
     sub = parser.add_subparsers(dest="command")
 
     sub.add_parser("version", help="print version").set_defaults(func=cmd_version)
@@ -384,6 +467,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if getattr(args, "prompt", None) is not None and not hasattr(args, "func"):
+        return cmd_prompt(args)
     if not hasattr(args, "func"):
         # Default behaviour: attach flow (start daemon if needed, run TUI).
         args.config = getattr(args, "config", None)

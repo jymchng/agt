@@ -26,11 +26,12 @@ async def test_migrations_idempotent(db):
     migrator = Migrator(db)
     applied = await migrator.applied_versions()
     second = await migrator.migrate()
-    assert applied == ["0001_init", "0002_session_execution_config"]
+    expected = ["0001_init", "0002_session_execution_config", "0003_parity_core"]
+    assert applied == expected
     assert second == []
     fresh = Migrator(Database(db.path.parent / "fresh.db"))
     first = await fresh.migrate()
-    assert first == ["0001_init", "0002_session_execution_config"]
+    assert first == expected
 
 
 async def test_integrity_check(db):
