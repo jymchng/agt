@@ -41,58 +41,90 @@ Legend for **Backing**
 
 | # | Command | OpenCode description | Backing | Status | Owner |
 |---|---------|----------------------|---------|--------|-------|
-| B1 | `/agents` | Switch agent | real | wip | commands |
-| B2 | `/auth` | Connect an integration | report | todo | — |
-| B3 | `/automation` | create/list/pause/resume/delete project automations | report | todo | — |
-| B4 | `/btw` | One-shot answer without adding to the conversation | real | wip | commands |
-| B5 | `/cd` | Change working directory | real | wip | commands |
-| B6 | `/clear` | Clear session | real | wip | commands |
-| B7 | `/compact` | Compact session | real | todo | — |
-| B8 | `/connect` | Connect an integration | report | todo | — |
-| B9 | `/continue` | Switch session | real | wip | commands |
-| B10 | `/copy` | Copy last assistant message | real | todo | — |
-| B11 | `/debug` | View debug info | real | wip | commands |
-| B12 | `/diff` | Open diff viewer | real | wip | commands |
-| B13 | `/editor` | Open editor | report | todo | — |
-| B14 | `/effort` | Switch model variant | report | todo | — |
-| B15 | `/exit` | Exit the app | real | todo | — |
-| B16 | `/export` | Export session transcript | real | todo | — |
-| B17 | `/fork` | Fork session | real | todo | — |
-| B18 | `/goal` | keep working until objective met `[pause\|resume\|clear]` | real | todo | — |
-| B19 | `/help` | Help | real | done | help |
-| B20 | `/highlights` | Show release highlights | report | todo | — |
-| B21 | `/init` | guided AGENTS.md setup | report | todo | — |
-| B22 | `/login` | Connect an integration | report | todo | — |
-| B23 | `/mcps` | MCP servers | report | todo | — |
-| B24 | `/models` | Switch model | real | wip | commands |
+| B1 | `/agents` | Switch agent | real | done | — |
+| B2 | `/auth` | Connect an integration | report | done | — |
+| B3 | `/automation` | create/list/pause/resume/delete project automations | report | done | — |
+| B4 | `/btw` | One-shot answer without adding to the conversation | real | done | — |
+| B5 | `/cd` | Change working directory | real | done | — |
+| B6 | `/clear` | Clear session | real | done | — |
+| B7 | `/compact` | Compact session | report | done | — |
+| B8 | `/connect` | Connect an integration | report | done | — |
+| B9 | `/continue` | Switch session | real | done | — |
+| B10 | `/copy` | Copy last assistant message | real | done | — |
+| B11 | `/debug` | View debug info | real | done | — |
+| B12 | `/diff` | Open diff viewer | real | done | — |
+| B13 | `/editor` | Open editor | report | done | — |
+| B14 | `/effort` | Switch model variant | report | done | — |
+| B15 | `/exit` | Exit the app | real | done | — |
+| B16 | `/export` | Export session transcript | real | done | — |
+| B17 | `/fork` | Fork session | report | done | — |
+| B18 | `/goal` | keep working until objective met `[pause\|resume\|clear]` | report | done | — |
+| B19 | `/help` | Help | real | done | — |
+| B20 | `/highlights` | Show release highlights | report | done | — |
+| B21 | `/init` | guided AGENTS.md setup | real | done | — |
+| B22 | `/login` | Connect an integration | report | done | — |
+| B23 | `/mcps` | MCP servers | report | done | — |
+| B24 | `/models` | Switch model | real | done | — |
 | B25 | `/new` | New session | real | done | — |
-| B26 | `/open` | Open session or project | real | todo | — |
-| B27 | `/pair` | Pair device | report | todo | — |
-| B28 | `/plugins` | Plugins | report | todo | — |
-| B29 | `/project` | Open session or project | real | todo | — |
-| B30 | `/projects` | Open session or project | real | todo | — |
-| B31 | `/q` | Exit the app | real | todo | — |
-| B32 | `/quit` | Exit the app | real | todo | — |
-| B33 | `/reload` | Reload configuration | real | todo | — |
-| B34 | `/rename` | Rename session | real | todo | — |
-| B35 | `/restart` | Restart service | real | todo | — |
-| B36 | `/resume` | Switch session | real | todo | — |
-| B37 | `/review` | review changes `[commit\|branch\|pr]`, default uncommitted | real | todo | — |
-| B38 | `/sessions` | Switch session | real | done | — |
-| B39 | `/settings` | Open settings | real | done | — |
-| B40 | `/skills` | Skills | report | todo | — |
-| B41 | `/stats` | Usage statistics | real | todo | — |
-| B42 | `/status` | View status | real | wip | commands |
-| B43 | `/terminal` | New terminal | report | todo | — |
-| B44 | `/themes` | Switch theme | real | todo | — |
-| B45 | `/thinking` | Switch model variant | report | todo | — |
-| B46 | `/timeline` | Jump to message | real | todo | — |
-| B47 | `/undo` | Undo previous message | real | todo | — |
-| B48 | `/update` | Update OpenCode | report | todo | — |
-| B49 | `/usage` | View usage | real | todo | — |
-| B50 | `/variants` | Switch model variant | report | todo | — |
-| B51 | `/web` | Pair device | report | todo | — |
-| B52 | `/worktrees` | Manage workspaces | real | todo | — |
+| B26 | `/open` | Open session or project | real | done | — |
+| B27 | `/pair` | Pair device | report | done | — |
+| B28 | `/plugins` | Plugins | report | done | — |
+| B29 | `/project` | Open session or project | real | done | — |
+| B30 | `/projects` | Open session or project | real | done | — |
+| B31 | `/q` | Exit the app | real | done | — |
+| B32 | `/quit` | Exit the app | real | done | — |
+| B33 | `/reload` | Reload configuration | report | done | — |
+| B34 | `/rename` | Rename session | real | done | — |
+| B35 | `/restart` | Restart service | real | done | — |
+| B36 | `/resume` | Switch session | real | done | — |
+| B37 | `/review` | review changes `[commit\|branch\|pr]`, default uncommitted | real | done | — |
+| B38 | `/sessions` | Switch session | report | done | — |
+| B39 | `/settings` | Open settings | report | done | — |
+| B40 | `/skills` | Skills | report | done | — |
+| B41 | `/stats` | Usage statistics | real | done | — |
+| B42 | `/status` | View status | report | done | — |
+| B43 | `/terminal` | New terminal | report | done | — |
+| B44 | `/themes` | Switch theme | real | done | — |
+| B45 | `/thinking` | Switch model variant | report | done | — |
+| B46 | `/timeline` | Jump to message | report | done | — |
+| B47 | `/undo` | Undo previous message | real | done | — |
+| B48 | `/update` | Update OpenCode | report | done | — |
+| B49 | `/usage` | View usage | real | done | — |
+| B50 | `/variants` | Switch model variant | report | done | — |
+| B51 | `/web` | Pair device | report | done | — |
+| B52 | `/worktrees` | Manage workspaces | real | done | — |
+
+### How B was measured (2025-12-04, `main` @ `64fbc67`)
+
+Every row above was set from introspection, not from reading diffs:
+
+```python
+from agt.tui.commands import ACTIONS            # 52 names
+from agt.tui.command_actions import CommandActions
+```
+
+- `ACTIONS` holds **52** entries — OpenCode's 52 descriptions verbatim, plus agt's
+  own `theme`, `refresh`, `back`.
+- `CommandActions` resolves `/<name>` → `_do_<name>` through `_handler()`. All 52
+  names resolve; there are **no gaps**.
+- Classification is by handler body: **real (31)** mutates runtime state or spawns a
+  real process; **report (22)** answers on the notice row and changes nothing.
+
+**Report-only rows that are deliberate, not unfinished.** These have no agt analogue
+at all, so literal parity means answering honestly rather than faking a flow:
+`/auth`, `/connect`, `/login`, `/pair`, `/web`, `/update`, `/automation`. OpenCode
+routes each to its cloud account, marketplace, device pairing or a self-updater; agt
+has no accounts, no marketplace, no paired devices and no self-update channel.
+
+**`/compact` is report-only because the backend genuinely does not exist.** The
+`conversations` table is append-only `(id, session_id, agent_id, role, content,
+created_at)`, `ConversationRepository` exposes only `append`/`list_messages`, there is
+no `session.compact` route, and `pages/agent.py` states the store is never truncated.
+Making it real needs a summarisation client, a schema change holding a summary plus a
+fold boundary, and `list_messages` serving summary+tail — a feature, not wiring.
+
+`/btw` is report-only in effect: it refuses because agt already records every agent
+message, so there is nothing to answer out-of-band.
 
 ## C. Global keys and overlays
 

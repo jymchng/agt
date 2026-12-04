@@ -42,6 +42,7 @@ class ApiRouter:
             "session.list": self._session_list,
             "session.get": self._session_get,
             "session.messages": self._session_messages,
+            "session.undo": self._session_undo,
             "session.rename": self._session_rename,
             "session.archive": self._session_archive,
             "session.resume": self._session_resume,
@@ -210,6 +211,34 @@ class ApiRouter:
             limit=min(int(frame.payload.get("limit", 200)), 1000),
         )
         return {"messages": messages}
+
+    async def _session_undo(self, conn: Connection, frame: Frame) -> dict:
+        """Delete the newest message of a session (``/undo``).
+
+        With no ``message_id`` the most recent message is removed — the
+        conversation the user just saw. A specific ``message_id`` is honoured
+        so the TUI can undo repeatedly by walking back from what it last read.
+        """
+        _ = conn
+        session_id = self._require(frame.payload, "session_id")
+        message_id = frame.payload.get("message_id")
+        if message_id:
+            deleted = await self.runtime.conversations.delete_in_session(
+                session_id, str(message_id)
+            )
+            return {"deleted": deleted, "message_id": message_id if deleted else None}
+        last = await self.runtime.conversations.last_message(
+            session_id, role=frame.payload.get("role")
+        )
+        if last is None:
+            return {"deleted": False, "message_id": None}
+        deleted = await self.runtime.conversations.delete_in_session(session_id, last["id"])
+        return {
+            "deleted": deleted,
+            "message_id": last["id"] if deleted else None,
+            "content": last.get("content"),
+            "role": last.get("role"),
+        }
 
     async def _session_rename(self, conn: Connection, frame: Frame) -> dict:
         _ = conn

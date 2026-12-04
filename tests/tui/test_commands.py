@@ -258,12 +258,96 @@ async def test_slash_commands_answer_on_the_notice_row(tui_app):
         ("/automation", "No automations"),
         ("/btw why?", "btw is unavailable"),
         ("/update", "updating is not available"),
-        ("/compact", "compaction is unavailable"),
-        ("/effort high", "no model variants"),
+        ("/compact", "compaction is unavailable"),        ("/effort high", "no model variants"),
     ):
         await app.run_slash_command(command)
         await pilot.pause()
         assert needle in _notice(app), f"{command}: {_notice(app)!r}"
+
+
+async def test_undo_deletes_the_last_message_for_real(client, runtime):
+    """``/undo`` removes the newest message from the runtime store, not the view.
+
+    The point of the test is the *store*: the pages rebuild from
+    ``list_messages``, so a row that is gone is gone everywhere, and the second
+    call must undo the one before it rather than re-reporting the first.
+    """
+    session = await client.request("session.create", {"name": "undo me"})
+    session_id = (session.get("session") or session)["id"]
+    for content in ("first", "second"):
+        await runtime.conversations.append(
+            session_id=session_id, agent_id=None, role="user", content=content
+        )
+
+    before = await client.request("session.messages", {"session_id": session_id})
+    assert [m["content"] for m in before["messages"]] == ["first", "second"]
+
+    undone = await client.request("session.undo", {"session_id": session_id})
+    assert undone["deleted"] is True
+    assert undone["content"] == "second"
+
+    after = await client.request("session.messages", {"session_id": session_id})
+    assert [m["content"] for m in after["messages"]] == ["first"]
+
+    # Repeated undo walks back one message at a time, then reports exhaustion
+    # instead of raising.
+    assert (await client.request("session.undo", {"session_id": session_id}))["deleted"] is True
+    empty = await client.request("session.undo", {"session_id": session_id})
+    assert empty["deleted"] is False
+    assert empty["message_id"] is None
+
+
+async def test_undo_can_target_a_specific_message(client, runtime):
+    """A named ``message_id`` is honoured, so undoing is not always "the last"."""
+    session = await client.request("session.create", {"name": "named undo"})
+    session_id = (session.get("session") or session)["id"]
+    first = await runtime.conversations.append(
+        session_id=session_id, agent_id=None, role="user", content="keep"
+    )
+    second = await runtime.conversations.append(
+        session_id=session_id, agent_id=None, role="user", content="drop"
+    )
+
+    result = await client.request("session.undo", {"session_id": session_id, "message_id": second})
+    assert result["deleted"] is True
+
+    rows = await client.request("session.messages", {"session_id": session_id})
+    assert [m["content"] for m in rows["messages"]] == ["keep"]
+    # The surviving row is untouched.
+    assert rows["messages"][0]["id"] == first
+
+
+async def test_undo_cannot_reach_into_another_session(client, runtime):
+    """A message id from session B must not be deletable via session A.
+
+    The undo path takes an id from a caller, so ownership is enforced in the
+    delete itself. Without this, a stale page could delete another session's
+    message and leave a session whose agent still believes it is there.
+    """
+    mine = (await client.request("session.create", {"name": "mine"})).get("session")
+    theirs = (await client.request("session.create", {"name": "theirs"})).get("session")
+    mine_id = (mine or {}).get("id") or mine["session_id"]
+    theirs_id = (theirs or {}).get("id") or theirs["session_id"]
+
+    victim = await runtime.conversations.append(
+        session_id=theirs_id, agent_id=None, role="user", content="not yours"
+    )
+
+    result = await client.request(
+        "session.undo", {"session_id": mine_id, "message_id": victim}
+    )
+    assert result["deleted"] is False
+
+    still_there = await client.request("session.messages", {"session_id": theirs_id})
+    assert [m["content"] for m in still_there["messages"]] == ["not yours"]
+
+
+async def test_undo_from_the_tui_reports_on_the_notice_row(tui_app):
+    """Typed ``/undo`` with nothing to undo answers honestly instead of raising."""
+    app, pilot = tui_app
+    await app.run_slash_command("/undo")
+    await pilot.pause()
+    assert "nothing to undo" in _notice(app) or "no session open" in _notice(app)
 
 
 async def test_debug_reports_the_live_state(tui_app):
