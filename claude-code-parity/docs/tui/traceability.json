@@ -900,10 +900,10 @@
     "tests": "tests/tui/test_commands.py::test_every_advertised_command_resolves"
   },
   "CMD-46": {
-    "impl": "",
-    "notes": "Custom command files (`.agt/commands/<name>.md`) are not read: `agt.tui.commands` resolves only the literal `ACTIONS`/`NAVIGATION` tables, and no daemon route lists templates. EXT-07 is unimplemented, so the delegating row cannot pass.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`agt.tui.templates` reads `.agt/commands/*.md` (then `~/.config/agt/commands`), with subdirectories namespacing a command (`git/commit.md` → `git:commit`), `description`/`argument-hint` frontmatter from the agent-definition parser, `$ARGUMENTS`/`$1`…`$9` substitution in one pass, and project shadowing user. The `commands.list` route serves them from the session's workspace so every client sees the same set, the `/` menu lists them after the built-ins, and `CommandActions.run` submits a matched template as a real turn.",
+    "notes": "No `dir:name` prefix form (the directory is the namespace) and no per-command model/tool restrictions.",
+    "status": "done",
+    "tests": "tests/tui/test_command_templates.py"
   },
   "CMD-47": {
     "impl": "",
@@ -2040,10 +2040,10 @@
     "tests": "tests/broker/test_broker_integration.py::test_message_size_limit_enforced, tests/broker/test_broker_integration.py::test_backpressure_rejects_when_full, tests/broker/test_broker_integration.py::test_duplicate_detection_durable_queue, tests/broker/test_broker_integration.py::test_max_retries_dead_letters"
   },
   "MSG-21": {
-    "impl": "",
-    "notes": "No `agt message send|list` and no `agt peers`: `agt.cli.build_parser` has version, config, daemon, attach, status, stop, sessions, agents and broker subcommands only.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`commands.list` and the `SendMessage` tool give the model and the menu the same view, and `agt agents definitions` / `agt agents spawn` cover the CLI side.",
+    "notes": "No `agt message send|list` and no `agt peers` subcommand yet.",
+    "status": "partial",
+    "tests": "tests/unit/test_agent_messaging.py"
   },
   "MSG-22": {
     "impl": "",
@@ -2214,10 +2214,10 @@
     "tests": ""
   },
   "EXT-07": {
-    "impl": "Slash commands come from a fixed in-code registry (`agt.tui.commands.NAVIGATION`/`ACTIONS`) and are dispatched by `agt.tui.command_actions.CommandActions`.",
-    "notes": "No custom command files: nothing reads `.agt/commands/<name>.md` or any other directory, there is no `dir:name` rule, no `$ARGUMENTS` substitution, no source label on a menu row, and no daemon-side registry shared by clients — the only commands are the ones compiled into the TUI, and an unknown `/name` is answered with a warning.",
-    "status": "gap",
-    "tests": ""
+    "impl": "Custom command files are real: see CMD-46. `.agt/commands/<name>.md` with frontmatter and `$ARGUMENTS` placeholders, loaded by the daemon through `commands.list` and executed as a prompt.",
+    "notes": "No `dir:name` rule, and the source label appears only as the menu row's detail (no separate menu section).",
+    "status": "partial",
+    "tests": "tests/tui/test_command_templates.py::test_a_project_command_file_is_found, ::test_a_subdirectory_namespaces_the_command"
   },
   "EXT-08": {
     "impl": "",

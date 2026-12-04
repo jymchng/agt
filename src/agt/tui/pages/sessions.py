@@ -13,6 +13,7 @@ idle, ``·`` finished, ``✗`` failed. The filter at the bottom narrows by name.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import ClassVar
 
 from rich.text import Text
@@ -181,7 +182,13 @@ class SessionsPage(PageBase):
     async def _create_session(self) -> None:
         try:
             result = await self.client.request(
-                "session.create", {"name": f"session-{len(self.store.sessions) + 1}"}
+                "session.create",
+                {
+                    "name": f"session-{len(self.store.sessions) + 1}",
+                    # A new session from this page belongs to the directory the
+                    # TUI is running in, or `@` has no tree to offer.
+                    "workspace_path": str(Path.cwd()),
+                },
             )
             session = result["session"]
             self.show_notice("success", f"created {session['name']}")

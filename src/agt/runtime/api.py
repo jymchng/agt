@@ -64,6 +64,7 @@ class ApiRouter:
             "agent.list": self._agent_list,
             "agents.definitions": self._agents_definitions,
             "session.peers": self._session_peers,
+            "commands.list": self._commands_list,
             "agent.get": self._agent_get,
             "agent.message": self._agent_message,
             "agent.interrupt": self._agent_interrupt,
@@ -378,6 +379,25 @@ class ApiRouter:
                 session, model=payload.get("model")
             )
         return {"agent": agent}
+
+    async def _commands_list(self, conn: Connection, frame: Frame) -> dict:
+        """The project's custom slash commands, for the menu.
+
+        The files live in the *workspace*, not in the TUI, so the daemon reads
+        them and every client sees the same set — including a client whose cwd
+        is somewhere else entirely.
+        """
+        _ = conn
+        from agt.tui.templates import load_templates
+
+        workspace = None
+        session_id = frame.payload.get("session_id")
+        if session_id:
+            workspace = await self.runtime._resolve_session_workspace(str(session_id))
+        if workspace is None:
+            workspace = frame.payload.get("workspace")
+        found = load_templates(workspace)
+        return {"commands": found.rows(), "diagnostics": list(found.diagnostics)}
 
     async def _session_peers(self, conn: Connection, frame: Frame) -> dict:
         """Who ``SendMessage`` can address in a session, and what is queued for them.

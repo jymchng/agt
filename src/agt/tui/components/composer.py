@@ -272,6 +272,8 @@ class Composer(Widget):
         self._workspace: str = ""
         #: Agent *definitions* the session could spawn from (``.agt/agents``).
         self._definitions: list[dict] = []
+        #: The project's own slash commands, which join the ``/`` menu last.
+        self._custom_commands: list[dict] = []
         #: Where the popup's token starts, and which popup it is.
         self._menu_start = 0
         self._menu_kind = "command"
@@ -394,6 +396,11 @@ class Composer(Widget):
         self._workspace = workspace or ""
         self._definitions = definitions or []
 
+
+    def set_custom_commands(self, commands: list[dict] | None) -> None:
+        """Say which project commands ``/`` may offer (``.agt/commands/*.md``)."""
+        self._custom_commands = commands or []
+
     def refresh_menu(self) -> None:
         """Show the popup matching what is typed, or hide it.
 
@@ -425,7 +432,7 @@ class Composer(Widget):
             if not head.startswith("/") or " " in head:
                 self.close_menu()
                 return
-            rows = suggestions(head)
+            rows = suggestions(head, self._custom_commands)
             self._menu_start = 0
             self._menu_kind = "command"
             if not rows:

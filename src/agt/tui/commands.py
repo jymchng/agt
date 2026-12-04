@@ -258,8 +258,10 @@ class CommandSuggestion:
         return f"CommandSuggestion({self.syntax!r})"
 
 
-def suggestions(prefix: str = "") -> list[CommandSuggestion]:
-    """Commands whose name starts with *prefix*, navigation first, then actions.
+def suggestions(
+    prefix: str = "", custom: list[dict] | None = None
+) -> list[CommandSuggestion]:
+    """Commands whose name starts with *prefix*, navigation, actions, then custom.
 
     *prefix* may be given with or without the leading slash, so the palette and
     the composer's menu can both call it with what the user has typed so far.
@@ -272,6 +274,14 @@ def suggestions(prefix: str = "") -> list[CommandSuggestion]:
     wanted = prefix.lstrip("/").strip().lower()
     rows: list[CommandSuggestion] = []
     seen: set[str] = set()
+    # A project's own commands go last: they are extensions, so a built-in of the
+    # same name wins and the shadowing is reported by the loader (CMD-46).
+    for row in custom or []:
+        name = str(row.get("name") or "")
+        if not name or not name.startswith(wanted) or name in ACTIONS or name in NAVIGATION:
+            continue
+        detail = row.get("description") or f"{row.get('source') or 'project'} command"
+        rows.append(CommandSuggestion(f"/{name}", str(detail)))
     for name, page in NAVIGATION.items():
         if name in ACTIONS or not name.startswith(wanted) or page in seen:
             continue

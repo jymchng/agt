@@ -34,6 +34,7 @@ from agt.tui.commands_data import (
     switch_theme,
 )
 from agt.tui.formatters import compact_token_count, context_percent
+from agt.tui.templates import load_templates
 
 logger = logging.getLogger(__name__)
 
@@ -149,6 +150,10 @@ class CommandActions:
             command = CommandInfo(command.kind, name, target=command.target, argument=command.argument)
         handler = self._handler(name)
         if handler is None:
+            # A project's own `.agt/commands/<name>.md` is a command too: its body
+            # is the prompt, with what the user typed substituted in (CMD-46).
+            if await self._run_template(name, command.argument):
+                return
             self._say(f"unknown command /{command.name} — type / to see the commands", "warning")
             return
         try:
@@ -156,6 +161,39 @@ class CommandActions:
         except Exception as exc:  # a command must never take the TUI down with it
             logger.debug("slash command /%s failed", command.name, exc_info=True)
             self._say(f"/{command.name}: {exc}", "error")
+
+    async def _run_template(self, name: str, argument: str) -> bool:
+        """Run a custom command file's prompt; False when there is no such file.
+
+        A template is a *prompt*, so it is submitted as the user's own turn —
+        that is what makes a project command behave like the slash command it
+        looks like rather than like a client-side macro.
+        """
+        workspace = await self._workspace_path()
+        template = load_templates(workspace).get(name)
+        if template is None:
+            return False
+        prompt = template.prompt(argument)
+        if not prompt.strip():
+            self._say(f"/{name} expanded to nothing", "warning")
+            return True
+        session_id = current_session_id(self.app)
+        if not session_id:
+            self._say(f"/{name} needs an open session", "warning")
+            return True
+        try:
+            await self.client.request(
+                "turn.submit", {"session_id": session_id, "content": prompt}
+            )
+        except Exception as exc:
+            self._say(f"/{name} failed: {exc}", "error")
+            return True
+        return True
+
+    async def _workspace_path(self) -> str:
+        """The filesystem root of the session in view, or the cwd."""
+        path = await self._session_workspace_path(current_session_id(self.app))
+        return path or str(Path.cwd())
 
     def _handler(self, name: str):
         """``"/cd"`` → :meth:`_do_cd`; a refusal closure for an unsupported one."""

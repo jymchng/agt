@@ -34,10 +34,27 @@ The user asked for **100% parity with Claude Code according to the docs in
    Ctrl+R history search, Ctrl+G `$EDITOR`, Alt+P model picker. Ctrl+P is
    history-previous, *not* a palette; there is no separate command palette
    (the `/` menu is the palette) except where CMD-50 requires one.
-7. **No tmux, no running Claude Code.** Verification drives *agt's own* TUI:
-   Textual `run_test()` for interaction and a pty harness (see the
-   `tui-real-verification` notes) for real-runtime screens. Captures under
-   `claude-code-parity/docs/cc-parity/captures/` are the expected text.
+7. **Verification drives *agt's own* TUI — never Claude Code.** (Owner ruling
+   2026-12-06, superseding the earlier blanket tmux ban.)
+   * **RULE — tmux is for `agt` and nothing else.** The *only* thing to be
+     driven in a tmux pane is `uv run agt` (and its own CLI subcommands). Do
+     not run Claude Code, other agents, arbitrary shells or anything else
+     under tmux; general commands stay in the ordinary shell tool.
+   * The gate is `uv run agt` inside **tmux**: a real daemon, a real terminal,
+     real keystrokes. Use it to confirm what a user actually sees before
+     claiming a TUI row works — `run_test()` cannot catch a widget that is
+     drawn but empty, or a popup whose data source resolved to nothing.
+   * Keystrokes go to the pane with `tmux send-keys`, and the screen is read
+     back with `tmux capture-pane -p` so an assertion can be made on it.
+     Detach with `Ctrl-b d`; never leave a session attached to the user's
+     terminal.
+   * Textual `run_test()` and the pty harness remain the *cheap* gates and are
+     what the test suite uses; tmux is the manual acceptance check on top.
+   * Never run Claude Code itself. Expected text comes from
+     `claude-code-parity/docs/cc-parity/captures/`.
+   * Kill stale daemons (`pkill -f "agt daemon"`, then remove
+     `/run/user/*/agt/agt.sock`) before a tmux run: a stale socket is the usual
+     cause of "my change isn't showing".
 8. **Test every row as it lands** — unit, `run_test` and pty tests — and name
    the tests in the matrix row's `tests` field.
 9. **Branching: commit straight to `main`,** small commits, one per passing
