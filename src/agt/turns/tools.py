@@ -17,9 +17,12 @@ live in the engine so a new tool cannot forget them.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import fnmatch
+import logging
 import os
 import re
+import signal
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -27,6 +30,8 @@ from typing import Any
 
 from agt.exceptions import NotFoundError, PathSafetyError, ProtocolError
 from agt.utils import truncate
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "BUILTIN_TOOLS",
@@ -111,7 +116,90 @@ class ToolSpecEntry:
 # ── handlers ────────────────────────────────────────────────────────────────
 
 
+async def _drain_stream(
+    stream: asyncio.StreamReader,
+    *,
+    chunks: list[str],
+    emit: Callable[[str], Awaitable[None]] | None,
+) -> None:
+    """Read *stream* line by line, appending and emitting each line as it lands.
+
+    One task per stream, so stdout and stderr are drained *concurrently*: this
+    is why :func:`_bash` used ``communicate()`` before, and reading the two
+    sequentially would deadlock as soon as the child fills the pipe of the one
+    being ignored (64 KiB on Linux — reachable by a few hundred log lines).
+
+    ``readline`` rather than ``read``: a line is the unit the live tail shows,
+    and it is also the unit the model sees, so a client can render each line the
+    moment the program produced it. A chunk without a newline therefore waits
+    for its ``\\n`` (or EOF), which is what a terminal does too.
+
+    The line is emitted *unsanitised*: the daemon does not know what a client
+    can draw, and the TUI sanitises every daemon string on the way in
+    (:func:`agt.tui.sanitize.sanitize`).
+
+    A failing ``emit`` must never stop the drain — a client that disconnected
+    mid-command would otherwise leave the pipe unread and hang the command with
+    the timeout as the only way out — so a raise is swallowed and logged.
+    """
+    while True:
+        raw = await stream.readline()
+        if not raw:
+            return
+        text = raw.decode(errors="replace")
+        if text.endswith("\n"):
+            text = text[:-1]
+        chunks.append(text)
+        if emit is None:
+            continue
+        try:
+            await emit(text)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            # A bad subscriber (a client that disconnected mid-command) must
+            # not stop the drain: an unread pipe would hang the command.
+            logger.debug("tool output subscriber failed", exc_info=True)
+
+
+def _kill_tree(process: asyncio.subprocess.Process) -> None:
+    """Kill *process* and, where the platform has process groups, its children.
+
+    :func:`_bash` starts the shell in its own session (``start_new_session``),
+    so the whole command is one process group. Killing only the shell would
+    leave its children running — ``printf x; sleep 30`` killed at the shell
+    leaves a ``sleep`` that still holds the stdout pipe open, so the read side
+    never reaches EOF and the tool would appear to hang until the child exits
+    on its own. On a platform without ``killpg`` this degrades to ``kill``.
+    """
+    killpg = getattr(os, "killpg", None)
+    if killpg is not None:
+        try:
+            killpg(os.getpgid(process.pid), signal.SIGKILL)
+            return
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+    try:
+        process.kill()
+    except ProcessLookupError:  # already gone
+        pass
+
+
 async def _bash(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
+    """Run a shell command, streaming its output to clients while it runs.
+
+    REND-10: the daemon must stream tool output live. Both pipes are drained by
+    their own task and each line is handed to ``ctx.emit_output`` (the engine
+    wires that to ``tool.execution.output``) as it arrives, so a client can show
+    a live tail instead of a frozen ``Running…``. The same lines are assembled
+    into the :class:`ToolResult` the model receives, so streaming changes
+    nothing about the answer.
+
+    What is preserved exactly: the timeout (``Error: command timed out after
+    {timeout}s``, process killed and reaped, reader tasks cancelled),
+    :data:`MAX_OUTPUT` truncation, ``exit_code`` in ``data``, and the
+    ``(no output)`` fallback for a silent command.
+    """
     command = str(args.get("command", "")).strip()
     if not command:
         raise ProtocolError("Bash requires a non-empty command")
@@ -123,16 +211,63 @@ async def _bash(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
         stdin=asyncio.subprocess.DEVNULL,
+        # Its own process group, so a timeout kills the command's children too
+        # (``_kill_tree``). Without it a killed shell's ``sleep`` keeps the
+        # pipes open and the tool looks hung.
+        start_new_session=True,
     )
+    assert process.stdout is not None and process.stderr is not None
+    # stdout and stderr share one ordered buffer: the reader that got there
+    # first wins, which is how the terminal showed it to whoever ran the
+    # command by hand. Line counts stay separate for the result's metadata.
+    chunks: list[str] = []
+    counts = {"stdout": 0, "stderr": 0}
+    emit = ctx.emit_output
+
+    async def drain(stream: asyncio.StreamReader, name: str) -> None:
+        before = len(chunks)
+        await _drain_stream(stream, chunks=chunks, emit=emit)
+        counts[name] += len(chunks) - before
+
+    readers = [
+        asyncio.create_task(drain(process.stdout, "stdout")),
+        asyncio.create_task(drain(process.stderr, "stderr")),
+    ]
+    timed_out = False
     try:
-        stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)
+        # ``gather`` over the process *and* both readers: ``process.wait`` alone
+        # can return while a pipe still holds buffered output, and the tail of
+        # a command's output is exactly what a user is waiting to read.
+        await asyncio.wait_for(asyncio.gather(process.wait(), *readers), timeout=timeout)
     except TimeoutError:
-        process.kill()
-        await process.wait()
+        timed_out = True
+        _kill_tree(process)
+        for reader in readers:
+            reader.cancel()
+        await asyncio.gather(*readers, return_exceptions=True)
+        try:
+            await asyncio.wait_for(process.wait(), timeout=5.0)
+        except TimeoutError:  # pragma: no cover - SIGKILL to the group is immediate
+            logger.warning("bash process %s survived SIGKILL", process.pid)
+    except asyncio.CancelledError:
+        # The turn was interrupted: do not leave the command running.
+        for reader in readers:
+            reader.cancel()
+        await asyncio.gather(*readers, return_exceptions=True)
+        if process.returncode is None:
+            _kill_tree(process)
+            with contextlib.suppress(Exception):
+                await process.wait()
+        raise
+    finally:
+        for reader in readers:
+            if not reader.done():  # pragma: no cover - defensive
+                reader.cancel()
+
+    if timed_out:
         return ToolResult(content=f"Error: command timed out after {timeout}s", is_error=True)
-    out = stdout.decode(errors="replace")
-    err = stderr.decode(errors="replace")
-    body = out + (("\n" + err) if err else "")
+
+    body = "\n".join(chunks)
     if process.returncode not in (0, None):
         return ToolResult(
             content=truncate(f"{body}\nError: Exit code {process.returncode}", MAX_OUTPUT),
@@ -141,7 +276,7 @@ async def _bash(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         )
     return ToolResult(
         content=truncate(body or "(no output)", MAX_OUTPUT),
-        data={"exit_code": 0, "stdout_lines": out.count("\n")},
+        data={"exit_code": 0, "stdout_lines": counts["stdout"]},
     )
 
 
