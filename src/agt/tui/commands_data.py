@@ -1,10 +1,10 @@
 """Data providers and actions behind the pickers (sessions, models, themes).
 
-OpenCode's ``/sessions``, ``/models`` and ``/themes`` all open the *same* picker
-widget: a title, a search line, one or more group headings, the cursor row
-marked with ``▪``, and a footer of key hints. That widget is chrome; this module
-is everything it binds to, so the rendering side never talks to the runtime or
-the theme registry directly and can be tested without a terminal.
+A picker — Claude Code's ``/resume``, ``/model`` and ``/theme`` — is a title, a
+search line, one or more group headings, the cursor row marked with ``▪``, and a
+footer of key hints. That widget is chrome; this module is everything it binds
+to, so the rendering side never talks to the runtime or the theme registry
+directly and can be tested without a terminal.
 
 Every provider returns plain ``dict`` and ``list`` values (no widgets, no Rich)
 and every action returns ``{"ok": bool, "message": str, ...}``, which is exactly
@@ -16,8 +16,8 @@ what a footer notice needs::
     result = await rename_session(client, "ses_...", "new title")
 
 Anything agt's runtime genuinely cannot do (changing the model of a live
-runtime, choosing a model variant) says so in its result instead of pretending,
-because a picker that closes on a no-op is worse than one that explains itself.
+runtime) says so in its result instead of pretending, because a picker that
+closes on a no-op is worse than one that explains itself.
 """
 
 from __future__ import annotations
@@ -27,7 +27,6 @@ from datetime import UTC, datetime, timedelta
 
 __all__ = [
     "delete_session",
-    "effort_entries",
     "list_models",
     "list_sessions",
     "list_themes",
@@ -35,7 +34,6 @@ __all__ = [
     "rename_session",
     "resume_session",
     "session_groups",
-    "switch_effort",
     "switch_model",
     "switch_session",
     "switch_theme",
@@ -48,8 +46,8 @@ __all__ = [
 def _bucket(created: str, now: datetime) -> str:
     """The heading a session falls under: ``Today``, ``Yesterday`` or a date.
 
-    OpenCode groups by recency (it showed ``Today`` above one row) so a long
-    list stays scannable; the date is ISO order, which sorts the same way the
+    The picker groups by recency (``Today`` above one row) so a long list stays
+    scannable; the date is ISO order, which sorts the same way the
     repository returns its rows (newest first).
     """
     try:
@@ -214,26 +212,6 @@ async def switch_model(client, name: str) -> dict:
         "ok": False,
         "message": f"set [model] name = \"{wanted}\" in ~/.config/agt/config.toml, then restart the runtime",
         "current": current,
-    }
-
-
-def effort_entries() -> list[dict]:
-    """The variants (``/effort``, ``/thinking``, ``/variants``) agt exposes: none.
-
-    Reasoning effort is a property of the endpoint agt is pointed at, not of the
-    runtime, so there is nothing real to list. An empty list is the truth and
-    lets the caller say so once, in its own words.
-    """
-    return []
-
-
-def switch_effort(value: str = "") -> dict:
-    """Report that agt has no model variants; *value* is named so the answer is specific."""
-    requested = value.strip()
-    detail = f" ({requested})" if requested else ""
-    return {
-        "ok": False,
-        "message": f"agt has no model variants: effort is set by the endpoint{detail}",
     }
 
 

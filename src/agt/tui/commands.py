@@ -2,39 +2,40 @@
 
 The composer is where the TUI is driven from, so ``/`` typed at the start of a
 prompt is a **command**, never chat text. This module owns the vocabulary:
-:data:`NAVIGATION` maps a command name to the page it opens, so the palette, the
-``/help`` listing and the composer all agree on what exists.
+:data:`NAVIGATION` maps a command name to the page it opens, :data:`ACTIONS`
+maps a command name to its menu row, and :data:`ALIASES` resolves the names
+Claude Code accepts without listing. The palette, the ``/help`` surface and the
+composer's menu all read the same tables, so they cannot disagree.
 
-Anything that is not a bare command is left alone and sent to the agent, which
-keeps ``/`` usable in ordinary prose (``fix the bug in src/agt``).
+The command set and every description are **Claude Code's**
+(``claude-code-parity/docs/research/tui/claude-code-tui-features.md`` §2.4, and
+the ``07-slash-menu-builtin.txt`` capture of the ``/`` menu). Rows the doc marks
+as not in the menu are not listed here; the ones Claude Code only resolves (the
+"hidden aliases") live in :data:`ALIASES` so typing them still works.
 
-Commands that need an argument (``/rename``, ``/cd``) are not page navigations;
-the app's slash dispatcher handles them (:mod:`agt.tui.command_actions`) and they
-are advertised here so the help page and the composer's menu never drift from
-what actually works.
-
-The command set and every description are OpenCode's, verbatim
-(``.reference/oc-commands.txt``, captured from OpenCode 2.4.3). A command agt
-cannot back with real behaviour still exists and still answers — it reports its
-state honestly rather than pretending (:mod:`agt.tui.command_actions`) — because
-a missing command and a command that lies are both worse than one that says so.
+A command agt cannot back with real behaviour still exists and still answers —
+it reports the capability it is missing rather than pretending
+(:mod:`agt.tui.command_actions`) — because a missing command and a command that
+lies are both worse than one that says so.
 """
 
 from __future__ import annotations
 
 __all__ = [
     "ACTIONS",
+    "ALIASES",
     "NAVIGATION",
     "PALETTE_COMMANDS",
     "CommandInfo",
     "CommandSuggestion",
     "parse_command",
+    "resolve_alias",
     "resolve_command",
     "suggestions",
 ]
 
-#: ``/name`` → the page it opens. These are agt's own pages; OpenCode's
-#: equivalents (``/sessions``, ``/settings``, ``/agents``) name the same places.
+#: ``/name`` → the page it opens. These are agt's own pages; Claude Code reaches
+#: the same places with ``/resume``, ``/config`` and ``/tasks``.
 NAVIGATION: dict[str, str] = {
     "home": "home",
     "sessions": "sessions",
@@ -49,64 +50,114 @@ NAVIGATION: dict[str, str] = {
     "settings": "settings",
 }
 
-#: Commands the app settles itself instead of navigating. The values are the
-#: menu rows, so they are kept in OpenCode's wording wherever OpenCode has the
-#: command; the agt-only entries at the end are the TUI's own controls.
+#: The ``/`` menu, in Claude Code's own wording: every row Claude Code lists,
+#: plus the two agt-only controls at the end (its page refresher and ``back``,
+#: which Claude Code reaches with keys).
 ACTIONS: dict[str, str] = {
-    # OpenCode 2.4.3 slash commands, descriptions verbatim.
-    "auth": "Connect an integration",
-    "automation": "Create an automation, or list, pause, resume and delete them",
-    "btw": "One-shot answer from the session's context without adding to the conversation",
-    "cd": "Change working directory",
-    "clear": "Clear session",
-    "compact": "Compact session",
-    "connect": "Connect an integration",
-    "continue": "Switch session",
-    "copy": "Copy last assistant message",
-    "debug": "View debug info",
-    "diff": "Open diff viewer",
-    "editor": "Open editor",
-    "effort": "Switch model variant",
-    "exit": "Exit the app",
-    "export": "Export session transcript",
-    "fork": "Fork session",
-    "goal": "keep working until an objective is met [pause|resume|clear]",
-    "help": "Help",
-    "highlights": "Show release highlights",
-    "init": "guided AGENTS.md setup",
-    "login": "Connect an integration",
-    "mcps": "MCP servers",
-    "models": "Switch model",
-    "new": "New session",
-    "open": "Open session or project",
-    "pair": "Pair device",
-    "plugins": "Plugins",
-    "project": "Open session or project",
-    "projects": "Open session or project",
-    "q": "Exit the app",
-    "quit": "Exit the app",
-    "reload": "Reload configuration",
-    "rename": "Rename session",
-    "restart": "Restart service",
-    "resume": "Switch session",
-    "review": "review changes [commit|branch|pr], defaults to uncommitted",
-    "skills": "Skills",
-    "stats": "Usage statistics",
-    "status": "View status",
-    "terminal": "New terminal",
-    "themes": "Switch theme",
-    "thinking": "Switch model variant",
-    "timeline": "Jump to message",
-    "undo": "Undo previous message",
-    "update": "Update OpenCode",
-    "usage": "View usage",
-    "variants": "Switch model variant",
-    "web": "Pair device",
-    "worktrees": "Manage workspaces",
-    # agt's own controls, which OpenCode reaches with keys instead.
-    "theme": "Switch theme",
+    # Built-ins, in the order the reference menu lists them.
+    "add-dir": "Add a working directory",
+    "auto-mode-setup": "Teach auto mode about your environment",
+    "autocompact": "Set the auto-compact window",
+    "background": "Detach session to run as a background agent",
+    "branch": "Branch the conversation at this point",
+    "btw": "Ask a side question without interrupting Claude",
+    "bug": "Report a bug or share your session",
+    "cd": "Move this session to a new working directory",
+    "clear": "Start a new session with empty context",
+    "color": "Set the prompt bar colour for this session",
+    "compact": "Free up context by summarizing the conversation so far",
+    "config": "Open settings",
+    "context": "Show what fills the context",
+    "copy": "Copy the last response to clipboard",
+    "diff": "Toggle the diff panel showing uncommitted changes",
+    "effort": "Set the model's effort level",
+    "exit": "Exit the CLI",
+    "export": "Export this session to a file or clipboard",
+    "fast": "Toggle fast mode",
+    "feedback": "Send feedback to Anthropic or report a bug",
+    "focus": "Toggle focus view",
+    "fork": "Copy this conversation into a new background session",
+    "goal": "Set a goal Claude checks before stopping",
+    "help": "Show help and available commands",
+    "hooks": "View hook configurations for tool events",
+    "ide": "Manage IDE integrations and show status",
+    "keybindings": "Open your keyboard shortcuts file",
+    "list-agents": "List subagents, teammates, and other sessions",
+    "login": "Sign in with your Anthropic account",
+    "logout": "Sign out from your Anthropic account",
+    "mcp": "Manage MCP servers",
+    "memory": "Edit CLAUDE.md files and memory settings",
+    "mobile": "Show QR code to download the mobile app",
+    "model": "Switch model",
+    "output-style": "List output styles or switch to one",
+    "permissions": "Manage allow and deny tool permission rules",
+    "plan": "Turn on plan mode or view the plan",
+    "plugin": "Manage Claude Code plugins",
+    "powerup": "Learn Claude Code features in short lessons",
+    "radio": "Listen to Claude FM lo-fi radio",
+    "recap": "Generate a one-line session recap",
+    "release-notes": "View release notes",
+    "reload-plugins": "Activate pending plugin changes",
+    "reload-skills": "Pick up skills added or changed on disk",
+    "rename": "Rename the current conversation",
+    "resume": "Resume a previous session",
+    "rewind": "Restore earlier code, conversation, or both",
+    "sandbox": "Sandbox configuration",
+    "skills": "List available skills",
+    "status": "Show version, account, model, MCP servers",
+    "stickers": "Check Claude Code sticker availability",
+    "subtask": "Send a subagent off with your full context",
+    "tasks": "View and manage this session's background work",
+    "terminal-setup": "Set up Shift+Enter for newlines",
+    "theme": "Change the theme",
+    "tui": "Set the terminal UI renderer (classic | fullscreen)",
+    "usage": "Show session cost, plan usage, activity",
+    "workflows": "Browse running and completed workflows",
+    # Bundled skills and workflows, which the reference menu lists after the
+    # built-ins (the menu shows them in one flat list).
+    "batch": "Plan a large change; background agents each open a PR",
+    "claude-api": "Build and debug apps that use the Claude API",
+    "code-review": "Review the current diff or a PR for bugs",
+    "dataviz": "Chart and dashboard design guidance",
+    "debug": "Turn on debug logging and investigate problems",
+    "deep-research": "Deep research harness — fan-out web searches",
+    "doctor": "Health-check your setup and fix issues",
+    "fewer-permission-prompts": "Pre-approve safe read-only commands",
+    "init": "Initialize a CLAUDE.md file with codebase docs",
+    "insights": "Generate a report analyzing your sessions",
+    "loop": "Repeat a prompt or command on an interval",
+    "plugin-authoring": "Write a mod: a pane, view or behaviour change",
+    "run": "Launch this project's app to see it working",
+    "run-skill-generator": "Create a skill that runs this project's app",
+    "security-review": "Security review of the pending changes",
+    "simplify": "Clean up the changed code without changing behavior",
+    "statusline": "Set up the status line",
+    "team-onboarding": "Help teammates ramp on Claude Code",
+    "update-config": "Change settings: hooks, permissions, environment",
+    "verify": "Try your change and report if it works",
+    "workflow-authoring": "Load the reference for writing Workflow scripts",
+    # agt's own controls. Claude Code reaches these with keys instead; the rows
+    # are agt's, not OpenCode's, so nothing here advertises another product.
     "refresh": "Refresh the page",
     "back": "Go back",
+}
+
+#: Names Claude Code resolves but does not list: ``/new`` for ``/clear``,
+#: ``/quit`` for ``/exit``, ``/stats`` and ``/cost`` for ``/usage``, and so on.
+#: Typing one runs the command it stands for; :func:`suggestions` never shows it.
+ALIASES: dict[str, str] = {
+    "new": "clear",
+    "quit": "exit",
+    "cost": "usage",
+    "stats": "usage",
+    "bashes": "tasks",
+    "peers": "list-agents",
+    "bg": "background",
+    "review": "code-review",
+    "checkpoint": "rewind",
+    "undo": "rewind",
+    "ios": "mobile",
+    "android": "mobile",
 }
 
 #: The palette's labels, kept in the order a reader scans them: pages first,
@@ -132,7 +183,8 @@ class CommandInfo:
 
     #: ``navigate``, ``action`` or ``message`` (send to the agent).
     kind: str
-    #: The bare name, without the slash or the argument.
+    #: The bare name, without the slash or the argument; canonical, so an alias
+    #: reports the command it stands for.
     name: str
     #: The page a ``navigate`` command opens, else ``""``.
     target: str
@@ -166,21 +218,31 @@ def parse_command(text: str) -> tuple[str, str] | None:
     return name, rest.strip()
 
 
+def resolve_alias(name: str) -> str:
+    """The canonical command *name* stands for: ``"/new"`` → ``"clear"``.
+
+    One hop only: an alias points at a listed command, never at another alias,
+    so the table cannot hide a cycle.
+    """
+    return ALIASES.get(name.lower(), name.lower())
+
+
 def resolve_command(text: str) -> CommandInfo | None:
     """Resolve a prompt into a command, or ``None`` when it should reach the agent.
 
     A leading slash always wins: an unknown name still resolves to an ``action``
     so the app can answer it, and it can never fall through to the agent as
-    chat. The caller tells the two cases apart with :data:`ACTIONS`, which is
-    also what the help page lists.
+    chat. Hidden aliases resolve to their canonical name, so ``/new`` runs
+    ``/clear``'s handler. The caller tells the two cases apart with
+    :data:`ACTIONS`, which is also what the help page lists.
     """
     parsed = parse_command(text)
     if parsed is None:
         return None
-    name, argument = parsed
-    if name in NAVIGATION:
-        return CommandInfo("navigate", name, target=NAVIGATION[name], argument=argument)
-    return CommandInfo("action", name, argument=argument)
+    typed, argument = parsed
+    if typed in NAVIGATION:
+        return CommandInfo("navigate", typed, target=NAVIGATION[typed], argument=argument)
+    return CommandInfo("action", resolve_alias(typed), argument=argument)
 
 
 class CommandSuggestion:
@@ -202,10 +264,10 @@ def suggestions(prefix: str = "") -> list[CommandSuggestion]:
     *prefix* may be given with or without the leading slash, so the palette and
     the composer's menu can both call it with what the user has typed so far.
 
-    Every command the app can run is listed exactly once: a page alias
-    (``/session`` for ``/sessions``) is collapsed onto its page, and a name that
-    is both a page and an action (``/agents``) keeps only the action's row, so
-    the row carries OpenCode's description and the menu has no duplicates.
+    Every *listed* command appears exactly once: a page alias (``/session`` for
+    ``/sessions``) is collapsed onto its page, a name that is both a page and an
+    action (``/tasks``) keeps the action's row, and the hidden aliases in
+    :data:`ALIASES` are never listed — they only resolve.
     """
     wanted = prefix.lstrip("/").strip().lower()
     rows: list[CommandSuggestion] = []
