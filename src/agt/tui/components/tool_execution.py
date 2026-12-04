@@ -15,7 +15,9 @@ Visual contract
   row announces the call; the finished row replaces it in the reader's mind.
 * **Completed call** — ``● Verb target ……… duration``: the duration is
   right-aligned in ``muted``; a result, when there is one, expands under a
-  ``└ `` elbow in ``muted``.
+  ``└ `` elbow in ``muted``. A result that is a unified diff (an edit or write
+  tool's change) goes through :func:`agt.tui.diff.render_diff`, so an edit
+  result is numbered and banded exactly like ``/diff`` (REND-08).
 * **Failed call** — ``✗ Verb target``: the cross bold ``danger``, the verb bold
   ``text``, the target ``muted``; the error itself sits on the next row after a
   ``└ `` elbow, in ``danger``.
@@ -38,6 +40,7 @@ from rich.text import Text
 from textual.widget import Widget
 from textual.widgets import RichLog
 
+from agt.tui.diff import is_unified_diff, render_diff
 from agt.tui.theme import glyphs, style
 
 __all__ = ["ToolActivity", "summarise_args"]
@@ -163,6 +166,38 @@ def _detail_line(text: str, *, ok: bool, width: int = _FALLBACK_WIDTH) -> Text:
     return row
 
 
+def _result_rows(output: str, *, ok: bool, width: int = _FALLBACK_WIDTH, limit: int = 6) -> list[Text]:
+    """A tool result's rows: a unified diff through the renderer, else the preview.
+
+    Edit and write tools report their change as unified diff text, and REND-08
+    requires one renderer for edit results as well as for ``/diff``. So a
+    result that :func:`agt.tui.diff.is_unified_diff` recognises is rendered
+    numbered and banded, indented under the tool row's ``⎿``/``└`` elbow; any
+    other result keeps the plain preview.
+    """
+    body = (output or "").strip()
+    if not body:
+        return []
+    if ok and is_unified_diff(body):
+        rows = render_diff(body, max(8, width - 2))
+        if rows:
+            gutter = style("muted")
+            out: list[Text] = []
+            for index, row in enumerate(rows[: limit * 4]):
+                line = Text("  " if index else f"{glyphs().elbow} ", style=gutter)
+                line.append_text(row)
+                out.append(line)
+            if len(rows) > limit * 4:
+                tail = Text("  ", style=gutter)
+                tail.append(
+                    f"{glyphs().ellipsis} +{len(rows) - limit * 4} lines",
+                    style=style("muted"),
+                )
+                out.append(tail)
+            return out
+    return _output_lines(output, ok=ok, width=width, limit=limit)
+
+
 def _output_lines(output: str, *, ok: bool, width: int = _FALLBACK_WIDTH, limit: int = 6) -> list[Text]:
     """A result's rows under ``└ ``: at most *limit* lines, the first prefixed."""
     if not output or not output.strip():
@@ -283,7 +318,7 @@ class ToolActivity(Widget):
                     width=width,
                 )
             ]
-            rows.extend(_output_lines(str(output), ok=True, width=width))
+            rows.extend(_result_rows(str(output), ok=True, width=width))
             self._write(log, rows)
         elif event_type == "tool.execution.failed":
             state = self._pending.pop(key, {})
