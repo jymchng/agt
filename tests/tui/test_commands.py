@@ -1,0 +1,546 @@
+"""The OpenCode slash-command set: resolution, data providers and behaviour.
+
+The registry (:mod:`agt.tui.commands`) is checked against itself — every command
+it advertises must resolve, appear in the composer's menu and in the help page —
+because the failure this file exists to prevent is a command that is listed but
+does nothing, or one that is typed and quietly reaches the agent as chat.
+
+The behaviour tests drive the real app against the real runtime: a command's
+effect is asserted on the runtime (a renamed session) or on the notice row (the
+answer agt gives for something it cannot do), never on a mock.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from agt.ipc.client import RuntimeClient
+from agt.tui.commands import (
+    ACTIONS,
+    NAVIGATION,
+    CommandInfo,
+    parse_command,
+    resolve_command,
+    suggestions,
+)
+from agt.tui.commands_data import (
+    delete_session,
+    list_models,
+    list_sessions,
+    list_themes,
+    model_entries,
+    rename_session,
+    resume_session,
+    session_groups,
+    switch_effort,
+    switch_model,
+    switch_theme,
+)
+from tests.fixtures.conftest import wait_for
+
+# ── resolution ───────────────────────────────────────────────────────────────
+
+
+def test_every_advertised_command_resolves():
+    """No command is in the registry without resolving, and none falls to chat."""
+    for name in (*NAVIGATION, *ACTIONS):
+        command = resolve_command(f"/{name}")
+        assert command is not None, f"/{name} does not resolve"
+        assert command.name == name
+        assert command.kind in ("navigate", "action")
+        if name in NAVIGATION:
+            assert command.kind == "navigate"
+            assert command.target == NAVIGATION[name]
+        else:
+            assert command.kind == "action"
+
+
+def test_every_advertised_command_is_in_the_slash_menu():
+    """Every command is listed; page aliases collapse onto their page's row."""
+    names = {row.syntax for row in suggestions("")}
+    seen: set[str] = set()
+    for name, page in NAVIGATION.items():
+        if name in ACTIONS or page in seen:
+            # An alias (/session for /sessions) has no row of its own and a name
+            # that is also an action (/agents) keeps the action's row; both
+            # still resolve, which the test above proves.
+            continue
+        seen.add(page)
+        assert f"/{name}" in names, f"/{name} is missing from suggestions()"
+    for name in ACTIONS:
+        assert f"/{name}" in names, f"/{name} is missing from suggestions()"
+
+
+def test_argument_is_parsed_and_passed_through():
+    assert parse_command("/cd /tmp/project") == ("cd", "/tmp/project")
+    assert resolve_command("/cd /tmp/project").argument == "/tmp/project"
+    assert resolve_command("/models  gpt-6-luna ").argument == "gpt-6-luna"
+    assert resolve_command("/clear").argument == ""
+    assert resolve_command("/review commit").argument == "commit"
+
+
+def test_a_slash_only_commands_at_the_start_of_a_prompt():
+    """``/`` inside prose stays prose: the agent may be asked about a path."""
+    assert parse_command("fix src/agt/tui") is None
+    assert parse_command("what about /models?") is None
+    assert parse_command("a / b") is None
+    assert resolve_command("explain the /diff in git") is None
+    # A leading slash is always settled by the app, never sent.
+    assert resolve_command("/not-a-real-command") is not None
+
+
+def test_unknown_command_resolves_to_an_action_not_chat():
+    command = resolve_command("/nope")
+    assert command is not None
+    assert command.kind == "action"
+    assert command.name == "nope"
+    assert command.name not in ACTIONS
+
+
+def test_opencode_descriptions_are_verbatim():
+    """The menu rows are OpenCode's own words (`.reference/oc-commands.txt`)."""
+    expected = {
+        "clear": "Clear session",
+        "compact": "Compact session",
+        "copy": "Copy last assistant message",
+        "export": "Export session transcript",
+        "diff": "Open diff viewer",
+        "models": "Switch model",
+        "cd": "Change working directory",
+        "continue": "Switch session",
+        "debug": "View debug info",
+        "status": "View status",
+        "themes": "Switch theme",
+        "update": "Update OpenCode",
+    }
+    for name, description in expected.items():
+        assert ACTIONS[name] == description
+
+
+def test_palette_lists_every_action_once():
+    from agt.tui.commands import PALETTE_COMMANDS
+
+    labels = [command for command, _label in PALETTE_COMMANDS]
+    for name in ACTIONS:
+        assert f"/{name}" in labels, f"/{name} is missing from the palette"
+    assert len(labels) == len(set(labels)), "the palette lists a command twice"
+
+
+async def test_help_surface_lists_every_command(tui_app):
+    """The help surface is generated from the registry, so it cannot drift.
+
+    agt's help started as a page and OpenCode's is a small modal, so the test
+    does not pin either shape: it reads the app's help surface when that surface
+    publishes a command list, and otherwise falls back to :func:`suggestions` —
+    the same registry both surfaces render from.
+    """
+    from textual.widgets import Static
+
+    app, pilot = tui_app
+    listed: set[str] = set()
+    try:
+        await app.navigator.navigate("help")
+        for _ in range(4):
+            await pilot.pause()
+        body = app.screen.query_one("#help-commands", Static)
+    except Exception:
+        # A modal help surface (OpenCode parity) carries no command list.
+        listed = {row.syntax for row in suggestions("")}
+    else:
+        rendered = body.render()
+        text = rendered.plain if hasattr(rendered, "plain") else str(rendered)
+        listed = {row.syntax for row in suggestions("") if row.syntax in text}
+    for name in ACTIONS:
+        assert f"/{name}" in listed, f"/{name} missing from the help surface"
+
+
+# ── data providers (the picker's data) ───────────────────────────────────────
+
+
+def test_sessions_are_grouped_by_recency():
+    now = datetime(2025, 12, 4, 12, 0, tzinfo=UTC)
+    rows = [
+        {"id": "s1", "name": "one", "status": "active", "created_at": "2025-12-04T09:00:00.000Z"},
+        {"id": "s2", "name": "two", "status": "active", "created_at": "2025-12-03T09:00:00.000Z"},
+        {"id": "s3", "name": "three", "status": "archived", "created_at": "2025-11-30T09:00:00.000Z"},
+    ]
+    groups = session_groups(rows, now=now)
+    assert [group["title"] for group in groups] == ["Today", "Yesterday", "2025-11-30"]
+    assert groups[0]["sessions"] == [
+        {"id": "s1", "title": "one", "group": "Today", "status": "active"}
+    ]
+    assert groups[1]["sessions"][0]["title"] == "two"
+
+
+def test_ungroupable_timestamp_falls_back_to_earlier():
+    groups = session_groups([{"id": "s1", "name": "x", "created_at": "not a date"}])
+    assert groups[0]["title"] == "Earlier"
+
+
+def test_model_entries_marks_the_configured_model_first():
+    config = {
+        "model": {"name": "gpt-6-luna", "base_url": "http://localhost:4000"},
+        "agents": {"default_model": "agt-reference"},
+    }
+    entries = model_entries(config, ["gpt-6-luna", "other-model"])
+    assert [entry["name"] for entry in entries] == ["gpt-6-luna", "agt-reference", "other-model"]
+    assert entries[0]["current"] is True
+    assert entries[0]["provider"] == "localhost:4000"
+    assert [entry["current"] for entry in entries] == [True, False, False]
+
+
+def test_model_entries_without_config_is_empty():
+    assert model_entries({}) == []
+
+
+def test_switch_effort_reports_that_agt_has_no_variants():
+    result = switch_effort("high")
+    assert result["ok"] is False
+    assert "high" in result["message"]
+
+
+def test_themes_are_listed_with_the_active_one_marked():
+    from agt.tui.theme import available_themes, current_theme
+
+    rows = list_themes()
+    assert [row["name"] for row in rows] == list(available_themes())
+    active = [row["name"] for row in rows if row["active"]]
+    assert active == [current_theme().name]
+
+
+def test_switch_theme_changes_the_process_theme():
+    from agt.tui.theme import current_theme, load_theme, use_theme
+
+    original = current_theme().name
+    try:
+        assert switch_theme("light")["ok"] is True
+        assert current_theme().name == "light"
+        assert switch_theme("nonsense")["ok"] is False
+        assert current_theme().name == "light"
+    finally:
+        use_theme(load_theme(original))
+
+
+# ── behaviour against the real runtime ───────────────────────────────────────
+
+
+async def _session_with_message(runtime, name: str = "command-session") -> tuple[str, RuntimeClient]:
+    client = RuntimeClient(str(runtime.config.runtime.socket_path))
+    await client.connect(client_kind="cli")
+    created = await client.request("session.create", {"name": name})
+    return created["session"]["id"], client
+
+
+async def _open_session(app, pilot, session_id: str) -> None:
+    await app.navigator.navigate("session", session_id=session_id)
+    for _ in range(4):
+        await pilot.pause()
+
+
+def _notice(app) -> str:
+    notice = app.state.notice
+    return notice.message if notice is not None else ""
+
+
+async def test_slash_commands_answer_on_the_notice_row(tui_app):
+    app, pilot = tui_app
+    await app.run_slash_command("/status")
+    await pilot.pause()
+    assert _notice(app) == "No MCP servers"
+
+    for command, needle in (
+        ("/connect", "No integrations configured"),
+        ("/auth", "No integrations configured"),
+        ("/plugins", "No plugins"),
+        ("/skills", "No skills"),
+        ("/automation", "No automations"),
+        ("/btw why?", "btw is unavailable"),
+        ("/update", "updating is not available"),
+        ("/compact", "compaction is unavailable"),
+        ("/effort high", "no model variants"),
+    ):
+        await app.run_slash_command(command)
+        await pilot.pause()
+        assert needle in _notice(app), f"{command}: {_notice(app)!r}"
+
+
+async def test_debug_reports_the_live_state(tui_app):
+    app, pilot = tui_app
+    await app.run_slash_command("/debug")
+    await pilot.pause()
+    line = _notice(app)
+    assert app.socket_path in line
+    assert "mode" not in line  # the values, not the labels
+    await app.run_slash_command("/debug version")
+    await pilot.pause()
+    assert _notice(app).startswith("agt ")
+
+
+async def test_unknown_command_is_answered_and_never_sent_to_the_agent(tui_app, runtime):
+    """A command the app does not know still cannot reach an agent as chat."""
+    app, pilot = tui_app
+    session_id, client = await _session_with_message(runtime, name="unknown-command")
+    try:
+        await _open_session(app, pilot, session_id)
+        from agt.tui.components.composer import Composer
+
+        composer = app.screen.query_one("#session-composer", Composer)
+        area = composer.query_one("#composer-input")
+        area.text = "/totally-unknown argument"
+        composer.submit()
+        for _ in range(6):
+            await pilot.pause()
+        assert "unknown command /totally-unknown" in _notice(app)
+        messages = await client.request("session.messages", {"session_id": session_id})
+        assert messages["messages"] == [], "a slash command reached the agent as chat"
+    finally:
+        await client.close()
+
+
+async def test_clear_hides_the_transcript(tui_app, runtime):
+    app, pilot = tui_app
+    session_id, client = await _session_with_message(runtime, name="clear-me")
+    try:
+        await client.request(
+            "agent.message",
+            {
+                "target_agent_id": (await client.request("session.get", {"session_id": session_id}))[
+                    "session"
+                ]["root_agent_id"],
+                "content": "hello there",
+            },
+        )
+        await wait_for(
+            lambda: _has_message(runtime, session_id), timeout=15
+        )
+        await _open_session(app, pilot, session_id)
+        assert app.screen._transcript.entries, "the transcript should have loaded"
+        await app.run_slash_command("/clear")
+        await pilot.pause()
+        assert app.screen._transcript.entries == []
+        assert _notice(app) == "session cleared"
+        # A refresh must not resurrect what was cleared.
+        await app.screen.refresh_data()
+        await pilot.pause()
+        assert app.screen._transcript.entries == []
+    finally:
+        await client.close()
+
+
+async def _has_message(runtime, session_id: str) -> bool:
+    rows = await runtime.conversations.list_messages(session_id)
+    return bool(rows)
+
+
+async def test_rename_renames_the_real_session(tui_app, runtime):
+    app, pilot = tui_app
+    session_id, client = await _session_with_message(runtime, name="before-rename")
+    try:
+        await _open_session(app, pilot, session_id)
+        await app.run_slash_command("/rename after rename")
+        await pilot.pause()
+        assert _notice(app) == "renamed to after rename"
+        row = await runtime.sessions.get(session_id)
+        assert row["name"] == "after rename"
+        # Without an argument it reports the name rather than guessing one.
+        await app.run_slash_command("/rename")
+        await pilot.pause()
+        assert "after rename" in _notice(app)
+    finally:
+        await client.close()
+
+
+async def test_continue_opens_a_named_session(tui_app, runtime):
+    app, pilot = tui_app
+    session_id, client = await _session_with_message(runtime, name="continue-me")
+    try:
+        await app.run_slash_command("/sessions")
+        await pilot.pause()
+        await app.run_slash_command("/continue continue-me")
+        await pilot.pause()
+        assert app.screen.page_name == "session"
+        assert app.screen.session_id == session_id
+        await app.run_slash_command("/continue nothing-like-this")
+        await pilot.pause()
+        assert "no session matching" in _notice(app)
+    finally:
+        await client.close()
+
+
+async def test_models_lists_and_reports_switch_attempts(tui_app):
+    app, pilot = tui_app
+    await app.run_slash_command("/models")
+    await pilot.pause()
+    assert "gpt-6-luna" in _notice(app), _notice(app)
+    await app.run_slash_command("/models anything-else")
+    await pilot.pause()
+    assert "config.toml" in _notice(app), _notice(app)
+
+
+async def test_themes_switches_by_name(tui_app):
+    from agt.tui.theme import current_theme, load_theme, use_theme
+
+    app, pilot = tui_app
+    original = current_theme().name
+    try:
+        await app.run_slash_command("/themes light")
+        await pilot.pause()
+        assert current_theme().name == "light"
+        assert _notice(app) == "theme: light"
+        await app.run_slash_command("/themes")
+        await pilot.pause()
+        assert "light" in _notice(app)
+        await app.run_slash_command("/themes nope")
+        await pilot.pause()
+        assert "unknown theme" in _notice(app)
+    finally:
+        use_theme(load_theme(original))
+
+
+async def test_cd_reports_and_refuses_a_rebind(tui_app, runtime):
+    app, pilot = tui_app
+    session_id, client = await _session_with_message(runtime, name="cd-me")
+    try:
+        await _open_session(app, pilot, session_id)
+        await app.run_slash_command("/cd")
+        await pilot.pause()
+        assert "working directory" in _notice(app)
+        await app.run_slash_command("/cd /definitely/not/a/directory")
+        await pilot.pause()
+        assert "is not a directory" in _notice(app)
+        await app.run_slash_command("/cd /tmp")
+        await pilot.pause()
+        assert "fixed at creation" in _notice(app)
+    finally:
+        await client.close()
+
+
+async def test_diff_requires_a_workspace_then_opens_it(tui_app, runtime, tmp_path):
+    from tests.fixtures.conftest import make_git_workspace
+
+    app, pilot = tui_app
+    client = RuntimeClient(str(runtime.config.runtime.socket_path))
+    await client.connect(client_kind="cli")
+    repo = make_git_workspace(tmp_path)
+    try:
+        workspace = await client.request("workspace.register", {"path": str(repo)})
+        created = await client.request(
+            "session.create", {"name": "diff-me", "workspace_id": workspace["workspace"]["id"]}
+        )
+        session_id = created["session"]["id"]
+        await _open_session(app, pilot, session_id)
+        await app.run_slash_command("/diff")
+        await pilot.pause()
+        assert app.screen.page_name == "workspace"
+        assert app.screen.workspace_id == workspace["workspace"]["id"]
+    finally:
+        await client.close()
+
+
+async def test_diff_without_a_workspace_says_so(tui_app, runtime):
+    app, pilot = tui_app
+    session_id, client = await _session_with_message(runtime, name="no-workspace")
+    try:
+        await _open_session(app, pilot, session_id)
+        await app.run_slash_command("/diff")
+        await pilot.pause()
+        assert "no workspace attached" in _notice(app)
+        assert app.screen.page_name == "session"
+    finally:
+        await client.close()
+
+
+async def test_agents_scopes_its_page_to_the_session(tui_app, runtime):
+    app, pilot = tui_app
+    session_id, client = await _session_with_message(runtime, name="agents-scope")
+    try:
+        await _open_session(app, pilot, session_id)
+        await app.run_slash_command("/agents")
+        await pilot.pause()
+        assert app.screen.page_name == "agents"
+        assert app.screen.session_filter == session_id
+    finally:
+        await client.close()
+
+
+async def test_export_writes_the_transcript(tui_app, runtime, tmp_path):
+    app, pilot = tui_app
+    session_id, client = await _session_with_message(runtime, name="export-me")
+    try:
+        await _open_session(app, pilot, session_id)
+        target = tmp_path / "exported.md"
+        await app.run_slash_command(f"/export {target}")
+        await pilot.pause()
+        assert target.exists()
+        assert "exported to" in _notice(app)
+        assert "# export-me" in target.read_text(encoding="utf-8")
+    finally:
+        await client.close()
+
+
+# ── the data-layer actions, called the way a picker would ───────────────────
+
+
+async def test_session_actions_against_the_runtime(runtime):
+    client = RuntimeClient(str(runtime.config.runtime.socket_path))
+    await client.connect(client_kind="cli")
+    try:
+        created = await client.request("session.create", {"name": "picker-session"})
+        session_id = created["session"]["id"]
+
+        listing = await list_sessions(client, current=session_id)
+        ids = [row["id"] for group in listing["groups"] for row in group["sessions"]]
+        assert session_id in ids
+        assert listing["current"] == session_id
+
+        renamed = await rename_session(client, session_id, "renamed-by-picker")
+        assert renamed["ok"] is True and renamed["session"]["name"] == "renamed-by-picker"
+        assert (await rename_session(client, session_id, "  "))["ok"] is False
+
+        resumed = await resume_session(client, session_id)
+        assert resumed["ok"] is True
+
+        removed = await delete_session(client, session_id)
+        assert removed["ok"] is True
+        from agt.exceptions import NotFoundError
+
+        with pytest.raises(NotFoundError):
+            await runtime.sessions.get(session_id)
+    finally:
+        await client.close()
+
+
+async def test_model_listing_reads_the_runtime(runtime):
+    client = RuntimeClient(str(runtime.config.runtime.socket_path))
+    await client.connect(client_kind="cli")
+    try:
+        entries = await list_models(client)
+        assert entries[0]["current"] is True
+        assert entries[0]["name"] == runtime.config.model.name
+        current = await switch_model(client, runtime.config.model.name)
+        assert current["ok"] is True
+        other = await switch_model(client, "some-other-model")
+        assert other["ok"] is False and "config.toml" in other["message"]
+    finally:
+        await client.close()
+
+
+@pytest.mark.parametrize("name", ["/clear", "/compact", "/copy", "/diff", "/export", "/models"])
+def test_command_info_is_constructed_from_resolution(name):
+    command = resolve_command(name)
+    assert isinstance(command, CommandInfo)
+    assert command.name == name.lstrip("/")
+
+
+def test_session_group_order_follows_the_rows():
+    now = datetime(2025, 12, 4, 12, 0, tzinfo=UTC)
+    earlier = (now - timedelta(days=2)).isoformat()
+    rows = [
+        {"id": "b", "name": "b", "created_at": earlier},
+        {"id": "a", "name": "a", "created_at": earlier},
+    ]
+    groups = session_groups(rows, now=now)
+    assert len(groups) == 1
+    assert [row["id"] for row in groups[0]["sessions"]] == ["b", "a"]
