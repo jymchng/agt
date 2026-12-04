@@ -135,6 +135,11 @@ class AgentPage(PageBase):
         self._process: dict = {}
         self._context_info: dict = {}
         self._children: list[dict] = []
+        #: Messages ``/clear`` has hidden; the runtime store is never truncated.
+        self._hidden_messages = 0
+        #: How many messages the last refresh loaded, so ``/clear`` knows where
+        #: to start hiding from.
+        self._message_count = 0
 
     # ── layout ───────────────────────────────────────────────────────────────
 
@@ -270,7 +275,8 @@ class AgentPage(PageBase):
         agent = self._agent
         name = agent.get("name") or "agent"
         model = agent.get("model") or ""
-        for message in messages:
+        self._message_count = len(messages)
+        for message in messages[self._hidden_messages :]:
             role = message.get("role", "")
             content = message.get("content", "") or ""
             if role == "user":
@@ -285,6 +291,16 @@ class AgentPage(PageBase):
                 f"process output {glyphs().sep} {len(output)} lines",
                 "\n".join(lines),
             )
+        self._redraw_transcript()
+
+    def clear_transcript(self) -> None:
+        """Hide this agent's history from the page (``/clear``).
+
+        Like the session page's clear, this is a view action: the runtime keeps
+        the conversation, the page just starts drawing after what it has hidden.
+        """
+        self._transcript.clear()
+        self._hidden_messages = self._message_count
         self._redraw_transcript()
 
     def _redraw_transcript(self) -> None:
@@ -359,12 +375,10 @@ class AgentPage(PageBase):
     async def _send_message(self, text: str) -> None:
         # Commands win over chat here too; "@name rest" addresses another agent
         # in the same session, so this page can reach a peer, not just itself.
-        command = resolve_command(text)
-        if command is not None:
-            if command.kind == "navigate":
-                await self.navigator.navigate(command.target)
-            else:
-                await self.agt_app.run_slash_command(text)
+        # The app settles commands centrally, so a handler (which may scope its
+        # page to this session) is never short-circuited by a bare navigation.
+        if resolve_command(text) is not None:
+            await self.agt_app.run_slash_command(text)
             return
         target, content = await self._resolve_target(text)
         try:

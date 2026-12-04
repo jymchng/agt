@@ -30,7 +30,8 @@ import time
 from rich.text import Text
 from textual.app import App, ComposeResult
 
-from agt.tui.commands import NAVIGATION
+from agt.tui.command_actions import CommandActions, argument_of
+from agt.tui.commands import NAVIGATION, CommandInfo
 from agt.tui.components.command_palette import CommandPalette
 from agt.tui.components.help_dialog import HelpDialog
 from agt.tui.components.status_bar import StatusBar
@@ -394,37 +395,22 @@ class AgtApp(App):
     async def run_slash_command(self, command: str) -> None:
         """Execute a composer slash command (PRD 15.3).
 
-        A command is settled here — navigating, toggling or refreshing — and is
-        never forwarded to an agent as chat. The vocabulary lives in
-        :mod:`agt.tui.commands` so the palette, ``/help`` and the composer's
-        menu cannot drift apart.
+        A command is settled here — navigating, toggling or running one of
+        :class:`~agt.tui.command_actions.CommandActions`' handlers — and is never
+        forwarded to an agent as chat. The vocabulary lives in
+        :mod:`agt.tui.commands` and the behaviour in
+        :mod:`agt.tui.command_actions`, so the palette, the help surface and the
+        composer's menu cannot drift apart from what actually runs.
         """
         name = command.lstrip("/").split(" ")[0].strip().lower()
-        if name == "help":
-            self.show_help()
-            return
-        if name == "theme":
-            self.action_toggle_theme()
-            return
-        if name == "refresh":
-            screen = self.screen
-            refresh = getattr(screen, "refresh_data", None)
-            if refresh is not None:
-                await refresh()
-            return
-        if name == "back":
-            await self.navigator.back()
-            return
-        if name == "new":
-            page, params = await self._landing_page()
-            await self.navigator.navigate(page, **params)
-            return
+        actions = CommandActions(self)
         page = NAVIGATION.get(name)
-        if page:
+        # A command with a handler keeps it even when it also names a page
+        # (/agents scopes its page to this session), so handlers win.
+        if page and not actions.handles(name):
             await self.navigator.navigate(page)
             return
-        self._notify("warning", f"unknown command /{name} — ctrl+p lists what exists")
-
+        await actions.run(CommandInfo("action", name, argument=argument_of(command)))
 
     def action_help(self) -> None:
         """``?`` opens the help modal the status line advertises."""
