@@ -380,11 +380,13 @@ class Runtime:
         # The chrome's token meter needs a number on every poll; it is an
         # estimate, and ``usage_status`` says so (see agt.runtime.usage).
         usage = await runtime_usage(self)
-        # Background work for the footer's pills: running shells (surviving
-        # processes the tools started) and running monitors.
-        shells = await self.processes_repo.list_by_status(
-            ["starting", "ready", "running", "restarting"]
-        )
+        # Background work for the footer's pills: running background shells
+        # (BG-01 — the supervised processes the Bash tool started with
+        # ``run_in_background``) and running monitors. The shell count is the
+        # supervisor's own list, because a *shell* is a kind of process: a plain
+        # ``processes`` scan would also count agent processes, so the footer
+        # would claim ``1 shell`` while an agent merely ran.
+        shells = self.supervisor.background_shells() if self.supervisor is not None else []
         monitors = await self.db.fetch_one(
             "SELECT COUNT(*) AS n FROM monitors WHERE state = 'running'"
         )

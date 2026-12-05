@@ -25,6 +25,7 @@ from agt.persistence.repositories.processes import ProcessRepository
 from agt.processes.models import (
     ProcessExitKind,
     ProcessInstance,
+    ProcessKind,
     ProcessSpec,
     ProcessStatus,
     RestartRecord,
@@ -102,6 +103,10 @@ class ProcessSupervisor:
             status=ProcessStatus.SPAWNING,
             argv=list(spec.argv),
             restart_policy=spec.restart_policy,
+            # A background shell or a monitor script is not an agent: it will
+            # never register or heartbeat, so the liveness monitor must not
+            # mistake it for a stuck start (BG-01).
+            kind=spec.kind,
         )
         self.instances[instance.instance_id] = instance
         self.latest_by_agent[spec.agent_id] = instance.instance_id
@@ -327,6 +332,10 @@ class ProcessSupervisor:
     async def _maybe_restart(self, instance: ProcessInstance, kind: ProcessExitKind) -> None:
         if self._stopping:
             return
+        if not instance.heartbeats:
+            # A background shell or a monitor script is not restarted: it ran
+            # once, it finished, and its exit code is its answer (BG-01).
+            return
         completed_ok = instance.agent_id in self._completed_agents
         policy = RestartPolicy(self._policy_for(instance.agent_id, instance))
         attempts = instance.restart_count
@@ -458,6 +467,10 @@ class ProcessSupervisor:
     async def check_heartbeats(self) -> None:
         now = iso_now()
         for instance in list(self.instances.values()):
+            if not instance.heartbeats:
+                # A background shell (BG-01) or a monitor's script registers
+                # nothing and heartbeats nothing; its silence is not a fault.
+                continue
             if instance.status not in (ProcessStatus.READY, ProcessStatus.RUNNING, ProcessStatus.STARTING):
                 continue
             stale_for = _seconds_since(instance.created_at)
@@ -502,6 +515,29 @@ class ProcessSupervisor:
     def output_tail(self, agent_id: str, limit: int = 50) -> list[str]:
         instance = self.get_by_agent(agent_id)
         return list(instance.output_buffer[-limit:]) if instance else []
+
+    def background_shells(self, session_id: str | None = None) -> list[ProcessInstance]:
+        """The live background shells (BG-01), optionally for one session.
+
+        This is the daemon's own count — the footer's ``1 shell`` pill and the
+        turn summary's ``· 1 shell still running`` both come from here, so the
+        number the user reads is the number of supervised processes that are
+        actually alive. An agent's process is *not* a shell: it is counted by
+        the agent segment instead, which is why the kind is checked.
+        """
+        return [
+            instance
+            for instance in self.instances.values()
+            if instance.kind == ProcessKind.BACKGROUND_SHELL
+            and (session_id is None or instance.session_id == session_id)
+            and instance.status
+            in (
+                ProcessStatus.STARTING,
+                ProcessStatus.READY,
+                ProcessStatus.RUNNING,
+                ProcessStatus.RESTARTING,
+            )
+        ]
 
     def snapshot(self, instance: ProcessInstance) -> dict:
         return {
