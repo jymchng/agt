@@ -122,7 +122,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | COMP-14 | A leading slash is always resolved by `agt.tui.commands.resolve_command` and never reaches the agent; an… — That wording is not Claude Code's ``No commands match "/x"`` and there is no ``did you… | partial |
 | COMP-15 | ``/`` completion only fires while the prompt is a single token: `Composer.refresh_menu` returns early when… | gap |
 | COMP-16 | No argument hint: after Tab, `Composer.complete_from_menu` inserts ``/name `` and the menu closes;… | gap |
-| COMP-17 | ``@`` is not a file-completion trigger: in `SessionPage._send_message` an ``@name`` at the start of a prompt… | gap |
+| COMP-17 | The chain is built, daemon first. **Listing:** `workspace.files` (`ApiRouter._workspace_files`) answers… — Named gaps. (1) **The TUI send path drops the references:** `SessionPage._deliver` posts… | partial |
 | COMP-18 | The composer's `@` popup has two sources, both in `agt.tui.mentions`: agent names (`agents_mention`, from the… — Agent-*definition* mentions (`.agt/agents` Markdown files) are still absent, because… | partial |
 | COMP-19 | Shell mode is missing: ``!`` is an ordinary printable character in the prompt (`_PromptArea._on_key` has no… | gap |
 | COMP-20 | Not applicable: Claude Code sends a leading `#` as an ordinary prompt (the quick-add was removed upstream),… | n.a. |
