@@ -409,6 +409,13 @@ MIGRATION_0005_TURN_PAYLOAD = """
 ALTER TABLE turns ADD COLUMN payload TEXT NOT NULL DEFAULT '{}';
 """
 
+#: A session's own model and effort (CMD-06). ``NULL`` means "follow the user
+#: default, then ``[model]``" — the absence of a choice, not a zero value.
+MIGRATION_0006_SESSION_MODEL = """
+ALTER TABLE sessions ADD COLUMN model TEXT;
+ALTER TABLE sessions ADD COLUMN effort TEXT;
+"""
+
 
 MIGRATIONS: list[tuple[str, str]] = [
     ("0001_init", MIGRATION_0001_INIT),
@@ -416,6 +423,7 @@ MIGRATIONS: list[tuple[str, str]] = [
     ("0003_parity_core", MIGRATION_0003_PARITY_CORE),
     ("0004_agent_definition", MIGRATION_0004_AGENT_DEFINITION),
     ("0005_turn_payload", MIGRATION_0005_TURN_PAYLOAD),
+    ("0006_session_model", MIGRATION_0006_SESSION_MODEL),
 ]
 
 

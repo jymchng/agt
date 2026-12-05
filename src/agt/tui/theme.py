@@ -146,6 +146,8 @@ class Glyphs:
 
     picker_mark: str = ">"
     """Marks the cursor row of a list dialog."""
+    effort_mark: str = "o"
+    """Marks the level in force on the effort bar (``◉ xHigh effort``)."""
     working_fill: str = "#"
     """A lit cell of the working meter (the marquee that marks a running turn)."""
     working_track: str = "."
@@ -197,6 +199,7 @@ UNICODE_GLYPHS = Glyphs(
     progress_half="╸",
     progress_track="─",
     picker_mark="▪",
+    effort_mark="\u25c9",
     working_fill="■",
     working_track="⬝",
     tool_spinner=("\u280b", "\u2819", "\u2839", "\u2838", "\u283c", "\u2834", "\u2826", "\u2827", "\u2807", "\u280f"),
@@ -237,6 +240,7 @@ ASCII_GLYPHS = Glyphs(
     progress_half="-",
     progress_track=".",
     picker_mark=">",
+    effort_mark="*",
     working_fill="#",
     working_track=".",
     plus="+",

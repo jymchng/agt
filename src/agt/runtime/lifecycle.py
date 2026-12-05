@@ -45,6 +45,7 @@ from agt.runtime.tools import ToolExecutor
 from agt.runtime.usage import runtime_usage
 from agt.schedules.service import ScheduleService
 from agt.sessions.manager import SessionManager
+from agt.sessions.model_service import ModelService
 from agt.sessions.parity import (
     CheckpointService,
     GrantService,
@@ -97,6 +98,7 @@ class Runtime:
         self.turn_store: TurnStore | None = None
         self.items: ItemStore | None = None
         self.modes: ModeService | None = None
+        self.models: ModelService | None = None
         self.grants: GrantService | None = None
         self.todos: TodoService | None = None
         self.questions: QuestionService | None = None
@@ -193,6 +195,11 @@ class Runtime:
         self.turn_store = TurnStore(self.db)
         self.items = ItemStore(self.db)
         self.modes = ModeService(self.db, self.dispatcher.emit)
+        # The model/effort choice is read per request by the turn engine, so
+        # ``/model`` lands on the next request rather than the next daemon run.
+        self.models = ModelService(
+            self.db, self.dispatcher.emit, config_model=lambda: self.config.model
+        )
         self.grants = GrantService(self.db, self.dispatcher.emit)
         self.todos = TodoService(self.db, self.dispatcher.emit)
         self.questions = QuestionService(self.db, self.dispatcher.emit)

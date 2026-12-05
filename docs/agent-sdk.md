@@ -47,10 +47,41 @@ the single place an endpoint is configured:
 [model]
 base_url = "http://localhost:4000"   # any OpenAI-compatible endpoint
 name = "gpt-6-luna"
+available = ["gpt-6-luna", "opus-lite"]   # what /model may switch to
 # api_key = "..."                    # omit when the endpoint needs none
 timeout = 120
 temperature = 0.0
+context_window = 200000
+input_price = 4.0                    # USD per million tokens; omit to stay "unpriced"
+output_price = 20.0
 ```
+
+`name` is the model a new session starts with, and `available` is the catalogue
+`/model` offers — an endpoint has no discovery API, so the daemon can only list
+what it was told about (plus any model an agent row already uses). `context_window`
+and the prices describe the **configured** model; the picker omits them for every
+other row rather than inventing figures.
+
+### Changing the model or the effort at run time
+
+`name` is a *default*, not a constant. `/model <model> [effort]` (or the picker
+Alt+P opens) changes it through the daemon, at two scopes:
+
+* **session** — this conversation only. Stored on the session row, so it
+  survives a daemon restart.
+* **user** — the default for new sessions. Stored in the daemon's settings
+  table; no client edits `config.toml`.
+
+The turn engine resolves the model and effort **before every model request**, so
+a change made while a turn is streaming applies to that turn's next request; a
+request already streaming keeps the model it started with. Precedence, highest
+first: the turn's own `model`, the session's choice, the user default, the agent
+row's model, `[model] name`.
+
+Effort is realised as the request's extended-thinking budget (`low` turns
+thinking off, `max` asks for 32k tokens, `auto` uses `[model] thinking_budget`),
+because neither wire protocol carries an `effort` parameter. `model.get` reports
+the level that will actually be applied and where it came from.
 
 ## What `start()` gives you
 
