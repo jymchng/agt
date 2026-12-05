@@ -139,7 +139,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | COMP-31 | A prompt queued while a turn runs is delivered by the running turn at its next tool boundary:… — The delivery is a bare user message, not Claude Code's ``The user sent a new message… | partial |
 | COMP-32 | Esc while a turn runs reaches the daemon: `AgtApp.composer_interrupt` → `request_interrupt` → `turn.cancel`… — Whether a turn is running is guessed from `AgtApp._turn_is_running`, which reads a… | partial |
 | COMP-33 | Ctrl+C on an empty prompt arms exit: `action_quit_confirm` shows ``press ctrl+c again to exit (agents keep… — The wording and the window differ from Claude Code (``Press Ctrl-C again to exit``, 0.8… | partial |
-| COMP-34 | The session page says whose it is in its own header row (`SessionPage.title_row`: `◆ <session name>`,… — The title is still *above* the transcript, not right-aligned in the composer's top rule —… | partial |
+| COMP-34 | The session page says whose it is in its own header row (`SessionPage.title_row`: `◆ <session name> · agt… — The title is still *above* the transcript, not right-aligned in the composer's top rule —… | partial |
 | COMP-35 | `agt.tui.statusline.StatusLine` composes the footer from state: the mode pill (``⏸ manual mode on``/``⏵⏵… — The hints are not fully state-driven: the ``hint`` field is a constant `SHORTCUTS_HINT`,… | partial |
 | COMP-36 | No queued-message selection: `Composer.history_up` has one meaning, and there is no ``AGT_KB_COHESION_FIXES``… | gap |
 | COMP-37 | No queue-only Enter and no opt-in flag: `Composer.submit` returns on empty text, so Enter on an empty… | gap |

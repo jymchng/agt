@@ -606,10 +606,10 @@
     "tests": "tests/tui/test_claude_code_keys.py::test_ctrl_c_twice_on_an_empty_draft_arms_the_exit, tests/tui/test_claude_code_keys.py::test_ctrl_c_clears_the_draft_before_arming_exit"
   },
   "COMP-34": {
-    "impl": "The session page says whose it is in its own header row (`SessionPage.title_row`: `◆ <session name>`, deliberately agt's brand mark rather than a Claude Code title rule) and the mode in the footer pill.",
-    "notes": "The title is still *above* the transcript, not right-aligned in the composer's top rule — which is now a full-width rule, so the reference's placement no longer exists to align into. `/color` does not exist.",
+    "impl": "The session page says whose it is in its own header row (`SessionPage.title_row`: `◆ <session name> · agt v<version> <provider>:<model>`, agt's brand mark rather than a Claude Code title rule, with the working directory on the second row) and the mode in the footer pill.",
+    "notes": "The title is still *above* the transcript, not right-aligned in the composer's top rule — which is now a full-width rule, so the reference's placement no longer exists to align into. `/color` does not exist. The session's name leads the row and the build follows at the subtle weight: a header reduced to the build alone could not tell two open terminals apart.",
     "status": "partial",
-    "tests": "tests/tui/test_header_mark.py"
+    "tests": "tests/tui/test_header_mark.py::test_the_header_names_the_session_then_the_build tests/tui/test_header_mark.py::test_the_header_says_session_before_the_name_arrives tests/tui/test_header_mark.py::test_the_session_page_names_the_session_after_the_mark"
   },
   "COMP-35": {
     "impl": "`agt.tui.statusline.StatusLine` composes the footer from state: the mode pill (``⏸ manual mode on``/``⏵⏵ accept edits on (shift+tab to cycle)``), ``esc interrupt`` while a turn runs, ``← N agents``, a shells/monitors pill, a ``flash`` line and the ``? for shortcuts`` hint, dropping segments from the right as the row narrows.",
