@@ -415,7 +415,7 @@ async def test_the_composer_emits_a_submission_the_page_handles(tui_app):
     seen: list[str] = []
     original = type(app.screen)._send_message
 
-    async def _capture(_self, text: str) -> None:
+    async def _capture(_self, text: str, files: list[dict] | None = None) -> None:
         seen.append(text)
 
     type(app.screen)._send_message = _capture
@@ -437,3 +437,28 @@ def test_every_spoken_kind_is_drawn(kind):
         agents={"a": {"name": "main"}},
     )
     assert len(transcript.entries) == 1
+
+
+async def test_a_file_mention_is_carried_to_the_daemon_with_the_prompt():
+    """COMP-17: the reference travels with the prompt, not only in the words.
+
+    The composer computes the structured half of an ``@`` mention and the
+    daemon validates it and renders the file's contents into the request. The
+    page in between used to drop it, so a mention reached the model as prose.
+    """
+    client = _RecordingClient()
+    page = await _session_page(client)
+    files = [{"path": "src/agt/cli.py", "kind": "file"}]
+
+    await page._deliver("agent_1", "explain @src/agt/cli.py", files)
+
+    payload = client.requests[0][1]
+    assert payload["files"] == files
+
+
+async def test_a_prompt_without_mentions_still_carries_an_empty_list():
+    """An absent key and an empty list must not mean different things."""
+    client = _RecordingClient()
+    page = await _session_page(client)
+    await page._deliver("agent_1", "hi")
+    assert client.requests[0][1]["files"] == []

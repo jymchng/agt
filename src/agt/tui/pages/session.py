@@ -528,9 +528,15 @@ class SessionPage(PageBase):
 
     def on_composer_submitted(self, event: Composer.Submitted) -> None:
         event.stop()
-        self.agt_app.run_worker(self._send_message(event.text), exclusive=False)
+        # ``event.files`` is the structured half of an ``@`` mention (COMP-17):
+        # the workspace paths the prompt actually references. Dropping it here
+        # would leave the daemon only the words, so the file's contents would
+        # never reach the model.
+        self.agt_app.run_worker(
+            self._send_message(event.text, event.files), exclusive=False
+        )
 
-    async def _send_message(self, text: str) -> None:
+    async def _send_message(self, text: str, files: list[dict] | None = None) -> None:
         # A leading "/" is a command for the TUI, never chat for the agent: the
         # composer is the only control surface, so /sessions must not arrive in
         # the transcript as prose. The app settles every command in one place so
@@ -569,7 +575,7 @@ class SessionPage(PageBase):
                 # The mention is the address: what follows it is the message.
                 body = text.split(None, 1)[1].strip() if " " in text.strip() else ""
                 if body:
-                    await self._deliver(spawned_id, body)
+                    await self._deliver(spawned_id, body, files)
                 self._transcript.add_user(body or text)
                 self._last_signature = None
                 self._redraw_transcript()
@@ -581,7 +587,7 @@ class SessionPage(PageBase):
             if target is not None:
                 root_agent = target
             content = content.strip()
-            await self._deliver(root_agent, content)
+            await self._deliver(root_agent, content, files)
             # Echo the prompt now rather than after a round trip: the daemon
             # records it as an item, and the next refresh rebuilds the
             # transcript from that same log.
@@ -591,7 +597,9 @@ class SessionPage(PageBase):
         except Exception as exc:
             self._safe_notify(f"message failed: {exc}", "error")
 
-    async def _deliver(self, agent_id: str, content: str) -> None:
+    async def _deliver(
+        self, agent_id: str, content: str, files: list[dict] | None = None
+    ) -> None:
         """Send *content* to *agent_id* in a way that actually gets answered.
 
         ``agent.message`` publishes into the agent's durable inbox, which an
@@ -600,6 +608,10 @@ class SessionPage(PageBase):
         through ``turn.submit`` addressed at the agent, which is the same path
         the CLI and the hub use; the inbox route stays for agent-to-agent
         messaging where the receiver is already running.
+
+        *files* are the ``@``-mentioned workspace paths (COMP-17); the daemon
+        validates them against the session workspace and renders their contents
+        into the request, so they travel with the prompt rather than in it.
         """
         if not content.strip():
             return
@@ -610,6 +622,7 @@ class SessionPage(PageBase):
                 "prompt": content,
                 "agent_id": agent_id,
                 "source": "user",
+                "files": list(files or []),
             },
         )
 
