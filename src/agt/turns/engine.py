@@ -47,6 +47,7 @@ from agt.turns.tools import (
     ToolResult,
     get_tool,
     is_read_only_command,
+    start_background_shell,
     tool_specs,
 )
 from agt.utils import iso_now
@@ -465,6 +466,12 @@ class TurnEngine:
                 resolve=self.runtime._validate_tool_path,
                 emit_output=self._output_emitter(session_id, agent, execution_id, call.name),
                 start_monitor=getattr(self.runtime, "start_monitor", None),
+                # BG-01: a ``run_in_background`` shell is a supervised process
+                # owned by this session. The handler needs the supervisor, which
+                # only the runtime has, so the engine hands it the starter.
+                start_background=lambda **kwargs: start_background_shell(
+                    self.runtime, **kwargs
+                ),
                 approve_plan=lambda plan: self._approve_plan(session_id, turn, agent, plan),
             )
             result = await tool.handler(call.input, ctx)
@@ -1003,7 +1010,15 @@ class TurnEngine:
             "SELECT COUNT(*) AS n FROM monitors WHERE session_id = ? AND state = 'running'",
             (session_id,),
         )
-        still = int(background["n"]) if background else 0
+        monitors = int(background["n"]) if background else 0
+        # BG-01: a shell the model put in the background is still running when
+        # the turn closes, and Claude Code says so on the closing line
+        # (``· 1 shell still running``). The count is the supervisor's, never a
+        # guess: it is the number of live ``background_shell`` processes this
+        # session owns.
+        shells = len(self.runtime.supervisor.background_shells(session_id)) if (
+            getattr(self.runtime, "supervisor", None) is not None
+        ) else 0
         await self.runtime.items.append(
             session_id,
             "turn_summary",
@@ -1014,7 +1029,11 @@ class TurnEngine:
                 "duration_ms": int(elapsed * 1000),
                 "stop_reason": stop_reason,
                 **_usage_fields(usage),
-                "still_running": still,
+                "still_running": shells + monitors,
+                # The two kinds separately: the closing line names them
+                # (``1 shell still running``, ``1 monitor still running``).
+                "shells_still_running": shells,
+                "monitors_still_running": monitors,
             },
         )
 

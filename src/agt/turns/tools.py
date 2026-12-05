@@ -42,11 +42,21 @@ __all__ = [
     "ToolSpecEntry",
     "get_tool",
     "is_read_only_command",
+    "start_background_shell",
     "tool_specs",
 ]
 
 MAX_OUTPUT = 64 * 1024
 MAX_TIMEOUT = 600.0
+
+#: The result line Claude Code draws under a backgrounded shell call (BG-01).
+#: It is the *first* line of the tool result, which is what makes the existing
+#: transcript drawing put it under the ``⎿`` result marker: the TUI renders a
+#: tool result's head lines as its ``⎿`` rows, so the row the user sees comes
+#: from this string rather than from a second renderer.
+#: ``agt.tui.background_shell`` builds the same row from the glyph set; the two
+#: are kept in step by ``tests/tui/test_background_shell.py``.
+BACKGROUND_ROW = "Running in the background (↓ to manage)"
 
 
 @dataclass
@@ -63,6 +73,11 @@ class ToolContext:
     emit_output: Callable[[str], Awaitable[None]] | None = None
     #: Register a background monitor for a process the tool starts.
     start_monitor: Callable[..., Awaitable[dict]] | None = None
+    #: Start a command as a managed process owned by this session and return at
+    #: once (BG-01). The engine wires this to the process supervisor, so a
+    #: background shell is supervised, listed by the daemon and killed with the
+    #: runtime — not a bare ``subprocess`` orphan.
+    start_background: Callable[..., Awaitable[dict]] | None = None
     #: Ask the human to approve a plan (wired by the engine in plan mode).
     approve_plan: Callable[[str], Awaitable[bool]] | None = None
 
@@ -185,6 +200,130 @@ def _kill_tree(process: asyncio.subprocess.Process) -> None:
         pass
 
 
+def _truthy(value: object) -> bool:
+    """Whether a model-supplied flag is set (``true``, ``"true"``, ``1`` …)."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().casefold() in {"true", "1", "yes", "on"}
+    if isinstance(value, (int, float)):
+        return bool(value)
+    return False
+
+
+async def _bash_background(command: str, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
+    """Start *command* as a managed process and return at once (BG-01).
+
+    Claude Code's Bash tool takes ``run_in_background``: the command keeps
+    running after the tool returns, the session owns it, the user manages it
+    with the ``↓ to manage`` panel and the closing line counts it.
+
+    The process is started by :class:`agt.processes.ProcessSupervisor` (through
+    ``ctx.start_background``, which the engine wires to a
+    ``ProcessKind.BACKGROUND_SHELL`` spec), never by a bare
+    ``create_subprocess_shell``: a supervised process is listed by the daemon,
+    shows up in the footer's shell count, and is killed with the runtime instead
+    of being orphaned when the daemon exits.
+
+    The permission decision has already happened: this handler is only reached
+    after :meth:`agt.turns.engine.TurnEngine._authorize`, exactly as the
+    foreground path is, so a background start cannot slip past the shell rules.
+
+    The result's *first* line is :data:`BACKGROUND_ROW`, because that is what
+    the transcript draws under the tool row's ``⎿`` marker; the second names the
+    process id, which is what the model needs to watch or stop it.
+    """
+    if ctx.start_background is None:
+        raise ProtocolError("Bash cannot run in the background without a process supervisor")
+    record = await ctx.start_background(
+        session_id=ctx.session_id,
+        agent_id=ctx.agent_id,
+        command=command,
+        description=str(args.get("description") or ""),
+        cwd=ctx.sandbox_root or None,
+    )
+    process_id = str(record.get("process_id") or "")
+    return ToolResult(
+        # The row first (the TUI's ``⎿`` line), then the id the model needs.
+        content=(
+            f"{BACKGROUND_ROW}\n"
+            f"Background command started as process {process_id}; watch it with "
+            f'Monitor(process_id="{process_id}") or stop it with a task cancel.'
+        ),
+        data={
+            "background": True,
+            "process_id": process_id,
+            "os_pid": record.get("os_pid"),
+            "command": command,
+        },
+        background={"process_id": process_id, "os_pid": record.get("os_pid")},
+    )
+
+
+async def start_background_shell(
+    runtime: Any,
+    *,
+    session_id: str,
+    agent_id: str,
+    command: str,
+    description: str = "",
+    cwd: str | None = None,
+) -> dict:
+    """Start *command* as a managed process owned by *session_id* (BG-01).
+
+    The process is spawned by the runtime's existing
+    :class:`agt.processes.ProcessSupervisor` — no second supervisor — with
+    ``kind="background_shell"``, so the liveness monitor does not mistake it for
+    an agent that never registered and the restart policy never re-runs it.
+    Nothing waits for the command: the caller gets the process id at once.
+
+    It is *not* a monitor (BG-11): a monitor wakes the model with the output,
+    a background shell just keeps running and appears in the footer's count.
+    """
+    from agt.processes.models import ProcessKind, ProcessSpec, ProcessStatus
+
+    supervisor = getattr(runtime, "supervisor", None)
+    if supervisor is None:
+        raise ProtocolError("Bash cannot run in the background without a process supervisor")
+    spec = ProcessSpec(
+        agent_id=agent_id,
+        session_id=session_id,
+        argv=["/bin/sh", "-c", command],
+        cwd=cwd,
+        # A background shell runs once; restarting it would run the command
+        # twice, which is never what the model asked for.
+        restart_policy="never",
+        kind=ProcessKind.BACKGROUND_SHELL,
+    )
+    instance = await supervisor.spawn(spec)
+    # A non-agent process never registers, so nothing would ever move it out of
+    # ``starting``; it is running from the moment it was spawned. A command that
+    # already exited has been classified by the exit watcher (which can run
+    # during the ``spawn`` await): it must not be relabelled ``running``, or the
+    # footer would count a shell that is already gone.
+    if instance.status is ProcessStatus.STARTING:
+        instance.status = ProcessStatus.RUNNING
+        repo = getattr(runtime, "processes_repo", None)
+        if repo is not None:
+            await repo.update_fields(instance.instance_id, status=ProcessStatus.RUNNING.value)
+    dispatcher = getattr(runtime, "dispatcher", None)
+    if dispatcher is not None:
+        # Durable, so a client that attaches later still learns the shell exists.
+        await dispatcher.emit(
+            "shell.background_started",
+            session_id=session_id,
+            agent_id=agent_id,
+            process_id=instance.instance_id,
+            os_pid=instance.os_pid,
+            command=description or command,
+        )
+    return {
+        "process_id": instance.instance_id,
+        "os_pid": instance.os_pid,
+        "status": ProcessStatus.RUNNING.value,
+    }
+
+
 async def _bash(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     """Run a shell command, streaming its output to clients while it runs.
 
@@ -203,6 +342,11 @@ async def _bash(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     command = str(args.get("command", "")).strip()
     if not command:
         raise ProtocolError("Bash requires a non-empty command")
+    if _truthy(args.get("run_in_background")):
+        # BG-01: the session keeps the command, the turn does not wait for it.
+        # This is a *branch of the same tool*, after the engine's permission
+        # check, so a background start follows the shell rules identically.
+        return await _bash_background(command, args, ctx)
     timeout = min(float(args.get("timeout", 120.0) or 120.0), MAX_TIMEOUT)
     cwd = ctx.sandbox_root or None
     process = await asyncio.create_subprocess_shell(
@@ -563,7 +707,9 @@ BUILTIN_TOOLS: dict[str, ToolSpecEntry] = {
         name="Bash",
         description=(
             "Run a shell command in the session's workspace and return its output. "
-            "State persists between calls (same working directory, same environment)."
+            "State persists between calls (same working directory, same environment). "
+            "Pass run_in_background to start a long-running command as a managed "
+            "background process instead of waiting for it."
         ),
         input_schema={
             "type": "object",
@@ -571,7 +717,13 @@ BUILTIN_TOOLS: dict[str, ToolSpecEntry] = {
                 "command": {"type": "string", "description": "The command to run"},
                 "timeout": {"type": "number", "description": "Timeout in seconds (max 600)"},
                 "description": {"type": "string", "description": "A short description of the command"},
-                "run_in_background": {"type": "boolean", "description": "Run without waiting"},
+                "run_in_background": {
+                    "type": "boolean",
+                    "description": (
+                        "Start the command as a managed background process and return "
+                        "at once with its process id"
+                    ),
+                },
             },
             "required": ["command"],
         },
