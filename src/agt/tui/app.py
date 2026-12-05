@@ -218,6 +218,12 @@ class AgtApp(App):
         #: ``current_mode``: Textual's ``App`` already uses that name for the
         #: screen-mode stack.
         self.permission_mode: str = ""
+        #: The model and effort the open session will send with (CMD-06). The
+        #: daemon owns the choice, so it is followed from ``session.model_changed``
+        #: and never set from what the client asked for; empty until a page or an
+        #: event reports it, so the footer says nothing rather than guessing.
+        self.session_model: str = ""
+        self.session_effort: str = ""
         #: The tab title we set, so an exit can put the old one back (TERM-14).
         self._entered_title: str | None = None
         #: Whether the terminal is reporting focus (``CSI ?1004``), which is
@@ -391,7 +397,9 @@ class AgtApp(App):
         background = status.get("background") or {}
         state = StatusState(
             state="idle" if connected else ("connecting" if not self.state.connected else "idle"),
-            model=str(status.get("model") or ""),
+            # The session's own choice outranks the daemon-wide configured
+            # model: after /model this session sends with the former (CMD-06).
+            model=str(self.session_model or status.get("model") or ""),
             context_tokens=int(status.get("context_tokens") or 0),
             context_window=int(status.get("context_window") or 0),
             cwd=self.working_directory,
@@ -465,6 +473,22 @@ class AgtApp(App):
             return
         self.permission_mode = str(payload.get("mode") or "")
         self.state.mode = self.permission_mode
+
+    def _track_model(self, envelope: dict) -> None:
+        """Keep the footer's model in step when the session's choice changes.
+
+        ``/model``, the picker and any other client all end in ``model.set``,
+        which emits ``session.model_changed``; following the event means the
+        footer names the model the next request will use, not the one the
+        client last asked for (CMD-06, REND-23).
+        """
+        if envelope.get("event_type") != "session.model_changed":
+            return
+        if envelope.get("session_id") and envelope.get("session_id") != self.current_session_id:
+            return
+        payload = envelope.get("payload") or {}
+        self.session_model = str(payload.get("model") or self.session_model)
+        self.session_effort = str(payload.get("effort") or self.session_effort)
 
     def live_agent_count(self) -> int:
         """How many agents other than the root are working for this session.
@@ -776,6 +800,7 @@ class AgtApp(App):
         try:
             notify_runtime_event(self, envelope, self.state.notifications_enabled)
             self._track_mode(envelope)
+            self._track_model(envelope)
             screen = self.screen
             if hasattr(screen, "on_runtime_event"):
                 await screen.on_runtime_event(envelope)
@@ -1063,21 +1088,44 @@ class AgtApp(App):
                 pass
 
     def action_model_picker(self) -> None:
-        """Alt+P: the model picker."""
-        picker = getattr(self, "open_model_picker", None)
-        if picker is not None:
-            picker()
-            return
-        self.run_worker(self._open_models_page(), exclusive=False)
+        """Alt+P: the model picker (CMD-06)."""
+        self.open_model_picker()
+
+    def open_model_picker(self, session_id: str | None = None) -> bool:
+        """Push the ``/model`` picker over the daemon's catalogue (CMD-06).
+
+        Returns ``True`` when the screen was pushed, so a caller that has a
+        non-screen fallback (``/model`` on a headless app) can tell. The picker
+        asks the daemon for the catalogue itself; Alt+P and ``/model`` therefore
+        open exactly the same screen.
+        """
+        from agt.tui.components.model_picker import ModelPicker
+
+        session = session_id if session_id is not None else (self.current_session_id or "")
+
+        def _done(result: dict | None) -> None:
+            if result is None:
+                return
+            severity = "error" if result.get("error") else ("success" if result.get("changed") else "info")
+            message = str(result.get("message") or "")
+            if message:
+                self._notify(severity, message)
+            if result.get("changed"):
+                refresh = getattr(self.screen, "refresh_data", None)
+                if callable(refresh):
+                    self.run_worker(refresh(), exclusive=False)
+
+        try:
+            self.push_screen(ModelPicker(self.runtime, session_id=session or None, on_done=_done))
+        except Exception:  # pragma: no cover - no screen stack in a headless test
+            return False
+        return True
 
     async def _open_models_page(self) -> None:
         from agt.tui.command_actions import CommandActions
 
         actions = CommandActions(self)
-        result = await actions.run("models", "")
-        message = getattr(result, "message", None)
-        if message:
-            self._notify("info", str(message))
+        await actions.run(CommandInfo("action", "model", argument=""))
 
     def _focused_composer(self):
         """The composer of the current page, when it has one."""

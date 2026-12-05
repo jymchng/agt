@@ -34,6 +34,8 @@ async def test_migrations_idempotent(db):
         # COMP-17: ``turn.submit``'s payload (the structured ``@`` references)
         # needed a column of its own; it was accepted and dropped before this.
         "0005_turn_payload",
+        # CMD-06: a session's own model and effort.
+        "0006_session_model",
     ]
     assert applied == expected
     assert second == []

@@ -18,7 +18,8 @@ from agt.tui.permission_prompt import prompt_rows   # a request as the approval 
 - `style("muted")` → a Rich `Style`. Use `Text.append(..., style=style("muted"))`.
 - `glyphs()` → `.bullet ●`, `.diamond ◆`, `.prompt ❯`, `.ok ✓`, `.fail ✗`,
   `.warn !`, `.info ·`, `.sep ·`, `.ellipsis …`, `.right →`, `.up ↑`,
-  `.down ↓`, `.elbow └`, `.ring ◜…`, `.meter_full ▰`, `.meter_empty ▱`.
+  `.down ↓`, `.elbow └`, `.ring ◜…`, `.meter_full ▰`, `.meter_empty ▱`,
+  `.effort_mark ◉`.
 - `rule(title, width=w, note="3 total")` → `── sessions ──────────── 3 total ──`.
 - `fit(text, width)` → truncates with `…`. `kv_rows([(label, value)], width)`
   → aligned label/value rows.

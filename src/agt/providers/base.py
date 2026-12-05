@@ -48,6 +48,11 @@ class ModelConfig:
     protocol: str = "anthropic"
     #: Anthropic ``thinking`` budget; ``None`` disables extended thinking.
     thinking_budget: int | None = None
+    #: The effort level this request runs at (``low``…``max``, or ``auto``).
+    #: agt's wire protocols carry no effort parameter, so the level is realised
+    #: as :attr:`thinking_budget`; the field is kept so every surface can report
+    #: the level that actually applied (CMD-06/REND-23).
+    effort: str = ""
     #: Per-model price in USD per million tokens, used to price usage.
     input_price: float | None = None
     output_price: float | None = None

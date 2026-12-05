@@ -26,10 +26,11 @@ from agt import __version__
 from agt.tui.clipboard import copy_to_clipboard
 from agt.tui.commands import CommandInfo, resolve_alias
 from agt.tui.commands_data import (
-    list_models,
     list_themes,
+    load_model_state,
     rename_session,
     resume_session,
+    switch_effort,
     switch_model,
     switch_theme,
 )
@@ -748,42 +749,119 @@ class CommandActions:
     # ── model, effort, theme ─────────────────────────────────────────────────
 
     async def _do_model(self, argument: str) -> None:
-        """``/model`` — list the models in play, or report a switch attempt."""
-        if argument:
-            result = await switch_model(self.client, argument)
+        """``/model [model] [effort]`` — switch, or open the picker (CMD-06).
+
+        ``/model <name>`` and ``/model <name> <effort>`` switch this session
+        directly through the daemon; ``/model`` with no argument opens the
+        picker, where Enter saves the default for new sessions and ``s`` applies
+        to this session only. Both are the same ``model.set`` request with a
+        different scope, so the command and the picker cannot disagree about
+        what "switch" means.
+        """
+        parts = argument.split()
+        typed = parts[0] if parts else ""
+        extra = " ".join(parts[1:]).strip()
+        if extra and not typed:
+            self._say("usage: /model [model] [effort]", "warning")
+            return
+        # No open session means there is nothing session-scoped to change, and
+        # the useful thing left is the default new sessions start with.
+        session_id = current_session_id(self.app)
+        scope = "session" if session_id else "user"
+        if typed:
+            # ``/model <name> <effort>`` sets both in one daemon request.
+            result = await switch_model(
+                self.client, typed, extra, session_id=session_id, scope=scope
+            )
             self._say(result["message"], "success" if result["ok"] else "warning")
+            self._after_model_change(result)
             return
-        entries = await list_models(self.client)
-        current = next((entry["name"] for entry in entries if entry["current"]), "")
-        names = ", ".join(entry["name"] for entry in entries)
+        await self.open_model_picker()
+
+    async def open_model_picker(self) -> None:
+        """Open the model picker over the daemon's catalogue (``/model``).
+
+        The screen holds no opinion of its own: it asks ``model.get``, draws the
+        rows from :mod:`agt.tui.model_picker`, and sends ``model.set`` with the
+        scope the user chose. When the app cannot push a screen the same
+        information is printed, so the command never closes on a no-op.
+        """
+        session_id = current_session_id(self.app) or ""
+        push = getattr(self.app, "open_model_picker", None)
+        if callable(push):
+            try:
+                pushed = push(session_id)
+            except Exception:  # pragma: no cover - no screen stack
+                pushed = False
+            if hasattr(pushed, "__await__"):
+                pushed = await pushed
+            if pushed:
+                return
+        try:
+            state = await load_model_state(self.client, session_id)
+        except Exception as exc:
+            self._say(f"model: {exc}", "error")
+            return
+        current = state.get("current") or {}
+        entries = state.get("models") or []
         if not entries:
-            self._say("no model configured")
+            self._say("no model configured", "warning")
             return
-        self._say(f"{current or '—'} · {names}" if len(entries) > 1 else f"{current}")
+        names = ", ".join(
+            f"{entry['name']}*" if entry.get("name") == current.get("model") else entry["name"]
+            for entry in entries
+        )
+        self._say(
+            f"model: {current.get('model') or '—'} · {names}"
+            f" · effort {current.get('effort') or 'auto'}"
+        )
+
+    def _after_model_change(self, result: dict) -> None:
+        """Follow a switch: the composer's model label and the footer are stale.
+
+        The session page redraws from ``session.get`` when it reloads, and the
+        picker's own choice emits ``session.model_changed``; this is the command
+        path, which has no event to follow, so the page is asked to refresh.
+        """
+        refresh = getattr(self.app.screen, "refresh_data", None)
+        if callable(refresh):
+            try:
+                result_awaitable = refresh()
+            except Exception:
+                return
+            if hasattr(result_awaitable, "__await__"):
+                self.app.run_worker(result_awaitable, exclusive=False)
 
     async def _do_effort(self, argument: str) -> None:
-        """``/effort [level]`` — the level in force, and why it cannot be set here.
+        """``/effort [level]`` — the level in force, or set it (CMD-07's data half).
 
-        ``[model] effort`` is sent to the endpoint with every request, and the
-        runtime reads ``config.toml`` once at startup, so the live value is real
-        information while a switch is a file edit plus a restart. Saying which
-        line to change is honest; claiming a change is not.
+        Effort is session state now: ``effort.set`` stores it at ``session``
+        scope and the engine applies it from the next model request. A level the
+        endpoint cannot honour is a structured error, never a silent success.
         """
-        try:
-            config = (await self.client.request("config.get", {}))["config"]
-        except Exception as exc:
-            self._say(f"effort failed: {exc}", "error")
-            return
-        configured = str((config.get("model") or {}).get("effort") or "")
         typed = argument.strip()
         if not typed:
-            self._say(f"effort: {configured or 'the endpoint default'}")
+            try:
+                state = await load_model_state(self.client, current_session_id(self.app) or "")
+            except Exception as exc:
+                self._say(f"effort failed: {exc}", "error")
+                return
+            current = state.get("current") or {}
+            self._say(
+                f"Current effort level: {current.get('effort') or 'auto'}"
+                f" (from {((current.get('source') or {}).get('effort')) or 'config'})"
+            )
             return
-        self._say(
-            f"effort is set by [model] effort in ~/.config/agt/config.toml"
-            f" (now {configured or 'unset'}); agt cannot change it live",
-            "warning",
+        session_id = current_session_id(self.app)
+        result = await switch_effort(
+            self.client,
+            typed,
+            session_id=session_id,
+            # With no session open the only store that means anything is the
+            # default for new sessions.
+            scope="session" if session_id else "user",
         )
+        self._say(result["message"], "success" if result["ok"] else "warning")
 
     async def _do_autocompact(self, argument: str) -> None:
         """``/autocompact [threshold]`` — when the runtime compacts, and where it is set."""
