@@ -133,12 +133,22 @@ def fill_transcript(
     known = agents or {}
     transcript.clear()
     plans_by_turn = {str(item.get("turn_id")): item for item in plans}
+    results = tool_results_by_id(items)
+    last_seq: object = None
     for item in rows[hidden:]:
         role = str(item.get("role") or "")
         content = str(item.get("content") or "")
         if item.get("kind") == "user" or role == "user":
             transcript.add_user(content)
             continue
+        # The tool calls this answer made, in the order the log recorded them.
+        # They are drawn from the item log rather than left over from the live
+        # event stream, because a rebuild clears the transcript: without this
+        # every refetch after a turn silently deleted the tool rows (and with
+        # them ``+ ran 1 command``).
+        for call in calls_between(items, last_seq, item.get("seq")):
+            _add_tool_call(transcript, call, results, known)
+        last_seq = item.get("seq")
         agent_id = str(item.get("agent_id") or "")
         agent = known.get(agent_id) or {}
         payload = item.get("payload") or {}
@@ -163,6 +173,10 @@ def fill_transcript(
         plan = plans_by_turn.pop(str(item.get("turn_id")), None)
         if plan is not None:
             _add_plan(transcript, plan, entry.agent)
+    # Tool calls after the last answer — an interrupted turn, or one that ended
+    # on a failed call — still belong on screen: they are what happened.
+    for call in calls_between(items, last_seq, None):
+        _add_tool_call(transcript, call, results, known)
     # A plan whose turn has no spoken answer still belongs on screen.
     for item in plans_by_turn.values():
         agent = known.get(str(item.get("agent_id") or "")) or {}
@@ -180,4 +194,96 @@ def _add_plan(transcript: Transcript, item: dict, agent: str) -> None:
         agent=agent,
         decision=str(payload.get("decision") or ""),
         awaiting=awaiting,
+    )
+
+
+def tool_results_by_id(items: list[dict]) -> dict[str, dict]:
+    """``tool_use_id → tool_result item``, so a call can show what it returned."""
+    found: dict[str, dict] = {}
+    for item in items:
+        if item.get("kind") != "tool_result":
+            continue
+        payload = item.get("payload") or {}
+        use_id = str(payload.get("tool_use_id") or "")
+        if use_id:
+            found[use_id] = item
+    return found
+
+
+def calls_between(items: list[dict], after: object, upto: object) -> list[dict]:
+    """The ``tool_use`` items with ``after < seq <= upto``, in log order.
+
+    The item log has no single ordering field that is safe to assume: ``seq``
+    repeats across turns and some items carry none. Comparing as strings when
+    the numbers are not both integers keeps a mixed log drawable instead of
+    dropping rows, and an unknown bound simply widens the window — a tool row
+    in the wrong place is better than a tool row that vanished.
+    """
+    start = _seq_key(after)
+    end = _seq_key(upto)
+    found = []
+    for item in items:
+        if item.get("kind") != "tool_use":
+            continue
+        seq = _seq_key(item.get("seq"))
+        if start is not None and seq is not None and seq <= start:
+            continue
+        if end is not None and seq is not None and seq > end:
+            continue
+        found.append(item)
+    found.sort(key=lambda item: _seq_key(item.get("seq")) or 0)
+    return found
+
+
+def _seq_key(value: object) -> int | float | None:
+    """An item's ``seq`` as a number to sort and compare by; ``None`` when absent."""
+    if value is None or value == "":
+        return None
+    try:
+        return int(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+
+
+def _summary_of(payload: dict) -> str:
+    """The one word a tool row shows beside the tool's name.
+
+    Claude Code prints the path for a file tool and the command for a shell
+    call; picking the first recognisable argument keeps the row honest for
+    every tool, including one the daemon does not know.
+    """
+    args = payload.get("input") or payload.get("args") or {}
+    if isinstance(args, dict):
+        for key in ("command", "path", "pattern", "file_path", "url", "query"):
+            if args.get(key):
+                return str(args[key])
+        for value in args.values():
+            if isinstance(value, str) and value:
+                return value
+        return ""
+    return str(args or "")
+
+
+def _add_tool_call(
+    transcript: Transcript,
+    item: dict,
+    results: dict[str, dict],
+    known: dict[str, dict],
+) -> None:
+    """Draw one ``tool_use`` item, with its result's success and first lines."""
+    payload = item.get("payload") or {}
+    use_id = str(payload.get("tool_use_id") or "")
+    result = results.get(use_id) or {}
+    result_payload = result.get("payload") or {}
+    ok = not bool(result_payload.get("is_error"))
+    output = str(result.get("content") or "")
+    agent_id = str(item.get("agent_id") or "")
+    agent = known.get(agent_id) or {}
+    transcript.add_tool(
+        str(payload.get("tool") or item.get("content") or "tool"),
+        _summary_of(payload),
+        ok=ok,
+        duration_ms=result_payload.get("duration_ms"),
+        output="\n".join(output.splitlines()[:4]),
+        agent=str(agent.get("name") or ""),
     )
