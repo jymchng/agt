@@ -45,7 +45,13 @@ class UIState:
     notice: Notice | None = None
 
     def apply_event(self, envelope: dict) -> dict | None:
-        """Update the store from a runtime event; returns touched resource ids."""
+        """Update the store from a runtime event; returns touched resource ids.
+
+        A page must not treat a non-``None`` answer as "re-read the session":
+        this returns a dict for *every* event, including each streamed
+        ``turn.delta`` token. Use :func:`changes_the_session` for that decision —
+        refetching on every token was the TUI's stutter.
+        """
         event_type = envelope.get("event_type", "")
         payload = envelope.get("payload", {})
         session_id = envelope.get("session_id")
@@ -126,3 +132,50 @@ class UIState:
             for row in self.sessions.values()
             if row.get("status") not in ("terminated", "archived", "completed", "failed")
         )
+
+
+#: Events that change what a session page must re-read from the daemon. The
+#: transcript itself is *not* here: it is rebuilt from ``items.list`` when an
+#: item lands, and a tool row is drawn from the event. In particular every
+#: ``turn.delta`` (one per streamed token) is excluded — a page that refetched
+#: on those did eight round-trips and a full re-render per token, which is what
+#: made the TUI feel heavier than the reference.
+SESSION_CHANGING_EVENTS = frozenset(
+    {
+        "session.completed",
+        "session.updated",
+        "session.archived",
+        "session.mode_changed",
+        "session.mode",
+        "session.plan_updated",
+        "session.plan_decided",
+        "session.model_changed",
+        "session.workspace_changed",
+        "agent.created",
+        "agent.started",
+        "agent.completed",
+        "agent.failed",
+        "agent.terminated",
+        "agent.interrupted",
+        "permission.approved",
+        "permission.rejected",
+    }
+)
+
+
+def changes_the_session(envelope: dict) -> bool:
+    """Whether *envelope* means a session page must re-read the daemon.
+
+    The cheap answer the page needs on every frame: an event that only streams
+    text, or that the store already folded in, does not earn the round-trip.
+    """
+    if envelope.get("event_type") in SESSION_CHANGING_EVENTS:
+        return True
+    # A new conversation item is what the transcript is built from, so the page
+    # reads it back; a *delta* of one is not.
+    return envelope.get("event_type") in {
+        "item.appended",
+        "turn.completed",
+        "turn.failed",
+        "turn.cancelled",
+    }
