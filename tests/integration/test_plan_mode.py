@@ -533,3 +533,29 @@ def _frame(payload: dict):
     from agt.ipc.protocol import Frame
 
     return Frame(message_id="m-plan-decide", type="session.plan.decide", payload=payload)
+
+
+# ── the "a turn is running" signal the chrome reads ─────────────────────────
+async def test_an_idle_agent_is_not_reported_as_working(runtime):
+    """The footer's stop key follows *work*, not existence.
+
+    ``runtime.status()`` used to expose only ``agents.active``, which counts
+    ``idle`` (an agent that exists and can take a turn) as active. Every client
+    that read it therefore believed a turn was running for the life of the
+    session: the footer offered ``esc to interrupt`` with nothing to interrupt
+    and the working spinner never retired. Found by driving the real TUI.
+    """
+    session_id, agent_id = await _session_with_agent(runtime, name="signal")
+    await runtime.agents.repo.update_fields(agent_id, status="idle")
+    status = await runtime.status()
+    assert status["agents"]["active"] >= 1, "an idle agent is still live"
+    assert status["agents"]["working"] == 0, "an idle agent is not working"
+
+    await runtime.agents.repo.update_fields(agent_id, status="running")
+    status = await runtime.status()
+    assert status["agents"]["working"] == 1
+
+    await runtime.agents.repo.update_fields(agent_id, status="completed")
+    status = await runtime.status()
+    assert status["agents"]["working"] == 0
+    _ = session_id

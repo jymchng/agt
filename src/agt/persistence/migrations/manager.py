@@ -451,14 +451,29 @@ class Migrator:
             if version in applied:
                 continue
             logger.info("applying migration %s", version)
-            await self.db.execute_many(
-                [(stmt, ()) for stmt in _split_statements(script)]
-                + [
-                    (
-                        "INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
-                        (version, iso_now()),
+            statements = _split_statements(script)
+            # ``ALTER TABLE … ADD COLUMN`` is not replay-safe, and a migration
+            # can legitimately find its column already there: SQLite DDL
+            # auto-commits, so a crash between the ALTER and the version insert
+            # leaves the schema ahead of ``schema_migrations``, and a database
+            # written by an earlier number of this same migration carries the
+            # column under a different version name. Either way the honest read
+            # is "the schema change is in", so the column is skipped rather than
+            # failing every future daemon start with "duplicate column name".
+            planned: list[tuple[str, tuple]] = []
+            for statement in statements:
+                target = _add_column_target(statement)
+                if target is not None and await _column_exists(self.db, *target):
+                    logger.info(
+                        "migration %s: %s.%s already exists, skipping",
+                        version,
+                        target[0],
+                        target[1],
                     )
-                ]
+                    continue
+                planned.append((statement, ()))
+            await self.db.execute_many(
+                [*planned, ("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)", (version, iso_now()))]
             )
             newly_applied.append(version)
         return newly_applied
@@ -475,6 +490,25 @@ class Migrator:
                 "restore from a backup or move the file aside"
             )
         return await self.apply_all()
+
+
+def _add_column_target(statement: str) -> tuple[str, str] | None:
+    """``ALTER TABLE t ADD COLUMN c …`` → ``(t, c)``; anything else → ``None``."""
+    import re
+
+    match = re.match(
+        r"^\s*ALTER\s+TABLE\s+(\w+)\s+ADD\s+COLUMN\s+(\w+)",
+        statement,
+        re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    return match.group(1), match.group(2)
+
+
+async def _column_exists(db, table: str, column: str) -> bool:
+    rows = await db.fetch_all(f"PRAGMA table_info({table})")
+    return any(str(row["name"]).lower() == column.lower() for row in rows)
 
 
 def _split_statements(script: str) -> list[str]:

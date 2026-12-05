@@ -127,3 +127,37 @@ async def test_permission_repository(db):
     row = await repo.get("p1")
     assert row["status"] == "approved"
     assert row["note"] == "ok"
+
+
+async def test_a_migration_whose_column_already_exists_does_not_wedge_the_daemon(tmp_path):
+    """The bug the tmux gate found: a replay-safe ADD COLUMN.
+
+    CMD-06's migration was ``0005_session_model`` on one machine and
+    ``0006_session_model`` on another (COMP-17 took ``0005`` in between), so the
+    live database had the ``sessions.model`` column *and* a version row that the
+    new list did not match. SQLite DDL auto-commits, so the ALTER cannot be
+    rolled back with the version insert either — every daemon start then failed
+    with "duplicate column name: model" and the TUI never came up.
+
+    Applying the migration must notice the column is there and finish the job:
+    record the version, start normally, and stay idempotent afterwards.
+    """
+    from agt.persistence.migrations.manager import MIGRATIONS
+
+    path = tmp_path / "ahead.db"
+    database = Database(path)
+    await database.connect()
+    await Migrator(database).migrate()
+    # Simulate the earlier history: the column exists, the 0006 row does not.
+    await database.execute("DELETE FROM schema_migrations WHERE version = '0006_session_model'")
+    assert "0006_session_model" not in await Migrator(database).applied_versions()
+
+    applied = await Migrator(database).migrate()
+
+    assert applied == ["0006_session_model"]
+    assert "0006_session_model" in await Migrator(database).applied_versions()
+    assert await Migrator(database).migrate() == []
+    columns = [row["name"] for row in await database.fetch_all("PRAGMA table_info(sessions)")]
+    assert "model" in columns and "effort" in columns
+    assert len([name for name, _ in MIGRATIONS]) == len(set(name for name, _ in MIGRATIONS))
+    await database.close()

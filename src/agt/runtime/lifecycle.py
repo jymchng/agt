@@ -383,6 +383,16 @@ class Runtime:
         session_rows = await self.sessions.list()
         agent_rows = await self.agents.list()
         active_agents = [a for a in agent_rows if self.agents.is_active_status(a["status"])]
+        # Agents that are *at work*, as opposed to merely live: ``ACTIVE_STATUSES``
+        # includes ``idle`` (an agent that exists and can take a turn), so
+        # counting it as "working" made the footer offer ``esc to interrupt``
+        # for the life of the session and the spinner never retired. The chrome
+        # needs the narrow signal, and it is the daemon's to define.
+        working_agents = [
+            a
+            for a in agent_rows
+            if str(a["status"]) in {"running", "waiting", "blocked"}
+        ]
         pending_permissions = await self.permissions.list_pending()
         # The chrome's token meter needs a number on every poll; it is an
         # estimate, and ``usage_status`` says so (see agt.runtime.usage).
@@ -410,6 +420,10 @@ class Runtime:
             "agents": {
                 "total": len(agent_rows),
                 "active": len(active_agents),
+                # The count the chrome's "a turn is running" signal reads: an
+                # idle agent is live but not working, and saying otherwise
+                # makes the footer offer a stop key that would stop nothing.
+                "working": len(working_agents),
             },
             # The welcome header names the model the next turn will use, with its
             # effort and protocol; the footer shows the model name alone.

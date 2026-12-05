@@ -417,7 +417,11 @@ class AgtApp(App):
             # `ctrl+y to paste deleted text` is the last thing the user did.
             toast=self.active_toast(),
         )
-        self._driving = bool(agents.get("active"))
+        # The tab's progress indicator follows the same signal as the spinner:
+        # a turn (or the agents it launched) is running (TERM-15). ``working``,
+        # not ``active``: an idle agent is live but is not doing anything, and
+        # counting it left the footer offering ``esc to interrupt`` forever.
+        self._driving = bool(agents.get("working"))
         # The tab's progress indicator follows the same signal as the spinner:
         # a turn (or the agents it launched) is running (TERM-15).
         if connected:
