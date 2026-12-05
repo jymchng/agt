@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 49 | 185 | 180 | 4 | 21 | 439 |
+| all | 52 | 185 | 177 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -27,7 +27,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | ARCH-07 | `TuiRuntimeClient._monitor` retries the connection every second and resubscribes with… — Missing: a cursor. The TUI never sends a sequence with its subscription, never calls… | partial |
 | ARCH-08 | `TurnEngine.submit` and `TurnEngine.steer` accept `idempotency_key` and derive the turn id from `(session_id,… — Only turn submission and steering are keyed. Approvals (`permission.respond`), question… | partial |
 | ARCH-09 | `agt.cli._spawn_daemon` starts `agt daemon` detached and `_wait_for_runtime` polls for the socket; `agt… — There is no `--no-autostart` flag and no reconnecting banner with a countdown: the footer… | partial |
-| ARCH-10 | Not implemented: there is no frame-rate cap, no delta batching and no 'tick only while animating' rule.… | gap |
+| ARCH-10 | `agt.tui.pages.session.STREAM_PAINT_SECONDS` caps transcript repaints at 30 a second:… | done |
 | ARCH-11 | Elapsed values come from daemon timestamps: `agt.tui.formatters.compact_duration` over… — The rule holds where a timestamp is available, but nothing estimates client-server skew… | partial |
 | ARCH-12 | `agt.config.paths.runtime_dir()` resolves the socket directory: `$XDG_RUNTIME_DIR/agt`, else `<data… — Divergences from the row: no hash-of-data-directory subfolder, no `<temp dir>` fallback,… | partial |
 | ARCH-13 | `agt.ipc.sockets.ensure_socket_directory` vets the directory before every bind, exactly as Claude Code does… | done |
@@ -73,7 +73,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | TERM-07 | `AgtApp._copy_with_fallback` tries the platform helper (`agt.tui.clipboard.copy_to_clipboard`:… | done |
 | TERM-08 | Ctrl+O toggles `AgtApp.detailed_transcript`, which pages consult when drawing entries; the binding exists… — There is no navigable transcript screen: no `/` search with highlighting, no n/N, j/k,… | partial |
 | TERM-09 | Not implemented: there is no sticky prompt header. The session page's top row is the session title rule… | gap |
-| TERM-10 | Not implemented: there is no `/focus` command, no focus view and no persisted focus setting (the command… | gap |
+| TERM-10 | `/focus` toggles the focus view. `CommandActions._do_focus` calls `SessionPage.toggle_focus_view`, which… | done |
 | TERM-11 | Every page implements `on_resize` and redraws (`SessionPage.on_resize` re-wraps the transcript and the… | done |
 | TERM-12 | `Ctrl+L` is bound to `AgtApp.action_redraw` (`GLOBAL_BINDINGS`), which writes `agt.tui.terminal.FORCE_REDRAW`… | done |
 | TERM-13 | Not implemented: agt never queries DEC mode 2026 and does not wrap paints in begin/end synchronised-output… | gap |
@@ -121,7 +121,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | COMP-13 | Every command agt cannot back still exists and answers honestly rather than disappearing:… — The answers are notices, not dimmed rows in the ``/`` menu: `suggestions()` returns every… | partial |
 | COMP-14 | A leading slash is always resolved by `agt.tui.commands.resolve_command` and never reaches the agent. Enter… — That wording is not Claude Code's ``No commands match "/x"`` and there is no ``did you… | partial |
 | COMP-15 | ``/`` completion only fires while the prompt is a single token: `Composer.refresh_menu` returns early when… | gap |
-| COMP-16 | No argument hint: after Tab, `Composer.complete_from_menu` inserts ``/name `` and the menu closes;… | gap |
+| COMP-16 | `agt.tui.commands.ARGUMENT_HINTS` maps a command to its placeholder (`model` -> `[name]`, `cd` -> `<dir>`)… | done |
 | COMP-17 | `@` in the composer offers agents, agent definitions and workspace paths in one list, and a path mention… | done |
 | COMP-18 | The composer's `@` popup has two sources, both in `agt.tui.mentions`: agent names (`agents_mention`, from the… — Agent-*definition* mentions (`.agt/agents` Markdown files) are still absent, because… | partial |
 | COMP-19 | Shell mode is missing: ``!`` is an ordinary printable character in the prompt (`_PromptArea._on_key` has no… | gap |

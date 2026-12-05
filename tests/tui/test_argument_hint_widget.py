@@ -69,3 +69,36 @@ async def test_a_command_without_arguments_gets_no_hint() -> None:
         composer.complete_from_menu()
         await pilot.pause()
         assert _hint(app).strip() == ""
+
+
+async def test_typing_a_real_prompt_never_crashes_the_key_handler() -> None:
+    """The user-visible bug: typing ``/goal `` raised ``KeyError: 'dim'``.
+
+    A hint is decoration, and this path runs from the prompt's key handler, so
+    an unknown theme token (or any other drawing fault) must leave the prompt
+    working. The regression is asserted end to end: the text lands *and* the
+    app is still alive.
+    """
+    async with _mounted() as (app, pilot):
+        composer = app.query_one(Composer)
+        composer._area.focus()
+        await pilot.press(*"/goal ")
+        await pilot.pause()
+        assert composer.text == "/goal "
+        assert app.is_running
+
+
+async def test_a_broken_theme_token_does_not_escape_the_hint_painter(monkeypatch) -> None:
+    """Even if a bad token slips in, the keystroke survives it."""
+    from agt.tui import components
+
+    async with _mounted() as (app, _pilot):
+        composer = app.query_one(Composer)
+
+        def _boom(_token: str) -> object:
+            raise KeyError("unknown theme token 'dim'")
+
+        monkeypatch.setattr(components.composer, "style", _boom)
+        composer._area.text = "/goal"
+        composer._show_argument_hint()  # must not raise
+        assert _hint(app).strip() == ""
