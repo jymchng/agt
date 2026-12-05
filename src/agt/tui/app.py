@@ -126,7 +126,7 @@ SPINNER_SECONDS = 0.12
 AGT_CSS = """
 App, Screen { background: ansi_default; }
 #status-dock { height: auto; dock: bottom; background: ansi_default; }
-.page-title { height: 1; background: ansi_default; }
+.page-title { height: auto; max-height: 2; background: ansi_default; }
 #notice-row { height: 0; max-height: 4; padding: 0 1; background: ansi_default; }
 #palette-box { width: 60%; margin: 4 10; height: auto; max-height: 16; border: round $accent; background: ansi_default; }
 DataTable > .datatable--even-row, DataTable > .datatable--odd-row { background: ansi_default; }

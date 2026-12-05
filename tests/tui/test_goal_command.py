@@ -1,0 +1,85 @@
+"""``/goal <condition>`` must start work on the goal, not just record it.
+
+``goal.set`` stores the condition and the engine checks it after every turn, but
+a recorded goal that nobody is working on reads as the command having done
+nothing. Typing ``/goal ship the tests`` is a request to *work on* that goal, so
+it goes out as a turn the same way a typed prompt does.
+"""
+
+from __future__ import annotations
+
+from agt.tui.command_actions import CommandActions
+
+
+class _Client:
+    def __init__(self, root_agent: str | None = "agent_root") -> None:
+        self.requests: list[tuple[str, dict]] = []
+        self._root = root_agent
+
+    async def request(self, kind: str, payload: dict | None = None) -> dict:
+        self.requests.append((kind, payload or {}))
+        if kind == "goal.set":
+            return {"goal": {"condition": payload["condition"], "state": "active"}}
+        if kind == "goal.get":
+            return {"goal": {"condition": "ship it", "state": "active"}}
+        if kind == "goal.clear":
+            return {"cleared": True}
+        if kind == "session.get":
+            return {"session": {"id": "s1", "root_agent_id": self._root}, "agents": []}
+        if kind == "turn.submit":
+            return {"turn": {"id": "turn_1"}}
+        return {}
+
+
+class _Screen:
+    session_id = "s1"
+
+
+class _App:
+    def __init__(self, client) -> None:
+        self.runtime = client
+        self.said: list[tuple[str, str]] = []
+        self.screen = _Screen()
+
+
+def _actions(app) -> CommandActions:
+    actions = CommandActions(app)
+    actions._say = lambda message, severity="info": app.said.append((message, severity))
+    return actions
+
+
+async def test_setting_a_goal_also_submits_the_turn():
+    client = _Client()
+    app = _App(client)
+    await _actions(app)._do_goal("ship the tests")
+
+    kinds = [kind for kind, _ in client.requests]
+    assert "goal.set" in kinds
+    assert "turn.submit" in kinds, kinds
+    submit = next(payload for kind, payload in client.requests if kind == "turn.submit")
+    assert "ship the tests" in submit["prompt"]
+    assert submit["session_id"] == "s1"
+    assert submit["agent_id"] == "agent_root"
+    assert submit["source"] == "user"
+
+
+async def test_reporting_a_goal_does_not_start_a_turn():
+    client = _Client()
+    app = _App(client)
+    await _actions(app)._do_goal("")
+    assert [kind for kind, _ in client.requests] == ["goal.get"]
+
+
+async def test_clearing_a_goal_does_not_start_a_turn():
+    client = _Client()
+    app = _App(client)
+    await _actions(app)._do_goal("clear")
+    assert [kind for kind, _ in client.requests] == ["goal.clear"]
+
+
+async def test_a_session_with_no_root_agent_says_so_rather_than_going_silent():
+    client = _Client(root_agent=None)
+    app = _App(client)
+    await _actions(app)._do_goal("ship the tests")
+    assert not any(kind == "turn.submit" for kind, _ in client.requests)
+    assert any("no root agent" in message for message, _ in app.said), app.said
