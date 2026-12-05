@@ -51,7 +51,7 @@ from textual.message import Message
 from textual.widget import Widget
 from textual.widgets import Static, TextArea
 
-from agt.tui.commands import suggestions
+from agt.tui.commands import argument_hint, suggestions
 from agt.tui.composer_text import (
     KillRing,
     PasteCache,
@@ -324,6 +324,11 @@ class Composer(Widget):
         background: ansi_default;
         padding: 0;
     }
+    Composer #composer-hint {
+        width: auto;
+        height: 1;
+        background: ansi_default;
+    }
     Composer #composer-input .text-area--cursor { background: ansi_default; }
     """
 
@@ -419,6 +424,11 @@ class Composer(Widget):
                 show_line_numbers=False,
                 compact=True,
             )
+            # The argument hint (COMP-16): after `/model` is completed, `[name]`
+            # sits dim at the end of the prompt line so the user knows the
+            # command wants something. Empty (and zero-width) otherwise, so it
+            # never eats the typing area.
+            yield Static(Text(""), id="composer-hint", markup=False)
         yield Static(self._rule(), id="composer-rule-bottom")
 
     def on_mount(self) -> None:
@@ -753,8 +763,27 @@ class Composer(Widget):
         self._menu_index = min(self._menu_index, len(rows) - 1)
         self._paint_menu()
 
+    def _show_argument_hint(self) -> None:
+        """Draw ``/model [name]``'s ``[name]`` dim after the prompt (COMP-16).
+
+        Only when the prompt is exactly one completed command name — the hint
+        describes what comes *next*, so it must not appear while the user is
+        still filtering (``/mo``) or has already typed an argument.
+        """
+        try:
+            widget = self.query_one("#composer-hint", Static)
+        except Exception:
+            return  # not mounted yet
+        hint = composer_argument_hint(self.text)
+        if not hint:
+            widget.update(Text(""))
+            return
+        painted = Text(no_wrap=True, overflow="crop")
+        painted.append(f" {hint}", style=style("subtle"))
+        widget.update(painted)
+
     def close_menu(self) -> None:
-        """Hide the popup and forget its rows."""
+        """Hide the popup and forget its rows (the argument hint follows)."""
         self._menu_rows = []
         self._menu_index = 0
         self._menu_start = 0
@@ -764,6 +793,7 @@ class Composer(Widget):
             menu.remove_class("visible")
         except Exception:
             return
+        self._show_argument_hint()
 
     def move_menu(self, delta: int) -> None:
         """Move the menu's highlight by *delta*, wrapping at both ends."""
@@ -787,6 +817,7 @@ class Composer(Widget):
             self._area.text = f"{chosen.syntax} "
             self._area.move_cursor(self._area.document.end)
             self.close_menu()
+            self._show_argument_hint()
             return
         text = self.text
         cursor = self._cursor()
@@ -1245,3 +1276,18 @@ class ComposerBar(Horizontal):
     DEFAULT_CSS = """
     ComposerBar { height: auto; background: ansi_default; }
     """
+
+
+def composer_argument_hint(prompt: str) -> str:
+    """The hint to draw for *prompt* — the rule :meth:`Composer._show_argument_hint` applies.
+
+    Pulled out as a function so the rule can be tested without a running app:
+    a hint appears only when the prompt is exactly one command name, because it
+    describes what comes *next*. While the user is still typing the name
+    (``/mod``) the menu is deciding; once an argument is in (``/model so``) the
+    hint would be noise.
+    """
+    text = prompt.strip()
+    if not text.startswith("/") or " " in text or text == "/":
+        return ""
+    return argument_hint(text[1:])

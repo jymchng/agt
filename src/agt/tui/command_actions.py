@@ -920,6 +920,24 @@ class CommandActions:
             return
         self._say(f"auto-compact at {share}")
 
+    async def _do_focus(self, _argument: str) -> None:
+        """``/focus`` — the focus view: only the prompts and the answers (TERM-10).
+
+        Claude Code's focus view is "just your prompt, summary, and response":
+        the tool rows, the thought counts and the collapsed runs are hidden, so a
+        long autonomous turn reads as a conversation instead of a log. It is a
+        *view* toggle, not a data change — nothing is dropped from the session,
+        and toggling back restores every row because the transcript is rebuilt
+        from the same items.
+        """
+        screen = getattr(self.app, "screen", None)
+        toggle = getattr(screen, "toggle_focus_view", None)
+        if not callable(toggle):
+            self._say("/focus needs an open session", "warning")
+            return
+        focused = bool(toggle())
+        self._say("focus view on · showing prompts and responses" if focused else "focus view off")
+
     async def _do_theme(self, argument: str) -> None:
         """``/theme [name]`` — switch theme by name, or name the active one."""
         if not argument:
