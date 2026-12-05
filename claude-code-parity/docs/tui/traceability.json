@@ -177,7 +177,7 @@
     "status": "gap",
     "impl": "",
     "notes": "No first-run onboarding. `agt attach`/`agt` go straight to `run_tui`, which builds `AgtApp(socket_path, default_page, start_session=True)` with `theme_name=\"dark\"` hard-coded, and `AgtApp._apply_theme` reads the process-wide `current_theme()`. `ui.theme` in `~/.config/agt/config.toml` is never read by `run_tui` at all, so there is no detection of 'no TUI config yet', no chooser, no live diff preview and nothing persisted. `/themes` (`CommandActions._do_themes` -> `commands_data.switch_theme`) can switch among the five built-in themes (`dark`, `light`, `high-contrast`, `ansi`, `no-color`) at any time, which is the only part of the row that exists. CFG-08/CFG-09 are related.",
-    "tests": "tests/tui/test_commands.py::test_themes_switches_by_name"
+    "tests": "tests/tui/test_commands.py::test_theme_switches_by_name"
   },
   "LAUNCH-17": {
     "impl": "The home page draws Claude Code's two-line welcome header — `agt v<version>` then `<model> with <effort> effort · <provider>`, indented `WELCOME_INDENT = 11` columns — from `runtime.status`'s `model`, `effort`, `provider` and `version` fields (`agt.tui.pages.home.HomePage`), omitting any line whose fact the daemon does not report.",
@@ -393,7 +393,7 @@
     "impl": "Colour is never the only carrier: `agt.tui.transcript.tool_row` draws ``●``/``✗`` plus a verb, statuses in `agt.tui.statusline` are words (``manual mode on``, ``accept edits on``), `agt.tui.formatters.status_token` pairs every status with a glyph at the call sites (``▲``/``✘``/``○`` in tables), and failures say ``failed`` rather than turning red only. `agt.tui.theme.BUILTIN_THEMES` ships ``no-color`` (every token ``none``, bold/dim/reverse kept) and ``ansi`` (16-colour) palettes.",
     "notes": "The ``no-color`` theme is reachable only by naming it (``/theme no-color`` or ``ui.theme``); ``NO_COLOR`` in the environment is honoured by `resolve_theme`, which is never called, so the env var does nothing (A11Y-02). ``high-contrast`` exists as a fourth built-in. No golden test greps ANSI output with styles stripped — that colour-only audit does not exist.",
     "status": "partial",
-    "tests": "tests/tui/test_commands.py::test_themes_are_listed_with_the_active_one_marked, tests/tui/test_commands.py::test_themes_switches_by_name, tests/tui/test_tool_spinner.py::test_a_failed_tool_row_never_spins, tests/tui/test_footer_claude_code.py::test_every_mode_has_claude_code_s_pill"
+    "tests": "tests/tui/test_commands.py::test_themes_are_listed_with_the_active_one_marked, tests/tui/test_commands.py::test_theme_switches_by_name, tests/tui/test_tool_spinner.py::test_a_failed_tool_row_never_spins, tests/tui/test_footer_claude_code.py::test_every_mode_has_claude_code_s_pill"
   },
   "A11Y-05": {
     "impl": "Every page action has a key: `AgtApp.GLOBAL_BINDINGS` (escape, ctrl+c, ctrl+d, shift+tab, ctrl+o, ctrl+t, ctrl+r, ctrl+g, alt+p, ``?``, f2–f10) plus per-page `BINDINGS` on `PageBase` subclasses (`agt/tui/pages/*.py`), and everything a page can do is also a ``/`` command in `agt.tui.commands.ACTIONS` or a page in ``NAVIGATION``, listable with ``/`` and the palette.",
@@ -486,10 +486,10 @@
     "tests": "tests/tui/test_commands.py::test_slash_commands_answer_on_the_notice_row"
   },
   "COMP-14": {
-    "impl": "A leading slash is always resolved by `agt.tui.commands.resolve_command` and never reaches the agent; an unknown name is answered by `CommandActions.run`: ``unknown command /<name> — type / to see the commands``.",
-    "notes": "That wording is not Claude Code's ``No commands match \"/x\"`` and there is no ``did you mean`` suggestion: `suggestions()` has no close-match scoring, so a near miss gets the same generic line. It also does not appear *under the composer while typing* — only after Enter, on the notice row.",
+    "impl": "A leading slash is always resolved by `agt.tui.commands.resolve_command` and never reaches the agent. Enter on an *exact* ``/name`` runs it immediately — `Composer.menu_is_exact` sees that the prompt is already the highlighted menu row — while a prefix and every ``@`` mention only complete (`Composer.complete_from_menu`). An unknown name is answered by `CommandActions.run`: ``unknown command /<name> — type / to see the commands``.",
+    "notes": "That wording is not Claude Code's ``No commands match \"/x\"`` and there is no ``did you mean`` suggestion: `suggestions()` has no close-match scoring, so a near miss gets the same generic line. It also does not appear *under the composer while typing* — only after Enter, on the notice row. Found by driving the real TUI: the menu consumed the first Enter even when there was nothing left to complete, so every ``/`` command cost two keystrokes.",
     "status": "partial",
-    "tests": "tests/tui/test_commands.py::test_unknown_command_is_answered_and_never_sent_to_the_agent, tests/tui/test_commands.py::test_unknown_command_resolves_to_an_action_not_chat, tests/tui/test_commands.py::test_a_slash_only_commands_at_the_start_of_a_prompt"
+    "tests": "tests/tui/test_commands.py::test_unknown_command_is_answered_and_never_sent_to_the_agent, tests/tui/test_commands.py::test_unknown_command_resolves_to_an_action_not_chat, tests/tui/test_commands.py::test_a_slash_only_commands_at_the_start_of_a_prompt, tests/tui/test_composer_exact_command.py::test_an_exact_command_is_run_by_the_first_enter, tests/tui/test_composer_exact_command.py::test_a_prefix_still_only_completes, tests/tui/test_composer_exact_command.py::test_a_mention_is_never_exact"
   },
   "COMP-15": {
     "impl": "",
@@ -504,10 +504,10 @@
     "tests": ""
   },
   "COMP-17": {
-    "impl": "",
-    "notes": "``@`` is not a file-completion trigger: in `SessionPage._send_message` an ``@name`` at the start of a prompt addresses an *agent* in the session (routing to `agent.message`), and nothing else. There is no workspace file listing route (`ApiRouter._routes` has no ``workspace.files``), no fuzzy matcher, no ``.gitignore`` handling and no structured file reference in a turn payload. Remaining: the daemon listing, the matcher and the menu source.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`@` in the composer offers agents, agent definitions and workspace paths in one list, and a path mention travels to the daemon as a reference rather than as prose. The listing route is `workspace.files` (`agt.workspaces.listing`: git-aware, `.gitignore`-honouring, paged, `truncated` when capped); the matcher is `agt.tui.mentions.file_entries_mention`/`file_references` (fuzzy on the path tail, directories insert with a trailing `/`, a live agent of the same name always wins); the menu source is `Composer.set_file_listing`, refreshed as the token changes. On submit, `Composer.Submitted.files` carries `[{\"path\", \"kind\"}]`, `SessionPage._send_message` forwards it, and `_deliver` sends it as `turn.submit`'s `files`. The daemon validates each path against the session workspace in `agt.workspaces.references` and renders the file's contents into the request, so the model reads the file instead of only the words.",
+    "notes": "Verified live in tmux: `@` lists workspace files beside the agents. A directory reference expands to its listing, and a path that is not in the listing stays prose rather than being sent as a reference to a file that may not exist. The listing is capped (`truncated: true`), so a very large workspace cannot stall the popup.",
+    "status": "done",
+    "tests": "tests/tui/test_composer_file_mentions.py, tests/tui/test_file_mentions.py, tests/unit/test_workspace_listing.py, tests/unit/test_turn_references.py, tests/integration/test_workspace_files.py, tests/tui/test_submit_gate.py::test_a_file_mention_is_carried_to_the_daemon_with_the_prompt, tests/tui/test_submit_gate.py::test_a_prompt_without_mentions_still_carries_an_empty_list"
   },
   "COMP-18": {
     "impl": "The composer's `@` popup has two sources, both in `agt.tui.mentions`: agent names (`agents_mention`, from the daemon's own `session.get` rows so a name is never invented) and workspace files (`files_mention`, which walks the session's workspace path resolved via `workspace.list`). The acceptance keys are the reference's: Tab and Enter insert, Esc closes, up/down move the highlight.",
@@ -651,13 +651,13 @@
     "impl": "`/resume`, `/continue`, `/open`, `/project` and `/projects` all reach `CommandActions._do_continue`: without an argument it navigates to the `sessions` page; with an id, id prefix or name it resolves the row through `_find_session` (`session.list`), calls `resume_session` -> `session.resume` and navigates to `session`.",
     "notes": "The destination is agt's sessions page (a `DataTable` with a name filter, `agt.tui.pages.sessions.SessionsPage`), not Claude Code's `Resume session` picker (SESS-03): no `⌕ Search…` field, no preview with Space, no rename with Ctrl+R, no `Ctrl+A`/`Ctrl+B`/`Ctrl+W` scope keys, no footer hint, no empty state sentence and no `15 seconds ago · main · 23.1KB` metadata.",
     "status": "partial",
-    "tests": "tests/tui/test_commands.py::test_continue_opens_a_named_session, tests/tui/test_tui.py::test_slash_command_navigation"
+    "tests": "tests/tui/test_commands.py::test_resume_opens_a_named_session, tests/tui/test_tui.py::test_slash_command_navigation"
   },
   "CMD-05": {
-    "impl": "`/status` is `CommandActions._do_status`, one line: it answers with `NO_MCP` (`\"No MCP servers\"`) on the notice row.",
-    "notes": "There is no Status dialog and no data behind one: no `Version:`/`Session name:`/`Session ID:`/`cwd:`/`Additional directories:`/`Provider:`/`Model:`/`Permission mode:`/`Setting sources:` rows, no `Status · Config · Usage · Stats` tabs, no `←/→ to switch` footer, no `/rename to add a name` hint. `/status` does not report the session, the daemon or the version at all, and the settings page (`agt.tui.pages.settings.SettingsPage`) only dumps the config it receives.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`/status` is `CommandActions._do_status`, which calls `agt.tui.pages.status.open_settings_dialog(app, \"Status\", <session>)` — the one call site shared with `/usage`, `/cost` and `/stats`. The dialog is `SettingsDialog`: a title row `Settings` plus `Status · Config · Usage · Stats` with the current tab marked, and Claude Code's `Status` tab body (`Version: agt 0.1.0 (daemon 0.1.0)`, `Session name:`, `Session ID:`, `cwd:`, `Provider: <protocol> (<base_url>)`, `Model:`, `Permission mode:`, `Setting sources:`, `MCP servers:`, a `Features:` block for what agt does not have, `Daemon: connected · <socket>`, `Attached as:`) closed by `←/→ to switch · Esc to close`. `←`/`→` and Tab/Shift+Tab switch tabs; `s`/`e`/`u`/`y` jump to one; Esc closes and leaves the session underneath untouched (`app.push_screen`, so a running turn is not disturbed). `agt.tui.status_rows` builds every row from daemon answers (`runtime.status`, `session.get`, `config.get`) and omits a fact it cannot get rather than printing a zero (ARCH-04).",
+    "notes": "Verified live in tmux: one Enter on `/status` opens the dialog, `e` shows the `Config` tab's real values, Esc returns to the session. There is no `/rename to add a name` hint on the `Session name:` row and no account/login section (`agt` has no account), and `Additional directories:` is reported as a missing feature rather than a value.",
+    "status": "done",
+    "tests": "tests/tui/test_status_dialog.py"
   },
   "CMD-06": {
     "impl": "`/model [model] [effort]` is `CommandActions._do_model`: with an argument it calls `commands_data.switch_model` -> `model.set` at `session` scope; with none it opens the picker (`CommandActions.open_model_picker` -> `AgtApp.open_model_picker` -> `agt.tui.components.model_picker.ModelPicker`), and Alt+P (`action_model_picker`) opens the same screen. The picker is chrome only: `agt.tui.model_picker` builds every row as a pure `Text` (`model_picker_rows`: `Select model`, the `Your pick is the default for new sessions…` sentence, the numbered rows with the current one `✓`-marked, `effort_bar`, `FOOTER` = `s to use this session only · Enter to save · Esc to cancel`) and `load_state`/`apply_choice` make the daemon calls. Keys are `↑`/`↓` (wrapping), `←`/`→` on the effort bar, `enter` -> `model.set` at `user` scope, `s` -> `session` scope, `esc` -> nothing changes plus `Kept model as <name>`. The daemon owns the switch: `agt.sessions.model_service.ModelService` (from `model.list`/`model.get`/`model.set`, stored on the new `sessions.model`/`sessions.effort` columns and in `settings_values` as the user default), and `TurnEngine._resolve_model_config` runs before **every** model request (`_loop` per round), so a change made mid-turn lands on that turn's next request. The catalogue is `[model] name` + `[model] available` + every model an agent row uses; provider, `context_window`, `input_price`/`output_price` are drawn only when the daemon knows them, and an unknown model is a structured refusal naming the ones it knows (`details.code = unknown_model`). `switch_warning` prints the cache-cost sentence (`Switching means the full history gets re-read (about Nk tokens next request)`) from the daemon's own item count and last input-token figure.",
@@ -771,7 +771,7 @@
     "impl": "`/agents` is a navigation command (`agt.tui.commands.NAVIGATION[\"agents\"] == \"agents\"`) that opens `agt.tui.pages.agents.AgentsPage`: a hierarchy-wide summary (`N agents · N running · N waiting`) and a tree from `agent.list` rendered by `agt.tui.components.agent_tree.AgentTree`, with a name/role/status filter and Enter to open a node.",
     "notes": "There is no `/list-agents` or `/peers` command and no session-scoped agent overview: the page shows every agent on the daemon, not the viewed session's children with their state, and agent definitions with their source (AGENT-10) are not listed anywhere. The messaging peer list (MSG-12) has no UI.",
     "status": "partial",
-    "tests": "tests/tui/test_pages_coverage.py::test_agent_tree_loads_hierarchy, tests/tui/test_commands.py::test_agents_scopes_its_page_to_the_session"
+    "tests": "tests/tui/test_pages_coverage.py::test_agent_tree_loads_hierarchy, tests/tui/test_commands.py::test_agents_by_name_still_opens_the_agent_page"
   },
   "CMD-25": {
     "impl": "",
@@ -789,7 +789,7 @@
     "impl": "`/goal [pause|resume|clear|condition]` (`CommandActions._do_goal`) keeps the objective in `app.command_state[\"goals\"]` per session id with a `paused_goals` set and answers `goal recorded: …` / `goal paused: …` / `goal cleared: …` / `goal (active): …`. The daemon has a real `agt.goals.service.GoalService` (set/get/clear/pause/evaluate) reachable through `goal.*` routes, and `TurnEngine` calls `goals.evaluate` after every turn.",
     "notes": "The TUI command does not use the daemon: the objective lives on the app object, so it dies with the TUI, no turn is started and no iteration loop runs from `/goal`. `GoalService.evaluate` only judges a goal that the daemon already holds. There is no `⎿ Goal set: <condition>` line, no `✔ Goal achieved (…)` summary and no footer indicator (BG-26).",
     "status": "partial",
-    "tests": "tests/tui/test_commands_backends.py::test_goal_is_recorded_paused_and_cleared"
+    "tests": "tests/tui/test_commands_backends.py::test_goal_is_set_read_and_cleared_through_the_daemon"
   },
   "CMD-28": {
     "impl": "There is no `/loop` command. The daemon has `agt.schedules.service.ScheduleService` (`parse_cron`, `describe`, `create`, `tick`, `expires_at`) behind `schedule.*` routes, and a `cron`-style schedule can be created over the protocol.",
@@ -813,7 +813,7 @@
     "impl": "`/theme` (`CommandActions._do_theme`) toggles dark<->light through `AgtApp.action_toggle_theme` (also F10). `/themes [name]` (`_do_themes`) lists the built-ins with the active one marked, or switches by name through `commands_data.switch_theme` (`agt.tui.theme.use_theme` + `_apply_theme`).",
     "notes": "There is no `/theme` picker: no `Auto` row, no `New custom theme…`, no live preview, no diff preview and no `Syntax theme: <name> (ctrl+t to disable)` line, and Esc cannot cancel because the named form applies immediately. CFG-04 is unimplemented.",
     "status": "gap",
-    "tests": "tests/tui/test_commands.py::test_themes_are_listed_with_the_active_one_marked, tests/tui/test_commands.py::test_themes_switches_by_name"
+    "tests": "tests/tui/test_commands.py::test_themes_are_listed_with_the_active_one_marked, tests/tui/test_commands.py::test_theme_switches_by_name"
   },
   "CMD-32": {
     "impl": "No `/keybindings` command and no keybindings file: bindings are the Python literals `AgtApp.GLOBAL_BINDINGS` (`agt.tui.app`), `Composer.BINDINGS`, `_PromptArea.BINDINGS` and each page's `BINDINGS`.",
@@ -1341,7 +1341,7 @@
     "impl": "The dialog is real, end to end. `agt.tui.plan_prompt.plan_dialog_rows` builds the capture's anatomy (`Ready to code?`, `Here is <assistant>'s plan:`, the plan as Markdown between two `╌` rules, the closing question, the numbered options with `❯` on the focused one, the `shift+tab` feedback hint and `ctrl+g to edit in <editor> · <plan path>`), `agt.tui.components.plan_dialog.PlanDialog` draws it as a screen with `↑`/`↓`/`1`–`4`/`enter`/`esc`/`ctrl+g`, and `SessionPage._sync_plan` pushes it on `session.plan_proposed` — once per plan, so a repeated event cannot stack a second dialog. The answer goes through `session.plan.decide` (which also resolves the `ExitPlanMode` permission request), and `agt.turns.plan_flow.apply_plan_decision` applies the intent: option 1 approves and sets `acceptEdits`, option 2 approves but keeps asking (`default`), option 3 keeps `plan` so the model revises, and Esc rejects and stays in plan mode. A rejected plan stays in the transcript in a rounded box (`agt.tui.plan_prompt.rejected_plan_rows`, drawn by `Transcript` for a `plan` entry and fed from the item log by `agt.tui.items.plan_items`), so the revision is read against what was turned down.",
     "notes": "Option 1 reads `Yes, and accept edits` rather than Claude Code's `Yes, and use auto mode`, because agt has no auto-mode classifier (PERM-10). A `clear_context` decision is built and tested as a decision, but its effect — a fresh session seeded with the plan — is not implemented, because `session.create` has no such option; the dialog only offers the option when the app sets `clear_context_on_plan`. The engine honours a decision a client already recorded instead of overwriting it, so a plan approved through the dialog is not re-decided as `acceptEdits` behind it. An *approved* plan is not repeated in the transcript; its box and the `⎿ Plan approved · accept edits on` row belong to REND-24.",
     "status": "done",
-    "tests": "tests/tui/test_plan_prompt.py::test_a_proposed_plan_opens_the_dialog_once, tests/tui/test_plan_prompt.py::test_a_plan_decision_goes_through_the_decide_route, tests/tui/test_plan_prompt.py::test_a_rejected_plan_is_drawn_in_a_box_and_an_approved_one_is_not, tests/integration/test_plan_mode.py::test_approved_plan_leaves_plan_mode, tests/integration/test_plan_mode.py::test_rejected_plan_stays_in_plan_mode, tests/integration/test_plan_mode.py::test_plan_decide_accept_edits_switches_mode_and_names_the_session, tests/integration/test_plan_mode.py::test_plan_decide_accept_manual_keeps_manual_approval, tests/integration/test_plan_mode.py::test_plan_decide_rejects_and_stays_in_plan_mode, tests/integration/test_plan_mode.py::test_plan_decide_is_recorded_so_the_engine_does_not_overwrite_it"
+    "tests": "tests/tui/test_plan_prompt.py::test_a_proposed_plan_opens_the_dialog_once, tests/tui/test_plan_prompt.py::test_a_plan_decision_goes_through_the_decide_route, tests/tui/test_plan_prompt.py::test_a_rejected_plan_stays_in_the_transcript_in_a_rounded_box, tests/integration/test_plan_mode.py::test_approved_plan_leaves_plan_mode, tests/integration/test_plan_mode.py::test_rejected_plan_stays_in_plan_mode, tests/integration/test_plan_mode.py::test_plan_decide_accept_edits_switches_mode_and_names_the_session, tests/integration/test_plan_mode.py::test_plan_decide_accept_manual_keeps_manual_approval, tests/integration/test_plan_mode.py::test_plan_decide_rejects_and_stays_in_plan_mode, tests/integration/test_plan_mode.py::test_plan_decide_is_recorded_so_the_engine_does_not_overwrite_it"
   },
   "PLAN-05": {
     "impl": "A delegated child is a separate session created by `agt.agents.delegation.DelegationService.run`, and `TurnEngine._authorize` reads the mode from the session the tool runs in, so a child created in plan mode is restricted the same way.",
@@ -1497,7 +1497,7 @@
     "status": "gap",
     "impl": "",
     "notes": "No cache-warm confirmation. Changing the model is `session.configure`-shaped only in the sense that `/models` reports what to edit — `commands_data.switch_model` writes the answer `set [model] name = ... then restart the runtime` — and effort cannot be changed at all (CMD-07/CMD-55). There is no prompt-cache state to be warm: `usage_records` stores `cache_read`/`cache_write` token counts per call but nothing tracks whether the provider's cache is still valid for the current history, so no `Change effort level?` / `Switch model?` prompt could be raised, and there is no `PreModelSwitch` hook to require one (hooks do not exist, EXT-01).",
-    "tests": "tests/tui/test_commands.py::test_models_lists_and_reports_switch_attempts, tests/tui/test_commands.py::test_model_listing_reads_the_runtime"
+    "tests": "tests/tui/test_commands.py::test_model_lists_and_reports_switch_attempts, tests/tui/test_commands.py::test_model_listing_reads_the_runtime"
   },
   "SESS-23": {
     "impl": "",
@@ -1530,10 +1530,10 @@
     "tests": "tests/unit/test_providers.py::test_model_config_priced_only_with_both_prices"
   },
   "BG-01": {
-    "impl": "`agt.processes.ProcessSupervisor` really can spawn, supervise, restart and kill managed processes (`spawn`, `stop`, restart policies, bounded output), and the Monitor tool can ask for one.",
-    "notes": "The model's Bash tool has no run-in-background flag: `agt.turns.tools._bash` uses `asyncio.create_subprocess_shell` and `communicate()` inside the tool call, ignores any `run_in_background` argument, and returns only after the command exits or times out. There is no tool row, footer pill or turn-summary text for a background shell because none can be started.",
-    "status": "gap",
-    "tests": ""
+    "impl": "The model's Bash tool takes a real `run_in_background` flag: `agt.turns.tools._bash` hands the command to `start_background_shell`, which the supervisor spools as a managed `background_shell` process (`spawn`, restart policy, captured output, `processes` row), and the tool answers at once with the process id. The result reaches the screen in both places Claude Code puts it: the turn's closing line names it (`✻ Baked for 47s · done 3:13 AM · 1 shell still running · 15 tokens` — `turn_summary`'s `shells_still_running`/`monitors_still_running`, read onto the answer by `agt.tui.items.fill_transcript` and drawn by `agt.tui.transcript.turn_summary`), and the footer pill counts it (`StatusState.shells` from `runtime.status()['background']`, refreshed by `SessionPage._publish_background` on every refresh so a shell started mid-session lands without a navigation).",
+    "notes": "Verified live in tmux: the prompt `run `sleep 30` in the background` produced `1 shell still running` on the closing line, and a 60s shell produced the footer's `⏸ manual mode on · 1 shell · ↓ to manage`. The supervisor's own `stop`/restart path is the existing one; there is no `/background` command to hand the whole session over (CMD-04).",
+    "status": "done",
+    "tests": "tests/unit/test_bash_background.py, tests/tui/test_background_shell.py, tests/tui/test_background_summary.py, tests/tui/test_background_pill.py"
   },
   "BG-02": {
     "impl": "The footer draws background counts from real daemon state: `StatusState.shells`/`monitors` come from `runtime.status()[\"background\"]` (running process rows and `SELECT COUNT(*) FROM monitors WHERE state='running'`), and `StatusLine._task_words` renders `1 shell`, `2 monitors` or `1 shell, 1 monitor` as a ` · `-joined footer segment that drops when the row narrows (`test_background_tasks_and_agents_get_their_pills`).",
@@ -1995,7 +1995,7 @@
     "impl": "`agt.tui.mentions` is the mention source, and `Composer.refresh_menu` runs it on every keystroke: `mention_token` finds the `@`-token under the caret, `agents_mention` lists the session's agents (name, kind, status) and `files_mention` walks the workspace with a skip-list for generated trees. `Composer.complete_from_menu` replaces only that token, so `send @rev` becomes `send @reviewer ` with the sentence intact; `route_mention` in the same module then sends the message to the named agent wherever the mention sits, and `unknown_mention_at_start` reports a mistyped address at position 0 instead of silently falling back to the root.",
     "notes": "",
     "status": "done",
-    "tests": "tests/tui/test_mentions.py (33 tests, incl. test_tab_completes_only_the_token, test_enter_accepts_the_popup_instead_of_sending, test_a_mention_anywhere_in_the_line_addresses_that_agent and the live test_a_mid_line_mention_reaches_the_subagent)"
+    "tests": "tests/tui/test_mentions.py::test_tab_completes_only_the_token, tests/tui/test_mentions.py::test_enter_accepts_the_popup_instead_of_sending, tests/tui/test_mentions.py::test_a_mention_anywhere_in_the_line_addresses_that_agent, tests/tui/test_mentions.py::test_a_mid_line_mention_reaches_the_subagent"
   },
   "MSG-14": {
     "impl": "",
@@ -2337,7 +2337,7 @@
     "impl": "`agt.tui.theme` holds `BUILTIN_THEMES` — `dark`, `light`, `high-contrast`, `ansi`, `no-color` — each a `Theme(name, Palette, syntax_theme, light=…)` over the semantic `TOKENS` (text, muted, subtle, agent, danger, warning, success, info, diff_add, diff_del, mode_safe, mode_plan, mode_yolo, …). `use_theme` is process-wide with `on_theme_change` listeners, `AgtApp._apply_theme` derives the Textual theme from the same palette, F10 toggles dark/light (`action_toggle_theme`), and `load_theme`/`available_themes` back the `/themes` picker data (`agt.tui.commands_data.list_themes`/`switch_theme`). `NO_COLOR` maps to the `no-color` theme.",
     "notes": "Not the row: the built-ins are named agt's way (no \"Auto (match terminal)\" entry and no colourblind-friendly variants), there are **no custom theme files** — `load_theme` looks only in `BUILTIN_THEMES` and nothing reads a `themes/` directory — so there is no hot reload of a theme file. `resolve_theme` (NO_COLOR, unknown-name fallback, glyph set) is defined and tested nowhere; `AgtApp` calls `use_theme(load_theme(theme_name))` instead, and `theme_name` is the constructor default rather than `[ui] theme`.",
     "status": "partial",
-    "tests": "tests/tui/test_commands.py::test_themes_are_listed_with_the_active_one_marked, tests/tui/test_commands.py::test_switch_theme_changes_the_process_theme, tests/tui/test_commands.py::test_themes_switches_by_name"
+    "tests": "tests/tui/test_commands.py::test_themes_are_listed_with_the_active_one_marked, tests/tui/test_commands.py::test_switch_theme_changes_the_process_theme, tests/tui/test_commands.py::test_theme_switches_by_name"
   },
   "CFG-04": {
     "impl": "`/themes` switches by name and marks the active theme; `/theme` (F10) toggles dark/light.",
@@ -2379,7 +2379,7 @@
     "impl": "Effort is stored per turn (`turns.effort`, `TurnStore.enqueue(effort=…)`, settable with `turn.submit {effort}`) and per daemon (`[model] effort`), and `runtime.status()` reports `config.model.effort` so the welcome header can print `<model> with <effort> effort · <provider>`.",
     "notes": "Nothing consumes it: `TurnEngine._model_config` builds a `ModelConfig` that has no effort field, so neither `turns.effort` nor `[model] effort` reaches a provider request. There is no saved-default key, no per-model `effortLevel`, no `maxEffortLevel` cap, no environment override, no precedence chain and no report of the effective level or its source. `/effort`, `/thinking` and `/variants` answer `agt has no model variants: effort is set by the endpoint`, and Alt+P's picker has no effort slider.",
     "status": "gap",
-    "tests": "tests/tui/test_pages_coverage.py::test_home_page_draws_the_claude_code_welcome_header, tests/tui/test_commands.py::test_switch_effort_reports_that_agt_has_no_variants"
+    "tests": "tests/tui/test_pages_coverage.py::test_home_page_draws_the_claude_code_welcome_header, tests/tui/test_model_command.py::test_effort_with_a_level_sets_the_session_level"
   },
   "CFG-11": {
     "impl": "",
