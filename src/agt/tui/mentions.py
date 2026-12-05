@@ -18,6 +18,18 @@ highlighted row.
 
 A mention token is the run of non-space characters before the cursor, so
 ``read @src/ag`` offers ``src/agt/…`` and completion replaces only ``@src/ag``.
+
+Where the file rows come from (COMP-17)
+---------------------------------------
+The daemon, not a local walk. ``workspace.files`` lists the *session's*
+workspace (bounded, ``.gitignore``-aware — :mod:`agt.workspaces.listing`), and
+:func:`file_entries_mention` ranks those rows with the pure matcher in
+:mod:`agt.tui.file_mentions` so they can be matched anywhere in the path, paged
+and ordered deterministically. Directory rows are marked ``+`` and insert with
+a trailing slash, so Tab on a directory descends into it
+(``tui-design.md`` §5.4). :func:`file_references` then turns the tokens the user
+actually sent into the structured references the turn carries — the mention is
+not only text.
 """
 
 from __future__ import annotations
@@ -25,16 +37,28 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from agt.tui.file_mentions import rank_entries
+from agt.tui.sanitize import sanitize
+
 __all__ = [
+    "FILE_MARKER",
     "MENTION_LIMIT",
     "Mention",
     "agents_mention",
     "definitions_mention",
+    "file_entries_mention",
+    "file_references",
     "files_mention",
+    "looks_like_path",
     "mention_token",
     "route_mention",
     "unknown_mention_at_start",
 ]
+
+#: Claude Code's mark for a workspace path in the ``@`` menu. Agents and agent
+#: definitions carry their own marks; a path is ``+`` (``tui-design.md`` §5.4),
+#: and a directory is ``+ path/`` so pressing Tab on it descends.
+FILE_MARKER = "+"
 
 #: How many rows the popup shows at once. A popup taller than this is noise:
 #: the token is the filter, and a user who wants a shorter list types more.
@@ -77,6 +101,8 @@ class Mention:
     kind: str = ""
     #: Where the agent sits, so the same name in two places stays distinct.
     detail: str = ""
+    #: The mark the row draws before its label (``+`` for a workspace path).
+    marker: str = ""
 
 
 def mention_token(text: str, cursor: int) -> tuple[str, int] | None:
@@ -255,6 +281,102 @@ def files_mention(
     return [mention for _key, mention in rows[:limit]]
 
 
+def file_entries_mention(
+    entries: list[dict] | list[str],
+    query: str = "",
+    *,
+    limit: int = MENTION_LIMIT,
+    page_index: int = 0,
+) -> list[Mention]:
+    """File rows from the daemon's ``workspace.files`` listing (COMP-17).
+
+    *entries* is the listing's ``entries`` list: dicts with ``path`` and
+    ``kind``, or plain path strings. Ranking, paging and determinism all come
+    from :mod:`agt.tui.file_mentions` — the popup shows one page of the best
+    rows, not the whole tree.
+
+    A row's ``insert`` is the path *with* its trailing slash when it is a
+    directory: completing ``@src`` to ``@src/`` is what lets the next keystroke
+    narrow into it instead of re-listing the root. Its ``label`` stays the bare
+    path, because that is what the row reads as.
+    """
+    from agt.tui.file_mentions import page as page_of
+
+    ranked = rank_entries(entries, query)
+    rows: list[Mention] = []
+    for match in page_of(ranked, page_index, limit):
+        # A path is a *daemon-sourced string*, and a filename may contain
+        # anything the filesystem allows — including ESC. Sanitising here (not
+        # only at draw time) matters because ``insert`` is pasted into the
+        # prompt and then sent back to the daemon as a reference.
+        path = sanitize(match.path).strip()
+        if not path:
+            continue
+        if match.is_dir:
+            insert = f"@{path.rstrip('/')}/"
+            rows.append(Mention(insert, path, "dir", "", FILE_MARKER))
+        else:
+            rows.append(Mention(f"@{path}", path, "file", "", FILE_MARKER))
+    return rows
+
+
+def file_references(
+    text: str,
+    entries: list[dict] | list[str],
+    *,
+    agents: list[dict] | None = None,
+) -> list[dict]:
+    """The ``@`` tokens in *text* that name a workspace path, as references.
+
+    This is the "not only text" half of COMP-17: the composer sends the words
+    the user typed *and* the paths they actually meant, so the daemon can put
+    the files' contents in front of the model instead of leaving it to guess
+    which ``mentions.py`` was meant.
+
+    Only a token that is an exact entry path counts (a bare ``@rev`` that names
+    an agent must not become a reference to ``rev``). An agent name wins over a
+    file of the same name, because the mention is routed to that agent — the
+    same precedence :func:`route_mention` applies.
+    """
+    if not text:
+        return []
+    kinds: dict[str, str] = {}
+    for entry in entries:
+        if isinstance(entry, dict):
+            path = str(entry.get("path") or "")
+            kind = str(entry.get("kind") or "file")
+        else:
+            path, kind = str(entry), "file"
+        if path:
+            kinds[path.rstrip("/")] = kind
+    agent_names = {
+        str(agent.get("name") or "")
+        for agent in (agents or [])
+        if agent.get("name")
+    }
+    found: list[dict] = []
+    seen: set[str] = set()
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char != "@" or (index and not text[index - 1].isspace()):
+            index += 1
+            continue
+        end = index + 1
+        while end < len(text) and not text[end].isspace():
+            end += 1
+        token = text[index + 1 : end].rstrip("/")
+        index = end
+        if not token or token in seen or token in agent_names:
+            continue
+        kind = kinds.get(token)
+        if kind is None:
+            continue
+        seen.add(token)
+        found.append({"path": token, "kind": kind})
+    return found
+
+
 def route_mention(text: str, agents: list[dict]) -> tuple[str | None, str]:
     """Split a message into its addressed agent id and what is left to send.
 
@@ -298,16 +420,70 @@ def route_mention(text: str, agents: list[dict]) -> tuple[str | None, str]:
     return None, text
 
 
-def unknown_mention_at_start(text: str, agents: list[dict]) -> str | None:
+#: A final path segment with a short alphanumeric extension (``.py``, ``.md``,
+#: ``.env``): the shape people type when they mean a file.
+_EXTENSION = None
+
+
+def _entry_path(row) -> str:
+    """The path of a listing row: a dict, a ``FileMatch``/``Mention``, or a string."""
+    if isinstance(row, str):
+        return row
+    if isinstance(row, dict):
+        return str(row.get("path") or "")
+    return str(getattr(row, "path", "") or "")
+
+
+def looks_like_path(token: str) -> bool:
+    """Whether a mention token reads as a workspace path rather than a name.
+
+    ``@src/agt/tui/mentions.py`` and ``@README.md`` are files, not agents, and a
+    prompt that opens with one must not be reported as a mistyped address
+    (COMP-17). The test is deliberately narrow — a slash, or a final segment
+    whose extension is 1-10 alphanumeric characters — so an agent called
+    ``reviewer.ts`` is still addressable by its full name, and the caller that
+    knows the real listing (:func:`unknown_mention_at_start`'s ``known_paths``)
+    always wins over this heuristic.
+    """
+    global _EXTENSION
+    if _EXTENSION is None:
+        import re
+
+        _EXTENSION = re.compile(r"\.[A-Za-z0-9]{1,10}\Z")
+    if not token:
+        return False
+    if "/" in token:
+        return True
+    return bool(_EXTENSION.search(token))
+
+
+def unknown_mention_at_start(
+    text: str,
+    agents: list[dict],
+    known_paths=None,
+) -> str | None:
     """The unknown ``@name`` that opens *text*, when no agent answers to it.
 
     ``None`` when the message does not open with a mention, when it opens with
-    one that names an agent, or when there are no agents to compare against.
+    one that names an agent, when there are no agents to compare against, or
+    when the token is a workspace path (COMP-17: ``@README.md summarise this``
+    is a file mention, not a mistyped agent name).
+
+    *known_paths* is the daemon listing — a collection of root-relative paths —
+    and is the authority when it is passed; without it
+    :func:`looks_like_path` decides, so a page that has not been taught about
+    file mentions still behaves sensibly.
     """
     if not text.startswith("@") or not agents:
         return None
     head = text.split(None, 1)[0]
     name = head[1:]
     if not name or name in {str(agent.get("name") or "") for agent in agents}:
+        return None
+    if known_paths is not None:
+        listed = {_entry_path(row).rstrip("/") for row in known_paths}
+        if name.rstrip("/") in listed:
+            return None
+    if looks_like_path(name):
         return None
     return name

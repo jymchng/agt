@@ -31,6 +31,9 @@ async def test_migrations_idempotent(db):
         "0002_session_execution_config",
         "0003_parity_core",
         "0004_agent_definition",
+        # COMP-17: ``turn.submit``'s payload (the structured ``@`` references)
+        # needed a column of its own; it was accepted and dropped before this.
+        "0005_turn_payload",
     ]
     assert applied == expected
     assert second == []

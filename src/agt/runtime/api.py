@@ -30,6 +30,9 @@ from agt.sessions.plans import plan_path_if_exists, write_plan_file
 from agt.turns.plan_flow import apply_plan_decision
 from agt.turns.usage import context_report, session_usage_report
 from agt.utils import iso_now
+from agt.workspaces.listing import MAX_ENTRIES as MAX_LISTING_ENTRIES
+from agt.workspaces.listing import collect
+from agt.workspaces.references import parse_references
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +91,7 @@ class ApiRouter:
             "tool.execute": self._tool_execute,
             "permission.pending": self._permission_pending,
             "permission.respond": self._permission_respond,
+            "workspace.files": self._workspace_files,
             "workspace.register": self._workspace_register,
             "workspace.list": self._workspace_list,
             "workspace.worktrees": self._workspace_worktrees,
@@ -618,6 +622,45 @@ class ApiRouter:
         return {"request": request}
 
     # ------------------------------------------------------------- workspace
+    async def _workspace_files(self, conn: Connection, frame: Frame) -> dict:
+        """List a session's workspace files and directories (``@`` mentions).
+
+        The popup's data source (COMP-17). It is a *session* route, not a path
+        route: the workspace root comes from the session, so a client cannot ask
+        the daemon to enumerate ``/`` by guessing a path, and the answer is the
+        tree the agent will actually read. The listing is bounded (entry count
+        and depth) and honours ``.gitignore`` — see
+        :mod:`agt.workspaces.listing` for why both matter.
+
+        ``query`` is an optional case-insensitive substring pre-filter for very
+        large trees; the *ranking* belongs to the client
+        (:mod:`agt.tui.file_mentions`), because it is the popup's business and
+        the daemon should not ship a scoring function to answer a keystroke.
+        """
+        _ = conn
+        payload = frame.payload
+        session_id = self._require(payload, "session_id")
+        workspace = await self.runtime._resolve_session_workspace(session_id)
+        if not workspace:
+            # A session with no registered workspace has no tree to list. An
+            # empty answer with a named reason beats an error the popup would
+            # have to swallow: "no files" is a true, renderable fact.
+            return {
+                "root": "",
+                "entries": [],
+                "truncated": False,
+                "source": "none",
+                "ignored": True,
+                "reason": "this session has no registered workspace",
+            }
+        return collect(
+            workspace,
+            honour_gitignore=bool(payload.get("honour_gitignore", True)),
+            include_dirs=bool(payload.get("include_dirs", True)),
+            max_entries=min(int(payload.get("limit") or MAX_LISTING_ENTRIES), MAX_LISTING_ENTRIES),
+            query=str(payload.get("query") or ""),
+        )
+
     async def _workspace_register(self, conn: Connection, frame: Frame) -> dict:
         _ = conn
         workspace = await self.runtime.workspaces.register(
@@ -808,18 +851,50 @@ class ApiRouter:
         engine = self.runtime.turn_engine
         if engine is None:  # pragma: no cover - wired in lifecycle.start
             raise ProtocolError("the turn engine is not available")
+        session_id = self._require(payload, "session_id")
+        turn_payload, references = await self._turn_payload(session_id, payload)
         turn = await engine.submit(
-            self._require(payload, "session_id"),
+            session_id,
             self._require(payload, "prompt"),
             source=payload.get("source") or "user",
             agent_id=payload.get("agent_id"),
             queue=bool(payload.get("queue", False)),
             model=payload.get("model"),
             effort=payload.get("effort"),
-            payload=payload.get("payload"),
+            payload=turn_payload,
             idempotency_key=payload.get("idempotency_key"),
         )
-        return {"turn": turn}
+        return {"turn": turn, "references": references}
+
+    async def _turn_payload(
+        self, session_id: str, payload: dict
+    ) -> tuple[dict | None, list[dict]]:
+        """Validate a turn's ``files`` into the payload the engine stores (COMP-17).
+
+        The composer sends the paths the user picked from the ``@`` menu as a
+        structured list. They are re-validated here against the *session's*
+        workspace root — the client is not trusted to stay inside it — and the
+        canonical root-relative paths replace what was sent, so the model and the
+        transcript agree on the spelling. No workspace, no references: a session
+        without a root has nothing to mention.
+        """
+        turn_payload = payload.get("payload")
+        turn_payload = dict(turn_payload) if isinstance(turn_payload, dict) else {}
+        raw = payload.get("files") or payload.get("references")
+        if not raw:
+            return (turn_payload or None), []
+        if not isinstance(raw, list):
+            raise ProtocolError("files must be a list of workspace paths")
+        workspace = await self.runtime._resolve_session_workspace(session_id)
+        if not workspace:
+            raise ProtocolError(
+                "this session has no workspace, so it has no files to reference"
+            )
+        references = parse_references(workspace, raw)
+        turn_payload["references"] = [
+            reference.to_dict() for reference in references
+        ]
+        return turn_payload, list(turn_payload["references"])
 
     async def _turn_list(self, conn: Connection, frame: Frame) -> dict:
         _ = conn
