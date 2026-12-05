@@ -37,6 +37,7 @@ from rich.text import Text
 from textual.containers import Vertical, VerticalScroll
 from textual.widgets import Static
 
+from agt import __version__ as _VERSION
 from agt.tui.commands import resolve_command
 from agt.tui.components.composer import Composer
 from agt.tui.follow import follows, pill_text
@@ -157,26 +158,42 @@ class SessionPage(PageBase):
         yield from self.compose_dock()
 
     def title_row(self) -> Text:
-        """``◆ session name``: agt's mark, then the session, and nothing else.
+        """``◆ agt v0.1.0 anthropic:gpt-6-luna`` over the working directory.
 
-        The mark is agt's own brand glyph in the agent colour
-        (``brand/README.md``); the status word the page used to append
-        (``· running``) is not part of it, and a title that will not fit is cut
-        rather than wrapped so the row stays one line tall.
+        The header names the build, the provider and the model the next request
+        will use, then the directory the agent works in — the four facts that
+        tell a user *which* agent they are looking at when several terminals are
+        open. Every field comes from the daemon (``runtime.status`` and the
+        session's workspace); a fact the daemon does not report is omitted
+        rather than printed as a placeholder. A line that will not fit is cut
+        rather than wrapped, so the header stays two rows tall.
         """
         g = glyphs()
         try:
             width = self.size.width or self.app.size.width
         except Exception:
             width = 80
-        name = self._title or "session"
+        room = max(1, width - 2)
+
+        def cut(text: str) -> str:
+            if cell_len(text) <= room:
+                return text
+            return text[: max(1, room - 1)].rstrip() + g.ellipsis
+
+        status = getattr(getattr(self.agt_app, "state", None), "runtime_status", None) or {}
+        model = str(getattr(self.agt_app, "session_model", "") or status.get("model") or "")
+        provider = str(status.get("provider") or "")
+
+        identity = f"agt v{_VERSION}"
+        if provider or model:
+            identity = f"{identity} {provider}:{model}" if provider else f"{identity} {model}"
         row = Text(no_wrap=True, overflow="crop")
         row.append(g.diamond, style=style("agent"))
         row.append(" ")
-        room = max(1, width - 2)
-        if cell_len(name) > room:
-            name = name[: max(1, room - 1)].rstrip() + g.ellipsis
-        row.append(name, style=style("text", bold=True))
+        row.append(cut(identity), style=style("text", bold=True))
+        if self._workspace_path:
+            row.append("\n")
+            row.append(cut(self._workspace_path), style=style("subtle"))
         return row
 
     async def on_mount(self) -> None:
@@ -686,6 +703,8 @@ class SessionPage(PageBase):
             self._redraw_transcript()
         self._sync_permission_prompt(envelope)
         self._sync_plan(envelope)
+        if self._absorb_stream(envelope):
+            return
         # Only a session-changing event earns the refetch. ``apply_event``
         # answers with a dict for every envelope, and the socket delivers one
         # per streamed token, so the old `if touched:` refetched the session
@@ -693,7 +712,48 @@ class SessionPage(PageBase):
         # times per turn — the stutter, and the reason the footer's spinner
         # lagged the model.
         if touched and changes_the_session(envelope):
+            # A turn that just ended has an answer already on screen from the
+            # stream; move it into the transcript so the items re-read dedupes
+            # against it rather than drawing the same words twice.
+            if envelope.get("event_type") in {"turn.completed", "turn.failed", "turn.cancelled"}:
+                self._finish_stream()
             await self.refresh_data()
+
+    def _absorb_stream(self, envelope: dict) -> bool:
+        """Grow the answer on screen from a streamed delta; ``True`` when drawn.
+
+        The daemon emits one ``turn.delta`` per streamed token, so this must stay
+        cheap — no daemon call, no transcript rebuild, just the one entry's text
+        growing and a repaint of the conversation widget. The durable
+        ``assistant`` item lands when the turn ends and would draw the same text
+        again, so the streamed entry is retired by :meth:`_finish_stream`.
+        """
+        if envelope.get("event_type") != "turn.delta":
+            return False
+        if envelope.get("session_id") != self.session_id:
+            return False
+        payload = envelope.get("payload") or {}
+        if payload.get("kind") != "text":
+            return False
+        text = str(payload.get("text") or "")
+        if not text:
+            return False
+        agent_name = ""
+        agent_id = envelope.get("agent_id") or ""
+        if agent_id:
+            agent_name = str((self.store.agents.get(agent_id) or {}).get("name") or "")
+        self._transcript.stream_delta(text, agent=agent_name)
+        self._redraw_transcript()
+        return True
+
+    def _finish_stream(self) -> None:
+        """Move the streamed answer into the transcript before a re-read."""
+        if self._transcript.streaming is None:
+            return
+        if self._transcript.finish_stream() is not None:
+            # Invalidate the item signature: the durable item for this text has
+            # not been seen yet, and the next read must not skip it as unchanged.
+            self._last_signature = None
 
     # ── plan mode (PLAN-02/04) ───────────────────────────────────────────────
 
