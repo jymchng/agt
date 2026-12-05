@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 46 | 185 | 183 | 4 | 21 | 439 |
+| all | 49 | 185 | 180 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -119,10 +119,10 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | COMP-11 | `agt/tui/composer_text.py::sanitize_pasted` strips zero-width characters, bidi embeddings/overrides/isolates,… | done |
 | COMP-12 | `Composer.menu_row` draws Claude Code's shape: name, one space, description, padded to the frame — no box, no… — Still missing: the `↓ N more` footer for rows that do not fit (`#composer-menu` is capped… | partial |
 | COMP-13 | Every command agt cannot back still exists and answers honestly rather than disappearing:… — The answers are notices, not dimmed rows in the ``/`` menu: `suggestions()` returns every… | partial |
-| COMP-14 | A leading slash is always resolved by `agt.tui.commands.resolve_command` and never reaches the agent; an… — That wording is not Claude Code's ``No commands match "/x"`` and there is no ``did you… | partial |
+| COMP-14 | A leading slash is always resolved by `agt.tui.commands.resolve_command` and never reaches the agent. Enter… — That wording is not Claude Code's ``No commands match "/x"`` and there is no ``did you… | partial |
 | COMP-15 | ``/`` completion only fires while the prompt is a single token: `Composer.refresh_menu` returns early when… | gap |
 | COMP-16 | No argument hint: after Tab, `Composer.complete_from_menu` inserts ``/name `` and the menu closes;… | gap |
-| COMP-17 | ``@`` is not a file-completion trigger: in `SessionPage._send_message` an ``@name`` at the start of a prompt… | gap |
+| COMP-17 | `@` in the composer offers agents, agent definitions and workspace paths in one list, and a path mention… | done |
 | COMP-18 | The composer's `@` popup has two sources, both in `agt.tui.mentions`: agent names (`agents_mention`, from the… — Agent-*definition* mentions (`.agt/agents` Markdown files) are still absent, because… | partial |
 | COMP-19 | Shell mode is missing: ``!`` is an ordinary printable character in the prompt (`_PromptArea._on_key` has no… | gap |
 | COMP-20 | Not applicable: Claude Code sends a leading `#` as an ordinary prompt (the quick-add was removed upstream),… | n.a. |
@@ -152,7 +152,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | CMD-02 | `/clear` (and nothing else: `/new` is a separate action that navigates to the landing page) is… — It only hides what the page has already drawn: the runtime session, its conversation and… | partial |
 | CMD-03 | `/exit`, `/quit` and `/q` all map to `CommandActions._do_exit`/`_do_quit`/`_do_q`, each calling… — Exit is a plain detach with no exit line naming the session and no STANCE-02 choice… | partial |
 | CMD-04 | `/resume`, `/continue`, `/open`, `/project` and `/projects` all reach `CommandActions._do_continue`: without… — The destination is agt's sessions page (a `DataTable` with a name filter,… | partial |
-| CMD-05 | `/status` is `CommandActions._do_status`, one line: it answers with `NO_MCP` (`"No MCP servers"`) on the… — There is no Status dialog and no data behind one: no `Version:`/`Session name:`/`Session… | gap |
+| CMD-05 | `/status` is `CommandActions._do_status`, which calls `agt.tui.pages.status.open_settings_dialog(app,… | done |
 | CMD-06 | `/model [model] [effort]` is `CommandActions._do_model`: with an argument it calls… | done |
 | CMD-07 | `/effort [level/auto]` is `CommandActions._do_effort`: with an argument `commands_data.switch_effort` sends… — Adapted: the levels are the daemon's rather than per-model capabilities (agt configures… | partial |
 | CMD-08 | Not applicable: `/fast` toggles Anthropic's priority-serving mode, which is a property of the Anthropic… | n.a. |
@@ -328,7 +328,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | ID | Feature | Status |
 |---|---|---|
-| BG-01 | `agt.processes.ProcessSupervisor` really can spawn, supervise, restart and kill managed processes (`spawn`,… — The model's Bash tool has no run-in-background flag: `agt.turns.tools._bash` uses… | gap |
+| BG-01 | The model's Bash tool takes a real `run_in_background` flag: `agt.turns.tools._bash` hands the command to… | done |
 | BG-02 | The footer draws background counts from real daemon state: `StatusState.shells`/`monitors` come from… — There is no `↓ to manage` prompt, no `N background tasks · ↓ to manage` combined pill… | partial |
 | BG-03 | `agt.tui.pages.tasks.TasksPage` lists the daemon's tasks (`task.list`) in a `DataTable` with `enter` to… — It is agt's task table, not Claude Code's `Background` dialog: no `N background tasks`… | partial |
 | BG-04 | `agt.tui.pages.task.TaskPage` shows one task's fields from `task.get` and can cancel it (`task.cancel`),… — There is no live output box: `ProcessSupervisor` has `output_tail(agent_id, limit)` but… | partial |
