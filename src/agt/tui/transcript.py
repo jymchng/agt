@@ -494,6 +494,10 @@ class TranscriptEntry:
     #: neither approved nor rejected, so the transcript must not pick one.
     decision: str = ""
     awaiting: bool = False
+    #: On an answer: the background work still running when the turn closed,
+    #: as the daemon counted it (BG-01). Zero draws nothing.
+    shells_running: int = 0
+    monitors_running: int = 0
 
     def sanitized(self) -> TranscriptEntry:
         """A copy with every untrusted string passed through the sanitiser.
@@ -523,6 +527,8 @@ class TranscriptEntry:
             thoughts=self.thoughts,
             decision=sanitize(self.decision),
             awaiting=self.awaiting,
+            shells_running=self.shells_running,
+            monitors_running=self.monitors_running,
         )
 
 
@@ -560,6 +566,8 @@ class Transcript:
         mode: str = "",
         seconds: float | None = None,
         tokens_out: int = 0,
+        shells_running: int = 0,
+        monitors_running: int = 0,
     ) -> TranscriptEntry:
         """Append an assistant answer and the metadata footer that closes it."""
         return self._add(
@@ -571,6 +579,8 @@ class Transcript:
                 mode=mode,
                 seconds=seconds,
                 tokens_out=tokens_out,
+                shells_running=shells_running,
+                monitors_running=monitors_running,
             )
         )
 
@@ -746,6 +756,8 @@ class Transcript:
             seed=f"{entry.text[:64]}{entry.timestamp}",
             done_at=_clock(entry.timestamp),
             tokens_out=entry.tokens_out,
+            shells_running=entry.shells_running,
+            monitors_running=entry.monitors_running,
             width=width,
         )
         if footer.plain:
