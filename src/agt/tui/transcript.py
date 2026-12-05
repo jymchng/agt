@@ -130,6 +130,9 @@ _VERBS: dict[str, str] = {
 #: summary can say ``read 3 files and wrote 1 file`` instead of only counting
 #: calls (Claude Code describes what a turn did, not how often it called out).
 _READ_VERBS = frozenset({"Read", "Search", "Find", "List", "Fetch"})
+#: What the focus view keeps: the user's prompts, the agent's answers and the
+#: divider headers that say which agent spoke (TERM-10).
+_FOCUS_KINDS = frozenset({"user", "agent", "header"})
 _WRITE_VERBS = frozenset({"Edit", "Write", "Patch"})
 
 
@@ -581,6 +584,10 @@ class Transcript:
         #: Whether a run of tool calls is summarised into one line (the default)
         #: or expanded into a row each (the agent page, where detail is the point).
         self.collapse_tools = True
+        #: Focus view (TERM-10): keep only the prompts and the answers, dropping
+        #: tool rows and the collapsed runs between them. A render-time filter, so
+        #: turning it off restores every row from the same entries.
+        self.focus_view = False
 
     # ── streaming ────────────────────────────────────────────────────────────
 
@@ -769,6 +776,10 @@ class Transcript:
             thoughts_seconds = None
 
         for entry in self.entries:
+            if self.focus_view and entry.kind not in _FOCUS_KINDS:
+                # Focus view: only what the user said and what the agent
+                # answered, so a long autonomous turn reads as a conversation.
+                continue
             if entry.kind == "tool" and self.collapse_tools:
                 verb = _verb(entry.tool)
                 thoughts += entry.thoughts

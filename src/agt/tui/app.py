@@ -438,7 +438,14 @@ class AgtApp(App):
         return state
 
     def _tick(self) -> None:
-        """Advance the spinner and retire a notice that has had its time."""
+        """Advance the spinner and retire a notice that has had its time.
+
+        The spinner only advances while something is actually running, so an
+        idle app schedules no repaints at all (ARCH-10). The timer itself stays
+        armed — arming and disarming per turn was tried and cost more than the
+        idle ticks — but a tick that changes nothing does no work and repaints
+        nothing.
+        """
         changed = False
         if self.state.notice is not None and (
             self._notice_deadline and time.monotonic() >= self._notice_deadline

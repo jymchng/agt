@@ -30,6 +30,7 @@ surface.
 from __future__ import annotations
 
 import os
+import time
 from typing import ClassVar
 
 from rich.cells import cell_len
@@ -51,6 +52,13 @@ from agt.tui.plan_prompt import PlanState, editor_name, planning_header, plannin
 from agt.tui.state.store import changes_the_session
 from agt.tui.theme import glyphs, style
 from agt.tui.transcript import Transcript
+
+#: The fastest the transcript is repainted while text streams (ARCH-10).
+#: A fast model emits hundreds of tokens a second and a terminal repaint each is
+#: wasted work, so a delta arriving inside this window joins the next paint
+#: instead of causing one. 30 frames a second is above what a reader perceives
+#: and far below what the socket can deliver.
+STREAM_PAINT_SECONDS = 1 / 30
 
 __all__ = ["SessionPage"]
 
@@ -115,6 +123,14 @@ class SessionPage(PageBase):
         #: The item log's shape when it was last drawn: ``(count, last id)``.
         #: ``None`` forces the next refresh to rebuild whatever changed.
         self._last_signature: tuple[int, str] | None = None
+        #: When the streaming answer was last painted, and the timer for a paint
+        #: queued at the end of the current window (ARCH-10's frame cap).
+        self._last_stream_paint: float = 0.0
+        self._stream_paint_timer = None
+        #: Focus view (TERM-10): hide tool rows and the collapsed runs so a long
+        #: autonomous turn reads as a conversation. A view flag only — the items
+        #: are never dropped, and toggling off restores every row.
+        self._focus_view = False
         #: How many leading messages ``/clear`` has hidden from this view.
         self._hidden_messages = 0
         self._title = ""
@@ -442,6 +458,23 @@ class SessionPage(PageBase):
         self._last_signature = None
         self._redraw_transcript()
 
+    def toggle_focus_view(self) -> bool:
+        """Flip the focus view; returns its new state (TERM-10).
+
+        Returning the state rather than nothing lets the command report what it
+        did, and keeps the decision in one place instead of the caller reading a
+        private attribute.
+        """
+        self._focus_view = not self._focus_view
+        self._last_signature = None
+        self._redraw_transcript()
+        return self._focus_view
+
+    @property
+    def focus_view(self) -> bool:
+        """Whether tool rows are hidden (``/focus``)."""
+        return self._focus_view
+
     def _redraw_transcript(self) -> None:
         try:
             widget = self.query_one("#conversation-text", Static)
@@ -450,6 +483,7 @@ class SessionPage(PageBase):
         # The transcript is laid out at the pane's full width: an echoed user
         # message must line up, bar for bar, with the composer below it.
         width = max(20, widget.size.width or self.size.width)
+        self._transcript.focus_view = self._focus_view
         rows = self._transcript.render(width)
         # A running shell command's tail hangs under the conversation at the
         # answer's indent, above the composer that will replace it (REND-10).
@@ -728,9 +762,11 @@ class SessionPage(PageBase):
 
         The daemon emits one ``turn.delta`` per streamed token, so this must stay
         cheap — no daemon call, no transcript rebuild, just the one entry's text
-        growing and a repaint of the conversation widget. The durable
-        ``assistant`` item lands when the turn ends and would draw the same text
-        again, so the streamed entry is retired by :meth:`_finish_stream`.
+        growing. The *repaint* is capped at :data:`STREAM_PAINT_SECONDS`
+        (ARCH-10): a fast model can emit hundreds of tokens a second and a
+        terminal repaint each is wasted work, so a delta inside the window joins
+        the next paint while its text is already in the transcript. That keeps
+        the screen one frame behind the model at worst, which is invisible.
         """
         if envelope.get("event_type") != "turn.delta":
             return False
@@ -747,8 +783,27 @@ class SessionPage(PageBase):
         if agent_id:
             agent_name = str((self.store.agents.get(agent_id) or {}).get("name") or "")
         self._transcript.stream_delta(text, agent=agent_name)
-        self._redraw_transcript()
+        self._paint_stream()
         return True
+
+    def _paint_stream(self) -> None:
+        """Repaint the streaming answer, at most once per paint window."""
+        now = time.monotonic()
+        elapsed = now - self._last_stream_paint
+        if elapsed >= STREAM_PAINT_SECONDS:
+            self._last_stream_paint = now
+            self._redraw_transcript()
+            return
+        if self._stream_paint_timer is not None:
+            return  # a paint is already queued for the end of this window
+        delay = STREAM_PAINT_SECONDS - elapsed
+        self._stream_paint_timer = self.set_timer(delay, self._flush_stream_paint)
+
+    def _flush_stream_paint(self) -> None:
+        """Draw the text that arrived during the closed window."""
+        self._stream_paint_timer = None
+        self._last_stream_paint = time.monotonic()
+        self._redraw_transcript()
 
     def _finish_stream(self) -> None:
         """Move the streamed answer into the transcript before a re-read."""

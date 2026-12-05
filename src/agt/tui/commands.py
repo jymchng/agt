@@ -160,6 +160,44 @@ ALIASES: dict[str, str] = {
     "android": "mobile",
 }
 
+#: The placeholder drawn after a command that takes an argument (COMP-16).
+#: Claude Code hints the shape of what follows (``/model [name]``), so a user who
+#: has just completed a command knows it wants something. Only commands with a
+#: real argument are listed: a hint that lies is worse than no hint, so every
+#: entry here is one whose handler reads its argument.
+ARGUMENT_HINTS: dict[str, str] = {
+    "add-dir": "<path>",
+    "background": "[prompt]",
+    "cd": "<dir>",
+    "code-review": "[path]",
+    "compact": "[instructions]",
+    "config": "[key value]",
+    "context": "[clear]",
+    "effort": "[low|medium|high]",
+    "export": "[file]",
+    "fork": "[name|prompt]",
+    "goal": "[condition|clear]",
+    "help": "[command]",
+    "hooks": "[event]",
+    "mcp": "[add|list|remove]",
+    "model": "[name]",
+    "permissions": "[allow|deny]",
+    "rename": "<name>",
+    "resume": "[session]",
+    "rewind": "[n]",
+    "theme": "[name]",
+}
+
+
+def argument_hint(name: str) -> str:
+    """The placeholder after ``/name`` — ``""`` when the command takes nothing.
+
+    An alias resolves first, so ``/new`` does not lose ``/clear``'s hint.
+    """
+    resolved = ALIASES.get(name, name).lstrip("/")
+    return ARGUMENT_HINTS.get(resolved, "")
+
+
 #: The palette's labels, kept in the order a reader scans them: pages first,
 #: then every slash command straight from :data:`ACTIONS` so the two cannot
 #: drift apart.
