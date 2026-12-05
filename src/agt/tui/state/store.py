@@ -159,6 +159,13 @@ SESSION_CHANGING_EVENTS = frozenset(
         "agent.interrupted",
         "permission.approved",
         "permission.rejected",
+        # A process starting or ending changes the footer's background pills
+        # (``N shells``/``N monitors``), which the page re-reads from
+        # ``runtime.status`` when it refreshes. Without these the pill stayed at
+        # ``1 shell`` for a shell that had already exited (BG-01).
+        "process.started",
+        "process.exited",
+        "process.restarted",
     }
 )
 

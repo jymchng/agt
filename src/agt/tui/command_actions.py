@@ -58,7 +58,6 @@ UNAVAILABLE: dict[str, str] = {
     "color": "agt has no per-session prompt-bar colour; the theme sets every colour",
     "fast": "agt has no fast mode: speed is a property of the endpoint it is pointed at",
     "feedback": "agt has no feedback endpoint",
-    "focus": "agt has no focus view",
     "hooks": "agt has no hook configuration",
     "ide": "agt has no IDE integration",
     "insights": "agt has no report generator over past sessions",

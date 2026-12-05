@@ -40,6 +40,13 @@ def test_a_streaming_event_does_not_earn_a_refetch(event_type: str) -> None:
         "permission.approved",
         "permission.rejected",
         "item.appended",
+        # A process starting or ending changes the footer's background pills
+        # (``N shells``/``N monitors``), which the page re-reads from
+        # ``runtime.status`` when it refreshes; without this the pill stayed at
+        # ``1 shell`` for a shell that had already exited (BG-01).
+        "process.started",
+        "process.exited",
+        "process.restarted",
     ],
 )
 def test_a_session_changing_event_still_refetches(event_type: str) -> None:

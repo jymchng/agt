@@ -68,6 +68,28 @@ async def test_the_session_page_names_the_session_after_the_mark() -> None:
     assert "session" in row.plain
 
 
+def test_the_header_names_the_session_then_the_build() -> None:
+    """COMP-34: the row says *which* session it is, then whose build it is.
+
+    The build identity is useful only next to the session's name: a header that
+    dropped the name could not tell two open terminals apart, which is the one
+    thing the row exists for.
+    """
+    from agt import __version__
+
+    page = SessionPage("sess-1")
+    page._title = "parity sweep"
+    plain = page.title_row().plain
+    assert plain.startswith("\u25c6 parity sweep")
+    assert f"agt v{__version__}" in plain
+
+
+async def test_the_header_says_session_before_the_name_arrives() -> None:
+    """A page that has not read its session yet still names the frame."""
+    row = SessionPage("sess-1").title_row()
+    assert row.plain.split(" \u00b7 ")[0] == "\u25c6 session"
+
+
 def test_a_title_too_long_for_the_row_is_cut_not_wrapped() -> None:
     page = SessionPage("sess-1")
     page._title = "x" * 400

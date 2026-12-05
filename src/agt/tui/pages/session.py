@@ -174,12 +174,14 @@ class SessionPage(PageBase):
         yield from self.compose_dock()
 
     def title_row(self) -> Text:
-        """``◆ agt v0.1.0 anthropic:gpt-6-luna`` over the working directory.
+        """``◆ <session> · agt v0.1.0 anthropic:gpt-6-luna`` over the directory.
 
-        The header names the build, the provider and the model the next request
-        will use, then the directory the agent works in — the four facts that
-        tell a user *which* agent they are looking at when several terminals are
-        open. Every field comes from the daemon (``runtime.status`` and the
+        The header says whose frame this is (agt's brand diamond), *which*
+        session it is (COMP-34: the session's name, ``session`` until the
+        daemon has answered), and then the build, the provider and the model
+        the next request will use, over the directory the agent works in —
+        everything needed to tell several open terminals apart. Every field
+        comes from the daemon (``runtime.status``, ``session.get`` and the
         session's workspace); a fact the daemon does not report is omitted
         rather than printed as a placeholder. A line that will not fit is cut
         rather than wrapped, so the header stays two rows tall.
@@ -203,10 +205,16 @@ class SessionPage(PageBase):
         identity = f"agt v{_VERSION}"
         if provider or model:
             identity = f"{identity} {provider}:{model}" if provider else f"{identity} {model}"
+        name = self._title or "session"
         row = Text(no_wrap=True, overflow="crop")
         row.append(g.diamond, style=style("agent"))
         row.append(" ")
-        row.append(cut(identity), style=style("text", bold=True))
+        row.append(cut(name), style=style("text", bold=True))
+        # The build and the model are secondary to the session's name, so they
+        # follow it at the subtle weight rather than competing with it.
+        tail = cut(f" · {identity}")
+        if tail.strip(" ·"):
+            row.append(tail, style=style("subtle"))
         if self._workspace_path:
             row.append("\n")
             row.append(cut(self._workspace_path), style=style("subtle"))
