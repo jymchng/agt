@@ -15,9 +15,11 @@ what a footer notice needs::
     rows = await list_sessions(client)          # {"groups": [...], "current": "ses_..."}
     result = await rename_session(client, "ses_...", "new title")
 
-Anything agt's runtime genuinely cannot do (changing the model of a live
-runtime) says so in its result instead of pretending, because a picker that
-closes on a no-op is worse than one that explains itself.
+A model or effort change (``/model``, ``/effort``) is a real daemon request:
+the daemon stores it and the turn engine reads it before every model request, so
+the switch lands on the next request. Anything agt's runtime genuinely cannot do
+says so in its result instead of pretending, because a picker that closes on a
+no-op is worse than one that explains itself.
 """
 
 from __future__ import annotations
@@ -30,10 +32,13 @@ __all__ = [
     "list_models",
     "list_sessions",
     "list_themes",
+    "load_model_state",
+    "mark_current",
     "model_entries",
     "rename_session",
     "resume_session",
     "session_groups",
+    "switch_effort",
     "switch_model",
     "switch_session",
     "switch_theme",
@@ -154,64 +159,163 @@ def model_entries(
     config: dict,
     live_models: Iterable[str] = (),
 ) -> list[dict]:
-    """The models the runtime can report, the configured one first and marked.
+    """The models the daemon can report, the configured one first and marked.
 
-    agt talks to a single OpenAI-compatible endpoint, so the *configured* model
-    (``[model] name``) is the current one; the agents' own ``model`` columns and
-    ``[agents] default_model`` are the others that actually appear in the
-    runtime, listed so the picker reflects reality rather than a guess at a
-    vendor catalogue agt has no way to enumerate.
+    agt talks to one endpoint, so the *configured* model (``[model] name``) is
+    the default; ``[model] available`` names the other models that endpoint
+    serves, and the agents' own ``model`` columns are the ones actually in use.
+    Provider, context window and prices are attached to the configured model
+    only — that is the one ``[model]`` describes — and every other row omits
+    them rather than inventing figures (ARCH-04).
+
+    Kept as a pure helper over ``config.get`` so a caller without the daemon's
+    ``model.get`` route (an older daemon) still renders a truthful list;
+    :func:`list_models` prefers the daemon's own catalogue.
     """
     model_section = config.get("model") or {}
     configured = str(model_section.get("name") or "")
     provider = _provider(str(model_section.get("base_url") or ""))
     entries: list[dict] = []
     if configured:
-        entries.append(
-            {"name": configured, "provider": provider, "current": True, "source": "configured"}
-        )
+        entry: dict = {
+            "name": configured,
+            "provider": provider,
+            "source": "config",
+            # The configured model is the current one *as far as this helper can
+            # tell*; a session's own choice overrides it, which is why
+            # :func:`mark_current` re-marks the list from ``model.get``.
+            "current": True,
+        }
+        if model_section.get("context_window"):
+            entry["context_window"] = int(model_section["context_window"])
+        for key in ("input_price", "output_price", "cache_read_price", "cache_write_price"):
+            if model_section.get(key) is not None:
+                entry[key] = float(model_section[key])
+        entries.append(entry)
     default_model = str((config.get("agents") or {}).get("default_model") or "")
-    for name in (default_model, *live_models):
-        if not name or any(entry["name"] == name for entry in entries):
+    for name in (*model_section.get("available", []), default_model, *live_models):
+        text = str(name or "").strip()
+        if not text or any(entry["name"] == text for entry in entries):
             continue
         entries.append(
-            {"name": name, "provider": provider, "current": False, "source": "agent"}
+            {"name": text, "provider": provider, "source": "available", "current": False}
         )
     return entries
 
 
-async def list_models(client) -> list[dict]:
-    """The model picker's rows: configured model plus any an agent is using."""
-    config = (await client.request("config.get", {}))["config"]
-    agents = (await client.request("agent.list", {})).get("agents") or []
-    return model_entries(config, (str(row.get("model") or "") for row in agents))
+def mark_current(entries: list[dict], current: str) -> list[dict]:
+    """Mark exactly the entry whose name is *current* as ``current: True``.
 
-
-async def switch_model(client, name: str) -> dict:
-    """Report whether *name* can be made current.
-
-    The runtime reads ``[model] name`` from ``config.toml`` once, at startup,
-    and hands it to every agent as ``AGT_MODEL``; there is no RPC to change it,
-    so the honest answer is the file and the key that would change it — never a
-    silent no-op that leaves the picker claiming a switch it did not make.
+    The picker's ``✓`` follows the model the next request would use, which may
+    be a session's own choice rather than ``[model] name``; marking the
+    configured one unconditionally would point at the wrong row.
     """
-    wanted = name.strip()
+    return [{**entry, "current": entry["name"] == current} for entry in entries]
+
+
+async def load_model_state(client, session_id: str = "") -> dict:
+    """``model.get`` — catalogue, current choice, saved default, conversation size."""
+    payload = {"session_id": session_id} if session_id else {}
+    return await client.request("model.get", payload)
+
+
+async def list_models(client, session_id: str = "") -> list[dict]:
+    """The model picker's rows, from the daemon's own catalogue (``model.list``).
+
+    Falls back to deriving them from ``config.get`` when the daemon predates the
+    route, so a stale daemon still shows a truthful (if shorter) list instead of
+    an error.
+    """
+    try:
+        state = await load_model_state(client, session_id)
+    except Exception:
+        config = (await client.request("config.get", {}))["config"]
+        agents = (await client.request("agent.list", {})).get("agents") or []
+        entries = model_entries(config, (str(row.get("model") or "") for row in agents))
+        current = str((config.get("model") or {}).get("name") or "")
+        return mark_current(entries, current)
+    entries = list(state.get("models") or [])
+    current = str((state.get("current") or {}).get("model") or "")
+    return mark_current(entries, current)
+
+
+async def switch_model(
+    client, name: str, effort: str = "", *, session_id: str = "", scope: str = "session"
+) -> dict:
+    """Make *name* (and optionally *effort*) current — a real switch (CMD-06).
+
+    The daemon stores the choice (``model.set``) and the turn engine reads it
+    before every model request, so the change lands on the next request even
+    when a turn is running. ``scope`` is ``session`` (this session only) or
+    ``user`` (the default for new sessions); the daemon owns both stores and
+    validates the name, so an unknown model is a structured refusal naming the
+    ones it knows instead of a silent no-op.
+    """
+    wanted = (name or "").strip()
     if not wanted:
         return {"ok": False, "message": "name a model to switch to"}
-    entries = await list_models(client)
-    current = next((entry["name"] for entry in entries if entry["current"]), "")
-    if wanted == current:
-        return {"ok": True, "message": f"{wanted} is already the model", "current": current}
-    if any(entry["name"] == wanted for entry in entries):
+    if not session_id and scope == "session":
+        # Nothing session-scoped exists, so the only store that means anything
+        # is the default new sessions start with.
+        scope = "user"
+    payload: dict = {"model": wanted, "scope": scope}
+    if session_id:
+        payload["session_id"] = session_id
+    if effort:
+        payload["effort"] = effort.strip()
+    try:
+        answer = await client.request("model.set", payload)
+    except Exception as exc:
+        return {"ok": False, "message": str(exc), "current": ""}
+    current = answer.get("current") or {}
+    answer_before = answer.get("before") or {}
+    level = str(current.get("effort") or "")
+    detail = f" at {level} effort" if effort else ""
+    scope_note = " (this session only)" if scope == "session" else " (saved for new sessions)"
+    if current.get("model") == wanted and answer_before == current:
         return {
-            "ok": False,
-            "message": f"{wanted} is in use by an agent; new sessions read [model] name",
-            "current": current,
+            "ok": True,
+            "message": f"{wanted} is already the model{detail}",
+            "current": current.get("model"),
+            "answer": answer,
         }
     return {
-        "ok": False,
-        "message": f"set [model] name = \"{wanted}\" in ~/.config/agt/config.toml, then restart the runtime",
-        "current": current,
+        "ok": True,
+        "message": f"model: {current.get('model') or wanted}{detail}{scope_note}",
+        "current": current.get("model"),
+        "answer": answer,
+    }
+
+
+async def switch_effort(client, level: str, *, session_id: str = "", scope: str = "session") -> dict:
+    """``/effort <level>`` — a real, daemon-stored change (CMD-07's data half)."""
+    from agt.sessions.model_service import EFFORT_AUTO, EFFORT_DESCRIPTIONS, EFFORT_LEVELS, effort_display
+
+    if not session_id and scope == "session":
+        scope = "user"
+    wanted = (level or "").strip().lower() or EFFORT_AUTO
+    if wanted not in (*EFFORT_LEVELS, EFFORT_AUTO):
+        usage = f"Usage: /effort [{', '.join(EFFORT_LEVELS)}, {EFFORT_AUTO}]"
+        listing = "\n".join(
+            f"  {name} — {EFFORT_DESCRIPTIONS[name]}" for name in (*EFFORT_LEVELS, EFFORT_AUTO)
+        )
+        return {"ok": False, "message": f"{usage}\nEffort levels:\n{listing}"}
+    payload: dict = {"effort": wanted, "scope": scope}
+    if session_id:
+        payload["session_id"] = session_id
+    try:
+        answer = await client.request("effort.set", payload)
+    except Exception as exc:
+        return {"ok": False, "message": f"Couldn't set effort level: {exc}"}
+    current = str((answer.get("current") or {}).get("effort") or wanted)
+    suffix = "saved as your default for new sessions" if scope == "user" else "this session only"
+    if current == EFFORT_AUTO:
+        return {"ok": True, "message": "Effort level set to auto", "level": current, "answer": answer}
+    return {
+        "ok": True,
+        "message": f"Set effort level to {effort_display(current)} ({suffix})",
+        "level": current,
+        "answer": answer,
     }
 
 

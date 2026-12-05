@@ -127,6 +127,10 @@ class ApiRouter:
             "session.mode": self._session_mode_get,
             "session.mode.set": self._session_mode_set,
             "session.mode.cycle": self._session_mode_cycle,
+            "model.list": self._model_list,
+            "model.get": self._model_get,
+            "model.set": self._model_set,
+            "effort.set": self._effort_set,
             "session.plan": self._session_plan_get,
             "session.plan.set": self._session_plan_set,
             "session.plan.decide": self._session_plan_decide,
@@ -915,6 +919,50 @@ class ApiRouter:
             allow_bypass=bool(frame.payload.get("allow_bypass", True)),
         )
         return {"mode": mode}
+
+    # ------------------------------------------------------ model + effort
+    async def _model_get(self, conn: Connection, frame: Frame) -> dict:
+        """What the next model request will use, and the catalogue behind it.
+
+        CMD-06's picker draws this: the models the daemon knows (provider,
+        context window and prices **when known**), the current one and the level
+        it would run at, the saved default for new sessions, and what a change
+        would cost this conversation.
+        """
+        _ = conn
+        return await self.runtime.models.describe(frame.payload.get("session_id"))
+
+    async def _model_list(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn
+        return {"models": await self.runtime.models.catalogue()}
+
+    async def _model_set(self, conn: Connection, frame: Frame) -> dict:
+        """``/model <name> [effort]`` and the picker's Enter / ``s``.
+
+        ``scope`` is ``session`` (this session only, the picker's ``s``) or
+        ``user`` (saved as the default for new sessions, the picker's Enter).
+        The daemon writes both; the client edits no settings file.
+        """
+        _ = conn
+        payload = frame.payload
+        return await self.runtime.models.set(
+            payload.get("session_id"),
+            model=payload.get("model"),
+            effort=payload.get("effort"),
+            scope=payload.get("scope") or "session",
+            by=payload.get("by") or "user",
+        )
+
+    async def _effort_set(self, conn: Connection, frame: Frame) -> dict:
+        """``/effort <level>`` — the level, at ``session`` or ``user`` scope."""
+        _ = conn
+        payload = frame.payload
+        return await self.runtime.models.set(
+            payload.get("session_id"),
+            effort=self._require(payload, "effort").strip(),
+            scope=payload.get("scope") or "session",
+            by=payload.get("by") or "user",
+        )
 
     # ------------------------------------------------------------ plan
     async def _session_plan_get(self, conn: Connection, frame: Frame) -> dict:

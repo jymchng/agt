@@ -34,6 +34,8 @@ agents; the runtime keeps running in the background.
 - Per-agent isolated Git worktrees within shared project workspaces
 - Runtime-enforced permissions with allow/deny/ask policies
 - Structured tool execution with streaming events
+- A model picker (`Alt+P`, `/model`) and per-session effort levels that apply
+  from the next model request, even mid-turn
 - Multi-client TUI attachment (`agt` in several terminals, same runtime)
 - Language-neutral agent protocol + Python SDK
 
@@ -140,7 +142,22 @@ theme = "dark"
 default_page = "home"
 show_timestamps = true
 tool_output_verbosity = "compact"
+
+[model]
+base_url = "http://localhost:4000"   # any OpenAI-compatible endpoint
+name = "gpt-6-luna"                  # the model a new session starts with
+available = ["gpt-6-luna", "opus-lite"]   # what `/model` may switch to
+# context_window = 200000
+# input_price = 4.0                  # USD per million tokens; stays "unpriced" when omitted
+# output_price = 20.0
 ```
+
+`/model` (or the `Alt+P` picker) switches at run time: Enter saves the pick as
+the default for new sessions, `s` applies it to this session only, and the
+change lands on the next model request even mid-turn. `/effort <level>` (or the
+picker's `←`/`→` bar) sets the session's effort level; it is realised as the
+request's extended-thinking budget, because neither wire protocol carries an
+`effort` parameter. Both are stored by the daemon, never by editing this file.
 
 ## Writing an agent
 

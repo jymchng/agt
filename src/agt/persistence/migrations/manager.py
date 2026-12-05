@@ -401,11 +401,20 @@ ALTER TABLE agents ADD COLUMN definition TEXT;
 """
 
 
+#: A session's own model and effort (CMD-06). ``NULL`` means "follow the user
+#: default, then ``[model]``" — the absence of a choice, not a zero value.
+MIGRATION_0005_SESSION_MODEL = """
+ALTER TABLE sessions ADD COLUMN model TEXT;
+ALTER TABLE sessions ADD COLUMN effort TEXT;
+"""
+
+
 MIGRATIONS: list[tuple[str, str]] = [
     ("0001_init", MIGRATION_0001_INIT),
     ("0002_session_execution_config", MIGRATION_0002_NOTIFICATION_PREFERENCES),
     ("0003_parity_core", MIGRATION_0003_PARITY_CORE),
     ("0004_agent_definition", MIGRATION_0004_AGENT_DEFINITION),
+    ("0005_session_model", MIGRATION_0005_SESSION_MODEL),
 ]
 
 

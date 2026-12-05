@@ -87,6 +87,10 @@ queue at hello.
 | `items.list` | `{session_id, after_seq?, limit?, include_hidden?}` | the typed conversation items a client renders |
 | `items.hide` | `{session_id, after_seq}` | soft-hides items (rewind) |
 | `session.mode` / `session.mode.set` / `session.mode.cycle` | `{session_id, mode?}` | permission mode |
+| `model.get` | `{session_id?}` | what the next model request will use (`current` with its `source` per field), every model the daemon knows (`models`, with provider, context window and prices **only when known**), the saved default for new sessions, the effort levels, and what a change would cost this conversation (`conversation`: visible items and the last request's input/cached tokens) |
+| `model.list` | — | the catalogue alone |
+| `model.set` | `{session_id?, model?, effort?, scope?}` | the resolution it applied, `before`, which of the two `changed`, and the conversation size. `scope` is `session` (this session only) or `user` (the default for new sessions); both are stored by the daemon, so a client never edits a settings file. An unknown model is refused naming the ones the daemon knows; the change applies from the **next model request**, even mid-turn |
+| `effort.set` | `{session_id?, effort, scope?}` | the same answer, restricted to the effort level (`low`…`max`, or `auto`) |
 | `session.plan` / `session.plan.set` | `{session_id, plan?}` | plan state; both return `{plan: {content, approved, updated_at, path}, mode}`, where `path` is `<data dir>/plans/<session-id>.md` **only when that file exists**, else `null` (PLAN-02) |
 | `session.plan.decide` | `{session_id, request_id?, choice?, approve?, feedback?, submit_feedback?}` | answers the plan approval permission request (PLAN-04). `choice` is `accept_edits` (→ `acceptEdits`) / `accept_manual` (→ `default`) / `feedback` / `clear_context`; a bare `approve` is accepted too. Returns `{plan, mode, approved, name, choice, request, turn}`. Client connections only: an agent connection is refused (`AuthorizationError`), because a model never approves its own plan |
 | `session.rewind` / `session.checkpoints` / `session.usage` | `{session_id, ...}` | rewind, checkpoints, usage |

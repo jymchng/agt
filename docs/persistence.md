@@ -20,12 +20,15 @@ Current migrations:
 | --- | --- |
 | `0001_init` | sessions, agents, processes, tasks, events, conversations, workspaces, worktrees, permission_requests, broker_queues, broker_messages + indexes |
 | `0002_session_execution_config` | `sessions.execution_config` column |
+| `0003_parity_core` | turns, conversation_items, session_grants, workspace_trust, permission_rules, questions, todo_items, monitors, schedules, goals, usage_records, checkpoints, file_snapshots, settings_values, pending_inputs, session_messages, trust_records + the session columns the parity rows need (`permission_mode`, `plan_state`, `context_state`, `title`, `parent_session_id`, `forked_from_message_id`, `team_id`, `background`) |
+| `0004_agent_definition` | `agents.definition` column |
+| `0005_session_model` | `sessions.model`, `sessions.effort` — a session's own model and effort level (CMD-06/CMD-07). `NULL` means "no choice made here", so the next model request falls back to the user default and then `[model]` |
 
 ## Tables
 
 | Table | Purpose | Key columns |
 | --- | --- | --- |
-| `sessions` | Session aggregates | id, name, status, root_agent_id, workspace_id, prompt, execution_config, permission_mode, plan_state (JSON: `content`, `approved`, `decision`, `updated_at`) |
+| `sessions` | Session aggregates | id, name, status, root_agent_id, workspace_id, prompt, execution_config, permission_mode, plan_state (JSON: `content`, `approved`, `decision`, `updated_at`), model, effort |
 | `agents` | Agent records and hierarchy | id, session_id (FK), parent_id (FK), name, role, status, model, worktree_id |
 | `processes` | Process instance history | instance_id PK, agent_id, os_pid, status, argv, restart_count, last_heartbeat, exit_* |
 | `tasks` | Tasks and dependencies | id PK, session_id (FK), agent_id, parent_task_id, status, progress, result, failure_reason, depends_on (JSON) |
@@ -36,6 +39,7 @@ Current migrations:
 | `permission_requests` | Approval audit trail | id PK, category, operation, args, status, resolved_at/by |
 | `broker_queues` | Durable queue metadata | name PK, durable, capacity, visibility_timeout, max_retries |
 | `broker_messages` | Durable messages + delivery state | (message_id, queue) PK, state, retries, max_retries, expire_at |
+| `settings_values` | Daemon-owned user preferences (`scope`, `key`, `value`) — e.g. `model.default` / `model.effort`, the model and effort new sessions start with (CMD-06/CMD-07). No client edits `config.toml` to change them | (scope, key) PK, value, updated_at |
 
 Indexes cover the hot paths: events by `(session_id, seq)`, `(event_type,
 seq)`, `(agent_id, seq)`; agents by session/parent/status; tasks by

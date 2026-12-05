@@ -324,7 +324,9 @@ async def test_slash_commands_answer_on_the_notice_row(tui_app):
         # /compact is real now, so with no session open it names that rather
         # than claiming the capability is missing.
         ("/compact", "no session open to compact"),
-        ("/effort high", "cannot change it live"),
+        # /effort is real too: with no session open it saves the default for
+        # new sessions instead of refusing (CMD-06/CMD-07).
+        ("/effort high", "saved as your default for new sessions"),
     ):
         await app.run_slash_command(command)
         await pilot.pause()
@@ -530,13 +532,26 @@ async def test_resume_opens_a_named_session(tui_app, runtime):
 
 
 async def test_model_lists_and_reports_switch_attempts(tui_app):
-    """``/model`` is Claude Code's name for the picker agt used to call /models."""
+    """``/model`` with no argument opens the picker; with one it switches (CMD-06)."""
+    from agt.tui.components.model_picker import ModelPicker
+
     app, pilot = tui_app
     await app.run_slash_command("/model")
-    await pilot.pause()
-    assert "gpt-6-luna" in _notice(app), _notice(app)
+    for _ in range(6):
+        await pilot.pause()
+    assert isinstance(app.screen, ModelPicker), app.screen
+    assert "gpt-6-luna" in app.screen.state.get("current", {}).get("model", "") or any(
+        entry["name"] == "gpt-6-luna" for entry in app.screen.models
+    )
+    await pilot.press("escape")
+    for _ in range(4):
+        await pilot.pause()
+    assert "Kept model as gpt-6-luna" in _notice(app), _notice(app)
+
     await app.run_slash_command("/model anything-else")
     await pilot.pause()
+    # An unknown model is a structured refusal that names what the daemon knows.
+    assert "unknown model" in _notice(app), _notice(app)
     assert "config.toml" in _notice(app), _notice(app)
 
 

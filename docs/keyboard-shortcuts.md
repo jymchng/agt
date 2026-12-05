@@ -29,6 +29,23 @@ Below **40×10** the frame is not laid out at all: `Terminal too small: 36×9` /
 `agt needs at least 40×10` replaces it, the session keeps running, and the keys
 above still work, so `ctrl+c` twice is still the way out.
 
+## The model picker
+
+`alt+p`, or `/model` with no argument, opens `Select model` over the daemon's
+catalogue:
+
+| Key | Action |
+| --- | --- |
+| `↑` / `↓` | Move between models |
+| `←` / `→` | Adjust the effort level |
+| `enter` | Use the model **and** the effort from the next model request, and save them as the default for new sessions |
+| `s` | The same, but for this session only |
+| `esc` | Cancel — nothing changes |
+
+Rows show the provider, context window and prices **only when the daemon knows
+them**; an unpriced model is labelled instead of shown as `$0`. `✓` marks the
+model the next request would use, which is not always the configured one.
+
 ## The live tail of a running command
 
 A foreground `Bash` call streams its output into the transcript while it runs:
