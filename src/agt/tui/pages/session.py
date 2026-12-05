@@ -47,6 +47,7 @@ from agt.tui.pages.base import PageBase
 from agt.tui.permission_actions import Decision, prompt_for
 from agt.tui.permission_prompt_widget import PermissionPrompt
 from agt.tui.plan_prompt import PlanState, editor_name, planning_header, planning_state
+from agt.tui.state.store import changes_the_session
 from agt.tui.theme import glyphs, style
 from agt.tui.transcript import Transcript
 
@@ -685,7 +686,13 @@ class SessionPage(PageBase):
             self._redraw_transcript()
         self._sync_permission_prompt(envelope)
         self._sync_plan(envelope)
-        if touched:
+        # Only a session-changing event earns the refetch. ``apply_event``
+        # answers with a dict for every envelope, and the socket delivers one
+        # per streamed token, so the old `if touched:` refetched the session
+        # (eight daemon round-trips plus a full transcript rebuild) thousands of
+        # times per turn — the stutter, and the reason the footer's spinner
+        # lagged the model.
+        if touched and changes_the_session(envelope):
             await self.refresh_data()
 
     # ── plan mode (PLAN-02/04) ───────────────────────────────────────────────
