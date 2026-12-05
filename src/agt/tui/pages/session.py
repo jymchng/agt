@@ -223,6 +223,7 @@ class SessionPage(PageBase):
         # The footer's pill names the mode this session will send with; the
         # daemon owns it, so it is read rather than remembered.
         await self._publish_mode()
+        await self._publish_background()
         await self._publish_plan()
         await self._publish_workspace(session)
         await self._publish_definitions()
@@ -231,6 +232,27 @@ class SessionPage(PageBase):
         self._redraw_title()
         await self._update_transcript()
         self._update_composer(session, agents)
+        self.refresh_status()
+
+    async def _publish_background(self) -> None:
+        """Re-read the footer's background counts from the daemon (BG-01/BG-02).
+
+        ``StatusState.shells``/``monitors`` are drawn from
+        ``state.runtime_status["background"]``, and until now only the landing
+        page ever filled it: a shell the model started mid-session changed the
+        daemon's count but never the footer's copy. Refreshing on every
+        ``refresh_data`` (which follows every session event, including the tool
+        completion that started the shell) keeps the pill equal to what the
+        daemon reports — and a failure leaves the previous number rather than
+        blanking a pill the user is reading.
+        """
+        status = None
+        try:
+            status = await self.client.request("runtime.status", {})
+        except Exception:
+            return
+        if isinstance(status, dict):
+            self.agt_app.state.runtime_status = status
         self.refresh_status()
 
     async def _publish_plan(self) -> None:

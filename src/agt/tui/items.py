@@ -152,6 +152,10 @@ def fill_transcript(
             mode=mode,
             seconds=_seconds_of(summary.get("duration_ms")),
             tokens_out=int(usage.get("output_tokens") or 0),
+            # The daemon counts what the turn left running (BG-01); the closing
+            # line says so because Claude Code's does ("1 shell still running").
+            shells_running=int(summary.get("shells_still_running") or 0),
+            monitors_running=int(summary.get("monitors_still_running") or 0),
         )
         # The closing line names when the turn *finished*, which is when its
         # summary item was written (Claude Code: ``done 12:58 PM``).
