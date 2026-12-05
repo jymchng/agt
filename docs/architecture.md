@@ -90,7 +90,7 @@ event store's monotonic `seq` makes replay and TUI history cheap.
 | `agt.ipc` | framing, connections, server, client, auth |
 | `agt.broker` | queues, router, consumers, acks, retries, DLQ |
 | `agt.processes` | specs, instances, restart policies, supervisor |
-| `agt.sessions`, `agt.agents`, `agt.tasks` | domain models + managers |
+| `agt.sessions`, `agt.agents`, `agt.tasks` | domain models + managers, plus the per-session services the parity rows need (permission mode, plan state, grants, todos, and `agt.sessions.model_service.ModelService` — the durable model/effort choice the turn engine reads before every model request) |
 | `agt.permissions` | policy table, pending requests, approvals |
 | `agt.workspaces` | Git adapter, worktrees, workspace registry |
 | `agt.events` | bus, durable store, dispatcher |

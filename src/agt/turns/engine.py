@@ -40,6 +40,7 @@ from agt.providers.base import (
     StreamEvent,
     Usage,
 )
+from agt.sessions.model_service import EFFORT_AUTO, effort_thinking_budget
 from agt.sessions.plans import write_plan_file
 from agt.turns.tools import (
     ToolContext,
@@ -233,16 +234,22 @@ class TurnEngine:
             "turn.started", session_id=session_id, turn_id=turn_id, source=turn["source"]
         )
         usage = Usage()
+        #: The model and effort the last request in this turn actually used, so
+        #: usage and the closing line name it even after a mid-turn switch.
+        state: dict = {}
         started = asyncio.get_running_loop().time()
         try:
             agent = await self._agent_for(session_id, turn.get("agent_id"))
             if turn["source"] == "user":
                 await self._append_user_item(session_id, turn, agent["id"])
             await self._checkpoint(session_id, turn)
-            stop_reason = await self._loop(session_id, turn, agent, usage, cancel)
-            await self._record_usage(session_id, turn, agent, usage)
-            await self._finish_summary(session_id, turn, agent, usage, stop_reason, started)
-            cost = self._cost(turn.get("model") or agent.get("model"), usage)
+            stop_reason = await self._loop(session_id, turn, agent, usage, cancel, state)
+            model_used = state.get("model") or turn.get("model") or agent.get("model")
+            await self._record_usage(session_id, turn, agent, usage, model=model_used)
+            await self._finish_summary(
+                session_id, turn, agent, usage, stop_reason, started, state=state
+            )
+            cost = self._cost(model_used, usage)
             await self.runtime.turn_store.finish(
                 turn_id,
                 status="completed",
@@ -310,19 +317,35 @@ class TurnEngine:
         agent: dict,
         usage: Usage,
         cancel: asyncio.Event,
+        state: dict | None = None,
     ) -> str:
-        provider = self.provider_factory(self._model_config(turn, agent))
+        """Drive the model→tool rounds of one turn.
+
+        The model configuration is resolved **before every request** (CMD-06), so
+        a ``/model`` switch lands on the next request of a turn already running:
+        a request that is streaming keeps the model it started with, and the
+        round after it asks the new one. *state* carries the model and effort
+        actually used out to the usage and summary records, so they name what
+        answered rather than what was configured when the turn began.
+        """
         tools = self._tools_for(session_id, agent)
         stop_reason = "end_turn"
         for _round_index in range(MAX_TOOL_ROUNDS):
             if cancel.is_set():
                 raise asyncio.CancelledError
-            request = await self._build_request(session_id, turn, agent, tools)
+            config = await self._resolve_model_config(session_id, turn, agent)
+            if state is not None:
+                state["model"] = config.name
+                state["effort"] = config.effort
+                state["config"] = config
+            provider = self.provider_factory(config)
+            request = await self._build_request(session_id, turn, agent, tools, config)
             await self.runtime.dispatcher.emit(
                 "turn.activity",
                 session_id=session_id,
                 turn_id=turn["id"],
                 label="waiting for model",
+                model=config.name,
             )
             events = await self._stream(provider, request)
             text_parts: list[str] = []
@@ -367,7 +390,7 @@ class TurnEngine:
                     role="assistant",
                     agent_id=agent["id"],
                     turn_id=turn["id"],
-                    payload={"model": turn.get("model") or agent.get("model"), "usage": _usage_fields(round_usage)},
+                    payload={"model": config.name, "usage": _usage_fields(round_usage)},
                 )
             if not tool_calls:
                 stop_reason = round_stop
@@ -714,7 +737,7 @@ class TurnEngine:
 
     # ── context building ────────────────────────────────────────────────────
     async def _build_request(
-        self, session_id: str, turn: dict, agent: dict, tools: list
+        self, session_id: str, turn: dict, agent: dict, tools: list, config: ModelConfig | None = None
     ) -> Request:
         system = await self.runtime.instructions.system_prompt(
             session_id=session_id,
@@ -726,7 +749,7 @@ class TurnEngine:
             runtime=self.runtime,
         )
         messages = await self._messages(session_id, agent["id"])
-        config = self._model_config(turn, agent)
+        config = config or self._model_config(turn, agent)
         return Request(
             system=system,
             messages=messages,
@@ -797,14 +820,32 @@ class TurnEngine:
                 names = None
         return tool_specs(names)
 
-    def _model_config(self, turn: dict, agent: dict) -> ModelConfig:
+    async def _resolve_model_config(self, session_id: str, turn: dict, agent: dict) -> ModelConfig:
+        """The configuration for **one** model request (CMD-06).
+
+        Called before every request of every round, so a ``/model`` switch made
+        while a turn is streaming applies to the next request rather than to the
+        next turn. Precedence: the turn's own model, the session's choice, the
+        user default, the agent row, ``[model] name``.
+        """
+        service = getattr(self.runtime, "models", None)
+        if service is None:  # pragma: no cover - wired in lifecycle.start
+            return self._model_config(turn, agent)
+        current = await service.resolve(session_id)
+        return self._model_config(turn, agent, resolved=current)
+
+    def _model_config(
+        self, turn: dict, agent: dict, *, resolved: dict | None = None
+    ) -> ModelConfig:
         cfg = self.runtime.config.model
 
         def _num(value):
             return float(value) if value is not None else None
 
+        name = str(turn.get("model") or (resolved or {}).get("model") or agent.get("model") or cfg.name)
+        effort = str((resolved or {}).get("effort") or "")
         return ModelConfig(
-            name=str(turn.get("model") or agent.get("model") or cfg.name),
+            name=name,
             base_url=cfg.base_url,
             api_key=cfg.api_key,
             timeout=cfg.timeout,
@@ -812,7 +853,12 @@ class TurnEngine:
             max_tokens=cfg.max_tokens,
             context_window=cfg.context_window,
             protocol=cfg.protocol,
-            thinking_budget=(cfg.thinking_budget or None),
+            thinking_budget=(
+                effort_thinking_budget(effort, configured=cfg.thinking_budget)
+                if effort
+                else (cfg.thinking_budget or None)
+            ),
+            effort=effort,
             input_price=_num(cfg.input_price),
             output_price=_num(cfg.output_price),
             cache_read_price=_num(cfg.cache_read_price),
@@ -883,8 +929,10 @@ class TurnEngine:
             "turn.queued_delivered", session_id=session_id, turn_id=turn["id"], text=row["content"]
         )
 
-    async def _record_usage(self, session_id: str, turn: dict, agent: dict, usage: Usage) -> None:
-        model = turn.get("model") or agent.get("model") or self.runtime.config.model.name
+    async def _record_usage(
+        self, session_id: str, turn: dict, agent: dict, usage: Usage, *, model: str | None = None
+    ) -> None:
+        model = model or turn.get("model") or agent.get("model") or self.runtime.config.model.name
         cost = self._cost(model, usage)
         await self.runtime.db.execute(
             "INSERT INTO usage_records (id, session_id, agent_id, turn_id, model, input_tokens,"
@@ -935,6 +983,8 @@ class TurnEngine:
         usage: Usage,
         stop_reason: str,
         started: float,
+        *,
+        state: dict | None = None,
     ) -> None:
         elapsed = asyncio.get_running_loop().time() - started
         background = await self.runtime.db.fetch_one(
@@ -942,18 +992,25 @@ class TurnEngine:
             (session_id,),
         )
         still = int(background["n"]) if background else 0
+        payload = {
+            "duration_ms": int(elapsed * 1000),
+            "stop_reason": stop_reason,
+            **_usage_fields(usage),
+            "still_running": still,
+        }
+        # The closing line names the model that answered; an effort is only
+        # reported when it is not the endpoint default (REND-23).
+        if state and state.get("model"):
+            payload["model"] = state["model"]
+        if state and state.get("effort") and state["effort"] != EFFORT_AUTO:
+            payload["effort"] = state["effort"]
         await self.runtime.items.append(
             session_id,
             "turn_summary",
             content="",
             agent_id=agent["id"],
             turn_id=turn["id"],
-            payload={
-                "duration_ms": int(elapsed * 1000),
-                "stop_reason": stop_reason,
-                **_usage_fields(usage),
-                "still_running": still,
-            },
+            payload=payload,
         )
 
 

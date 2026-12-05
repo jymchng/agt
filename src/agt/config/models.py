@@ -95,6 +95,11 @@ class ModelSection(BaseModel):
 
     base_url: str = "http://localhost:4000"
     name: str = "gpt-6-luna"
+    #: Other model names this endpoint serves, for the ``/model`` picker
+    #: (CMD-06). An endpoint has no discovery API, so the catalogue is
+    #: configured; ``name`` is always in it, and models an agent already uses
+    #: are listed too. Empty means "only the configured model is known".
+    available: list[str] = Field(default_factory=list)
     api_key: str | None = None
     #: Request timeout in seconds for a single model call.
     timeout: float = Field(default=120.0, gt=0, le=3600)

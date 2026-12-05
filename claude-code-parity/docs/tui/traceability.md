@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 45 | 181 | 188 | 4 | 21 | 439 |
+| all | 46 | 185 | 183 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -153,8 +153,8 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | CMD-03 | `/exit`, `/quit` and `/q` all map to `CommandActions._do_exit`/`_do_quit`/`_do_q`, each calling… — Exit is a plain detach with no exit line naming the session and no STANCE-02 choice… | partial |
 | CMD-04 | `/resume`, `/continue`, `/open`, `/project` and `/projects` all reach `CommandActions._do_continue`: without… — The destination is agt's sessions page (a `DataTable` with a name filter,… | partial |
 | CMD-05 | `/status` is `CommandActions._do_status`, one line: it answers with `NO_MCP` (`"No MCP servers"`) on the… — There is no Status dialog and no data behind one: no `Version:`/`Session name:`/`Session… | gap |
-| CMD-06 | `/models` (there is no `/model`) is `CommandActions._do_models`: `list_models` reads `runtime.models` and the… — No picker, no effort bar, no `s to use this session only · Enter to save`, and no switch… | gap |
-| CMD-07 | `/effort`, `/thinking` and `/variants` all call `commands_data.switch_effort`, which answers `agt has no… — Effort is not session state in agt: `[model] effort` is a config string forwarded to the… | gap |
+| CMD-06 | `/model [model] [effort]` is `CommandActions._do_model`: with an argument it calls… | done |
+| CMD-07 | `/effort [level/auto]` is `CommandActions._do_effort`: with an argument `commands_data.switch_effort` sends… — Adapted: the levels are the daemon's rather than per-model capabilities (agt configures… | partial |
 | CMD-08 | Not applicable: `/fast` toggles Anthropic's priority-serving mode, which is a property of the Anthropic… | n.a. |
 | CMD-09 | There is no `/permissions` command in `agt.tui.commands.ACTIONS`; the nearest surface is the approvals page… — PERM-13's dialog (tabs `Allow · Ask · Deny · Workspace`, a search field, `Add a new… | partial |
 | CMD-10 | `/plan` is not a command. Plan mode is entered with Shift+Tab (`AgtApp.cycle_permission_mode` ->… — There is no `/plan [description]` command, so a description cannot start a planning turn,… | partial |
@@ -202,7 +202,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | CMD-52 | Not applicable: agt's dialogs leave no transcript line. `HelpDialog`, `CommandPalette` and the pickers are… | n.a. |
 | CMD-53 | There is one registry-shaped table pair, `agt.tui.commands.NAVIGATION` (8 listed page navigations) and… — The table holds name, one-line description and a resolve-only alias map. What is still… | partial |
 | CMD-54 | `/back` (`CommandActions._do_back`) and `/approvals` (navigation to `agt.tui.pages.approvals.ApprovalsPage`)… — `/steer`, `/interrupt` and `/archive` are absent from `agt.tui.commands.ACTIONS`. `/back`… | partial |
-| CMD-55 | No slider and no levels: `/effort` (`CommandActions._do_effort`) calls `commands_data.switch_effort`, which… | gap |
+| CMD-55 | The effort bar lives in the model picker: `agt.tui.model_picker.effort_bar` draws `◉ <Level> effort ←/→ to… — There is no separate slider screen: the bar is the model picker's row, not a standalone… | partial |
 | CMD-56 | Not applicable: ultracode orchestrates dynamic workflows (a multi-agent script the model writes and runs),… | n.a. |
 
 ## 1.7 KEY — keybindings
@@ -213,7 +213,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | KEY-02 | `shift+tab` is a global binding to `cycle_mode` -> `AgtApp.cycle_permission_mode`, which calls… — The footer updates from the daemon's answer and the pill glyph/text/colour come from… | partial |
 | KEY-03 | `ctrl+o` is bound globally to `toggle_transcript` -> `AgtApp.action_toggle_transcript`, which flips… — There is no separate transcript screen to leave with Esc and no Ctrl+E show-all binding.… | partial |
 | KEY-04 | `ctrl+t` is bound to `toggle_todos` -> `AgtApp.action_toggle_todos`, which asks `todos.get` for the session… — It reports rather than toggles: there is no checklist block above the composer, so… | partial |
-| KEY-05 | `alt+p` is bound to `model_picker` -> `AgtApp.action_model_picker`, which falls back to `/models`. — No `alt+t` extended-thinking toggle: `[model] thinking_budget` is config-only and there… | gap |
+| KEY-05 | `alt+p` is bound to `model_picker` -> `AgtApp.action_model_picker` -> `AgtApp.open_model_picker`, which… — No `alt+t` extended-thinking toggle: effort is changed with `←`/`→` in the picker or… | partial |
 | KEY-06 | `ctrl+b` is unbound. The daemon cannot promote a running foreground tool either: `agt.processes.Supervisor`… | gap |
 | KEY-07 | There is no `ctrl+x` prefix chord at all — no prefix state, no pending-chord indicator and no timeout.… | gap |
 | KEY-08 | Down from the composer does not reach a footer pill: there is no pill focus, no `N background tasks · enter… | gap |
@@ -252,7 +252,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | REND-20 | No side diff panel: `/diff` navigates to the workspace page and nothing opens automatically at ≥144 columns.… | gap |
 | REND-21 | A link renders as `text (url)` and the span carries the URL as an OSC 8 target, so a supporting terminal… — No `owner/repo#123` linkification and no PR badge in the footer — `StatusState` has no… | partial |
 | REND-22 | `Transcript.answer_width` caps prose at `MAX_ANSWER_WIDTH` (100) and falls back to the terminal width when… | done |
-| REND-23 | The applied effort is shown where the daemon reports it. `agt.tui.pages.home._render_identity` draws `<model>… — Effort never appears in the running state, because it is always empty in practice:… | partial |
+| REND-23 | The applied effort is shown where the daemon reports it. `agt.tui.model_picker.effort_bar` draws `◉ <Level>… — Two of the four surfaces are still absent: the spinner statistics… | partial |
 
 ## 1.9 PERM — approvals, modes, rules
 
@@ -523,7 +523,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | HEAD-11 | Logging goes to `~/.local/share/agt/agt.log` (`[runtime] log_file`) at `[runtime] log_level`, set up by… — There is no `--debug [filter]` and no `--debug-file <path>` flag. The design goal holds —… | partial |
 | HEAD-12 | The daemon configures one provider at a time with `[model]`: `protocol` (`anthropic`, `openai`, `fake`),… | done |
 | HEAD-13 | No model aliases, no plan/execute model split and no fallback model: `[model]` has one `name`,… | gap |
-| HEAD-14 | Effort is a stored value in two places — `[model] effort` and `turns.effort` — and `runtime.status()` reports… — No effort reaches a model call: `ModelConfig` (and therefore `Request`) has no effort… | gap |
+| HEAD-14 | Effort is session state and reaches the request. `agt.sessions.model_service` owns the levels… — Adapted: the levels are the daemon's, not each model's capability (agt configures one… | partial |
 | HEAD-15 | No fast mode: no config key, no `/fast`, no provider parameter. | gap |
 | HEAD-16 | No advisor model: a second reviewing model would need a second provider call per turn, and nothing in… | gap |
 | HEAD-17 | No PR or CI integration: `/review pr` answers `no forge integration: agt cannot fetch a pull request`, and… | gap |

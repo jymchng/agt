@@ -31,6 +31,7 @@ async def test_migrations_idempotent(db):
         "0002_session_execution_config",
         "0003_parity_core",
         "0004_agent_definition",
+        "0005_session_model",
     ]
     assert applied == expected
     assert second == []
