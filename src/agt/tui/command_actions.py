@@ -34,6 +34,7 @@ from agt.tui.commands_data import (
     switch_theme,
 )
 from agt.tui.formatters import compact_token_count, context_percent
+from agt.tui.pages.status import open_settings_dialog
 from agt.tui.templates import load_templates
 
 logger = logging.getLogger(__name__)
@@ -1102,23 +1103,14 @@ class CommandActions:
         )
 
     async def _do_status(self, _argument: str) -> None:
-        """``/status`` — version, model, permission mode and MCP in one line."""
-        try:
-            config = (await self.client.request("config.get", {}))["config"]
-        except Exception as exc:
-            self._say(f"status failed: {exc}", "error")
-            return
-        model = (config.get("model") or {}).get("name") or "unset"
-        mode = str(self.app.state.mode)
-        session_id = current_session_id(self.app)
-        if session_id:
-            try:
-                mode = (await self.client.request("session.mode", {"session_id": session_id}))[
-                    "mode"
-                ]
-            except Exception:
-                pass
-        self._say(f"agt {__version__} · model {model} · mode {mode} · {NO_MCP}")
+        """``/status`` — the settings dialog, opened on its ``Status`` tab (CMD-05).
+
+        Claude Code's ``/status`` is a dialog, not a line: four tabs
+        (``Status · Config · Usage · Stats``), ``←/→ to switch`` and
+        ``Esc to close``. Pushing a screen rather than navigating keeps the
+        session and a running turn exactly as they were behind it (CMD-51).
+        """
+        await open_settings_dialog(self.app, "Status", current_session_id(self.app) or None)
 
     async def _do_usage(self, _argument: str) -> None:
         """``/usage`` — tokens against the configured context window.
