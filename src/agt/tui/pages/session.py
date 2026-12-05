@@ -362,6 +362,10 @@ class SessionPage(PageBase):
         for row in result.get("workspaces", []):
             if str(row.get("id")) == workspace_id:
                 self._workspace_path = str(row.get("path") or "")
+                # The header names the directory, so it is stale until this
+                # lands: the first paint of a session happens before the
+                # workspace list has been read.
+                self._redraw_title()
                 return
 
     async def _publish_mode(self) -> None:
