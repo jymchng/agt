@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 53 | 184 | 177 | 4 | 21 | 439 |
+| all | 54 | 184 | 176 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -124,7 +124,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | COMP-16 | `agt.tui.commands.ARGUMENT_HINTS` maps a command to its placeholder (`model` -> `[name]`, `cd` -> `<dir>`)… | done |
 | COMP-17 | `@` in the composer offers agents, agent definitions and workspace paths in one list, and a path mention… | done |
 | COMP-18 | The composer's `@` popup has two sources, both in `agt.tui.mentions`: agent names (`agents_mention`, from the… — Agent-*definition* mentions (`.agt/agents` Markdown files) are still absent, because… | partial |
-| COMP-19 | Shell mode is missing: ``!`` is an ordinary printable character in the prompt (`_PromptArea._on_key` has no… | gap |
+| COMP-19 | `!` on an *empty* prompt enters shell mode: `_PromptArea._on_key` sees `exclamation_mark` with no text, calls… | done |
 | COMP-20 | Not applicable: Claude Code sends a leading `#` as an ordinary prompt (the quick-add was removed upstream),… | n.a. |
 | COMP-21 | No emoji shortcodes: nothing in `agt/tui` maps ``:name:`` to an emoji, and there is no popup source for them… | gap |
 | COMP-22 | ``?`` on an empty prompt opens a modal: `_PromptArea._on_key` intercepts ``question_mark`` when ``not… — The panel is Claude Code's *content*, not agt's: `HELP_BODY` is two hard-coded lines… | gap |
@@ -211,7 +211,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 |---|---|---|
 | KEY-01 | `AgtApp.GLOBAL_BINDINGS` (`agt.tui.app`) binds Claude Code's global keys: `escape` interrupt,… — Behaviour gaps behind the keys: Esc does nothing on an idle draft (correct) but there is… | partial |
 | KEY-02 | `shift+tab` is a global binding to `cycle_mode` -> `AgtApp.cycle_permission_mode`, which calls… — The footer updates from the daemon's answer and the pill glyph/text/colour come from… | partial |
-| KEY-03 | `ctrl+o` is bound globally to `toggle_transcript` -> `AgtApp.action_toggle_transcript`, which flips… — There is no separate transcript screen to leave with Esc and no Ctrl+E show-all binding.… | partial |
+| KEY-03 | `ctrl+o` is bound globally to `toggle_transcript` -> `AgtApp.action_toggle_transcript`, which flips… — The key used to be a lie: the app called `screen.refresh_transcript`, the session page… | partial |
 | KEY-04 | `ctrl+t` is bound to `toggle_todos` -> `AgtApp.action_toggle_todos`, which asks `todos.get` for the session… — It reports rather than toggles: there is no checklist block above the composer, so… | partial |
 | KEY-05 | `alt+p` is bound to `model_picker` -> `AgtApp.action_model_picker` -> `AgtApp.open_model_picker`, which… — No `alt+t` extended-thinking toggle: effort is changed with `←`/`→` in the picker or… | partial |
 | KEY-06 | `ctrl+b` is unbound. The daemon cannot promote a running foreground tool either: `agt.processes.Supervisor`… | gap |
