@@ -42,6 +42,7 @@ __all__ = [
     "ToolSpecEntry",
     "get_tool",
     "is_read_only_command",
+    "run_shell",
     "start_background_shell",
     "tool_specs",
 ]
@@ -324,31 +325,31 @@ async def start_background_shell(
     }
 
 
-async def _bash(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
-    """Run a shell command, streaming its output to clients while it runs.
+async def run_shell(
+    command: str,
+    *,
+    cwd: str | None = None,
+    timeout: float = 120.0,
+    emit: Callable[[str], Awaitable[None]] | None = None,
+) -> ToolResult:
+    """Run *command* and return its result, streaming each line to *emit*.
 
-    REND-10: the daemon must stream tool output live. Both pipes are drained by
-    their own task and each line is handed to ``ctx.emit_output`` (the engine
-    wires that to ``tool.execution.output``) as it arrives, so a client can show
-    a live tail instead of a frozen ``Running…``. The same lines are assembled
-    into the :class:`ToolResult` the model receives, so streaming changes
-    nothing about the answer.
+    The one shell runner in the daemon: the model's ``Bash`` tool
+    (:func:`_bash`) and the user's own ``!command`` prompt (COMP-19,
+    ``session.shell``) both go through it, so a command typed by a human
+    behaves exactly like one the model ran — same timeout, same
+    :data:`MAX_OUTPUT` truncation, same ``Error: Exit code N`` /
+    ``(no output)`` shapes, same ordered stdout+stderr buffer.
 
-    What is preserved exactly: the timeout (``Error: command timed out after
-    {timeout}s``, process killed and reaped, reader tasks cancelled),
-    :data:`MAX_OUTPUT` truncation, ``exit_code`` in ``data``, and the
-    ``(no output)`` fallback for a silent command.
+    The caller owns the *permission* decision. ``_bash`` has already been
+    authorised by the engine; ``session.shell`` asks the same permission
+    service before calling this, which is why an approval card appears for a
+    mutating command typed with ``!``.
     """
-    command = str(args.get("command", "")).strip()
+    command = command.strip()
     if not command:
-        raise ProtocolError("Bash requires a non-empty command")
-    if _truthy(args.get("run_in_background")):
-        # BG-01: the session keeps the command, the turn does not wait for it.
-        # This is a *branch of the same tool*, after the engine's permission
-        # check, so a background start follows the shell rules identically.
-        return await _bash_background(command, args, ctx)
-    timeout = min(float(args.get("timeout", 120.0) or 120.0), MAX_TIMEOUT)
-    cwd = ctx.sandbox_root or None
+        raise ProtocolError("a shell command must not be empty")
+    timeout = min(float(timeout), MAX_TIMEOUT)
     process = await asyncio.create_subprocess_shell(
         command,
         cwd=cwd,
@@ -366,7 +367,6 @@ async def _bash(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     # command by hand. Line counts stay separate for the result's metadata.
     chunks: list[str] = []
     counts = {"stdout": 0, "stderr": 0}
-    emit = ctx.emit_output
 
     async def drain(stream: asyncio.StreamReader, name: str) -> None:
         before = len(chunks)
@@ -421,6 +421,35 @@ async def _bash(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     return ToolResult(
         content=truncate(body or "(no output)", MAX_OUTPUT),
         data={"exit_code": 0, "stdout_lines": counts["stdout"]},
+    )
+
+
+async def _bash(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
+    """Run a shell command, streaming its output to clients while it runs.
+
+    REND-10: the daemon must stream tool output live. :func:`run_shell` drains
+    both pipes and hands each line to ``ctx.emit_output`` (the engine wires that
+    to ``tool.execution.output``) as it arrives, so a client can show a live
+    tail instead of a frozen ``Running…``. The same lines are assembled into the
+    :class:`ToolResult` the model receives, so streaming changes nothing about
+    the answer.
+
+    What is preserved exactly: the timeout (``Error: command timed out after
+    {timeout}s``, process killed and reaped, reader tasks cancelled),
+    :data:`MAX_OUTPUT` truncation, ``exit_code`` in ``data``, and the
+    ``(no output)`` fallback for a silent command.
+    """
+    command = str(args.get("command", "")).strip()
+    if not command:
+        raise ProtocolError("Bash requires a non-empty command")
+    if _truthy(args.get("run_in_background")):
+        # BG-01: the session keeps the command, the turn does not wait for it.
+        # This is a *branch of the same tool*, after the engine's permission
+        # check, so a background start follows the shell rules identically.
+        return await _bash_background(command, args, ctx)
+    timeout = float(args.get("timeout", 120.0) or 120.0)
+    return await run_shell(
+        command, cwd=ctx.sandbox_root or None, timeout=timeout, emit=ctx.emit_output
     )
 
 

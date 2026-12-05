@@ -141,6 +141,7 @@ class ApiRouter:
             "session.rewind": self._session_rewind,
             "session.checkpoints": self._session_checkpoints,
             "session.usage": self._session_usage,
+            "session.shell": self._session_shell,
             "grant.list": self._grant_list,
             "grant.add": self._grant_add,
             "grant.remove": self._grant_remove,
@@ -1389,6 +1390,101 @@ class ApiRouter:
             "usage": await session_usage_report(self.runtime, session_id),
             "context": await context_report(self.runtime, session_id),
         }
+
+    # ------------------------------------------------------- user shell mode
+    async def _session_shell(self, conn: Connection, frame: Frame) -> dict:
+        """Run a command the *user* typed with ``!`` (COMP-19).
+
+        Claude Code's shell mode is not a model tool: the prompt starts with
+        ``!``, the command runs in the session's workspace, the output appears
+        in the transcript as a shell item, and the model is not involved at all.
+        It still asks, though — a mutating command gets the same approval card
+        the model's ``Bash`` would get, because a human typing ``rm -rf`` is
+        exactly as consequential. A read-only command (``git status``, ``ls``)
+        runs without a card, which is what makes ``!`` usable at all.
+
+        The runner is :func:`agt.turns.tools.run_shell`, the same one ``Bash``
+        uses, so the result shapes (``Error: Exit code N``, ``(no output)``, the
+        timeout message) are identical and a user's command cannot behave in a
+        way the model's cannot.
+        """
+        from agt.exceptions import PermissionDeniedError
+        from agt.turns.tools import is_read_only_command, run_shell
+
+        session_id = self._require(frame.payload, "session_id")
+        command = self._require(frame.payload, "command")
+        session = await self.runtime.sessions.summary(session_id)
+        workspace = await self._session_workspace_path(session)
+        agent_id = str(frame.payload.get("agent_id") or "")
+        mode = str(session.get("permission_mode") or "default")
+
+        # The same rule the engine applies to a tool: a mutating command asks,
+        # a read-only one does not, and a session that bypasses permissions does
+        # not either. Asking is what keeps ``!`` from being a hole in the mode
+        # the user chose.
+        if not is_read_only_command(command) and not self.runtime.modes.bypasses(mode):
+            decision = await self.runtime.permissions.request(
+                agent_id=agent_id or None,
+                session_id=session_id,
+                category="shell",
+                operation="Shell",
+                args={"command": command},
+                reason="command typed with ! by the user",
+            )
+            if decision.get("status") not in {"approved", "auto_approved"}:
+                note = decision.get("note")
+                raise PermissionDeniedError(
+                    f"Not run · rejected{': ' + str(note) if note else ''}"
+                )
+
+        result = await run_shell(command, cwd=workspace)
+        payload: dict = {
+            "command": command,
+            "ok": not result.is_error,
+            "output": result.content,
+            "exit_code": (result.data or {}).get("exit_code"),
+            "duration_ms": self._shell_duration_ms(frame),
+        }
+        # The transcript row is worth keeping: a command the user ran is part of
+        # what happened in the session, and Claude Code records it.
+        try:
+            await self.runtime.items.append(
+                session_id,
+                "shell",
+                content=command,
+                agent_id=agent_id or None,
+                payload=payload,
+            )
+        except Exception:  # a transcript item must not lose the output
+            logger.debug("could not record the shell item for %s", session_id, exc_info=True)
+        return {"shell": payload}
+
+    async def _session_workspace_path(self, session: dict) -> str | None:
+        """The directory a session's commands run in, or ``None``.
+
+        The session row carries a ``workspace_id``, not a path: resolving it is
+        the daemon's job (the TUI never reads the database, ARCH-01), and a
+        session with no workspace runs in the daemon's own directory rather than
+        in a path invented here.
+        """
+        workspace_id = str(session.get("workspace_id") or "")
+        if not workspace_id:
+            return None
+        try:
+            workspace = await self.runtime.workspaces.get(workspace_id)
+        except Exception:  # a missing workspace must not break !command
+            logger.debug("workspace %s not found for a shell command", workspace_id)
+            return None
+        return str(workspace.get("path") or "") or None
+
+    @staticmethod
+    def _shell_duration_ms(frame: Frame) -> float | None:
+        """How long the command took, when the caller timed it."""
+        try:
+            elapsed = float((frame.payload or {}).get("elapsed_ms") or 0)
+        except (TypeError, ValueError):
+            return None
+        return elapsed or None
 
     # ------------------------------------------------------------- helpers
     @staticmethod

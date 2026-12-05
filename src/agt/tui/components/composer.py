@@ -175,6 +175,21 @@ class _PromptArea(TextArea):
                 composer.stash_or_restore()
                 return
             composer.clear_toast_on_key(key)
+        if (
+            composer is not None
+            and key == "exclamation_mark"
+            and not composer.text
+        ):
+            # Claude Code's shell mode (COMP-19): ``!`` on an *empty* prompt
+            # switches the composer into shell mode, where the text is a command
+            # for this machine rather than a message for the model. It is not a
+            # printable character in that position — nothing is typed — and the
+            # frame changes so the user can see which mode they are in. A ``!``
+            # anywhere else is ordinary punctuation.
+            event.stop()
+            event.prevent_default()
+            composer.enter_shell_mode()
+            return
         if composer is not None and composer.menu_open:
             # The menu only owns the keys it advertises; everything else edits
             # the prompt and refreshes the list.
@@ -230,6 +245,11 @@ class _PromptArea(TextArea):
             if composer is not None:
                 if composer.take_continuation_backslash():
                     composer.newline()
+                elif composer.shell_mode:
+                    # Shell mode: Enter runs the command, it does not send a
+                    # message. The prompt keeps its text until the daemon
+                    # answers, so a failed send does not lose what was typed.
+                    composer.submit_shell()
                 else:
                     composer.submit()
             return
@@ -349,10 +369,15 @@ class Composer(Widget):
         against — the words alone are still a valid prompt.
         """
 
-        def __init__(self, text: str, files: list[dict] | None = None) -> None:
+        def __init__(
+            self, text: str, files: list[dict] | None = None, *, shell: bool = False
+        ) -> None:
             super().__init__()
             self.text = text
             self.files = list(files or [])
+            #: ``True`` for a ``!command`` shell-mode line (COMP-19): the page
+            #: runs it through ``session.shell`` instead of submitting a turn.
+            self.shell = shell
 
     def __init__(
         self,
@@ -368,6 +393,9 @@ class Composer(Widget):
         self.mode = mode
         self.model = model
         self.effort = effort
+        #: Shell mode (COMP-19): ``!`` at an empty prompt makes the text a
+        #: command for this machine rather than a message for the model.
+        self.shell_mode = False
         self.history: list[str] = []
         self.history_index: int | None = None
         #: The rows the popup is currently showing (empty = hidden).
@@ -460,7 +488,8 @@ class Composer(Widget):
 
         It always fits: ``_cols`` floors at 8, and the caret is one cell.
         """
-        return Text(glyphs().prompt, style=style("accent"), no_wrap=True, overflow="crop")
+        mark = "!" if self.shell_mode else glyphs().prompt
+        return Text(mark, style=style("accent"), no_wrap=True, overflow="crop")
 
     def _redraw_frame(self) -> None:
         """Repaint the rows that depend on the frame's width."""
@@ -965,6 +994,42 @@ class Composer(Widget):
             self.app.push_screen(self._history_search)
             return
         self.app.push_screen(search)
+
+    def enter_shell_mode(self) -> None:
+        """``!`` on an empty prompt: the next Enter runs a command (COMP-19).
+
+        Claude Code's shell mode is a mode of the *prompt*, not a command: the
+        frame's prompt caret becomes ``!`` so the mode is visible while typing,
+        and the text is a command for this machine rather than a message for the
+        model. Esc leaves it without running anything.
+        """
+        self.shell_mode = True
+        self._area.placeholder = "Run a shell command…"
+        self._redraw_frame()
+        self._notify_toast("shell mode · Enter runs the command")
+
+    def leave_shell_mode(self) -> None:
+        """Leave shell mode and restore the message placeholder."""
+        self.shell_mode = False
+        self._area.placeholder = PLACEHOLDER
+        self._redraw_frame()
+
+    def submit_shell(self) -> None:
+        """Post a ``!command`` line and clear the prompt (COMP-19)."""
+        text = self.pastes.expand_all(self.text).strip()
+        if not text:
+            # An empty Enter leaves shell mode rather than running nothing: the
+            # user changed their mind, and staying in the mode would surprise
+            # the *next* Enter.
+            self.leave_shell_mode()
+            return
+        self.history.append(text)
+        self.history_index = None
+        self.close_menu()
+        self.pastes.clear()
+        self._area.text = ""
+        self.leave_shell_mode()
+        self.post_message(self.Submitted(text, [], shell=True))
 
     def submit(self) -> None:
         """Post the current text and clear the buffer (empty input is a no-op)."""

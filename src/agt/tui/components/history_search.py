@@ -56,9 +56,13 @@ class HistorySearch(ModalScreen):
             yield Input(placeholder="search history", id="history-input")
             yield Static("", id="history-rows", markup=False)
             yield Static("enter use · esc cancel · ↑/↓ move", id="history-hint")
-        self._render_rows()
 
     def on_mount(self) -> None:
+        # The first paint happens *after* mounting, never inside ``compose``:
+        # querying ``#history-rows`` from ``compose`` raises ``NoMatches`` and
+        # the overlay dies on the key that opened it. Drawing from mount is also
+        # the Textual contract — compose builds the tree, mount uses it.
+        self._render_rows()
         self.query_one("#history-input", Input).focus()
 
     def on_input_changed(self, event: Input.Changed) -> None:

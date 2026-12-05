@@ -470,12 +470,34 @@ class SessionPage(PageBase):
         self._redraw_transcript()
         return self._focus_view
 
+    def refresh_transcript(self) -> None:
+        """Redraw the transcript after the app changed the detail level (KEY-01).
+
+        Ctrl+O toggles ``AgtApp.detailed_transcript``. The page cannot read that
+        flag at build time — the transcript comes from the item log — so the
+        *rendering* detail is a property of the widget: this pushes the app's
+        setting into ``Transcript.collapse_tools`` and repaints. Without it
+        Ctrl+O announced "transcript: detailed" and changed nothing.
+        """
+        detailed = bool(getattr(self.agt_app, "detailed_transcript", False))
+        self._transcript.collapse_tools = not detailed
+        self._last_signature = None
+        self._redraw_transcript()
+
     @property
     def focus_view(self) -> bool:
         """Whether tool rows are hidden (``/focus``)."""
         return self._focus_view
 
     def _redraw_transcript(self) -> None:
+        # The *level* is a property of the widget, so it is applied before the
+        # early return for "not mounted yet": a page built outside an app (a
+        # unit test, a page mid-mount) must still render at the right detail,
+        # and Ctrl+O's setting must never be silently dropped.
+        self._transcript.focus_view = self._focus_view
+        self._transcript.collapse_tools = not bool(
+            getattr(self.agt_app, "detailed_transcript", False)
+        )
         try:
             widget = self.query_one("#conversation-text", Static)
         except Exception:
@@ -483,7 +505,6 @@ class SessionPage(PageBase):
         # The transcript is laid out at the pane's full width: an echoed user
         # message must line up, bar for bar, with the composer below it.
         width = max(20, widget.size.width or self.size.width)
-        self._transcript.focus_view = self._focus_view
         rows = self._transcript.render(width)
         # A running shell command's tail hangs under the conversation at the
         # answer's indent, above the composer that will replace it (REND-10).
@@ -606,6 +627,13 @@ class SessionPage(PageBase):
 
     def on_composer_submitted(self, event: Composer.Submitted) -> None:
         event.stop()
+        if getattr(event, "shell", False):
+            # Shell mode (COMP-19): ``!command`` runs on this machine through
+            # ``session.shell``; it is not a message and no message is
+            # submitted. The daemon asks for approval itself when the command
+            # mutates something.
+            self.agt_app.run_worker(self._run_shell(event.text), exclusive=False)
+            return
         # ``event.files`` is the structured half of an ``@`` mention (COMP-17):
         # the workspace paths the prompt actually references. Dropping it here
         # would leave the daemon only the words, so the file's contents would
@@ -613,6 +641,46 @@ class SessionPage(PageBase):
         self.agt_app.run_worker(
             self._send_message(event.text, event.files), exclusive=False
         )
+
+    async def _run_shell(self, command: str) -> None:
+        """Run a user's ``!command`` and draw it in the transcript (COMP-19).
+
+        The row is drawn *before* the call so the user sees what they asked for
+        while it runs; the daemon's answer fills in the result, and a refusal
+        (the approval was rejected) is drawn as a failed row rather than an
+        invented success.
+        """
+        text = command.strip()
+        if not text:
+            return
+        self._transcript.add_user(f"!{text}")
+        self._redraw_transcript()
+        started = time.monotonic()
+        try:
+            answer = await self.client.request(
+                "session.shell",
+                {
+                    "session_id": self.session_id,
+                    "command": text,
+                    "elapsed_ms": 0.0,
+                },
+            )
+        except Exception as exc:
+            self._transcript.add_tool(
+                "Shell", text, ok=False, output=str(exc)
+            )
+            self._redraw_transcript()
+            return
+        shell = (answer or {}).get("shell") or {}
+        elapsed = (time.monotonic() - started) * 1000.0
+        self._transcript.add_tool(
+            "Shell",
+            text,
+            ok=bool(shell.get("ok", True)),
+            duration_ms=elapsed,
+            output=str(shell.get("output") or ""),
+        )
+        self._redraw_transcript()
 
     async def _send_message(self, text: str, files: list[dict] | None = None) -> None:
         # A leading "/" is a command for the TUI, never chat for the agent: the

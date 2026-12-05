@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 52 | 185 | 177 | 4 | 21 | 439 |
+| all | 53 | 184 | 177 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -234,11 +234,11 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | REND-02 | `agt.tui.transcript.user_band` draws the user message inside the composer's heavy `┃` gutter with a blank bar… — The grammar is OpenCode's, not Claude Code's: the user message is a `┃` band with no `❯ `… | partial |
 | REND-03 | `agt.tui.markdown` renders the answer subset answers actually use: ATX headings (bold, dimmer with depth),… — No table renderer (it needs a column solver; misaligned output would be worse than… | partial |
 | REND-04 | No syntax highlighting: there is no lexer, no cache and no toggle. `Ctrl+T` is bound to the todo report… | gap |
-| REND-05 | Streaming reaches the TUI as `agt.events` envelopes and is applied by… — There is no open-item caret `▍`, no guaranteed one-frame close on… | partial |
+| REND-05 | Streaming reaches the TUI as `agt.events` envelopes. `SessionPage._absorb_stream` appends each `turn.delta`… | done |
 | REND-06 | `agt.tui.components.tool_execution` renders one row per tool event: `_tool_line` builds `<glyph> Name(args)`… — The glyphs and strings are OpenCode's, not Claude Code's: no `⎿` hanging result marker,… | partial |
 | REND-07 | `agt.tui.components.tool_execution._output_lines` caps a preview at six lines and `_detail_line` wraps the… — There is no `… +N lines (ctrl+o to expand)` string, no per-item Enter/click expansion, no… | partial |
 | REND-08 | `agt.tui.diff` is the one diff renderer: `render_diff(text, width) -> list[Text]` parses unified diff text… | done |
-| REND-09 | `agt.tui.transcript.summary_row(commands, thoughts)` collapses a run of tool calls into one muted line, `+ 6… — Only that one form exists: no `● Thinking for 7s, reading 2 files… (ctrl+o to expand)`… | partial |
+| REND-09 | `agt.tui.transcript.summary_row(commands, thoughts, *, reads, writes, seconds, width)` collapses a run of… — Remaining: the *running* form (`● Thinking for 7s, reading 2 files… (ctrl+o to expand)`… | partial |
 | REND-10 | `agt.tui.live_tail` is the whole live tail: `live_rows()` draws the block from the buffered lines, the… | done |
 | REND-11 | `agt.tui.transcript` has no `∴` reasoning rows: `summary_row` counts `thoughts` but the text of a reasoning… | gap |
 | REND-12 | No `Thought for Ns` line and no `reasoning` activity label with an elapsed ticker; the summary row's… | gap |
