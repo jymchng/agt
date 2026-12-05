@@ -774,13 +774,19 @@ class Composer(Widget):
             widget = self.query_one("#composer-hint", Static)
         except Exception:
             return  # not mounted yet
-        hint = composer_argument_hint(self.text)
-        if not hint:
+        try:
+            hint = composer_argument_hint(self.text)
+            if not hint:
+                widget.update(Text(""))
+                return
+            painted = Text(no_wrap=True, overflow="crop")
+            painted.append(f" {hint}", style=style("subtle"))
+            widget.update(painted)
+        except Exception:
+            # A *hint* is decoration, and this runs from the key handler: a
+            # theme token or a torn-down widget must never turn a keystroke into
+            # a traceback over the whole UI. Clear it and carry on.
             widget.update(Text(""))
-            return
-        painted = Text(no_wrap=True, overflow="crop")
-        painted.append(f" {hint}", style=style("subtle"))
-        widget.update(painted)
 
     def close_menu(self) -> None:
         """Hide the popup and forget its rows (the argument hint follows)."""

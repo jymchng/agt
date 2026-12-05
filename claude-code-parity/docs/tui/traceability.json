@@ -54,10 +54,10 @@
     "tests": "tests/integration/test_daemon_cli.py::test_cli_main_reports_missing_runtime"
   },
   "ARCH-10": {
-    "impl": "",
-    "notes": "Not implemented: there is no frame-rate cap, no delta batching and no 'tick only while animating' rule. `AgtApp` redraws on every protocol push and reply, the transcript is rebuilt as one `Static` text on each refresh (`SessionPage._redraw_transcript`), and the spinner timer runs for the life of the app. Impact: a fast stream repaints far more than 30 times a second. Remaining: coalesce deltas per 33 ms, disarm the timer when idle, and add a paint-count test.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`agt.tui.pages.session.STREAM_PAINT_SECONDS` caps transcript repaints at 30 a second: `SessionPage._absorb_stream` appends every `turn.delta` to the transcript immediately (nothing is dropped) but `_paint_stream` repaints at most once per window, queueing one `set_timer` paint for the deltas that arrive inside it. The spinner only advances while `_driving` is true, so an idle app schedules no repaint at all; the timer stays armed because arming it per turn cost more than the idle ticks.",
+    "notes": "Capped, not batching-by-timer-only: the first delta of a burst paints at once and the rest join a single queued paint, so the screen is at most one frame behind the model. The `Q`-style per-token refetch was removed separately (see SESS), so a delta now costs one Text append and at most one repaint per 33 ms.",
+    "status": "done",
+    "tests": "tests/tui/test_stream_paint_cap.py::test_deltas_inside_one_window_paint_once tests/tui/test_stream_paint_cap.py::test_the_text_is_never_dropped_only_the_paint_bounded tests/tui/test_stream_paint_cap.py::test_the_cap_is_a_real_frame_rate"
   },
   "ARCH-11": {
     "impl": "Elapsed values come from daemon timestamps: `agt.tui.formatters.compact_duration` over `started_at`/`created_at`/`finished_at` ISO strings, and `agt.utils.iso_now` writes them in UTC; `Transcript` stamps entries from `timestamp`.",
@@ -270,10 +270,10 @@
     "tests": ""
   },
   "TERM-10": {
-    "impl": "",
-    "notes": "Not implemented: there is no `/focus` command, no focus view and no persisted focus setting (the command registry in `agt.tui.commands` has no `focus` entry).",
-    "status": "gap",
-    "tests": ""
+    "impl": "`/focus` toggles the focus view. `CommandActions._do_focus` calls `SessionPage.toggle_focus_view`, which flips `SessionPage._focus_view` and repaints; `Transcript.focus_view` then keeps only `user`, `agent` and `header` entries, dropping tool rows and the collapsed run line (`_FOCUS_KINDS` in `agt.tui.transcript`). It is a render-time filter over the same entries, so toggling back restores every row.",
+    "notes": "Not persisted: Claude Code's focus view is a per-view toggle, and agt keeps no session UI state on disk, so a restart starts unfocused rather than silently hiding tools. Verified through the widget tests below; the tmux acceptance pass for `/focus` is the one `/focus`-specific screen check still owed.",
+    "status": "done",
+    "tests": "tests/tui/test_focus_view.py::test_focus_keeps_prompts_and_answers_and_drops_tools tests/tui/test_focus_view.py::test_focus_also_hides_the_collapsed_run_line tests/tui/test_focus_view.py::test_toggling_focus_off_restores_every_row tests/tui/test_focus_view.py::test_the_command_toggles_and_reports"
   },
   "TERM-11": {
     "impl": "Every page implements `on_resize` and redraws (`SessionPage.on_resize` re-wraps the transcript and the composer, `Composer.on_resize` re-measures its rows), widths come from the live widget size, and the transcript re-wraps through `Transcript.render(width)`. Below the minimum size `agt.tui.minimum_size` supplies the guard: `PageBase.sync_size_guard` shows `#too-small-notice` on its own `guard` layer over the frame (so nothing is cropped instead), with `Terminal too small: <w>×<h>`, `agt needs at least 40×10`, `The session keeps running.` and `ctrl+c twice to exit`. The guard is applied on resize and by `PageNavigator.navigate` for every freshly pushed page, and it is pure text so the message is testable without a terminal. The app's own keys (Ctrl+C twice, Ctrl+D, Ctrl+Z) are bindings on `AgtApp`, not on a page widget, so they keep working while the notice covers the screen.",
@@ -498,10 +498,10 @@
     "tests": ""
   },
   "COMP-16": {
-    "impl": "",
-    "notes": "No argument hint: after Tab, `Composer.complete_from_menu` inserts ``/name `` and the menu closes; `CommandSuggestion` carries only ``syntax`` and ``description``, so there is no per-command argument placeholder to draw after the cursor.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`agt.tui.commands.ARGUMENT_HINTS` maps a command to its placeholder (`model` -> `[name]`, `cd` -> `<dir>`) and `argument_hint(name)` resolves an alias first, so `/new` keeps `/clear`'s hint. `composer_argument_hint(prompt)` is the rule: a hint appears only when the prompt is exactly one command name. The composer paints it in a dedicated `#composer-hint` `Static` to the right of the prompt (`Composer._show_argument_hint`, called from `complete_from_menu` and `close_menu`), so it tracks every edit instead of appearing once.",
+    "notes": "Verified live: completing `/model` leaves `[name]` dim at the end of the `❯` line, and typing an argument clears it. Only commands whose handler really reads an argument are listed — the table is asserted to be a subset of `ACTIONS` so a stale entry fails a test rather than lying to the user.",
+    "status": "done",
+    "tests": "tests/tui/test_argument_hint.py::test_an_argument_taking_command_has_a_hint, tests/tui/test_argument_hint.py::test_an_alias_keeps_the_targets_hint, tests/tui/test_argument_hint.py::test_a_hint_that_lies_is_worse_than_none, tests/tui/test_argument_hint.py::test_the_prompt_state_decides_the_hint, tests/tui/test_argument_hint_widget.py::test_completing_a_command_paints_its_argument_hint, tests/tui/test_argument_hint_widget.py::test_the_hint_clears_once_an_argument_is_typed, tests/tui/test_argument_hint_widget.py::test_a_command_without_arguments_gets_no_hint"
   },
   "COMP-17": {
     "impl": "`@` in the composer offers agents, agent definitions and workspace paths in one list, and a path mention travels to the daemon as a reference rather than as prose. The listing route is `workspace.files` (`agt.workspaces.listing`: git-aware, `.gitignore`-honouring, paged, `truncated` when capped); the matcher is `agt.tui.mentions.file_entries_mention`/`file_references` (fuzzy on the path tail, directories insert with a trailing `/`, a live agent of the same name always wins); the menu source is `Composer.set_file_listing`, refreshed as the token changes. On submit, `Composer.Submitted.files` carries `[{\"path\", \"kind\"}]`, `SessionPage._send_message` forwards it, and `_deliver` sends it as `turn.submit`'s `files`. The daemon validates each path against the session workspace in `agt.workspaces.references` and renders the file's contents into the request, so the model reads the file instead of only the words.",
