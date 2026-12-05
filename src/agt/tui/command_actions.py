@@ -578,17 +578,23 @@ class CommandActions:
         await self._do_fork(argument)
 
     async def _do_goal(self, argument: str) -> None:
-        """``/goal [condition|clear]`` — the runtime's own goal, not a local note.
+        """``/goal [condition|clear]`` — set the goal *and* start working on it.
 
         ``goal.set``/``goal.get``/``goal.clear`` are real routes and the turn
         engine evaluates the condition after every turn (bounded by
-        ``MAX_ATTEMPTS``), so this is a live loop rather than bookkeeping.
+        ``MAX_ATTEMPTS``), so this is a live loop rather than bookkeeping. The
+        record alone is not the command, though: typing ``/goal ship the tests``
+        is asking the agent to *work on* that goal, so the goal is also submitted
+        as a turn exactly the way a typed prompt is (``turn.submit`` at the
+        session's root agent). ``/goal`` with no argument still only reports, and
+        ``/goal clear`` only clears — neither should start a turn.
         """
         session_id = current_session_id(self.app)
         if not session_id:
             self._say("no session open to set a goal on", "warning")
             return
         typed = argument.strip()
+        engine_goal = None
         try:
             if not typed:
                 goal = (await self.client.request("goal.get", {"session_id": session_id}))["goal"]
@@ -603,7 +609,7 @@ class CommandActions:
                 )["cleared"]
                 self._say("goal cleared" if cleared else "no goal to clear")
                 return
-            goal = (
+            engine_goal = (
                 await self.client.request(
                     "goal.set", {"session_id": session_id, "condition": typed}
                 )
@@ -611,7 +617,36 @@ class CommandActions:
         except Exception as exc:
             self._say(f"goal failed: {exc}", "error")
             return
-        self._say(f"goal: {goal.get('condition')}", "success")
+        self._say(f"goal: {engine_goal.get('condition')}", "success")
+        # Now actually start on it. The wording is the goal itself, so the
+        # transcript reads as the user's request rather than as a system notice,
+        # and the engine's own condition check closes the loop afterwards.
+        await self._start_on_goal(session_id, typed)
+
+    async def _start_on_goal(self, session_id: str, condition: str) -> None:
+        """Submit *condition* as a turn, the same way a typed prompt is sent.
+
+        A failure here is reported rather than swallowed: a goal that is
+        recorded but never worked on is exactly the confusion this command
+        exists to avoid.
+        """
+        try:
+            session = await self.client.request("session.get", {"session_id": session_id})
+            agent_id = (session.get("session") or {}).get("root_agent_id")
+            if not agent_id:
+                self._say("goal recorded, but this session has no root agent to run it", "warning")
+                return
+            await self.client.request(
+                "turn.submit",
+                {
+                    "session_id": session_id,
+                    "prompt": f"Work toward this goal and stop when it is met: {condition}",
+                    "agent_id": agent_id,
+                    "source": "user",
+                },
+            )
+        except Exception as exc:
+            self._say(f"goal recorded, but the turn could not start: {exc}", "error")
 
     # ── working directory, diff, review ──────────────────────────────────────
 

@@ -126,6 +126,12 @@ _VERBS: dict[str, str] = {
     "todo_write": "Plan",
 }
 
+#: Which tool verbs count as reading and writing a file, so the collapsed run's
+#: summary can say ``read 3 files and wrote 1 file`` instead of only counting
+#: calls (Claude Code describes what a turn did, not how often it called out).
+_READ_VERBS = frozenset({"Read", "Search", "Find", "List", "Fetch"})
+_WRITE_VERBS = frozenset({"Edit", "Write", "Patch"})
+
 
 # ── small formatting helpers ──────────────────────────────────────────────────
 
@@ -274,8 +280,22 @@ def user_band(text: str, width: int) -> list[Text]:
 # ── the collapsed tool run & the metadata footer ─────────────────────────────
 
 
-def summary_row(commands: int, thoughts: int = 0, *, width: int = 0) -> Text:
+def summary_row(
+    commands: int = 0,
+    thoughts: int = 0,
+    *,
+    reads: int = 0,
+    writes: int = 0,
+    seconds: float | None = None,
+    width: int = 0,
+) -> Text:
     """``+ 6 commands, 7 thoughts``: one dim line for a whole run of tool calls.
+
+    Claude Code reports what a turn *did* rather than how many times it called a
+    tool — ``Thought for 8s, ran 2 commands, read 3 files and wrote 1 file`` —
+    so the same run is described as verb phrases. While the turn is still
+    running only the counts that exist are named (``+ 1 command``), and once it
+    closes the duration leads the line because that is the reference's order.
 
     Both counts are pluralised on their own and each part is dropped when it is
     zero, so a run of three tool calls and no thoughts reads ``+ 3 commands``.
@@ -283,9 +303,16 @@ def summary_row(commands: int, thoughts: int = 0, *, width: int = 0) -> Text:
     """
     g = glyphs()
     parts: list[str] = []
+    if seconds is not None and seconds > 0:
+        parts.append(f"Thought for {max(1, round(seconds))}s")
     if commands:
-        parts.append(f"{commands} command" + ("" if commands == 1 else "s"))
-    if thoughts:
+        parts.append(f"ran {commands} command" + ("" if commands == 1 else "s"))
+    if reads:
+        parts.append(f"read {reads} file" + ("" if reads == 1 else "s"))
+    if writes:
+        parts.append(f"wrote {writes} file" + ("" if writes == 1 else "s"))
+    if thoughts and seconds is None:
+        # Only when the duration is unknown: "Thought for 8s" already says it.
         parts.append(f"{thoughts} thought" + ("" if thoughts == 1 else "s"))
     row = Text()
     if width:
@@ -544,12 +571,48 @@ class Transcript:
 
     def __init__(self) -> None:
         self.entries: list[TranscriptEntry] = []
+        #: The answer being streamed in right now, if any. Its text grows as
+        #: ``turn.delta`` events arrive, so the words appear while the model is
+        #: still writing them instead of all at once when the turn ends.
+        self.streaming: TranscriptEntry | None = None
         #: Cap the measure of an answer, as ``answers.maxWidth`` does. 0 or less
         #: disables the cap entirely.
         self.max_answer_width = MAX_ANSWER_WIDTH
         #: Whether a run of tool calls is summarised into one line (the default)
         #: or expanded into a row each (the agent page, where detail is the point).
         self.collapse_tools = True
+
+    # ── streaming ────────────────────────────────────────────────────────────
+
+    def stream_delta(self, text: str, *, agent: str = "", model: str = "") -> TranscriptEntry:
+        """Append streamed *text* to the answer in progress, starting one if needed.
+
+        Claude Code prints the reply as it arrives; a page that only re-read the
+        item log showed nothing until the turn ended, which read as a hung TUI on
+        a long answer. The entry is kept *outside* :attr:`entries` until
+        :meth:`finish_stream` so the durable item that eventually records the
+        same text does not draw it twice.
+        """
+        if self.streaming is None:
+            self.streaming = TranscriptEntry(
+                kind="agent", text="", agent=agent, model=model, timestamp=time.time()
+            )
+        self.streaming.text += text
+        return self.streaming
+
+    def finish_stream(self) -> TranscriptEntry | None:
+        """Move the streamed answer into :attr:`entries`; returns it, if any.
+
+        Called when the turn ends (or when a tool call means the answer so far is
+        complete text). Idempotent: a turn with no streamed text finishes to
+        ``None`` and nothing is drawn.
+        """
+        entry = self.streaming
+        self.streaming = None
+        if entry is None or not entry.text.strip():
+            return None
+        self.entries.append(entry)
+        return entry
 
     # ── building ─────────────────────────────────────────────────────────────
 
@@ -680,20 +743,44 @@ class Transcript:
         previous_kind = ""
         commands = 0
         thoughts = 0
+        reads = 0
+        writes = 0
+        thoughts_seconds: float | None = None
 
         def flush_tools() -> None:
-            nonlocal commands, thoughts
-            if commands or thoughts:
+            nonlocal commands, thoughts, reads, writes, thoughts_seconds
+            if commands or thoughts or reads or writes:
                 if rows and _needs_gap(previous_kind, "summary"):
                     rows.append(Text(""))
-                rows.append(summary_row(commands, thoughts, width=width))
+                rows.append(
+                    summary_row(
+                        commands,
+                        thoughts,
+                        reads=reads,
+                        writes=writes,
+                        seconds=thoughts_seconds,
+                        width=width,
+                    )
+                )
             commands = 0
             thoughts = 0
+            reads = 0
+            writes = 0
+            thoughts_seconds = None
 
         for entry in self.entries:
             if entry.kind == "tool" and self.collapse_tools:
-                commands += 1
+                verb = _verb(entry.tool)
                 thoughts += entry.thoughts
+                # The three verbs are separate counters: a turn that read two
+                # files did not "run 2 commands", and saying so would misreport
+                # the one thing a user checks a collapsed run for.
+                if verb in _READ_VERBS:
+                    reads += 1
+                elif verb in _WRITE_VERBS:
+                    writes += 1
+                else:
+                    commands += 1
                 continue
             flush_tools()
             if rows and _needs_gap(previous_kind, entry.kind):
@@ -703,6 +790,12 @@ class Transcript:
                 measure = self.answer_width(width)
             rows.extend(self.render_entry(entry, measure))
             previous_kind = entry.kind
+        # The answer still arriving is drawn last, under everything already
+        # recorded, so a long reply grows in place while the model writes it.
+        if self.streaming is not None and self.streaming.text:
+            if rows and _needs_gap(previous_kind, "agent"):
+                rows.append(Text(""))
+            rows.extend(self.render_entry(self.streaming, self.answer_width(width)))
         flush_tools()
         return rows
 
