@@ -194,12 +194,21 @@ class _PromptArea(TextArea):
                 composer.close_menu()
                 return
         if key in ("enter", "ctrl+j") and composer is not None and composer.menu_open:
-            # Enter accepts the highlighted row rather than sending the prompt
-            # (``captures/codex/28-at-mention-popup``: ``enter/tab insert``). A
-            # half-typed ``@rev`` must never reach the agent as prose.
+            # Enter accepts the highlighted row rather than sending a
+            # half-typed prompt (``captures/codex/28-at-mention-popup``:
+            # ``enter/tab insert``). A half-typed ``@rev`` must never reach the
+            # agent as prose. The exception is a prompt that *is* the
+            # highlighted row — ``/status`` with the menu open on ``/status`` —
+            # because there is nothing left to complete and Claude Code runs it
+            # on that first Enter; requiring a second one is a keystroke the
+            # reference does not charge (COMP-14).
             event.stop()
             event.prevent_default()
-            composer.complete_from_menu()
+            if composer.menu_is_exact():
+                composer.close_menu()
+                composer.submit()
+            else:
+                composer.complete_from_menu()
             return
         if key in NEWLINE_KEYS:
             # Claude Code's newline keys (COMP-01, TERM-19): Shift+Enter,
@@ -480,6 +489,21 @@ class Composer(Widget):
     def menu_open(self) -> bool:
         """Whether the slash menu is showing rows."""
         return bool(self._menu_rows)
+
+    def menu_is_exact(self) -> bool:
+        """Whether the prompt already *is* the highlighted row.
+
+        ``/status`` with the menu highlighting ``/status`` has nothing left to
+        complete, so Enter runs it instead of inserting what is already there
+        and waiting for a second press (COMP-14). A mention needs an argument
+        after it, so only a ``/`` command can be exact — and the wording must
+        match character for character, because ``/sta`` is a prefix the user is
+        still choosing among.
+        """
+        if not self._menu_rows or self._menu_kind != "command":
+            return False
+        chosen = self._menu_rows[self._menu_index]
+        return self.text.strip() == getattr(chosen, "syntax", "").strip()
 
     def _cursor(self) -> int:
         """The caret's index into :attr:`text` (0 when it cannot be read)."""
