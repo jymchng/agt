@@ -114,7 +114,8 @@ cd /root/python_projects/agt/agt-0.1.0
 
 Widget ids that tests query (keep them): `#sessions-table`, `#tasks-table`,
 `#task-title`, `#approval-detail`, `#activity-table`, `#workspaces-table`,
-`#settings-runtime`, `#agent-meta`, `#palette-input`, `#palette-list`.
+`#settings-runtime`, `#settings-dialog-text`, `#agent-meta`, `#palette-input`,
+`#palette-list`.
 
 ## The approval prompt
 

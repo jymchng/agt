@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 45 | 181 | 188 | 4 | 21 | 439 |
+| all | 45 | 182 | 187 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -152,7 +152,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | CMD-02 | `/clear` (and nothing else: `/new` is a separate action that navigates to the landing page) is… — It only hides what the page has already drawn: the runtime session, its conversation and… | partial |
 | CMD-03 | `/exit`, `/quit` and `/q` all map to `CommandActions._do_exit`/`_do_quit`/`_do_q`, each calling… — Exit is a plain detach with no exit line naming the session and no STANCE-02 choice… | partial |
 | CMD-04 | `/resume`, `/continue`, `/open`, `/project` and `/projects` all reach `CommandActions._do_continue`: without… — The destination is agt's sessions page (a `DataTable` with a name filter,… | partial |
-| CMD-05 | `/status` is `CommandActions._do_status`, one line: it answers with `NO_MCP` (`"No MCP servers"`) on the… — There is no Status dialog and no data behind one: no `Version:`/`Session name:`/`Session… | gap |
+| CMD-05 | `/status` is `CommandActions._do_status`, which pushes `agt.tui.pages.status.SettingsDialog` via… — Missing against the row: `Additional directories:` has no daemon source (a session is… | partial |
 | CMD-06 | `/models` (there is no `/model`) is `CommandActions._do_models`: `list_models` reads `runtime.models` and the… — No picker, no effort bar, no `s to use this session only · Enter to save`, and no switch… | gap |
 | CMD-07 | `/effort`, `/thinking` and `/variants` all call `commands_data.switch_effort`, which answers `agt has no… — Effort is not session state in agt: `[model] effort` is a config string forwarded to the… | gap |
 | CMD-08 | Not applicable: `/fast` toggles Anthropic's priority-serving mode, which is a property of the Anthropic… | n.a. |
