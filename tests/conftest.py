@@ -30,6 +30,30 @@ async def wait_for(predicate, timeout: float = 15.0, interval: float = 0.15) -> 
         await asyncio.sleep(interval)
 
 
+@pytest.fixture(autouse=True)
+def _never_touch_the_real_data_directory(tmp_path_factory, monkeypatch):
+    """Keep every test out of the user's real ``~/.local/share/agt``.
+
+    A test that resolves :func:`agt.auth.credentials.session_path` or
+    :func:`agt.config.paths.data_dir` without overriding ``XDG_DATA_HOME`` used
+    to reach the credential, the database and the log of the person running the
+    suite. That was not hypothetical: the full suite deleted a real signed-in
+    ChatGPT session, because ``agt logout`` in a test wrote to the live path.
+
+    ``XDG_RUNTIME_DIR`` is redirected for the same reason — the daemon socket
+    must not land where a running daemon's socket lives.
+    """
+    base = tmp_path_factory.mktemp("isolated-xdg")
+    monkeypatch.setenv("XDG_DATA_HOME", str(base / "data"))
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(base / "run"))
+    monkeypatch.delenv("AGT_CHATGPT_SESSION", raising=False)
+    for variable in ("HOME", "XDG_CONFIG_HOME"):
+        # Not removed: some libraries require *a* home. Pointed at the sandbox
+        # instead, so user-global discovery finds nothing it should not.
+        monkeypatch.setenv(variable, str(base / variable.lower()))
+    yield
+
+
 @pytest.fixture()
 def runtime_config(tmp_path: Path) -> AgtConfig:
     os.environ["XDG_RUNTIME_DIR"] = str(tmp_path)

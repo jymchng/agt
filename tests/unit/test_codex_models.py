@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import pytest
 
-from agt.auth.source import StoredCredentialSource
 from agt.providers import codex_models
 from agt.providers.base import ModelConfig, ProviderError
 from agt.providers.chatgpt import ChatGPTProvider, CodexCredential
@@ -159,6 +158,17 @@ async def _drain(provider, request):
     return [event async for event in provider.stream(request)]
 
 
+async def _stub_credential() -> CodexCredential:
+    """A credential the provider accepts without any stored login.
+
+    These tests are about which *model* is sent, not about authentication. Using
+    :class:`StoredCredentialSource` made them read the real session file, so they
+    passed only on a machine where someone had signed in — and failed in CI and
+    after ``agt logout``. A stub keeps the assertion about the catalogue.
+    """
+    return _credential()
+
+
 def _request():
     from agt.providers.base import Request
 
@@ -186,7 +196,7 @@ async def test_a_disallowed_model_is_replaced_by_the_plans_own_choice(monkeypatc
             base_url="https://chatgpt.com/backend-api/codex",
             protocol="chatgpt",
         ),
-        StoredCredentialSource(),
+        _stub_credential,
     )
     await _drain(provider, _request())
     assert server.requests[0]["json"]["model"] == "gpt-6.2-sol"
@@ -210,7 +220,7 @@ async def test_an_unreadable_catalogue_sends_the_configured_model(monkeypatch):
             base_url="https://chatgpt.com/backend-api/codex",
             protocol="chatgpt",
         ),
-        StoredCredentialSource(),
+        _stub_credential,
     )
     await _drain(provider, _request())
     assert server.requests[0]["json"]["model"] == "gpt-5.1-codex"
@@ -237,7 +247,7 @@ async def test_the_catalogue_is_asked_once_per_provider(monkeypatch):
             base_url="https://chatgpt.com/backend-api/codex",
             protocol="chatgpt",
         ),
-        StoredCredentialSource(),
+        _stub_credential,
     )
     await _drain(provider, _request())
     await _drain(provider, _request())
@@ -258,7 +268,7 @@ async def test_the_public_api_is_not_asked_for_a_catalogue(monkeypatch):
     monkeypatch.setattr(module, "discover", lambda *a, **k: calls.append(1) or [])
     provider = ChatGPTProvider(
         ModelConfig(name="gpt-5.1", base_url="https://api.openai.com/v1", protocol="chatgpt"),
-        StoredCredentialSource(),
+        _stub_credential,
     )
     await _drain(provider, _request())
     assert calls == []
