@@ -32,6 +32,11 @@ daemon.out
 # Local scratch scripts and generated previews
 .scratch/
 
+# WASIX scratch: the wheels installed with `pip --target .wasix/site`, the local
+# probe database, and the ChatGPT credential file. Never tracked - the last one
+# is a live secret, and the probe is duplicated into experiments/wasix-runtime.
+.wasix/
+
 # Agent worktrees (local only)
 .sxh-worktrees/
 .agt-worktrees/

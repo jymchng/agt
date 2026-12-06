@@ -108,6 +108,14 @@ actual session creation, and a complete model turn. The diagnostic app remains
 deployed at https://agt-real-probe.wasmer.app; each request reruns the probe with
 an ephemeral database.
 
+That further work has since been done and verified **locally under WASIX** (see
+"Real session and model turn under WASIX" below): the process backend, the
+no-home path handling, the optional-`git` decision and the shutdown ordering are
+all fixed in this repository, and a real session with two turns and a tool call
+runs. What the paragraph above still describes correctly is the **deployed Edge
+app**: it was not re-run after those fixes, and the Edge provider gap is
+unchanged.
+
 Wasmer's [Edge product page](https://wasmer.io/products/edge) advertises
 incoming TCP, while its [deployment-mode documentation](https://docs.wasmer.io/edge/learn/deployment-modes/)
 describes the TCP/UDP application API as alpha and asks users to contact
@@ -134,6 +142,114 @@ WebSockets, Git, model-provider networking, the full agt daemon, or persistence
 across Edge app restarts. Wasmer Edge app instances are documented as ephemeral;
 long-running turns and reconnects therefore need a lifecycle design as well as
 the IPC change. See [Wasmer Edge apps](https://docs.wasmer.io/edge/learn/apps/).
+
+### Real session and model turn under WASIX — **verified**
+
+On 2026-12-06 the real `Runtime` was started under the WASIX Python package
+locally (`wasmer run --volume <repo>:/app --net python/python`), and a real
+session ran a real turn against the live ChatGPT endpoint. This is the
+repository's own code: `Runtime`, the TCP IPC server, `session.create`,
+`turn.submit`, the in-daemon turn engine, the ChatGPT provider and the tool
+loop. Nothing was stubbed, and nothing was patched only for the probe.
+
+Observed, stage by stage:
+
+| Stage | Result |
+| --- | --- |
+| Platform | `sys.platform == "wasix"`, Python 3.13.15, cwd `/` |
+| Dependency import from `/app/.wasix/site` | `pydantic 2.12.5`, `pydantic_core 2.41.5`, `aiosqlite 0.22.1`, `rich`, `textual 8.2.8+wasix.2` |
+| Runtime start, `transport = "tcp"` on `127.0.0.1:18913` | listening; token written to `agt-ipc.token` |
+| `runtime.hello` with the token | authenticated (`protocol_version = 1`) |
+| `session.create` with `workspace_path` | session and root agent created; workspace registered |
+| `turn.submit` | completed, `input_tokens = 3268`, `output_tokens = 9` |
+| Transcript items | `user`, `assistant` (`WASIX-OK`), `turn_summary` |
+| Second turn, `Read note.txt` | `tool_use Read` → `tool_result "1\twasix-file-ok"` |
+| `runtime.shutdown` | clean (one `server wait_closed timed out` warning) |
+
+The second turn is the one that matters for "sessions work on Wasmer": a tool
+call only runs when the session's sandbox root resolves, so
+`tool_result "1\twasix-file-ok"` proves the workspace was registered, the
+session carried its `workspace_id`, and `Read` ran through the thread-backed
+process/IO path inside WASIX.
+
+#### A regression the no-home work caused, and the tests that now catch it
+
+Making the data directory resolvable *without* a home introduced a silent
+relocation *with* one: the shared helper was handed the last path component
+(`share`) instead of the home-relative XDG default (`.local/share`), so
+`data_dir()` resolved to `~/share/agt`. Nothing failed loudly — the credential
+`agt login` had written was simply not found, and `agt auth` said "not signed
+in" while the file was still in the right place. It was found because the
+host-side auth probe (`experiments/wasix-runtime/probe_chatgpt_host.py`) asserts
+the account is readable before it asserts anything about a turn.
+
+Fixed, and pinned by `tests/unit/test_no_home_directory.py`, which now checks
+the XDG default layout *with* a home as well as *without* one, and checks that
+`agt.auth.credentials.session_path()` is the path `agt login` writes.
+
+#### Blockers found at runtime, and the fixes
+
+Each was hit for real; each is fixed at its cause in this repository rather
+than worked around in the probe.
+
+1. **`ModuleNotFoundError: No module named 'agt'`** in a spawned child.
+   `package_path_env()` now forwards agt's root *and* every other extra
+   `sys.path` entry, so a child finds both `/app/src` and `/app/.wasix/site`.
+2. **`RuntimeError: Could not determine home directory.`** WASIX sets no `HOME`
+   and `Path.home()` raises. Instructions, skills and agent definition
+   discovery all called it at load, so a turn aborted. `config/paths.py` now
+   resolves paths from XDG variables, then home, then a temp directory, and the
+   discovery sites skip user-global files when there is no home.
+3. **`AgtError: cannot execute git: [Errno 44] No such file or directory:
+   'git'`** during `session.create`. The WASIX image ships no `git`, so
+   `GitAdapter.is_repository` raised while deciding whether to create a
+   worktree. Git is now an optional host capability: `is_repository` answers
+   `False` (no worktree; the session is still usable), and a command the user
+   actually asked for still raises `GitError` instead of reporting a clean tree.
+4. **`PersistenceError: Cannot operate on a closed database`** during shutdown.
+   Stopping processes *starts* work — every exit watcher records its final
+   status and emits an exit event through the database — and the database was
+   closed first. `ProcessSupervisor.drain()` now settles the watchers and the
+   status writes, and `Runtime.shutdown` calls it before `db.close()`.
+
+#### Signing in inside WASIX
+
+A ChatGPT credential is supplied by **path**, not by token:
+`AGT_CHATGPT_SESSION=/app/.wasix/run/chatgpt.json` (mode `0600`). The probe
+sets it in-process before the runtime starts, because a child inherits the
+parent's environment but `wasmer run -e KEY=VALUE` failed to start the package
+at all (`Unable to get metadata`). With the variable set, the daemon read the
+account from that file and completed the turn above — so subscription sign-in
+works in a WASIX session, not only on the host.
+
+#### Dependency source
+
+PyPI has no `wasip1`/cp313 `pydantic-core` wheel in any of its 165 releases, so
+`pip install pydantic` cannot work in this image. The index Wasmer's Edge
+builder uses does serve one:
+
+```
+pip install --platform wasix_wasm32 --python-version 3.13 \
+  --implementation cp --abi cp313 --only-binary :all: \
+  --index-url https://python-registry.wasix.org/simple pydantic
+```
+
+`pydantic_core-2.41.5+wasix.2-cp313-cp313-wasix_wasm32.whl` ships
+`_pydantic_core.cpython-313-wasm32-wasi.so`, which matches the interpreter's
+`EXT_SUFFIX`; the `+wasix.1` build is the threads variant. A local cargo build
+of the same extension also works (`PYO3_CROSS_PYTHON_VERSION=3.13` plus an empty
+`libpython3.13.a` to link against), but it is not needed.
+
+#### What this run does not establish
+
+The run above is the WASIX runtime started by the local CLI. It is not a
+deployed Edge app, so it says nothing about Edge ingress, ephemeral instances or
+the S3 volume. Still unverified: SQLite on the Edge volume, persistence across
+restarts, Git operations, raw public TCP ingress, and the TUI (Edge serves
+HTTP; a WASIX run has no terminal control). On Edge the daemon was observed to
+start, create a session and run a shell; a provider-backed turn there needs a
+configured, reachable provider, which remains the deployment-side gap in
+[wasmer-deployment.md](wasmer-deployment.md).
 
 ## Recommendations
 

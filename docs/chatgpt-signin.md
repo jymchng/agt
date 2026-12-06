@@ -110,6 +110,15 @@ error that throws away an attempt a user is still completing.
 `$XDG_DATA_HOME/agt/chatgpt.json` (falling back to
 `~/.local/share/agt/chatgpt.json`), mode **`0600`**.
 
+The path can be **named explicitly** with `AGT_CHATGPT_SESSION`, which the whole
+process tree reads through `agt.auth.credentials.session_path()`. That is how a
+session signs in on WASIX, where there is no `HOME` and no XDG directory to fall
+back to: a deployed app points the variable at its credential file
+(`AGT_CHATGPT_SESSION=/app/.wasix/run/chatgpt.json`) and the daemon, the CLI and
+every spawned child agree on it. The variable holds a *path*, never a token — a
+token in the environment leaks into `/proc`, into child environments and into any
+log that dumps one, and the file still carries the `0600` mode.
+
 * The file is written to a sibling temporary file and renamed, with the mode set
   on the temporary file **before** the rename. Creating the destination and
   chmod-ing afterwards would leave a window in which the credential is
