@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 65 | 182 | 167 | 4 | 21 | 439 |
+| all | 67 | 181 | 166 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -159,7 +159,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | CMD-09 | There is no `/permissions` command in `agt.tui.commands.ACTIONS`; the nearest surface is the approvals page… — PERM-13's dialog (tabs `Allow · Ask · Deny · Workspace`, a search field, `Add a new… | partial |
 | CMD-10 | `/plan` is not a command. Plan mode is entered with Shift+Tab (`AgtApp.cycle_permission_mode` ->… — There is no `/plan [description]` command, so a description cannot start a planning turn,… | partial |
 | CMD-11 | `/compact [keep]` is `CommandActions._do_compact`: with no argument it previews (message count and what would… — Compaction is truncation, not summarisation: there is no model-side summary, no focus… | partial |
-| CMD-12 | No `/autocompact`: `agt.tui.commands.ACTIONS` has no `autocompact` entry and there is no… | gap |
+| CMD-12 | `/autocompact` (`CommandActions._do_autocompact`) reads or sets a session-scoped threshold through the… | done |
 | CMD-13 | There is no `/context` command. A daemon route exists: `session.context` -> `agt.turns.usage.context_report`,… — Nothing in the TUI renders a context report: no `Context usage` block, no 20×10 glyph… | gap |
 | CMD-14 | `/usage` (`CommandActions._do_usage`), `/stats` (`_do_stats`) and `/cost` (not registered) are separate… — There is no Usage/Stats settings dialog and no `/cost` alias: `/cost` is not in… | partial |
 | CMD-15 | There is no `/rewind`, `/checkpoint` or `/undo` *to a checkpoint*: `/undo` (`CommandActions._do_undo`) calls… — The rewind *menu* is absent: no `Rewind` list of earlier prompts with `No code changes`,… | gap |
@@ -247,7 +247,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | REND-15 | `AgtApp.detailed_transcript` (Ctrl+O) is passed to the pages, which ask for more rows from… — There is no dedicated detailed view: no right-aligned `HH:MM:SS <model>` stamp from… | partial |
 | REND-16 | None of these tool lines exist: no `● Skill(<name>)`/`⎿ Loaded skill` (skills unimplemented), no `● Calling… | gap |
 | REND-17 | Errors surface as `Notice` rows: `agt.tui.notice.Notice` carries severity and a `● ` marker,… — There is no distinction between provider errors, retries (attempt and delay),… | partial |
-| REND-18 | One clock: `AgtApp` runs a single `set_interval(SPINNER_SECONDS, self._tick)` that advances `self._frame`,… — No blinking approval marker, no completion flash, no sweep, no static equivalent flag and… | partial |
+| REND-18 | `agt.tui.animation` holds the primitives as pure functions, and every surface asks them:… | done |
 | REND-19 | `agt.config.models.UiSection` carries `show_timestamps`, `timestamp_format`, `tool_output_verbosity` and… — There is no show-turn-duration key, no 12/24 h choice (only a strftime pattern), no… | partial |
 | REND-20 | No side diff panel: `/diff` navigates to the workspace page and nothing opens automatically at ≥144 columns.… | gap |
 | REND-21 | A link renders as `text (url)` and the span carries the URL as an OSC 8 target, so a supporting terminal… — No `owner/repo#123` linkification and no PR badge in the footer — `StatusState` has no… | partial |
@@ -305,7 +305,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | SESS-07 | The pieces behind a rewind menu exist: `CheckpointService.list(session_id)` returns the session's… — There is no `Rewind` menu: no Esc Esc window, no row per earlier prompt, no code-change… | gap |
 | SESS-08 | `TurnEngine._snapshot_files` runs before each tool call and `CheckpointService.create`/`_snapshot` store the… — There is no conflict detection and no `force` flag (a restore overwrites whatever is… | partial |
 | SESS-09 | `SessionManager.compact(session_id, keep=N, dry_run=...)` can truncate the newest N messages, which is the… — No `Summarize from here`/`Summarize up to here`: there is no model-side summarisation… | gap |
-| SESS-10 | `[model] autocompact_threshold` (default 0.9) and `context_report`'s `buffer` computation exist, so the… — Nothing compacts automatically: no code path calls `SessionManager.compact` on a usage… | gap |
+| SESS-10 | `[model] autocompact_threshold` (default 0.9) and `context_report`'s `buffer` computation exist, so the… — Still nothing compacts automatically: no code path calls `SessionManager.compact` on a… | gap |
 | SESS-11 | `/compact [keep]` (`CommandActions._do_compact`) previews when called with no argument and truncates with… — Compaction is truncation without a summary, so there is no focus-text argument, no… | partial |
 | SESS-12 | `/context` opens `ContextDialog` (`agt.tui.components.context_dialog`), and `/context all` opens it expanded.… | done |
 | SESS-13 | The aggregation is real: `agt.turns.usage.session_usage_report` sums `usage_records` over the session and its… — There is no Usage tab and no `Session` block: none of `Estimated cost:`, `Total duration… | partial |
