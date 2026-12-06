@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from rich.cells import cell_len
 from rich.text import Text
 
-from agt.tui.background_shell import manage_hint
+from agt.tui.background_shell import FOCUSED_WORDS, manage_hint
 from agt.tui.formatters import context_percent, short_model
 from agt.tui.sanitize import sanitize
 from agt.tui.theme import glyphs, style
@@ -92,6 +92,10 @@ class StatusState:
     #: When the goal was set (epoch seconds). The footer counts from it, so the
     #: elapsed time is the goal's age rather than the turn's.
     goal_since: float = 0.0
+    #: Whether Down has moved focus into the background pill. The hint changes
+    #: with it (``↓ to manage`` -> ``enter to view tasks``), because the reader
+    #: who got here by pressing the arrow needs the next key, not the last one.
+    pill_focused: bool = False
     #: The detailed-transcript notice (``Showing detailed transcript``).
     transcript: bool = False
     #: A transient line Claude Code shows beside the hint (``draft stashed``).
@@ -252,6 +256,13 @@ class StatusLine:
         """
         if not (self.state.shells or self.state.monitors):
             return ""
+        # Down moves focus into the pill, and focus changes what the key does:
+        # ``↓ to manage`` invites the press, ``enter to view tasks`` says the
+        # press has happened and something else acts now. Repeating the arrow
+        # would name the key the reader had just pressed
+        # (``claude-code-monitor.md`` U2).
+        if self.state.pill_focused:
+            return FOCUSED_WORDS
         return manage_hint()
 
     def right_segments(self) -> list[str]:

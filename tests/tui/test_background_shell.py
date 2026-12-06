@@ -319,3 +319,26 @@ def test_nothing_running_means_nothing_to_focus() -> None:
 
 def test_a_monitor_alone_still_gets_a_focused_pill() -> None:
     assert focused_pill(0, 1) == "1 monitor · enter to view tasks"
+
+
+def test_the_footer_hint_follows_the_pill_focus() -> None:
+    """Down focuses the pill; the hint then names the key that acts, not the arrow.
+
+    This is KEY-08's second half: the vocabulary existed and nothing selected
+    it, so a focused footer still said ``↓ to manage`` and told the reader to
+    press the key they had just pressed.
+    """
+    from agt.tui.statusline import StatusLine, StatusState
+
+    unfocused = StatusLine(StatusState(shells=1)).segments()
+    assert ("↓ to manage", "subtle", "sep") in unfocused
+    focused = StatusLine(StatusState(shells=1, pill_focused=True)).segments()
+    assert ("enter to view tasks", "subtle", "sep") in focused
+    assert ("↓ to manage", "subtle", "sep") not in focused
+
+
+def test_a_focused_pill_with_nothing_running_draws_no_hint() -> None:
+    """There is nothing to focus, so the hint must not claim there is."""
+    from agt.tui.statusline import StatusLine, StatusState
+
+    assert StatusLine(StatusState(pill_focused=True))._manage_hint() == ""
