@@ -36,6 +36,7 @@ from typing import ClassVar
 from rich.cells import cell_len
 from rich.text import Text
 from textual.containers import Vertical, VerticalScroll
+from textual.css.query import NoMatches
 from textual.widgets import Static
 
 from agt.tui.commands import resolve_command
@@ -279,13 +280,25 @@ class SessionPage(PageBase):
         await self.refresh_data()
 
     @property
-    def composer(self):
-        """The page's composer (the Claude Code keys act on it)."""
-        return self.query_one("#session-composer", Composer)
+    def composer(self) -> Composer | None:
+        """The page's composer, or ``None`` before the page is mounted.
+
+        The Claude Code keys act on this composer, and ``_deliver`` records the
+        submitted prompt on it for ghost continuation. Both run against a
+        ``SessionPage`` instance that a test (or a navigation in progress) may
+        not have composed into a screen yet — ``query_one`` raises ``NoMatches``
+        there, so "no composer yet" is answered as ``None`` rather than as a
+        crash on a submit path that has nothing to do with the composer.
+        """
+        try:
+            return self.query_one("#session-composer", Composer)
+        except NoMatches:
+            return None
 
     async def focus_composer(self) -> None:
         """The session page opens with the cursor in the composer."""
-        self.composer.focus_input()
+        if self.composer is not None:
+            self.composer.focus_input()
 
     def on_resize(self) -> None:
         super().on_resize()
@@ -1030,11 +1043,13 @@ class SessionPage(PageBase):
         self._start_turn(seed=content)
         # The prompt just sent is what a ghost continuation continues (COMP-24),
         # and the suggestions setting comes from the app so one config key cannot
-        # mean two things on two surfaces.
-        self.composer.last_prompt = content
-        self.composer.suggestions_enabled = bool(
-            getattr(self.agt_app, "prompt_suggestions", True)
-        )
+        # mean two things on two surfaces. A page that is not mounted yet has no
+        # composer to record it on; the turn is still submitted.
+        if self.composer is not None:
+            self.composer.last_prompt = content
+            self.composer.suggestions_enabled = bool(
+                getattr(self.agt_app, "prompt_suggestions", True)
+            )
         await self.client.request(
             "turn.submit",
             {
@@ -1320,7 +1335,7 @@ class SessionPage(PageBase):
             return
         if composer_visible:
             composer.remove_class("hidden-by-prompt")
-            self.composer.focus_input()
+            composer.focus_input()
         else:
             composer.add_class("hidden-by-prompt")
 

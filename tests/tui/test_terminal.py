@@ -330,10 +330,15 @@ def test_the_launch_path_passes_the_users_display_settings(monkeypatch):
             show_turn_duration = False
             syntax_highlighting = False
             prompt_suggestions = False
+            spell_check = False
+            checker = ""
 
     assert cli._launch_tui("/run/agt.sock", Cfg) == 0
     assert seen == {
         "socket_path": "/run/agt.sock",
+        # The endpoint is the connect target the socket path is relative to; a
+        # launch that dropped it would connect nowhere.
+        "endpoint": None,
         "theme": "light",
         "progress": False,
         "motion": "reduced",
@@ -343,6 +348,12 @@ def test_the_launch_path_passes_the_users_display_settings(monkeypatch):
         "show_turn_duration": False,
         "syntax_highlighting": False,
         "prompt_suggestions": False,
+        # The composer's spelling settings travel with the display settings:
+        # ``checker`` names the binary and ``spell_check`` says whether to use
+        # it, so a launcher that passed one without the other would offer
+        # spelling with no dictionary or a dictionary nobody asked for.
+        "spell_check": False,
+        "checker": "",
     }
 
 

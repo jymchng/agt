@@ -136,14 +136,19 @@ def fit_or_ellipsis(text: str, width: int) -> str:
     # Rich measures display cells, but slicing by code point can still split
     # a grapheme (e.g. a base letter from its combining accent). Keep each
     # grapheme intact while respecting its terminal-cell width.
-    from rich.text import Text
+    #
+    # ``split_graphemes`` returns ``(spans, count)`` where each span is
+    # ``(start, end, cell_width)``; this is the grapheme-aware primitive. An
+    # earlier version wrote ``Text(text).divide``, which is a *method* taking
+    # explicit offsets — never an iterator — so every caller that had to cut a
+    # string raised ``TypeError: 'method' object is not iterable``.
+    from rich.cells import split_graphemes
 
-    for cluster in Text(text).divide:
-        value = cluster.plain
-        size = cell_len(value)
+    spans, _count = split_graphemes(text)
+    for start, end, size in spans:
         if used + size > room:
             break
-        out.append(value)
+        out.append(text[start:end])
         used += size
     return "".join(out) + ellipsis
 

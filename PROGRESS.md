@@ -79,6 +79,31 @@ anything about a turn; fixed in `aee1723` and pinned by
 
 ---
 
+## Test isolation: a real credential was deleted, and it is fixed
+
+The full suite ran `agt.auth.login.logout()` without an `XDG_DATA_HOME`
+override, so it resolved `session_path()` to the live
+`~/.local/share/agt/chatgpt.json` and unlinked it. Measured and reproduced: the
+same call, with the sandbox override removed, deletes the file. The live
+database and log were reachable the same way.
+
+Two fixes, both pinned by tests:
+
+- `tests/conftest.py` now has an autouse `_never_touch_the_real_data_directory`
+  that puts `HOME`, `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `XDG_RUNTIME_DIR` in
+  one temporary directory **laid out like a real machine** (`HOME/.local/share`
+  *is* `XDG_DATA_HOME`, so `data_dir()` and `~` agree as they do outside a test).
+- `tests/unit/test_data_dir_isolation.py` asserts every default path resolves
+  inside the sandbox, and that `logout()` called the way the bug called it
+  leaves the live file byte-for-byte identical. The real home is found through
+  the passwd entry, since `HOME` is sandboxed while the test runs.
+
+Four tests in `tests/unit/test_codex_models.py` also depended on a real login —
+they passed only on a machine where someone had signed in. They now use a stub
+credential; the assertion is about the model catalogue, not authentication.
+
+---
+
 ## What is deliberately not done
 
 **On Wasmer Edge:** the local WASIX run is not a deployed Edge app. Still
@@ -102,12 +127,15 @@ configured in the app; the local run needed only a credential path.
 
 ## Environment notes for whoever picks this up
 
-- The full suite takes ~9 minutes. **Run it alone.** Starting it and then
-  driving the TUI in tmux or running the WASIX probe concurrently makes
-  `test_session_page_composer_submit_sends_message` hang in a spawn timeout; the
-  symptom is a suite stuck at 2% with `ep_poll` in `/proc/<pid>/stack`. Kill the
-  hung tree by PID (including stray `agt.examples.echo_agent` children) and
-  re-run with nothing else going.
+- The full suite takes **1.5–2 hours**, not the ~9 minutes this file claimed.
+  Measured 2026-12-06 on 8 cores: the non-TUI half (~740 tests) is 14 minutes;
+  the TUI half (~1450 tests) runs at 60–90 s per file because each test file
+  starts a Textual app. A slow TUI file is not a hang. **Run it alone.**
+  Starting it and then driving the TUI in tmux or running the WASIX probe
+  concurrently makes `test_session_page_composer_submit_sends_message` hang in a
+  spawn timeout; the symptom is a suite stuck at 2% with `ep_poll` in
+  `/proc/<pid>/stack`. Kill the hung tree by PID (including stray
+  `agt.examples.echo_agent` children) and re-run with nothing else going.
 - Never `pkill -f "agt daemon"` or `pkill -f responses_stub.py` from inside the
   shell tool: the pattern matches the shell's own command line and kills the
   session. Kill by PID.
