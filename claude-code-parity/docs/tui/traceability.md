@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 60 | 183 | 171 | 4 | 21 | 439 |
+| all | 61 | 183 | 170 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -544,7 +544,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | STANCE-05 | `MonitorManager._deliver` caps a batch at `MAX_LINES_PER_EVENT = 200` lines and appends `… +N more lines` to… — The daemon side avoids the reference's truncation-into-nothing. The UI side does not… | partial |
 | STANCE-06 | Not applicable: agt has no keybindings file, so there is no reserved or invalid binding that could fail… | n.a. |
 | STANCE-07 | Unavailable commands are answered, never silently dropped: `agt.tui.command_actions.CommandActions.run`… — They are not *listed*: `agt.tui.commands.ACTIONS` advertises commands (including `/pair`,… | partial |
-| STANCE-08 | `/diff` navigates to the workspace page, which renders `workspace.diff`. — Untracked files are not synthesised. `workspace.diff` calls… | gap |
+| STANCE-08 | `GitAdapter.diff_files()` returns a `DiffResult` (`diff`, `files[{path,untracked,binary}]`, `staged`,… | done |
 | STANCE-09 | Not applicable: there is no plugin system at all (EXT-13/EXT-15), so no `/plugin` detail can omit a component… | n.a. |
 | STANCE-10 | Not applicable: there are no MCP prompts, so there is no menu label to disagree with the accepted name… | n.a. |
 | STANCE-11 | Plan mode is enforced in the daemon with no model-based gate: `agt.sessions.parity.ModeService` stores the… — The classifier is avoided, which is the point of the row, but two halves are missing:… | partial |

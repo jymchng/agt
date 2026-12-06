@@ -2586,10 +2586,10 @@
     "tests": "tests/tui/test_commands.py::test_unknown_command_is_answered_and_never_sent_to_the_agent, tests/tui/test_commands.py::test_slash_commands_answer_on_the_notice_row"
   },
   "STANCE-08": {
-    "impl": "`/diff` navigates to the workspace page, which renders `workspace.diff`.",
-    "notes": "Untracked files are not synthesised. `workspace.diff` calls `agt.workspaces.git.Git.diff`, which runs `git diff [-U3] [--cached]` — git's own output, which lists a new untracked file only as `?? <path>` in `git status` and not at all in `git diff`. So agt has the reference's weakness exactly: `/diff` shows nothing for an untracked file, and there is no `untracked` badge.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`GitAdapter.diff_files()` returns a `DiffResult` (`diff`, `files[{path,untracked,binary}]`, `staged`, `truncated`, `untracked_omitted`, `empty`): tracked changes are git's own output verbatim, and each untracked file gains a synthesised block produced by `git diff --no-index -- /dev/null <path>`, so the mode, the `\\ No newline at end of file` marker and git's own binary detection come from git rather than from hand-built lines. Caps: `MAX_DIFF_BYTES` 512 kB (below the 1 MB IPC frame limit) and `MAX_UNTRACKED_FILES` 200. `workspace.diff` returns `to_dict()`; `agt.tui.diff.render_diff(text, width, untracked=…)` badges the file header `◆ <path> untracked`, and the workspace page passes `files[].untracked` through and prints a note when the reply was truncated, so a partial diff is never drawn as complete.",
+    "notes": "No binary is ever dumped: git's own `Binary files /dev/null and b/<path> differ` line is what appears, and `file.binary` comes from `git diff --numstat -z` for tracked files and from git's own line for untracked ones. A staged diff deliberately synthesises nothing: `git diff --cached` is the index, where an untracked file cannot be, so `/diff --staged` showing only staged work is correct. The renderer also stopped splitting a `diff --git` block at its own `--- /dev/null` pair, which used to draw a new file as two files. The `+N −M` count column and the diff dialog's `Current ▾` selector are CMD-22's rows, not this one.",
+    "status": "done",
+    "tests": "tests/unit/test_git_untracked.py tests/tui/test_diff_untracked.py tests/integration/test_api_coverage.py::test_workspace_diff_synthesises_an_untracked_file tests/unit/test_git.py::test_diff_and_log"
   },
   "STANCE-09": {
     "impl": "",
