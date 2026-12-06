@@ -34,6 +34,7 @@ from agt.tui.commands_data import (
     switch_model,
     switch_theme,
 )
+from agt.tui.components.context_dialog import open_context_dialog
 from agt.tui.formatters import compact_token_count, context_percent
 from agt.tui.pages.status import open_settings_dialog
 from agt.tui.templates import load_templates
@@ -956,39 +957,27 @@ class CommandActions:
 
     # ── context, plan, permissions, memory ───────────────────────────────────
 
-    async def _do_context(self, _argument: str) -> None:
-        """``/context`` — what fills the window, from the runtime's own accounting.
+    async def _do_context(self, argument: str) -> None:
+        """``/context [all]`` — what fills the window, on its own screen (SESS-12).
 
-        ``session.usage`` returns ``context_report``: an estimate per category
-        (system prompt, tools, messages), the window and the room left. The
-        numbers are estimates because no endpoint reports token counts for a
-        request, so they are rendered with ``≈``.
+        The report is ``session.usage``'s ``context``: an estimate per category
+        (system prompt, system tools, memory, messages), the window, the room
+        left and the daemon's own list of what it cannot measure. The numbers are
+        estimates because no endpoint reports a request's token count, so the
+        screen shows them as such.
+
+        Why a modal rather than a line: Claude Code prints a 20×10 grid, a
+        category list and a detail section, and none of that fits the notice row.
+        ``all`` — the reference's own argument — opens it with the detail
+        sections expanded.
         """
         session_id = current_session_id(self.app)
         if not session_id:
             self._say("no session open", "warning")
             return
-        try:
-            report = (
-                await self.client.request("session.usage", {"session_id": session_id})
-            )["context"]
-        except Exception as exc:
-            self._say(f"context failed: {exc}", "error")
-            return
-        window = int(report.get("window") or 0)
-        used = int(report.get("used") or 0)
-        parts = [
-            f"{name} ≈{compact_token_count(value)}"
-            for name, value in (report.get("categories") or {}).items()
-            if value
-        ]
-        head = (
-            f"≈{compact_token_count(used)} of {compact_token_count(window)}"
-            f" ({report.get('pct', 0)}%)"
-            if window
-            else f"≈{compact_token_count(used)} used"
-        )
-        self._say(f"{head} · {' · '.join(parts)}" if parts else head)
+        dialog = await open_context_dialog(self.app, session_id)
+        if argument.strip().lower() == "all":
+            dialog.set_expanded(True)
 
     async def _do_plan(self, argument: str) -> None:
         """``/plan [description]`` — turn plan mode on, and show the plan.

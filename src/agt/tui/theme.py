@@ -163,6 +163,20 @@ class Glyphs:
     dashed: str = "\u254c"
     """A dashed rule (``╌``): the plan approval dialog fences its plan with it."""
 
+    # ── the ``/context`` grid (SESS-12) ─────────────────────────────────────
+    # Four cells, one per state: ``⛁`` a used cell, ``⛀`` a partly used one,
+    # ``⛶`` free space and ``⛝`` the reserved compaction band. The shapes are
+    # Claude Code's own (``cc-parity/captures/tui/28-context-command.txt``),
+    # because a user who has read that grid once must be able to read this one.
+    context_full: str = "\u26c1"
+    """A used cell of the context grid (``⛁``)."""
+    context_part: str = "\u26c0"
+    """A partly used cell, at the boundary of the used band (``⛀``)."""
+    context_free: str = "\u26f6"
+    """A free cell of the context grid (``⛶``)."""
+    context_buffer: str = "\u26dd"
+    """A cell of the reserved compaction band (``⛝``)."""
+
 
 UNICODE_GLYPHS = Glyphs(
     prompt="❯",
@@ -207,6 +221,10 @@ UNICODE_GLYPHS = Glyphs(
     mode_go="\u23f5\u23f5",
     mode_pause="\u23f8",
     dashed="\u254c",
+    context_full="\u26c1",
+    context_part="\u26c0",
+    context_free="\u26f6",
+    context_buffer="\u26dd",
 )
 
 ASCII_GLYPHS = Glyphs(
@@ -249,6 +267,13 @@ ASCII_GLYPHS = Glyphs(
     # Two rows of "=" read as the dashed fence in a terminal that cannot draw
     # "╌"; a single "-" would vanish against the plain rules around it.
     dashed="=",
+    # The context grid keeps four *distinct* characters in ASCII too: a grid of
+    # "#" and "." alone cannot show the half cell or the reserved band, and the
+    # legend beside it would say three different things about the same shape.
+    context_full="#",
+    context_part="+",
+    context_free=".",
+    context_buffer="-",
 )
 
 

@@ -1,16 +1,23 @@
-"""Usage aggregation for ``/usage`` and the footer (WP3, SESS-13).
+"""Usage aggregation for ``/usage``, ``/context`` and the footer (WP3, SESS-12/13).
 
 Only daemon-reported values are shown (ARCH-04): token counts come from
 ``usage_records``, which the turn engine fills from the provider's own usage
 report. When no model on a session is priced, the cost is ``unpriced`` — never
 ``$0``.
+
+:func:`context_report` is the other half: what the *next* request will carry,
+split into the categories Claude Code's ``/context`` grid splits into. Its
+numbers are estimates from character counts (no endpoint reports a request's
+token count), so every row that renders them is marked approximate. The
+categories it cannot measure are named in :data:`UNACCOUNTED` with the reason,
+which is what keeps an omission visible instead of silently reading as zero.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-__all__ = ["context_report", "session_usage_report"]
+__all__ = ["UNACCOUNTED", "context_report", "session_usage_report"]
 
 
 def _fmt_tokens(n: int) -> str:
@@ -102,35 +109,154 @@ async def _session_tree(runtime, session_id: str) -> list[str]:
     return seen
 
 
-async def context_report(runtime, session_id: str, *, include_all: bool = False) -> dict[str, Any]:
-    """Per-category token accounting for ``/context`` (SESS-12)."""
+#: What ``/context`` cannot count, and the honest reason for each. The list is
+#: part of the report — not a comment in the TUI — because it is a statement
+#: about *this daemon*: the client renders it dimmed so a missing row reads as
+#: "not measured, and here is why" rather than as a category worth zero.
+UNACCOUNTED: tuple[tuple[str, str], ...] = (
+    (
+        "mcp tools",
+        "agt has no MCP client, so no server injects tools into the request",
+    ),
+    (
+        "mcp instructions",
+        "agt has no MCP client, so no server instructions are in the prompt",
+    ),
+    (
+        "skills",
+        "agt has no skill system, so no skill index is in the prompt",
+    ),
+    (
+        "custom agents",
+        "agt lists no agent definitions to the model; only the definition of the "
+        "agent actually running is part of its prompt",
+    ),
+    (
+        "deferred tools",
+        "every tool agt offers is sent up front, so nothing is deferred",
+    ),
+)
+
+
+async def context_report(runtime, session_id: str) -> dict[str, Any]:
+    """Per-category token accounting for ``/context`` (SESS-12).
+
+    Four categories are measured, and each is measured by *reading the text that
+    is actually sent*, never by assuming a fixed size:
+
+    ``system prompt``
+        the remainder of the assembled system string: the base prompt, plus an
+        agent definition's body when the running agent has one, plus the skills
+        index when there is one. It is a remainder on purpose — the two blocks
+        below are subtracted from the whole string, so ``used`` can never
+        double-count a character or leak one.
+    ``system tools``
+        every tool spec's description and JSON schema, which is what the model
+        is billed for.
+    ``memory``
+        the instruction files (``InstructionLoader.loaded``: the ``CLAUDE.md`` /
+        ``AGENTS.md`` chain and rule directories) and the memory files
+        (``InstructionLoader.memory``) that the loader really injected.
+    ``messages``
+        the visible conversation items, which the next request resends.
+
+    The split exists because Claude Code's grid splits the same way, and a
+    single "system prompt" number hides the one category a user can actually
+    shrink by editing a file.
+
+    The report is always complete (``memory_files`` included): expanding the
+    detail sections is a display decision, so the daemon does not have to be
+    asked twice for data it already has.
+
+    ``buffer`` is the band ``[model] autocompact_threshold`` reserves, and
+    ``autocompact.enabled`` is ``False`` with a reason: nothing in agt compacts
+    automatically (SESS-10), so the band is reported for what it is (a
+    configured threshold) and is *not* subtracted from ``free`` — reserving
+    space nothing will use would make the free figure a fiction.
+    """
     cfg = runtime.config.model
+    window = int(cfg.context_window)
     items = await runtime.items.list(session_id, include_hidden=False)
-    counts: dict[str, int] = {
-        "system prompt": 0,
-        "system tools": 0,
-        "messages": 0,
-    }
+
+    # The system string is assembled once; the two blocks are then read back
+    # from the loader, which records exactly what it injected.
     system = await runtime.instructions.system_prompt(session_id=session_id, runtime=runtime)
-    counts["system prompt"] = _estimate(system)
-    for spec in runtime.tool_specs():
-        counts["system tools"] += _estimate(spec.description + str(spec.input_schema))
-    for item in items:
-        counts["messages"] += _estimate(item.get("content") or "")
+    memory_files = _memory_files(runtime)
+    memory_tokens = min(_estimate(system), sum(row["tokens"] for row in memory_files))
+    counts: dict[str, int] = {
+        "system prompt": max(0, _estimate(system) - memory_tokens),
+        "system tools": sum(
+            _estimate(spec.description + str(spec.input_schema)) for spec in runtime.tool_specs()
+        ),
+        "memory": memory_tokens,
+        "messages": sum(_estimate(item.get("content") or "") for item in items),
+    }
+
     used = sum(counts.values())
-    window = cfg.context_window
-    free = max(0, window - used)
-    buffer = int(window * (1.0 - cfg.autocompact_threshold))
+    threshold = float(cfg.autocompact_threshold)
     return {
+        "model": await _model_in_use(runtime, session_id),
         "window": window,
+        "window_source": {"kind": "config", "key": "[model] context_window"},
         "used": used,
         "pct": round(100 * used / window, 1) if window else 0.0,
-        "free": free,
-        "buffer": buffer,
-        "autocompact": True,
+        "free": max(0, window - used),
+        "buffer": int(window * (1.0 - threshold)),
+        "autocompact": {
+            "enabled": False,
+            "threshold": threshold,
+            "reason": "agt has no automatic compaction; /compact [keep] is manual",
+        },
         "categories": counts,
-        "detail": include_all,
+        "memory_files": memory_files,
+        "unaccounted": [{"name": name, "reason": reason} for name, reason in UNACCOUNTED],
     }
+
+
+def _memory_files(runtime) -> list[dict[str, Any]]:
+    """The instruction and memory files the loader injected, with their tokens.
+
+    Read from ``InstructionLoader.loaded``/``.memory`` *after* a
+    ``system_prompt`` call set them, so the list is what went into the request
+    rather than what a second discovery run would find. A definition with
+    ``omitClaudeMd`` empties ``loaded``, and this list follows it.
+    """
+    loader = runtime.instructions
+    rows: list[dict[str, Any]] = []
+    for item in getattr(loader, "loaded", []) or []:
+        rows.append(
+            {
+                "path": item.path,
+                "kind": "instruction",
+                "tokens": max(1, _estimate(f"## {item.path}\n{item.content}\n")),
+            }
+        )
+    for item in getattr(loader, "memory", []) or []:
+        rows.append(
+            {
+                "path": item.path,
+                "kind": f"memory:{item.kind}",
+                "tokens": max(1, _estimate(f"## {item.path}\n{item.content}\n")),
+            }
+        )
+    return rows
+
+
+async def _model_in_use(runtime, session_id: str) -> str:
+    """The model the next request will name (session choice, else configured).
+
+    ``/context`` labels its grid with the model whose window it is describing,
+    and a ``/model`` switch mid-session changes that model without changing
+    ``[model] context_window`` — so the label comes from the same service the
+    turn engine asks, not from the config file.
+    """
+    models = getattr(runtime, "models", None)
+    if models is not None:
+        try:
+            return str((await models.resolve(session_id)).get("model") or "")
+        except Exception:  # a report must never fail on its label
+            pass
+    return str(runtime.config.model.name or "")
 
 
 def _estimate(text: str) -> int:
