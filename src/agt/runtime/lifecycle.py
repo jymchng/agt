@@ -45,6 +45,7 @@ from agt.runtime.tools import ToolExecutor
 from agt.runtime.usage import runtime_usage
 from agt.schedules.service import ScheduleService
 from agt.sessions.autocompact import AutocompactService
+from agt.skills.registry import SkillRegistry
 from agt.sessions.manager import SessionManager
 from agt.sessions.model_service import ModelService
 from agt.sessions.parity import (
@@ -107,6 +108,10 @@ class Runtime:
         self.trust: TrustService | None = None
         self.checkpoints: CheckpointService | None = None
         self.instructions: InstructionLoader | None = None
+        #: The skill packages discovered on disk (CMD-37); ``skills.list`` and
+        #: ``skills.reload`` read and refresh it, so a scan happens once per
+        #: workspace until something asks for a re-read.
+        self.skills: SkillRegistry | None = None
         self.monitors: MonitorManager | None = None
         self.goals: GoalService | None = None
         self.schedules: ScheduleService | None = None
@@ -217,6 +222,10 @@ class Runtime:
             user_config_dir=Path(cfg.runtime.database_path).expanduser().parent,
             runtime=self,
         )
+        # Skills are files, so the registry only caches a scan: ``/reload-skills``
+        # re-reads the same directories and the next ``/skills`` shows the change
+        # without a daemon restart (EXT-05).
+        self.skills = SkillRegistry(self)
         self.monitors = MonitorManager(self)
         self.goals = GoalService(self)
         self.schedules = ScheduleService(self)

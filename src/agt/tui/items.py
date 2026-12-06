@@ -384,5 +384,5 @@ def _add_tool_call(
         task_id=str(result_payload.get("data", {}).get("id") or "") if isinstance(result_payload.get("data"), dict) else "",
         background=bool(args.get("run_in_background")),
         rejected=bool(result_payload.get("rejected")),
-        rejected_reason=str(result_payload.get("rejection_reason") or ""),
+        rejection_reason=str(result_payload.get("rejection_reason") or ""),
     )

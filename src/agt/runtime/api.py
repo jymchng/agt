@@ -166,6 +166,8 @@ class ApiRouter:
             "trust.status": self._trust_status,
             "trust.set": self._trust_set,
             "instructions.list": self._instructions_list,
+            "skills.list": self._skills_list,
+            "skills.reload": self._skills_reload,
         }
 
     # ------------------------------------------------------------- dispatch
@@ -1415,6 +1417,54 @@ class ApiRouter:
                 runtime=self.runtime,
             ),
             "diagnostics": list(self.runtime.instructions.diagnostics),
+        }
+
+    # ------------------------------------------------------------ skills
+    async def _skills_list(self, conn: Connection, frame: Frame) -> dict:
+        """The ``SKILL.md`` packages a session's workspace can see (CMD-37).
+
+        Skills live in *directories*, so the answer depends on which workspace is
+        asked about: the route resolves it from ``session_id``, and accepts an
+        explicit ``workspace`` for a client that has a cwd but no session yet —
+        the same pair ``agents.definitions`` takes, for the same reason. The
+        directories that were searched ride along because the empty case has to
+        be able to say *where* it looked.
+
+        ``reloaded`` is what makes ``/reload-skills`` observable: it is ``true``
+        only on the caching path's explicit re-scan, and ``scans`` counts them, so
+        a test (or a suspicious user) can tell a fresh read from a cached one.
+        """
+        _ = conn
+        found = await self._skill_scan(frame.payload, reload=False)
+        return found
+
+    async def _skills_reload(self, conn: Connection, frame: Frame) -> dict:
+        """Re-read the skill directories, discarding the cached scan (EXT-05).
+
+        Separate from ``skills.list`` rather than a flag on it, because the two
+        are different promises: a list may be a cache, a reload never is, and a
+        client that reloads deserves to know the read actually happened.
+        """
+        _ = conn
+        return await self._skill_scan(frame.payload, reload=True)
+
+    async def _skill_scan(self, payload: dict, *, reload: bool) -> dict:
+        """One scan of the skill directories for the workspace *payload* names."""
+        workspace = payload.get("workspace")
+        session_id = payload.get("session_id")
+        if workspace is None and session_id:
+            workspace = await self.runtime._resolve_session_workspace(str(session_id))
+        registry = self.runtime.skills
+        if registry is None:  # pragma: no cover - wired in lifecycle.start
+            raise ProtocolError("the skill registry is not available")
+        found = registry.reload(workspace) if reload else registry.cached(workspace)
+        return {
+            "skills": found.rows(),
+            "diagnostics": list(found.diagnostics),
+            "directories": list(found.directories),
+            "workspace": workspace or "",
+            "reloaded": reload,
+            "scans": registry.scans,
         }
 
     # ------------------------------------------------------------ usage

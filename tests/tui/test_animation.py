@@ -292,12 +292,26 @@ async def test_the_apps_tick_repaints_the_running_marker(tui_app, runtime):
     app.state.frame = 0
     page.repaint_animation()
     await pilot.pause()
-    first = page._transcript.render(70)[-1].plain.split(" ")[0]
+    first = _tool_marker(page)
     app.state.frame = 3
     page.repaint_animation()
     await pilot.pause()
-    second = page._transcript.render(70)[-1].plain.split(" ")[0]
+    second = _tool_marker(page)
     assert first != second, "the frame did not reach the running marker"
+
+
+def _tool_marker(page) -> str:
+    """The running marker's first token, taken from the tool row itself.
+
+    Not ``render()[-1]``: the transcript now ends with whatever the last entry
+    draws (a summary row, a blank separator), so the last row is only the tool
+    row by luck. The row is found by its own text instead.
+    """
+    for row in page._transcript.render(70):
+        plain = row.plain
+        if "src/a.py" in plain:
+            return plain.strip().split(" ")[0]
+    return ""
 
 
 # ── history does not spin, and one call is one row ──────────────────────────
