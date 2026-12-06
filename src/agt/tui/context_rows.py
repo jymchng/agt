@@ -356,11 +356,17 @@ def autocompact_rows(report: dict, width: int = 80) -> list[Text]:
         return []
     window = int(report.get("window") or 0)
     rows: list[Text] = []
-    threshold = autocompact.get("threshold")
-    if threshold is not None and window:
-        setting = f"{round(float(threshold) * 100)}% of {_tokens(window)} tokens"
-        source = str(autocompact.get("source") or "config [model] autocompact_threshold")
-        rows.append(_field("Auto-compact window", f"{setting} (source: {source})", width))
+    setting_report = report.get("autocompact_setting")
+    setting_report = setting_report if isinstance(setting_report, dict) else {}
+    tokens = setting_report.get("tokens")
+    if tokens and window:
+        # A token count, not a percentage: a session may set its own window
+        # (CMD-12), and ``150k of 200k`` says what was recorded where ``75%``
+        # would hide which number the trigger will use.
+        setting = f"{_tokens(int(tokens))} of {_tokens(window)} tokens"
+        source = str(setting_report.get("source") or "model")
+        origin = "session" if source == "session" else "config [model] autocompact_threshold"
+        rows.append(_field("Auto-compact window", f"{setting} (source: {origin})", width))
     if autocompact.get("enabled") is False:
         reason = str(autocompact.get("reason") or "no automatic compaction")
         rows.append(_plain(f"Auto-compaction is off: {reason}", width, token="subtle"))

@@ -132,6 +132,7 @@ class ApiRouter:
             "session.mode": self._session_mode_get,
             "session.mode.set": self._session_mode_set,
             "session.mode.cycle": self._session_mode_cycle,
+            "session.autocompact": self._session_autocompact,
             "model.list": self._model_list,
             "model.get": self._model_get,
             "model.set": self._model_set,
@@ -996,6 +997,39 @@ class ApiRouter:
             allow_bypass=bool(frame.payload.get("allow_bypass", True)),
         )
         return {"mode": mode}
+
+    # ----------------------------------------------------- auto-compaction
+    async def _session_autocompact(self, conn: Connection, frame: Frame) -> dict:
+        """Read or set the session's auto-compaction threshold (CMD-12).
+
+        One route for both, because the value is the same thing seen twice: a
+        client that can display the window should be able to set it, and two
+        routes would let the read path and the write path drift apart. No
+        ``value`` (or an explicit ``null``) reads; ``"auto"`` or a positive
+        token count sets. The reply is identical either way, so the caller can
+        render the new state without a second round trip::
+
+            {"autocompact": {"value": "auto"|150000, "tokens": 180000,
+                             "floor": 1, "ceiling": 200000,
+                             "source": "model"|"session"},
+             "previous": {...}}   # only on a set
+
+        ``value`` is what is *recorded*; ``tokens`` is what it resolves to, which
+        is the number a window meter needs (``auto`` = the window × ``[model]
+        autocompact_threshold``). A count above the window is refused rather
+        than clamped: a threshold the user did not ask for is a setting that
+        lies about itself.
+        """
+        _ = conn
+        payload = frame.payload
+        session_id = self._require(payload, "session_id")
+        service = self.runtime.autocompact
+        if service is None:  # pragma: no cover - wired in lifecycle.start
+            raise ProtocolError("auto-compaction settings are not available")
+        if payload.get("value") is None:
+            return {"autocompact": await service.get(session_id)}
+        result = await service.set(session_id, payload["value"], by=payload.get("by") or "user")
+        return {"autocompact": result["setting"], "previous": result["previous"]}
 
     # ------------------------------------------------------ model + effort
     async def _model_get(self, conn: Connection, frame: Frame) -> dict:

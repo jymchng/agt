@@ -15,9 +15,12 @@ which is what keeps an omission visible instead of silently reading as zero.
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 __all__ = ["UNACCOUNTED", "context_report", "session_usage_report"]
+
+logger = logging.getLogger(__name__)
 
 
 def _fmt_tokens(n: int) -> str:
@@ -193,20 +196,32 @@ async def context_report(runtime, session_id: str) -> dict[str, Any]:
     }
 
     used = sum(counts.values())
-    threshold = float(cfg.autocompact_threshold)
+    window = cfg.context_window
+    free = max(0, window - used)
+    # The buffer has to agree with ``/autocompact``: a session that set its own
+    # threshold would otherwise read one buffer here and another there, and the
+    # user could not tell which number the eventual trigger will use. The
+    # setting rides along so a renderer can name the window it read.
+    setting = await _autocompact_setting(runtime, session_id, window=window)
+    buffer = max(0, window - int(setting["tokens"]))
     return {
         "model": await _model_in_use(runtime, session_id),
         "window": window,
         "window_source": {"kind": "config", "key": "[model] context_window"},
         "used": used,
         "pct": round(100 * used / window, 1) if window else 0.0,
-        "free": max(0, window - used),
-        "buffer": int(window * (1.0 - threshold)),
+        "free": free,
+        "buffer": buffer,
+        # Two facets, and both are needed: ``autocompact`` says whether a
+        # trigger exists at all, and ``autocompact_setting`` says which window is
+        # configured and where that number came from (a session may set its own,
+        # CMD-12). Folding them together would make "no trigger yet" and "the
+        # threshold is 150k" the same field.
         "autocompact": {
             "enabled": False,
-            "threshold": threshold,
-            "reason": "agt has no automatic compaction; /compact [keep] is manual",
+            "reason": "agt has no automatic trigger yet; /compact [keep] is manual",
         },
+        "autocompact_setting": setting,
         "categories": counts,
         "memory_files": memory_files,
         "unaccounted": [{"name": name, "reason": reason} for name, reason in UNACCOUNTED],
@@ -257,6 +272,31 @@ async def _model_in_use(runtime, session_id: str) -> str:
         except Exception:  # a report must never fail on its label
             pass
     return str(runtime.config.model.name or "")
+
+
+async def _autocompact_setting(runtime, session_id: str, *, window: int) -> dict[str, Any]:
+    """The session's auto-compact threshold, or the config's when unavailable.
+
+    A context report is a reading, and it must not fail because the session row
+    is gone or the service is not wired (a partial daemon, a diagnostic call):
+    the config's own fraction is the answer in that case, and it is labelled as
+    coming from the model so the caller can see which source it read.
+    """
+    service = getattr(runtime, "autocompact", None)
+    if service is not None:
+        try:
+            return await service.get(session_id)
+        except Exception:  # a missing session must not break /context
+            logger.debug("autocompact setting unavailable for %s", session_id, exc_info=True)
+    threshold = float(getattr(runtime.config.model, "autocompact_threshold", 0.9) or 0.9)
+    tokens = int(window * threshold)
+    return {
+        "value": "auto",
+        "tokens": tokens,
+        "floor": 1,
+        "ceiling": window,
+        "source": "model",
+    }
 
 
 def _estimate(text: str) -> int:

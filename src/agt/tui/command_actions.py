@@ -55,7 +55,9 @@ __all__ = [
 #: The commands that answer while a turn runs (CMD-51): every one of them only
 #: *reads* daemon state, so their answer is true whatever the turn is doing.
 #: ``/context`` is here on the row's own instruction (``adapted: /context may
-#: also open at once``); ``/autocompact`` is Claude Code's list.
+#: also open at once``); ``/autocompact`` is Claude Code's list, and the window
+#: it writes (CMD-12) is one row no turn in flight ever consults — the automatic
+#: trigger is SESS-10 — so setting it mid-turn cannot change what that turn does.
 IMMEDIATE_COMMANDS = frozenset(
     {"status", "tasks", "usage", "cost", "stats", "model", "effort", "context", "autocompact"}
 )
@@ -944,26 +946,68 @@ class CommandActions:
         self._say(result["message"], "success" if result["ok"] else "warning")
 
     async def _do_autocompact(self, argument: str) -> None:
-        """``/autocompact [threshold]`` — when the runtime compacts, and where it is set."""
-        try:
-            config = (await self.client.request("config.get", {}))["config"]
-        except Exception as exc:
-            self._say(f"autocompact failed: {exc}", "error")
+        """``/autocompact [auto|<tokens>]`` — the session's auto-compact window (CMD-12).
+
+        Claude Code sets a *window*, not a fraction: "compact at 150k", with
+        ``auto`` for "whatever the model's window implies". The value belongs to
+        the session — it describes one conversation's use of one window — so the
+        daemon stores it (``session.autocompact``) and this handler only names
+        it. The *setting* is what lands here; the automatic trigger is SESS-10
+        and is not implemented, so the notice says what was recorded rather than
+        implying compaction now happens at that point.
+
+        The bare command is a read, which is why ``/autocompact`` can answer
+        while a turn runs (CMD-51). An argument writes one row that no turn in
+        flight consults, so it cannot change what that turn does.
+        """
+        session_id = current_session_id(self.app)
+        typed = argument.strip()
+        if not session_id:
+            # The threshold is session state, so there is nothing to read or
+            # write without one — say so rather than reporting the machine's
+            # config as if it were this conversation's setting.
+            self._say("no session open for an auto-compact window", "warning")
             return
-        model = config.get("model") or {}
-        threshold = float(model.get("autocompact_threshold") or 0.0)
-        window = int(model.get("context_window") or 0)
-        share = f"{round(threshold * 100)}% of {compact_token_count(window)}" if window else (
-            f"{round(threshold * 100)}% of the context window"
-        )
-        if argument.strip():
+        if not typed:
+            try:
+                setting = (
+                    await self.client.request(
+                        "session.autocompact", {"session_id": session_id}
+                    )
+                )["autocompact"]
+            except Exception as exc:
+                self._say(f"autocompact failed: {exc}", "error")
+                return
             self._say(
-                f"set [model] autocompact_threshold in ~/.config/agt/config.toml"
-                f" (now {share}); agt cannot change it live",
+                f"autocompact: {_describe_autocompact(setting)}"
+                f" · {_change_hint(setting)}"
+            )
+            return
+        value = _autocompact_argument(typed)
+        if value is None:
+            # Refused, not guessed: a mistyped window that silently became
+            # ``auto`` would report a change the user did not ask for.
+            self._say(
+                f"{typed!r} is not an auto-compact window — type /autocompact auto"
+                f" or a token count like 150k",
                 "warning",
             )
             return
-        self._say(f"auto-compact at {share}")
+        try:
+            reply = await self.client.request(
+                "session.autocompact", {"session_id": session_id, "value": value}
+            )
+        except Exception as exc:
+            self._say(f"autocompact not set: {exc}", "warning")
+            return
+        setting = reply["autocompact"]
+        previous = reply.get("previous") or {}
+        was = _name_autocompact(previous) if previous else ""
+        self._say(
+            f"autocompact set to {_describe_autocompact(setting)}"
+            + (f", was {was}" if was else ""),
+            "success",
+        )
 
     async def _do_focus(self, _argument: str) -> None:
         """``/focus`` — the focus view: only the prompts and the answers (TERM-10).
@@ -1424,6 +1468,81 @@ def _compact_keep(argument: str) -> int | None:
     except (IndexError, ValueError):
         return None
     return keep if keep > 0 else None
+
+
+#: ``150k``, ``1M``, ``150000`` — what a person types for a token window.
+_TOKENS = re.compile(r"^(\d+(?:\.\d+)?)\s*([kKmM]?)$")
+
+
+def _autocompact_argument(typed: str) -> str | int | None:
+    """``auto`` / ``150k`` / ``150000`` → what the route takes; else ``None``.
+
+    The suffix is interpreted *here*, in the client, because that is where the
+    casual spelling enters: ``k`` is a thousand and ``M`` a million, as they are
+    everywhere else a person writes a token count. The daemon still validates
+    the resulting number — a window above the context window, or not positive,
+    is refused there with a message naming the bound — so this function decides
+    spelling only, never whether the value makes sense.
+    """
+    if typed.lower() == "auto":
+        return "auto"
+    match = _TOKENS.match(typed.replace(" ", ""))
+    if match is None:
+        return None
+    amount = float(match.group(1))
+    factor = {"k": 1_000, "m": 1_000_000}.get(match.group(2).lower(), 1)
+    tokens = round(amount * factor)
+    return tokens if tokens > 0 else None
+
+
+def _describe_autocompact(setting: dict) -> str:
+    """``auto (180k tokens of a 200k window)`` — the setting in one phrase.
+
+    ``value`` is what is recorded and ``tokens`` what it resolves to, and both
+    matter to a reader: ``auto`` alone does not say *when* compaction would run,
+    and a bare token count does not say whether the user chose it or the config
+    implied it. ``of a 200k window`` is dropped when the daemon reports no
+    window, because a comparison against nothing is not information.
+    """
+    window = int(setting.get("ceiling") or 0)
+    tokens = int(setting.get("tokens") or 0)
+    tail = f" of a {_window_label(window)} window" if window else ""
+    if setting.get("value") == "auto":
+        return f"auto ({_window_label(tokens)} tokens{tail})"
+    return f"{_window_label(tokens)} tokens{tail}"
+
+
+def _name_autocompact(setting: dict) -> str:
+    """``auto`` or ``150k tokens`` — the setting in the fewest true words.
+
+    Used for the *previous* value in a change notice: repeating the old window
+    there would bury the new one, and "was auto (180k tokens of a 200k window)"
+    is a sentence nobody finishes.
+    """
+    if setting.get("value") == "auto":
+        return "auto"
+    return f"{_window_label(int(setting.get('tokens') or 0))} tokens"
+
+
+def _change_hint(setting: dict) -> str:
+    """What to type to change *this* setting.
+
+    The hint is derived from what is in force so it does not go stale: a
+    suggestion of ``150k`` when 150k is already the setting is not a change, so
+    the two ends the command accepts are named instead.
+    """
+    if setting.get("value") == "auto":
+        return "/autocompact 150k to change"
+    return "/autocompact auto to go back to the model's window"
+
+
+def _window_label(tokens: int) -> str:
+    """A window in prose: ``200k``, ``1m``, ``900`` — Claude Code's lower case."""
+    if tokens >= 1_000_000:
+        return f"{tokens / 1_000_000:.2f}".rstrip("0").rstrip(".") + "m"
+    if tokens >= 1_000:
+        return f"{tokens / 1_000:.2f}".rstrip("0").rstrip(".") + "k"
+    return str(tokens)
 
 
 def _duration(seconds: int) -> str:

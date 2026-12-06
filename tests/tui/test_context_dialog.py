@@ -58,9 +58,16 @@ def report(**overrides) -> dict:
         "buffer": 20_000,
         "autocompact": {
             "enabled": False,
-            "threshold": 0.9,
-            "source": "config [model] autocompact_threshold",
-            "reason": "agt has no automatic compaction; /compact [keep] is manual",
+            "reason": "agt has no automatic trigger yet; /compact [keep] is manual",
+        },
+        # A session may set its own window (CMD-12), so the threshold is a token
+        # count and a source, not a fraction of a fixed window.
+        "autocompact_setting": {
+            "value": "auto",
+            "tokens": 180_000,
+            "floor": 1,
+            "ceiling": 200_000,
+            "source": "model",
         },
         "categories": {
             "system prompt": 1_600,
@@ -202,8 +209,23 @@ def test_the_autocompact_lines_name_the_setting_its_source_and_the_truth():
     """``Auto-compact window`` exists only because the daemon reports it — and it
     says auto-compaction is off, because nothing in agt compacts automatically."""
     body = plain(context_rows(report(), 100))
-    assert "Auto-compact window: 90% of 200k tokens (source: config" in body
+    assert "Auto-compact window: 180k of 200k tokens (source: config" in body
     assert "/compact [keep] is manual" in body
+
+
+def test_the_autocompact_line_says_when_a_session_set_its_own_window():
+    """``source: model`` and ``source: session`` are different promises."""
+    mine = report(
+        autocompact_setting={
+            "value": 150_000,
+            "tokens": 150_000,
+            "floor": 1,
+            "ceiling": 200_000,
+            "source": "session",
+        }
+    )
+    body = plain(context_rows(mine, 100))
+    assert "Auto-compact window: 150k of 200k tokens (source: session)" in body
 
 
 def test_the_autocompact_lines_are_absent_when_the_daemon_reports_none():
