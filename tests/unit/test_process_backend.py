@@ -209,3 +209,34 @@ async def test_the_thread_backend_terminates_a_running_child() -> None:
     )
     process.terminate()
     assert await asyncio.wait_for(process.wait(), timeout=30) != 0
+
+
+def test_a_child_is_told_where_the_daemons_package_lives() -> None:
+    """The Edge failure in one test: ``No module named 'agt'`` in the child.
+
+    The daemon imports ``agt`` from somewhere; a child process inherits only the
+    environment, so unless that directory is passed on it cannot import the same
+    package and dies before registering. The helper names the real parent
+    directory of the installed package, not a guess.
+    """
+    import agt
+    from agt.processes.backend import child_environment, package_path_env
+
+    root = str(__import__("pathlib").Path(agt.__file__).resolve().parent.parent)
+    assert package_path_env().split(os.pathsep)[0] == root
+    assert child_environment()["PYTHONPATH"].split(os.pathsep)[0] == root
+
+
+def test_the_package_path_does_not_duplicate_an_existing_entry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An inherited PYTHONPATH entry is kept, not repeated."""
+    import agt
+    from agt.processes.backend import package_path_env
+
+    root = str(__import__("pathlib").Path(agt.__file__).resolve().parent.parent)
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(["/somewhere/else", root]))
+    parts = package_path_env().split(os.pathsep)
+    assert parts.count(root) == 1
+    assert "/somewhere/else" in parts
+    assert parts[0] == root

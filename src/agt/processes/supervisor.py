@@ -22,7 +22,7 @@ from agt.events.models import (
 )
 from agt.exceptions import AgentIdentityError, NotFoundError, ProcessError
 from agt.persistence.repositories.processes import ProcessRepository
-from agt.processes.backend import get_backend, spawn
+from agt.processes.backend import child_environment, get_backend, spawn
 from agt.processes.models import (
     ProcessExitKind,
     ProcessInstance,
@@ -147,6 +147,10 @@ class ProcessSupervisor:
         )
         env = dict(os.environ)
         env.update(spec.env)
+        # A child must be able to import the same ``agt`` the daemon did: on a
+        # host that runs the package from a source directory (no install), an
+        # inherited environment alone leaves it with ``No module named 'agt'``.
+        env.update(child_environment())
         env.setdefault("PYTHONUNBUFFERED", "1")
         env["AGT_PROCESS_INSTANCE_ID"] = instance.instance_id
         try:

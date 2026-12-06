@@ -53,7 +53,9 @@ __all__ = [
     "SpawnedProcess",
     "ThreadBackend",
     "backend_name",
+    "child_environment",
     "get_backend",
+    "package_path_env",
     "set_backend",
     "spawn",
 ]
@@ -65,6 +67,37 @@ BACKEND_ENV = "AGT_PROCESS_BACKEND"
 #: The message asyncio raises when it cannot build pipe transports, which is
 #: exactly what WASIX does.
 _PIPE_TRANSPORT_ERROR = "Pipe transport is for pipes/sockets only"
+
+
+def package_path_env() -> str:
+    """PYTHONPATH entries that let a child import the daemon's own ``agt``.
+
+    Usually empty: agt is installed, and an inherited environment already finds
+    it. It matters on a host that runs agt from a source directory (the Wasmer
+    Edge image puts the package at ``/app/src``), where a spawned agent dies with
+    ``No module named 'agt'`` unless the daemon passes its own import path on -
+    which is exactly what the Edge probe reproduced. Only entries that actually
+    contain the package are included, so a family of unrelated ``sys.path``
+    additions is not sprayed into every child.
+    """
+    import agt
+
+    package_dir = os.path.dirname(os.path.abspath(agt.__file__))
+    root = os.path.dirname(package_dir)
+    if not os.path.isfile(os.path.join(package_dir, "__init__.py")):
+        return ""
+    existing = os.environ.get("PYTHONPATH", "")
+    parts = [p for p in existing.split(os.pathsep) if p]
+    return os.pathsep.join([root, *[p for p in parts if p != root]])
+
+
+def child_environment(base: dict | None = None) -> dict:
+    """Environment additions every spawned child needs, regardless of platform."""
+    env = dict(base or {})
+    path = package_path_env()
+    if path:
+        env["PYTHONPATH"] = path
+    return env
 
 
 def wasix() -> bool:
