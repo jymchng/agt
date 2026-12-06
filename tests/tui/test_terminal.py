@@ -323,6 +323,13 @@ def test_the_launch_path_passes_the_users_display_settings(monkeypatch):
             glyphs = "ascii"
             scroll_speed = 6
             scroll_acceleration = False
+            # The three display keys added for REND-13/REND-04/COMP-24 are given
+            # *false* so the assertion below is a closed set: a launch path that
+            # dropped one of them would show up as a missing key, and a key the
+            # launcher invented would show up as an extra one.
+            show_turn_duration = False
+            syntax_highlighting = False
+            prompt_suggestions = False
 
     assert cli._launch_tui("/run/agt.sock", Cfg) == 0
     assert seen == {
@@ -333,6 +340,9 @@ def test_the_launch_path_passes_the_users_display_settings(monkeypatch):
         "glyphs": "ascii",
         "scroll_speed": 6,
         "scroll_acceleration": False,
+        "show_turn_duration": False,
+        "syntax_highlighting": False,
+        "prompt_suggestions": False,
     }
 
 
@@ -370,3 +380,61 @@ def test_the_reduced_motion_shorthand_sets_the_level():
     assert cli._motion_from_args(args) is None, "no flag leaves the file's value alone"
     args = parser.parse_args(["--motion", "off"])
     assert cli._motion_from_args(args) == "off"
+
+
+# ── synchronised output (TERM-13) ───────────────────────────────────────────
+
+
+def test_the_frame_sequences_are_dec_mode_2026() -> None:
+    """``CSI ? 2026 h`` begins a synchronised frame, ``l`` ends it."""
+    from agt.tui.terminal import SYNC_BEGIN, SYNC_END, SYNC_OFF, SYNC_ON
+
+    assert SYNC_ON == "\x1b[?2026h"
+    assert SYNC_OFF == "\x1b[?2026l"
+    assert SYNC_BEGIN == SYNC_ON
+    assert SYNC_END == SYNC_OFF
+
+
+async def test_the_mode_is_enabled_unconditionally() -> None:
+    """A terminal that does not know the mode ignores it, so no probe is needed.
+
+    A conditional would have to ask the terminal and wait for an answer before
+    the first frame — a round trip at start-up to save a write that costs
+    nothing.
+    """
+    from agt.tui.app import AgtApp
+
+    app = AgtApp("/tmp/none.sock")
+    written: list[str] = []
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        app._write_terminal = written.append  # type: ignore[method-assign]
+        app.on_mount()
+        await pilot.pause()
+    assert "\x1b[?2026h" in written
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["xterm-256color", "wezterm", "tmux-256color", "xterm-ghostty", "screen-256color", "rio"],
+)
+def test_a_known_terminal_reports_support(name: str) -> None:
+    from agt.tui.terminal import supports_sync
+
+    assert supports_sync(name) is True
+
+
+@pytest.mark.parametrize("name", ["", "vt100", "dumb", "linux", "ansi"])
+def test_an_unknown_terminal_reports_no_support(name: str) -> None:
+    """For the report, not for the write: the sequences are written regardless."""
+    from agt.tui.terminal import supports_sync
+
+    assert supports_sync(name) is False
+
+
+def test_the_app_records_what_the_environment_offered(monkeypatch) -> None:
+    from agt.tui.app import AgtApp
+
+    monkeypatch.setenv("TERM", "xterm-256color")
+    monkeypatch.delenv("TERM_PROGRAM", raising=False)
+    assert AgtApp("/tmp/none.sock").sync_supported is True

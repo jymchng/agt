@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 73 | 182 | 159 | 4 | 21 | 439 |
+| all | 74 | 182 | 158 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -76,7 +76,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | TERM-10 | `/focus` toggles the focus view. `CommandActions._do_focus` calls `SessionPage.toggle_focus_view`, which… | done |
 | TERM-11 | Every page implements `on_resize` and redraws (`SessionPage.on_resize` re-wraps the transcript and the… | done |
 | TERM-12 | `Ctrl+L` is bound to `AgtApp.action_redraw` (`GLOBAL_BINDINGS`), which writes `agt.tui.terminal.FORCE_REDRAW`… | done |
-| TERM-13 | Not implemented: agt never queries DEC mode 2026 and does not wrap paints in begin/end synchronised-output… | gap |
+| TERM-13 | `agt.tui.terminal` owns DEC mode 2026: `SYNC_ON`/`SYNC_OFF` (`CSI ?2026h` / `l`) and the frame aliases… | done |
 | TERM-14 | `agt.tui.terminal.set_title` builds ``OSC 0`` (control characters stripped) and… | done |
 | TERM-15 | `AgtApp.watch_work` writes ``OSC 9;4;1`` (`agt.tui.terminal.progress_sequence`) while a turn runs and ``OSC… | done |
 | TERM-16 | `agt.tui.components.notifications.notify_runtime_event` turns `agent.completed`, `agent.failed` and… — In-app toasts only: no bell, no OSC 9/777, no unfocused detection and no `none/bell/osc`… | partial |

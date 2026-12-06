@@ -288,10 +288,10 @@
     "tests": "tests/tui/test_terminal.py::test_ctrl_l_is_recognised_as_the_redraw_key, ::test_the_redraw_sequence_clears_and_homes, ::test_the_redraw_action_clears_the_screen"
   },
   "TERM-13": {
-    "impl": "",
-    "notes": "Not implemented: agt never queries DEC mode 2026 and does not wrap paints in begin/end synchronised-output sequences; repaint behaviour is whatever Textual does by default, and there is no full-repaint fallback setting.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`agt.tui.terminal` owns DEC mode 2026: `SYNC_ON`/`SYNC_OFF` (`CSI ?2026h` / `l`) and the frame aliases `SYNC_BEGIN`/`SYNC_END`. `AgtApp.on_mount` writes `SYNC_ON` once, unconditionally, beside the focus-reporting sequence — a terminal that does not implement the mode ignores the write, so a probe would only cost a round trip before the first frame. `supports_sync(terminal)` answers whether `$TERM_PROGRAM`/`$TERM` names a terminal known to honour it, and `AgtApp.sync_supported` records that answer for the footer and for bug reports; the full-repaint fallback is `Ctrl+L` (TERM-12), which writes `FORCE_REDRAW` and repaints with `layout=True`, and is what a user on a terminal without the mode uses.",
+    "notes": "Textual issues many small writes, so the mode is what stops a paint being caught half-drawn on a slow link or a remote terminal. The probe list is deliberately short and named, not a guess: it exists for what the app *reports*, and a terminal missing from it still gets the mode.",
+    "status": "done",
+    "tests": "tests/tui/test_terminal.py::test_the_frame_sequences_are_dec_mode_2026, tests/tui/test_terminal.py::test_the_mode_is_enabled_unconditionally, tests/tui/test_terminal.py::test_a_known_terminal_reports_support, tests/tui/test_terminal.py::test_an_unknown_terminal_reports_no_support, tests/tui/test_terminal.py::test_the_app_records_what_the_environment_offered"
   },
   "TERM-14": {
     "impl": "`agt.tui.terminal.set_title` builds ``OSC 0`` (control characters stripped) and `AgtApp.set_title`/`set_session_title`/`format_window_title` name the tab after the app and the session (``N need you · agt agents`` on the hub); `restore_terminal` clears or restores it in `on_unmount`, so a shell tab is not left reading ``agt``. Pages publish their own title with `PageBase.publish_window_title`.",

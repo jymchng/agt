@@ -33,6 +33,10 @@ __all__ = [
     "FOCUS_ON",
     "FORCE_REDRAW",
     "PROGRESS_CLEAR",
+    "SYNC_BEGIN",
+    "SYNC_END",
+    "SYNC_OFF",
+    "SYNC_ON",
     "TmuxAdvice",
     "clear_title",
     "focus_sequence",
@@ -40,6 +44,7 @@ __all__ = [
     "progress_sequence",
     "restore_title",
     "set_title",
+    "supports_sync",
     "tmux_advice",
 ]
 
@@ -52,6 +57,52 @@ FOCUS_OFF_EVENT = "\x1b[O"
 
 #: ``OSC 9;4`` progress states, as the terminals that support it read them.
 PROGRESS_STATES = {"clear": 0, "normal": 1, "error": 2, "warning": 4}
+
+#: DEC private mode 2026: while it is set the terminal holds the frame it has
+#: and shows it only when the frame is complete, so a paint cannot be caught
+#: half-drawn (a torn screen of old and new rows on a slow link or a remote
+#: terminal). Textual paints many small updates; on a terminal without the mode
+#: these writes are ignored, which is what makes enabling it unconditional and
+#: cheap.
+SYNC_ON = "\x1b[?2026h"
+SYNC_OFF = "\x1b[?2026l"
+#: ``CSI ? 2026 h`` / ``l``: the begin and end of one synchronised frame.
+SYNC_BEGIN = "\x1b[?2026h"
+SYNC_END = "\x1b[?2026l"
+
+
+def supports_sync(terminal: str | None) -> bool:
+    """Whether *terminal* is known to honour DEC mode 2026.
+
+    A short list rather than a guess: the sequences are harmless where they are
+    not understood (they are ignored), but a *test* needs to know what to assert,
+    and a user debugging a repaint needs to know whether the mode was even
+    available. ``$TERM_PROGRAM`` and ``$TERM`` between them name every terminal
+    that implements it today; anything else is reported as unsupported and the
+    caller may fall back to a full repaint.
+    """
+    name = (terminal or "").strip().casefold()
+    if not name:
+        return False
+    return any(
+        known in name
+        for known in (
+            "iterm",
+            "wezterm",
+            "kitty",
+            "ghostty",
+            "alacritty",
+            "foot",
+            "vscode",
+            "tmux",
+            "xterm",
+            "screen",
+            "rio",
+            "contour",
+            "mintty",
+        )
+    )
+
 
 #: What ``Ctrl+L`` writes: clear the visible area and home the cursor, then let
 #: the next frame draw everything. Textual owns the repaint; the sequence only

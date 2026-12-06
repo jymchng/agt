@@ -25,6 +25,7 @@ whatever the TUI shows (PRD 8.2, 14.3).
 from __future__ import annotations
 
 import logging
+import os
 import time
 from pathlib import Path
 
@@ -62,9 +63,11 @@ from agt.tui.state.store import Notice, UIState
 from agt.tui.statusline import StatusState
 from agt.tui.terminal import (
     FORCE_REDRAW,
+    SYNC_ON,
     focus_sequence,
     progress_sequence,
     set_title,
+    supports_sync,
     tmux_advice,
 )
 from agt.tui.theme import (
@@ -302,6 +305,13 @@ class AgtApp(App):
         #: ``True`` once a blurred window has frozen the decorative animation
         #: (TERM-18); any key or focus clears it.
         self.animations_stopped: bool = False
+        #: Whether this terminal is known to implement DEC mode 2026 (TERM-13).
+        #: The sequences are written either way — a terminal that does not know
+        #: them ignores them — so this is for what the app *reports*, not for
+        #: what it does.
+        self.sync_supported: bool = supports_sync(
+            os.environ.get("TERM_PROGRAM") or os.environ.get("TERM")
+        )
 
     # ── chrome ───────────────────────────────────────────────────────────────
 
@@ -325,6 +335,13 @@ class AgtApp(App):
         # Focus reporting, so a blurred window can stop the spinner (TERM-18),
         # and the tab title, so a row of terminals is navigable (TERM-14).
         self._write_terminal(focus_sequence(True))
+        # Synchronised output (TERM-13): the terminal holds the frame until it
+        # is complete, so a paint cannot be caught half-drawn. Enabling it is
+        # unconditional because a terminal that does not know the mode ignores
+        # the write, and a conditional would need a probe that costs a round trip
+        # on every start. ``sync_supported`` records what the environment looked
+        # like, so the footer and a bug report can say whether it was available.
+        self._write_terminal(SYNC_ON)
         self._install_title("agt")
         # SIGTERM/SIGHUP kill the process without an unmount, so the restore has
         # to happen in the handler (TERM-20).
