@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from agt.exceptions import NotFoundError, PathSafetyError, ProtocolError
+from agt.processes.backend import spawn
 from agt.utils import truncate
 
 logger = logging.getLogger(__name__)
@@ -182,7 +183,7 @@ async def _drain_stream(
             logger.debug("tool output subscriber failed", exc_info=True)
 
 
-def _kill_tree(process: asyncio.subprocess.Process) -> None:
+def _kill_tree(process) -> None:
     """Kill *process* and, where the platform has process groups, its children.
 
     :func:`_bash` starts the shell in its own session (``start_new_session``),
@@ -192,8 +193,13 @@ def _kill_tree(process: asyncio.subprocess.Process) -> None:
     never reaches EOF and the tool would appear to hang until the child exits
     on its own. On a platform without ``killpg`` this degrades to ``kill``.
     """
+    # Only a backend that put the child in its own group may use killpg: a
+    # thread-backed child shares the daemon's group, and killing that group
+    # would kill the daemon (agt.processes.backend).
+    from agt.processes.backend import get_backend
+
     killpg = getattr(os, "killpg", None)
-    if killpg is not None:
+    if killpg is not None and get_backend().has_process_groups:
         try:
             killpg(os.getpgid(process.pid), signal.SIGKILL)
             return
@@ -354,16 +360,13 @@ async def run_shell(
     if not command:
         raise ProtocolError("a shell command must not be empty")
     timeout = min(float(timeout), MAX_TIMEOUT)
-    process = await asyncio.create_subprocess_shell(
-        command,
+    # A shell string is run by the platform shell, through the process backend
+    # so WASIX (no ``start_new_session``, no asyncio pipe transports) can run
+    # commands at all (agt.processes.backend).
+    process = await spawn(
+        [os.environ.get("SHELL") or "/bin/sh", "-c", command],
         cwd=cwd,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-        stdin=asyncio.subprocess.DEVNULL,
-        # Its own process group, so a timeout kills the command's children too
-        # (``_kill_tree``). Without it a killed shell's ``sleep`` keeps the
-        # pipes open and the tool looks hung.
-        start_new_session=True,
+        new_session=True,
     )
     assert process.stdout is not None and process.stderr is not None
     # stdout and stderr share one ordered buffer: the reader that got there

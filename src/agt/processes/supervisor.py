@@ -22,6 +22,7 @@ from agt.events.models import (
 )
 from agt.exceptions import AgentIdentityError, NotFoundError, ProcessError
 from agt.persistence.repositories.processes import ProcessRepository
+from agt.processes.backend import get_backend, spawn
 from agt.processes.models import (
     ProcessExitKind,
     ProcessInstance,
@@ -36,6 +37,27 @@ from agt.utils import iso_now
 logger = logging.getLogger(__name__)
 
 OUTPUT_BUFFER_LINES = 200
+
+
+def _signal_group(pid: int | None, sig: int) -> bool:
+    """SIGTERM/SIGKILL the child's process group; False when it has none.
+
+    A child started in its own session is a group leader, so ``killpg`` on its
+    pid reaches everything it started. A child started *without* that (the
+    thread backend, which WASIX requires) shares the **daemon's** group - and
+    there ``killpg`` would kill the daemon itself. So the group path is used
+    only when the backend actually created one.
+    """
+    if pid is None or not get_backend().has_process_groups:
+        return False
+    killpg = getattr(os, "killpg", None)
+    if killpg is None:
+        return False
+    try:
+        killpg(os.getpgid(pid), sig)
+        return True
+    except (ProcessLookupError, PermissionError, AttributeError, OSError):
+        return False
 
 
 class ProcessSupervisor:
@@ -63,13 +85,17 @@ class ProcessSupervisor:
         )
         self.instances: dict[str, ProcessInstance] = {}
         self.latest_by_agent: dict[str, str] = {}
-        self._processes: dict[str, asyncio.subprocess.Process] = {}
+        #: Whatever backend started the child (an asyncio process, or a thread-
+        #: backed one); both expose pid/returncode/wait/terminate/kill.
+        self._processes: dict = {}
         self._pump_tasks: dict[str, list[asyncio.Task]] = {}
         self._exit_watchers: dict[str, asyncio.Task] = {}
         self._restart_tasks: dict[str, asyncio.Task] = {}
         self._registration_waiters: dict[str, asyncio.Future] = {}
         self._completed_agents: set[str] = set()
         self._stopping = False
+        #: Warned once about a backend with no process groups.
+        self._warned_no_groups = False
         self._monitor_enabled = monitor_enabled
         self._monitor_task: asyncio.Task | None = None
         self.restart_history: list[RestartRecord] = []
@@ -124,14 +150,15 @@ class ProcessSupervisor:
         env.setdefault("PYTHONUNBUFFERED", "1")
         env["AGT_PROCESS_INSTANCE_ID"] = instance.instance_id
         try:
-            process = await asyncio.create_subprocess_exec(
-                *spec.argv,
+            # The mechanism is a backend, not a direct asyncio call: WASIX has
+            # no ``start_new_session`` and no asyncio pipe transports, so a
+            # host there needs a different way to start the same child
+            # (agt.processes.backend).
+            process = await spawn(
+                list(spec.argv),
                 cwd=spec.cwd,
                 env=env,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                stdin=asyncio.subprocess.DEVNULL,
-                start_new_session=True,
+                new_session=True,
             )
         except (OSError, ValueError) as exc:
             instance.status = ProcessStatus.FAILED
@@ -144,6 +171,15 @@ class ProcessSupervisor:
             logger.error("failed to spawn agent %s: %s", spec.agent_id, exc)
             raise ProcessError(f"cannot spawn agent process: {exc}") from exc
 
+        # A backend without process groups cannot reap a child's descendants on
+        # kill; say so once, rather than pretending ``killpg`` worked.
+        if not get_backend().has_process_groups and not self._warned_no_groups:
+            self._warned_no_groups = True
+            logger.warning(
+                "process backend %r has no process groups: termination signals the"
+                " direct child only, so a killed command's own children may survive",
+                get_backend().name,
+            )
         instance.os_pid = process.pid
         instance.status = ProcessStatus.STARTING
         await self.repo.update_fields(instance.instance_id, os_pid=process.pid, status="starting")
@@ -256,7 +292,7 @@ class ProcessSupervisor:
             self._sync_status(instance)
 
     # ------------------------------------------------------------ exit/restart
-    async def _exit_watcher(self, process: asyncio.subprocess.Process, instance: ProcessInstance) -> None:
+    async def _exit_watcher(self, process, instance: ProcessInstance) -> None:
         """Await process termination and feed the result into the supervisor."""
         returncode = await process.wait()
         signal_name: str | None = None
@@ -423,9 +459,7 @@ class ProcessSupervisor:
         restart_task = self._restart_tasks.pop(instance.agent_id, None)
         if restart_task is not None:
             restart_task.cancel()
-        try:
-            os.killpg(os.getpgid(process.pid), signal.SIGTERM)
-        except (ProcessLookupError, PermissionError):
+        if not _signal_group(process.pid, signal.SIGTERM):
             try:
                 process.terminate()
             except ProcessLookupError:
@@ -434,10 +468,8 @@ class ProcessSupervisor:
             await asyncio.wait_for(process.wait(), timeout=grace)
         except TimeoutError:
             logger.warning("agent %s ignored SIGTERM; sending SIGKILL", instance.agent_id)
-            try:
-                os.killpg(os.getpgid(process.pid), signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                pass
+            if not _signal_group(process.pid, signal.SIGKILL):
+                process.kill()
             await process.wait()
 
     async def terminate_agent(self, agent_id: str, *, grace: float = 10.0) -> None:
