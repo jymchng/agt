@@ -1,0 +1,34 @@
+{
+  "hooks": {
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 /root/python_projects/agt/experiments/claude-lifecycle-hooks/hook.py"
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 /root/python_projects/agt/experiments/claude-lifecycle-hooks/hook.py"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 /root/python_projects/agt/experiments/claude-lifecycle-hooks/hook.py"
+          }
+        ]
+      }
+    ]
+  }
+}
