@@ -49,6 +49,20 @@ def _install_defaults() -> None:
     register_provider("anthropic", AnthropicProvider)
     register_provider("openai", OpenAIProvider)
     register_provider("fake", FakeProvider)
+    # ``chatgpt`` spends a signed-in subscription instead of an API key, so it
+    # needs a credential source rather than only a ``ModelConfig``. The factory
+    # shape is still one argument, which keeps the registry's contract honest:
+    # the config carries everything a provider needs to *address* the endpoint,
+    # and :class:`StoredCredentialSource` supplies the credential from the file
+    # the sign-in wrote.
+    register_provider("chatgpt", _build_chatgpt)
+
+
+def _build_chatgpt(config: ModelConfig):
+    from agt.auth.source import StoredCredentialSource
+    from agt.providers.chatgpt import ChatGPTProvider
+
+    return ChatGPTProvider(config, StoredCredentialSource())
 
 
 _install_defaults()
