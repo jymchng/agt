@@ -188,6 +188,9 @@ class AgtApp(App):
         #: Claude Code's ``syntaxHighlighting`` (REND-04): whether a fenced code
         #: block is coloured. Set from ``ui.syntax_highlighting`` by the launcher.
         self.syntax_highlighting = True
+        #: Claude Code's ``promptSuggestions`` (COMP-24): whether the prompt
+        #: offers an example and a ghost continuation.
+        self.prompt_suggestions = True
         self.runtime: TuiRuntimeClient | None = None
         self.navigator: PageNavigator | None = None
         self.page_registry = PageRegistry()
@@ -1451,6 +1454,7 @@ def run_tui(
     scroll_acceleration: bool = True,
     show_turn_duration: bool = True,
     syntax_highlighting: bool = True,
+    prompt_suggestions: bool = True,
 ) -> int:
     """Blocking entry point for the TUI (used by ``agt attach`` and default ``agt``)."""
     app = AgtApp(
@@ -1471,5 +1475,6 @@ def run_tui(
     # config file, the launcher hands it what the file said.
     app.show_turn_duration = show_turn_duration
     app.syntax_highlighting = syntax_highlighting
+    app.prompt_suggestions = prompt_suggestions
     app.run()
     return 0

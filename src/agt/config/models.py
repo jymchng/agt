@@ -225,6 +225,12 @@ class UiSection(BaseModel):
     #: a snippet and decoding grey text. Off for a screen reader or a terminal
     #: whose palette makes the tokens indistinguishable.
     syntax_highlighting: bool = True
+    #: Whether the prompt suggests what to ask (COMP-24): a rotating example in
+    #: the empty prompt, and a ghost continuation after a turn. Claude Code's
+    #: ``promptSuggestions``. On by default; off leaves the plain ``Ask
+    #: anything…`` placeholder and no ghost, which is what a user who does not
+    #: want suggestions copied into their prompt asked for.
+    prompt_suggestions: bool = True
 
 
 class NotificationsSection(BaseModel):

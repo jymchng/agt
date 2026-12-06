@@ -74,6 +74,11 @@ from agt.tui.mentions import (
     mention_token,
 )
 from agt.tui.menu_window import MENU_VISIBLE_ROWS, more_rows, window_rows
+from agt.tui.prompt_suggestions import (
+    DEFAULT_PLACEHOLDER,
+    ghost_for,
+    placeholder_for,
+)
 from agt.tui.sanitize import sanitize
 from agt.tui.theme import glyphs, style
 
@@ -102,7 +107,9 @@ MENTION_DEBOUNCE_SECONDS = 0.15
 NEWLINE_KEYS = ("shift+enter", "alt+enter", "ctrl+j")
 
 #: The placeholder, as the reference draws it.
-PLACEHOLDER = 'Ask anything… "Fix broken tests"'
+#: The empty prompt's example, from :mod:`agt.tui.prompt_suggestions` (COMP-24),
+#: so the wording lives in one place and a session can rotate it.
+PLACEHOLDER = DEFAULT_PLACEHOLDER
 #: The gap between a command name and its description. Claude Code does not
 #: align the descriptions into a column — the longest names
 #: (``/fewer-permission-prompts``, 24 cells) would push every short row far
@@ -296,6 +303,16 @@ class _PromptArea(TextArea):
             if handler is not None:
                 handler()
                 return
+        if key == "tab" and composer is not None:
+            # Tab never moves focus (KEY-06) and it accepts a ghost suggestion
+            # (COMP-24). Handled here because the screen's own ``tab`` binding
+            # (``app.focus_next``) runs *after* the widget's key handler, and a
+            # ``_on_tab_fallback`` hook — the obvious-looking seam — is not a
+            # thing Textual calls at all.
+            event.stop()
+            event.prevent_default()
+            await self._accept_suggestion()
+            return
         if key in ("ctrl+o", "ctrl+t", "ctrl+r", "ctrl+g", "alt+p"):
             # Claude Code's global keys must work while the prompt has focus,
             # so the composer forwards them to the app rather than swallowing
@@ -310,8 +327,33 @@ class _PromptArea(TextArea):
         if composer is not None:
             composer.refresh_menu()
 
+    async def _accept_suggestion(self) -> bool:
+        """Adopt the ghost into the prompt; ``True`` when there was one.
+
+        Textual inserts ``suggestion`` on Right; Claude Code also accepts it on
+        Tab, and its ghost text is taken with Enter, Tab *or* Right. Doing it
+        here — one method, called from both key paths — keeps the two keys from
+        disagreeing about what a ghost is.
+        """
+        try:
+            ghost = self.suggestion
+        except Exception:  # pragma: no cover - not mounted yet
+            return False
+        if not ghost:
+            return False
+        # ``insert`` puts the text at the caret, which is where the ghost is
+        # drawn; ``suggestion`` is then cleared by the reactive that follows the
+        # changed text anyway, and doing it here makes the intent explicit.
+        self.insert(ghost)
+        self.suggestion = ""
+        return True
+
     async def _on_tab_fallback(self) -> None:
         """Tab at the prompt is *not* a focus change (KEY-06, found in tmux).
+
+        Before anything else Tab *accepts* a ghost suggestion (COMP-24), which is
+        Claude Code's own binding for it; with no ghost there is nothing to
+        accept and the key is swallowed (see below).
 
         Claude Code's prompt is the only thing that takes typing, and Tab there
         accepts a completion (``@`` maps the arrow behaviour onto Tab because
@@ -322,6 +364,9 @@ class _PromptArea(TextArea):
         the composer unable to receive a character for the rest of the session —
         one stray Tab and the prompt was dead. So the fallback stays here.
         """
+        # A ghost is accepted by Tab as well as Right (COMP-24). With none
+        # offered, the key does nothing at all — which is the point below.
+        await self._accept_suggestion()
 
     def _composer(self) -> Composer | None:
         """The enclosing composer, when this widget is mounted inside one."""
@@ -471,6 +516,14 @@ class Composer(Widget):
         self.stash = Stash()
         #: ``True`` between ``Ctrl+S`` and the next key: the stash hint is up.
         self._stash_pending = False
+        #: Whether prompt suggestions are on at all (``ui.prompt_suggestions``,
+        #: COMP-24). The *command* ghost (COMP-15) is not affected: a user who
+        #: turns suggestions off still wants `/mode` completed.
+        self.suggestions_enabled = True
+        #: The previous prompt, which is what a ghost continuation continues. A
+        #: ghost needs a turn behind it: with no history there is nothing to
+        #: continue, and the placeholder does the suggesting instead.
+        self.last_prompt = ""
 
     # ── layout ───────────────────────────────────────────────────────────────
 
@@ -494,6 +547,22 @@ class Composer(Widget):
 
     def on_mount(self) -> None:
         self._redraw_frame()
+        # COMP-24: the empty prompt's example rotates by session seed, so two
+        # sessions do not copy the same sentence at each other.
+        self._area.placeholder = self.placeholder()
+
+    def placeholder(self) -> str:
+        """The placeholder for this composer right now.
+
+        Shell mode gets a command prompt; message mode gets the rotating example
+        when suggestions are on and the bare ``Ask anything…`` when they are not.
+        """
+        seed = abs(hash(getattr(self.app, "current_session_id", "") or ""))
+        return placeholder_for(
+            self.shell_mode,
+            index=seed,
+            enabled=self.suggestions_enabled,
+        )
 
     def on_resize(self) -> None:
         self._redraw_frame()
@@ -877,7 +946,6 @@ class Composer(Widget):
         self._menu_index = 0
         self._menu_start = 0
         self._menu_end = 0
-        self._clear_ghost()
         try:
             menu = self.query_one("#composer-menu", Static)
             menu.update(Text(""))
@@ -885,6 +953,10 @@ class Composer(Widget):
         except Exception:
             return
         self._show_argument_hint()
+        # No popup does not mean no ghost: the prompt-suggestion ghost (COMP-24)
+        # is *only* offered with the list closed, so closing has to repaint it
+        # rather than clear the suggestion slot.
+        self._paint_ghost()
 
     def _paint_ghost(self) -> None:
         """Paint the rest of an unambiguous command after the caret (COMP-15).
@@ -898,6 +970,16 @@ class Composer(Widget):
             [row.syntax for row in self._menu_rows] if self._menu_kind == "command" else []
         )
         ghost = command_ghost(self.text, self._cursor(), candidates)
+        # With no command to finish, the prompt-suggestion ghost (COMP-24): the
+        # continuation of what has been typed, offered only after a turn and only
+        # when the draft is ordinary prose. One suggestion slot, so the two can
+        # never draw over each other.
+        if not ghost:
+            ghost = ghost_for(
+                self.text,
+                last_prompt=self.last_prompt,
+                enabled=self.suggestions_enabled,
+            )
         try:
             self._area.suggestion = ghost
         except Exception:  # pragma: no cover - not mounted yet, or tearing down

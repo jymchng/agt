@@ -55,6 +55,8 @@ progress = true
 show_turn_duration = true
 # Colour keywords, strings, numbers and comments in a fenced code block.
 syntax_highlighting = true
+# A rotating example in the empty prompt and a ghost continuation afterwards.
+prompt_suggestions = true
 
 [notifications]
 agent_completed = true

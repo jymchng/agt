@@ -996,6 +996,13 @@ class SessionPage(PageBase):
         # ``turn.started``: the round trip is the first thing a user waits for,
         # and a turn that has been submitted is running from their point of view.
         self._start_turn(seed=content)
+        # The prompt just sent is what a ghost continuation continues (COMP-24),
+        # and the suggestions setting comes from the app so one config key cannot
+        # mean two things on two surfaces.
+        self.composer.last_prompt = content
+        self.composer.suggestions_enabled = bool(
+            getattr(self.agt_app, "prompt_suggestions", True)
+        )
         await self.client.request(
             "turn.submit",
             {
