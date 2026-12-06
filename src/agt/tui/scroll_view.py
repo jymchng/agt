@@ -25,6 +25,15 @@ __all__ = ["ConversationScroll"]
 class ConversationScroll(VerticalScroll):
     """A vertical scroller that emits a message whenever its offset changes."""
 
+    #: The transcript is *not* a focus target. Textual picks the first focusable
+    #: widget when a screen mounts and on every Tab, and without this the scroll
+    #: container took the caret: one Tab on the session page moved focus out of
+    #: the prompt and nothing (not even clicking in it) brought it back — the
+    #: user's words went nowhere and the composer was dead for the rest of the
+    #: session (found in tmux). Scrolling needs no focus: the wheel and the
+    #: PgUp/PgDn bindings reach it, and the page's keys are handled by the app.
+    can_focus = False
+
     class Scrolled(Message):
         """The viewport scrolled; ``y`` is the new vertical offset."""
 

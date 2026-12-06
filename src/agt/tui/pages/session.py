@@ -38,7 +38,6 @@ from rich.text import Text
 from textual.containers import Vertical, VerticalScroll
 from textual.widgets import Static
 
-from agt import __version__ as _VERSION
 from agt.tui.commands import resolve_command
 from agt.tui.components.composer import Composer
 from agt.tui.follow import follows, pill_text
@@ -190,17 +189,23 @@ class SessionPage(PageBase):
         yield from self.compose_dock()
 
     def title_row(self) -> Text:
-        """``◆ <session> · agt v0.1.0 anthropic:gpt-6-luna`` over the directory.
+        """``◆ <session> · anthropic:gpt-6-luna`` over the directory.
 
         The header says whose frame this is (agt's brand diamond), *which*
         session it is (COMP-34: the session's name, ``session`` until the
-        daemon has answered), and then the build, the provider and the model
-        the next request will use, over the directory the agent works in —
-        everything needed to tell several open terminals apart. Every field
-        comes from the daemon (``runtime.status``, ``session.get`` and the
-        session's workspace); a fact the daemon does not report is omitted
-        rather than printed as a placeholder. A line that will not fit is cut
-        rather than wrapped, so the header stays two rows tall.
+        daemon has answered), and then the provider and the model the next
+        request will use, over the directory the agent works in — everything
+        needed to tell several open terminals apart. Every field comes from the
+        daemon (``runtime.status``, ``session.get`` and the session's workspace);
+        a fact the daemon does not report is omitted rather than printed as a
+        placeholder. A line that will not fit is cut rather than wrapped, so the
+        header stays two rows tall.
+
+        The build number is deliberately *not* here. It identifies nothing about
+        the session on screen — every terminal shows the same one — while the
+        provider, model and directory are what differ between two open windows
+        (the owner asked for it gone from the frame; ``/status`` and
+        ``/release-notes`` still name it exactly).
         """
         g = glyphs()
         try:
@@ -218,17 +223,15 @@ class SessionPage(PageBase):
         model = str(getattr(self.agt_app, "session_model", "") or status.get("model") or "")
         provider = str(status.get("provider") or "")
 
-        identity = f"agt v{_VERSION}"
-        if provider or model:
-            identity = f"{identity} {provider}:{model}" if provider else f"{identity} {model}"
+        identity = f"{provider}:{model}" if provider else model
         name = self._title or "session"
         row = Text(no_wrap=True, overflow="crop")
         row.append(g.diamond, style=style("agent"))
         row.append(" ")
         row.append(cut(name), style=style("text", bold=True))
-        # The build and the model are secondary to the session's name, so they
-        # follow it at the subtle weight rather than competing with it.
-        tail = cut(f" · {identity}")
+        # The model is secondary to the session's name, so it follows it at the
+        # subtle weight rather than competing with it.
+        tail = cut(f" · {identity}") if identity else ""
         if tail.strip(" ·"):
             row.append(tail, style=style("subtle"))
         if self._workspace_path:

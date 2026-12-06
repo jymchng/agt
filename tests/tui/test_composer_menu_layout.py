@@ -37,9 +37,16 @@ async def _render_full(syntax: str, description: str, width: int, *, selected: b
 
 
 def _inner(row: str) -> str:
-    """*row* without its frame bars (Claude Code's menu has none, so this is
-    the row unchanged; the helper stays for the older boxed layout)."""
-    return row
+    """*row* past its two-cell selection gutter.
+
+    Every row carries the gutter — ``❯ `` when selected, two spaces otherwise —
+    so selecting a row never shifts the names sideways
+    (``captures/tui/05-slash-suggestions.txt``).
+    """
+    return row[MENU_GUTTER:]
+
+
+MENU_GUTTER = 2
 
 
 async def _render(syntax: str, description: str, width: int, *, selected: bool = False) -> str:
@@ -74,7 +81,7 @@ async def test_a_name_too_long_for_the_frame_is_cropped_not_overflowed() -> None
     """A 24-cell name in a narrow frame is cropped, never wrapped or overflowed."""
     full = await _render_full(_WIDE, _WIDE_DESCRIPTION, 24)
     assert len(full) == 24
-    assert full.startswith("/fewer")
+    assert _inner(full).startswith("/fewer")
     assert "\n" not in full
 
 

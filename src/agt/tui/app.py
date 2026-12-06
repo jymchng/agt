@@ -448,6 +448,10 @@ class AgtApp(App):
             context_tokens=int(status.get("context_tokens") or 0),
             context_window=int(status.get("context_window") or 0),
             cwd=self.working_directory,
+            # The footer draws no build string: `version` is for the screen
+            # reader's sentence and for any page that wants it, and the footer
+            # row below the composer stays blank (the owner asked for the
+            # `0.1.0` gone; `/status` still names the build).
             version=self.version,
             frame=self.state.frame,
             # The footer's pill and counts come from what the daemon reports and

@@ -343,8 +343,13 @@ class StatusLine:
         """The version, alone and right-aligned: the last row of the frame.
 
         Claude Code puts its version in the welcome header instead of a footer
-        row; the TUI keeps it here because every page already reserves the row
-        and dropping it would move the composer. An empty version draws nothing.
+        row. agt used to keep it here because every page already reserved the
+        row, but the owner asked for it gone: the build number is the same in
+        every terminal and tells a user nothing about *this* session, so the
+        frame no longer carries it (``/status`` and ``/release-notes`` still
+        name it exactly). The method stays — it is the one place a caller can
+        want a right-aligned build string, and the row is still reserved so a
+        page that sets a version can draw it.
         """
         version = self.state.version
         if not version:

@@ -73,6 +73,7 @@ from agt.tui.mentions import (
     files_mention,
     mention_token,
 )
+from agt.tui.menu_window import MENU_VISIBLE_ROWS, more_rows, window_rows
 from agt.tui.sanitize import sanitize
 from agt.tui.theme import glyphs, style
 
@@ -109,6 +110,10 @@ PLACEHOLDER = 'Ask anything… "Fix broken tests"'
 #: (``captures/claude-code/07-slash-menu-builtin.txt``). Rows therefore start
 #: their description at a ragged column, exactly as the reference does.
 MENU_NAME_GAP = 1
+#: How far the ``↑ N more`` / ``↓ N more`` rows are indented. The reference
+#: indents its menu rows two cells (``  ❯ /…``, ``    /add-dir …``), so the
+#: overhang count lines up under the names it counts.
+MENU_MORE_INDENT = 2
 
 
 def _cut(text: str, width: int) -> str:
@@ -305,6 +310,19 @@ class _PromptArea(TextArea):
         if composer is not None:
             composer.refresh_menu()
 
+    async def _on_tab_fallback(self) -> None:
+        """Tab at the prompt is *not* a focus change (KEY-06, found in tmux).
+
+        Claude Code's prompt is the only thing that takes typing, and Tab there
+        accepts a completion (``@`` maps the arrow behaviour onto Tab because
+        terminals are inconsistent about it; the mention popup's own
+        ``enter/tab insert`` is the same rule). With no popup open there is
+        still nothing to move to: Textual's default is ``app.action_focus_next``,
+        which handed the keyboard to the transcript's scroll container and left
+        the composer unable to receive a character for the rest of the session —
+        one stray Tab and the prompt was dead. So the fallback stays here.
+        """
+
     def _composer(self) -> Composer | None:
         """The enclosing composer, when this widget is mounted inside one."""
         node = self.parent
@@ -327,7 +345,10 @@ class Composer(Widget):
     }
     Composer #composer-menu {
         height: auto;
-        max-height: 8;
+        /* Eight candidate rows plus the two overhang rows (`↑ N more` above,
+           `↓ N more` below), so the selected row is never drawn outside the
+           popup and a truncated list says so (COMP-12). */
+        max-height: 10;
         background: ansi_default;
         display: none;
     }
@@ -961,21 +982,27 @@ class Composer(Widget):
         mention = syntax if isinstance(syntax, Mention) else None
         if mention is not None:
             return self._mention_row(mention, selected=selected)
-        # Claude Code's menu has no box: each row is the name, one space, the
-        # description, padded to the frame width
-        # (``captures/claude-code/07-slash-menu-builtin.txt``). A name longer
-        # than the budget (``/fewer-permission-prompts`` in a narrow frame) and
-        # a description that runs past it are both cropped, so a row is exactly
-        # ``cols`` cells wide at every terminal size.
-        budget = max(1, cols)
+        # Claude Code's menu has no box: each row is a selection marker, the
+        # name, one space, the description, padded to the frame width
+        # (``captures/tui/05-slash-suggestions.txt``: ``  ❯ /skill …`` for the
+        # selected row, ``    /add-dir …`` for the rest). The marker is two
+        # cells of gutter on *every* row, so selecting a row never shifts the
+        # names sideways. A name longer than the budget
+        # (``/fewer-permission-prompts`` in a narrow frame) and a description
+        # that runs past it are both cropped, so a row is exactly ``cols`` cells
+        # wide at every terminal size.
+        g = glyphs()
+        marker = f"{g.prompt} " if selected else "  "
+        budget = max(1, cols - cell_len(marker))
         name = _cut(syntax, budget)
         room = budget - cell_len(name) - MENU_NAME_GAP
         line = Text(no_wrap=True, overflow="crop")
+        line.append(marker, style=style("accent") if selected else style("muted"))
         line.append(name, style=style("accent", bold=True) if selected else style("text"))
         if room > 0:
             line.append(" " * MENU_NAME_GAP, style=style("muted"))
             line.append(_cut(description, room), style=style("muted"))
-        pad = budget - cell_len(name) - (MENU_NAME_GAP if room > 0 else 0) - (
+        pad = cols - cell_len(marker) - cell_len(name) - (MENU_NAME_GAP if room > 0 else 0) - (
             cell_len(_cut(description, room)) if room > 0 else 0
         )
         line.append(" " * max(0, pad))
@@ -994,14 +1021,21 @@ class Composer(Widget):
         tail = f" {mention.detail}" if mention.detail else ""
         kind = mention.kind
         label = mention.insert
-        marker = mention.marker
+        mark = mention.marker
+        # The same two-cell gutter a command row uses, so a mixed list (agents
+        # and paths in one ``@`` popup) keeps one left edge and selecting a row
+        # never shifts it.
+        g = glyphs()
+        gutter = f"{g.prompt} " if selected else "  "
+        inner = cols - cell_len(gutter)
         # ``kind`` sits at the right edge; the label gets whatever is left.
-        room = cols - cell_len(kind) - 1 - cell_len(tail) - (cell_len(marker) + 1 if marker else 0)
+        room = inner - cell_len(kind) - 1 - cell_len(tail) - (cell_len(mark) + 1 if mark else 0)
         label = _cut(label, max(1, room))
-        if marker:
-            line.append(f"{marker} ", style=style("muted"))
+        line.append(gutter, style=style("accent") if selected else style("muted"))
+        if mark:
+            line.append(f"{mark} ", style=style("muted"))
         line.append(label, style=style("accent", bold=True) if selected else style("text"))
-        if tail and cell_len(label) + cell_len(tail) < cols:
+        if tail and cell_len(label) + cell_len(tail) < inner:
             line.append(tail, style=style("muted"))
         filled = cell_len(line.plain)
         if kind and filled + cell_len(kind) < cols:
@@ -1013,23 +1047,53 @@ class Composer(Widget):
         return line
 
     def _paint_menu(self) -> None:
-        """Draw the rows above the prompt, the highlighted one in the accent."""
+        """Draw the visible window of rows, the highlighted one in the accent.
+
+        The candidate list is longer than the popup, so what is drawn is a
+        *window* over it (:func:`agt.tui.menu_window.window_rows`) that always
+        contains the highlight — otherwise ↓ walks the selection off the bottom
+        and Enter runs a row nobody can see (COMP-12, found live in tmux). Rows
+        hidden above and below are counted by ``↑ N more`` / ``↓ N more``, the
+        reference's own overhang row.
+        """
         try:
             menu = self.query_one("#composer-menu", Static)
         except Exception:
             return
         body = Text()
-        for index, row in enumerate(self._menu_rows):
-            if index:
-                body.append("\n")
+        rows = self._menu_rows
+        window = window_rows(len(rows), self._menu_index, MENU_VISIBLE_ROWS)
+        labels = more_rows(window.above, window.below)
+        lines: list[Text] = []
+        if labels and window.above:
+            lines.append(self._more_row(labels[0]))
+        for index in range(window.first, window.last):
+            row = rows[index]
+            selected = index == self._menu_index
             if isinstance(row, Mention):
-                body.append_text(self._mention_row(row, selected=index == self._menu_index))
+                lines.append(self._mention_row(row, selected=selected))
             else:
-                body.append_text(
-                    self.menu_row(row.syntax, row.description, selected=index == self._menu_index)
-                )
+                lines.append(self.menu_row(row.syntax, row.description, selected=selected))
+        if labels and window.below:
+            lines.append(self._more_row(labels[-1]))
+        for position, line in enumerate(lines):
+            if position:
+                body.append("\n")
+            body.append_text(line)
         menu.update(body)
         menu.add_class("visible")
+
+    def _more_row(self, label: str) -> Text:
+        """One ``↑ N more`` / ``↓ N more`` row, indented under the entries.
+
+        Dim, because it is a count of what is *not* there rather than an
+        entry — and indented by the two cells the reference indents its rows by,
+        so it reads as part of the same list.
+        """
+        line = Text(no_wrap=True, overflow="crop")
+        line.append(" " * MENU_MORE_INDENT)
+        line.append(label, style=style("subtle"))
+        return line
 
     # ── the buffer ───────────────────────────────────────────────────────────
 

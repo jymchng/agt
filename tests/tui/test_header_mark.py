@@ -68,12 +68,14 @@ async def test_the_session_page_names_the_session_after_the_mark() -> None:
     assert "session" in row.plain
 
 
-def test_the_header_names_the_session_then_the_build() -> None:
-    """COMP-34: the row says *which* session it is, then whose build it is.
+def test_the_header_names_the_session_then_the_model_and_no_build() -> None:
+    """COMP-34: the row says *which* session it is, then what will answer in it.
 
-    The build identity is useful only next to the session's name: a header that
+    The identity is useful only next to the session's name: a header that
     dropped the name could not tell two open terminals apart, which is the one
-    thing the row exists for.
+    thing the row exists for. The *build* number is deliberately absent — it is
+    identical in every terminal, so it distinguishes nothing (the owner asked
+    for it gone; `/status` and `/release-notes` still name it).
     """
     from agt import __version__
 
@@ -81,7 +83,8 @@ def test_the_header_names_the_session_then_the_build() -> None:
     page._title = "parity sweep"
     plain = page.title_row().plain
     assert plain.startswith("\u25c6 parity sweep")
-    assert f"agt v{__version__}" in plain
+    assert f"agt v{__version__}" not in plain
+    assert "\u00b7" not in plain  # no identity tail at all without a model
 
 
 async def test_the_header_says_session_before_the_name_arrives() -> None:

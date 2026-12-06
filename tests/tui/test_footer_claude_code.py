@@ -155,5 +155,33 @@ def test_the_screen_reader_sentence_names_the_mode_and_the_context() -> None:
 
 
 def test_the_version_row_is_right_aligned_and_optional() -> None:
+    """The helper still works; the *frame* no longer calls it (next test)."""
     assert StatusLine(StatusState(version="0.1.0")).render_version(20).plain == " " * 15 + "0.1.0"
     assert StatusLine(StatusState()).render_version(20).plain == ""
+
+
+async def test_the_footer_draws_no_build_number() -> None:
+    """The owner asked for the ``0.1.0`` gone from the frame.
+
+    Asserted on the mounted widget's content, not on the helper: the row is
+    reserved (so nothing moves) but must be blank, and a bar that still painted
+    the version would pass a helper-only test.
+    """
+    from textual.app import App, ComposeResult
+    from textual.widgets import Static
+
+    from agt.tui.components.status_bar import StatusBar
+
+    class _Harness(App):
+        def compose(self) -> ComposeResult:
+            yield StatusBar(StatusState(version="0.1.0", model="gpt-6-luna"))
+
+    app = _Harness()
+    async with app.run_test(size=(100, 12)) as pilot:
+        await pilot.pause()
+        bar = app.query_one(StatusBar)
+        reserved = bar.query_one("#status-version", Static)
+        content = getattr(reserved, "_Static__content", "")
+        painted = content.plain if hasattr(content, "plain") else str(content)
+        assert painted.strip() == "", f"the footer drew a build number: {painted!r}"
+        assert bar.size.height == 2, "the reserved row must stay, or the layout moves"
