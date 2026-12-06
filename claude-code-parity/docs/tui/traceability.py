@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -79,6 +80,35 @@ def validate(rows: dict) -> list[str]:
             value = row.get(field)
             if value is not None and not isinstance(value, str):
                 problems.append(f"{row_id}: {field} must be a string")
+        problems.extend(_missing_tests(row_id, row.get("tests") or ""))
+    return problems
+
+
+#: The repository root, two directories above this script's own ``docs/tui``.
+ROOT = HERE.parent.parent.parent
+
+_TEST_REF = re.compile(r"(tests/[\w/]+\.py)::([\w:]+)")
+
+
+def _missing_tests(row_id: str, tests: str) -> list[str]:
+    """Cited test nodes that do not exist in the tree.
+
+    A ``tests`` field is the evidence behind a ``done`` row, so a name that no
+    longer resolves — renamed, removed, or a pytest *class* written as a
+    function — is a claim nobody can check. Four had drifted before this check
+    existed, which is why it is part of ``--check`` rather than a one-off script.
+    """
+    problems: list[str] = []
+    for path, name in _TEST_REF.findall(tests):
+        file = ROOT / path
+        if not file.is_file():
+            problems.append(f"{row_id}: tests: no such file {path}")
+            continue
+        text = file.read_text(encoding="utf-8")
+        for part in name.split("::"):
+            if not re.search(rf"\b(?:class|(?:async )?def) {re.escape(part)}\b", text):
+                problems.append(f"{row_id}: tests: {path}::{name} does not exist")
+                break
     return problems
 
 
