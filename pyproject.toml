@@ -80,7 +80,10 @@ ignore = ["E501", "SIM105", "SIM117", "B008"]
 # en dash in prose, and `×` is the dimension separator in the size notice
 # (`Terminal too small: 36×9`), which is Claude Code's own wording. Everything
 # else stays checked.
-allowed-confusables = ["❯", "−", "–", "×"]
+# Glyphs the TUI draws on purpose: Claude Code's prompt marker, the minus and
+# dashes its prose uses, and — since emoji shortcodes (COMP-21) — the emoji
+# themselves, which are deliberately ambiguous characters.
+allowed-confusables = ["❯", "−", "–", "×", "ℹ", "✔", "✏", "❤", "☀", "♻", "⌛", "⚠", "❓", "❌", "⭐", "⬅", "⬆", "⬇", "➡", "⚙", "🏷"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["B011"]

@@ -16,7 +16,7 @@ and, while it is still running, the elapsed time and the command's timeout
 
       Bash(sleep 20 && echo finished)
       ⎿  Running… (9s · timeout 30s)
-         (ctrl+b ctrl+b (twice) to run in background)
+         (ctrl+b to run in background)
 
 The live window is:
 
@@ -91,7 +91,8 @@ __all__ = [
 TAIL_LINES = 2
 
 #: After this many seconds a running call gains the "put it in the background"
-#: hint (T-BG-02: "after ~15 s", ``round2-trial-notes-scratch.md``).
+#: hint (T-BG-02: "after ~15 s", ``round2-trial-notes-scratch.md``). The hint
+#: names one stroke, because one stroke is what agt acts on.
 BACKGROUND_HINT_AFTER = 15.0
 
 #: How often the elapsed time in the live window is recomputed, in seconds.
@@ -212,17 +213,17 @@ def summary_line(hidden: int, elapsed: float, timeout: float | None = None) -> s
     return f"{glyphs().ellipsis} +{hidden} {noun} ({_budget(elapsed, timeout)})"
 
 
-def background_hint(*, single_key: str = BACKGROUND_KEY, doubled: bool = True) -> str:
-    """``(ctrl+b ctrl+b (twice) to run in background)``, the hint after 15 s.
+def background_hint(*, single_key: str = BACKGROUND_KEY, doubled: bool = False) -> str:
+    """``(ctrl+b to run in background)``, the hint after 15 s.
 
-    Inside tmux the prefix *is* ``Ctrl+B``, so the key has to be pressed twice:
-    once for tmux, once for agt. Claude Code prints the doubled form
-    (``20-bash-long-running.txt``, ``21-queued-input.txt``) and explains it with
-    the word "twice"; the doubling comes from tmux's default prefix, not from
-    agt binding two strokes, which is why *doubled* is a parameter rather than
-    a second key in the registry. Outside tmux (``doubled=False``) the hint
-    names *single_key* alone, which is the same sentence Claude Code prints
-    when it is not in a pane.
+    One stroke, because agt binds one stroke. The reference capture spells it
+    ``(ctrl+b ctrl+b (twice) to run in background)``
+    (``21-queued-input.txt``), and that doubling is Claude Code telling a tmux
+    user that the prefix has to be paid first — the doubled form is not two agt
+    bindings, and a reader who pressed Ctrl+B twice in agt was doing extra work
+    for nothing. *doubled* stays as a parameter so the reference form can still
+    be produced (a future tmux-aware caller may want the payment spelled out),
+    but it defaults off: the hint has to describe the key that actually acts.
     """
     key = single_key.strip().lower() or BACKGROUND_KEY
     if not doubled:

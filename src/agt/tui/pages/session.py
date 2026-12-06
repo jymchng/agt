@@ -109,6 +109,10 @@ class SessionPage(PageBase):
        pending the input is not merely obscured — it is not there at all. */
     SessionPage .hidden-by-prompt { display: none; }
     SessionPage #plan-header { height: auto; padding: 0; background: ansi_default; }
+    /* The running turn's line (REND-05): a fixed slot above the composer, so
+       the composer sits still whether a turn is running or not, and the line's
+       own rows are the only thing that changes height. */
+    SessionPage #running-line { height: auto; padding: 0; background: ansi_default; }
     /* The sticky prompt (TERM-09): one dim row that exists only when the last
        prompt has scrolled out of view, so it does not move the composer. */
     SessionPage #sticky-prompt { height: auto; padding: 0; background: ansi_default; }
@@ -190,6 +194,12 @@ class SessionPage(PageBase):
             yield Static("", id="sticky-prompt")
             with ConversationScroll(id="conversation"):
                 yield Static("", id="conversation-text")
+            # The running turn's line and its tip, in the transcript's own slot
+            # beside the composer rather than scrolled away inside it (REND-05):
+            # a turn that has printed a long answer must still show that it is
+            # working, and the live line has to be *just above the input bar*
+            # where the eye already is.
+            yield Static("", id="running-line", markup=False)
             # `Planning: <plan path>` above the composer while the session is
             # in plan mode (PLAN-02); empty and zero-height otherwise.
             yield Static("", id="plan-header", markup=False)
@@ -612,9 +622,7 @@ class SessionPage(PageBase):
         live = self._live_tails.render(width, indent=2)
         if live:
             rows = [*rows, Text(""), *live]
-        running = self._running_rows(width)
-        if running:
-            rows = [*rows, Text(""), *running]
+        self._paint_running_line(width)
         if not self._following:
             # New output arrived while the user was reading history: count it
             # for the pill instead of yanking the viewport away (TERM-04).
@@ -649,6 +657,30 @@ class SessionPage(PageBase):
         self._turn_started = None
         self._turn_tokens = 0
         self._turn_seed = ""
+
+    def _paint_running_line(self, width: int) -> None:
+        """Draw the live line and its tip into the slot above the composer.
+
+        The row is a widget of its own, not a tail appended to the transcript:
+        the transcript scrolls (a long answer would carry the line off the top,
+        so a turn that had printed anything would stop saying it was working),
+        and the user's report of exactly that was the reason for the move — the
+        line belongs *just above the input bar*, where the eye already is.
+        """
+        try:
+            widget = self.query_one("#running-line", Static)
+        except Exception:
+            return
+        rows = self._running_rows(width)
+        if not rows:
+            widget.update(Text(""))
+            return
+        composed = Text()
+        for index, row in enumerate(rows):
+            if index:
+                composed.append("\n")
+            composed.append_text(row)
+        widget.update(composed)
 
     def _running_rows(self, width: int) -> list[Text]:
         """The live line and its tip, while a turn runs; ``[]`` when idle.

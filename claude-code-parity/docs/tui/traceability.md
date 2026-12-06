@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 72 | 182 | 160 | 4 | 21 | 439 |
+| all | 73 | 182 | 159 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -126,7 +126,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | COMP-18 | The composer's `@` popup has two sources, both in `agt.tui.mentions`: agent names (`agents_mention`, from the… — Agent-*definition* mentions (`.agt/agents` Markdown files) are still absent, because… | partial |
 | COMP-19 | `!` on an *empty* prompt enters shell mode: `_PromptArea._on_key` sees `exclamation_mark` with no text, calls… | done |
 | COMP-20 | Not applicable: Claude Code sends a leading `#` as an ordinary prompt (the quick-add was removed upstream),… | n.a. |
-| COMP-21 | No emoji shortcodes: nothing in `agt/tui` maps ``:name:`` to an emoji, and there is no popup source for them… | gap |
+| COMP-21 | `agt.tui.emoji` holds the table and the three rules: `token_at` (the shortcode being typed at the caret),… | done |
 | COMP-22 | `agt.tui.shortcuts` holds one registry of `Shortcut(key, what, action/command/composer)`; `HelpDialog`… | done |
 | COMP-23 | Ctrl+G opens the draft in ``$VISUAL``/``$EDITOR``: `AgtApp.action_edit_prompt` → `_edit_in_editor`, which… — The chord ``ctrl+x ctrl+e`` is not bound (no chord handling exists), the temp file is… | partial |
 | COMP-24 | No prompt suggestions: `Composer` always shows the static ``PLACEHOLDER``, and nothing produces a greyed… | gap |

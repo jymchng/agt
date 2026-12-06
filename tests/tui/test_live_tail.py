@@ -97,9 +97,19 @@ def test_summary_line_pluralises() -> None:
     assert summary_line(1, 3, 10) == "… +1 line (3s · timeout 10s)"
 
 
-def test_background_hint_is_the_doubled_tmux_form_by_default() -> None:
+def test_background_hint_names_one_stroke_by_default() -> None:
+    """The hint must name the key that acts: agt binds Ctrl+B once.
+
+    The reference prints the doubled form because tmux's prefix is also Ctrl+B
+    (``21-queued-input.txt``); a user who read that as two agt keystrokes was
+    pressing a key that needs pressing once.
+    """
+    assert background_hint() == "(ctrl+b to run in background)"
+
+
+def test_background_hint_can_still_spell_the_tmux_payment() -> None:
     """Claude Code prints the key twice because tmux's prefix is the same key."""
-    assert background_hint() == "(ctrl+b ctrl+b (twice) to run in background)"
+    assert background_hint(doubled=True) == "(ctrl+b ctrl+b (twice) to run in background)"
 
 
 def test_background_hint_single_key_outside_tmux() -> None:

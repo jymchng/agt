@@ -65,6 +65,7 @@ from agt.tui.composer_text import (
     sanitize_pasted,
     stripped_note,
 )
+from agt.tui.emoji import complete, expand_token, opens_menu, substitute, token_at
 from agt.tui.mentions import (
     Mention,
     agents_mention,
@@ -859,6 +860,26 @@ class Composer(Widget):
         accepting a row replaces only that token, not the whole prompt: mid-prompt
         completion that wiped the sentence around it would be worse than none.
         """
+        # An emoji shortcode (COMP-21) is checked first: a prompt may mention a
+        # file *and* then type ``:ta``, and the colon under the caret is what the
+        # user is filtering.
+        if self.suggestions_enabled:
+            shortcode = token_at(self.text, self._cursor())
+            if shortcode is not None and opens_menu(self.text, self._cursor()):
+                start, query = shortcode
+                rows = complete(query)
+                if rows:
+                    self._menu_start = start
+                    self._menu_end = self._cursor()
+                    self._menu_kind = "emoji"
+                    self._menu_rows = [
+                        Mention(insert=char, label=name, kind="emoji", marker=char)
+                        for name, char in rows
+                    ]
+                    self._menu_index = 0
+                    self._paint_menu()
+                    self._paint_ghost()
+                    return
         token = mention_token(self.text, self._cursor())
         if token is not None:
             query, start = token
@@ -1033,6 +1054,13 @@ class Composer(Widget):
             self._area.move_cursor(self._location_of(caret))
             self.close_menu()
             self._show_argument_hint()
+            return
+        if self._menu_kind == "emoji":
+            # The column holds the character; the row's label is the fold name.
+            text, caret = expand_token(self.text, self._cursor(), chosen.label)
+            self._area.text = text
+            self._area.move_cursor(self._location_of(caret))
+            self.close_menu()
             return
         text = self.text
         cursor = self._cursor()
@@ -1270,7 +1298,10 @@ class Composer(Widget):
         # A collapsed paste is a chip in the draft and its text here: what the
         # turn receives is the pasted words, not ``[Pasted text #1 +30 lines]``
         # (COMP-09, "tokens expand to the full text on submit").
-        expanded = self.pastes.expand_all(self.text).strip()
+        # Shortcodes are rewritten at submit, not while typing (COMP-21): the
+        # user must be able to type ``:ta``, pick from the popup or finish the
+        # name by hand, and see the colon they typed until they send it.
+        expanded = substitute(self.pastes.expand_all(self.text)).strip()
         self.history.append(expanded)
         self.history_index = None
         self.close_menu()

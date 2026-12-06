@@ -19,6 +19,7 @@ f-string prefix that no helper test would have noticed).
 from __future__ import annotations
 
 from rich.text import Text
+from textual.containers import Vertical
 
 from agt.tui.running import (
     RUNNING_TIPS,
@@ -181,11 +182,22 @@ def test_an_unknown_verb_is_left_alone_rather_than_mangled() -> None:
 
 
 def _painted(page) -> str:
+    """Everything the page shows above the composer.
+
+    The live line moved into its own slot above the input bar (REND-05), so the
+    screen is the transcript *plus* that slot: a test that read only
+    ``#conversation-text`` would miss the row it is about.
+    """
     from textual.widgets import Static
 
-    widget = page.query_one("#conversation-text", Static)
-    content = widget.render()
-    return content.plain if hasattr(content, "plain") else str(content)
+    out = []
+    for selector in ("#conversation-text", "#running-line"):
+        try:
+            content = page.query_one(selector, Static).render()
+        except Exception:  # pragma: no cover - a page without the slot
+            continue
+        out.append(content.plain if hasattr(content, "plain") else str(content))
+    return "\n".join(out)
 
 
 async def _session_page(app, pilot):
@@ -288,3 +300,46 @@ async def test_the_toggle_reaches_the_page_from_the_app(tui_app) -> None:
     page._redraw_transcript()
     await pilot.pause()
     assert page._transcript.show_turn_duration is False
+
+
+async def test_the_line_sits_above_the_composer_not_in_the_scrollback(tui_app) -> None:
+    """The live line is a slot of its own, directly above the input bar.
+
+    Appended to the transcript it scrolled away with the answer, so a turn that
+    had printed anything stopped saying it was working and its ``Tip:`` rows
+    were never read. The order of the compose tree is the contract: the slot
+    comes after the conversation and before the composer.
+    """
+    app, pilot = tui_app
+    page = await _session_page(app, pilot)
+    ids = [widget.id for widget in page.query_one("#session-body", Vertical).children]
+    assert ids.index("running-line") == ids.index("conversation") + 1
+    assert ids.index("session-composer") > ids.index("running-line")
+
+
+async def test_an_idle_page_draws_nothing_in_the_slot(tui_app) -> None:
+    """Zero height when no turn runs, so the composer does not move."""
+    app, pilot = tui_app
+    page = await _session_page(app, pilot)
+    page._end_turn()
+    page._paint_running_line(80)
+    await pilot.pause()
+    assert _slot(page) == ""
+
+
+async def test_a_running_turn_paints_the_slot_even_with_a_long_answer(tui_app) -> None:
+    """The transcript's own rows are irrelevant to the slot: that is the point."""
+    app, pilot = tui_app
+    page = await _session_page(app, pilot)
+    page._start_turn(seed="hi")
+    page._paint_running_line(80)
+    await pilot.pause()
+    assert glyphs().flower in _slot(page)
+
+
+def _slot(page) -> str:
+    """Only the slot above the composer, so a transcript row cannot satisfy a test."""
+    from textual.widgets import Static
+
+    content = page.query_one("#running-line", Static).render()
+    return content.plain if hasattr(content, "plain") else str(content)
