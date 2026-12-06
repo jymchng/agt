@@ -9,7 +9,7 @@ from agt.events.models import WORKSPACE_UPDATED
 from agt.exceptions import NotFoundError, WorkspaceError
 from agt.persistence.repositories.workspaces import WorkspaceRepository
 from agt.utils import iso_now, new_id
-from agt.workspaces.git import GitAdapter
+from agt.workspaces.git import DiffResult, GitAdapter
 from agt.workspaces.worktrees import WorktreeManager
 
 logger = logging.getLogger(__name__)
@@ -100,8 +100,14 @@ class WorkspaceManager:
     async def changed_files(self, path: str | Path) -> list[str]:
         return await self.git.changed_files(path)
 
-    async def diff(self, path: str | Path, *, staged: bool = False) -> str:
-        return await self.git.diff(path, staged=staged)
+    async def diff(self, path: str | Path, *, staged: bool = False) -> DiffResult:
+        """The worktree's diff, untracked files included as synthesised additions.
+
+        The structured answer (``DiffResult``) rather than bare text, so
+        ``workspace.diff`` can tell a renderer *which* file is untracked and
+        badge it (STANCE-08); ``git diff`` alone never mentions such a file.
+        """
+        return await self.git.diff_files(path, staged=staged)
 
     async def commit_history(self, path: str | Path, limit: int = 20) -> list[dict]:
         return await self.git.log(path, limit=limit)

@@ -32,6 +32,14 @@ from agt.tui.permission_prompt import prompt_rows   # a request as the approval 
   width)`, which numbers the lines, bands added/removed rows, emphasises changed
   words and bounds its syntax colour to comments and strings. Use
   `is_unified_diff(text)` to decide.
+- An **untracked** file is a file git has never seen, so `git diff` reports
+  nothing for it; `workspace.diff` synthesises its addition diff (git's own
+  `diff --no-index -- /dev/null <path>`, with `new file mode`, a `@@ -0,0 +1,N @@`
+  hunk, and `Binary files … differ` rather than bytes) and flags it in
+  `files[].untracked`. A renderer draws that as
+  `render_diff(text, width, untracked={"notes.txt"})` — the header row becomes
+  `◆ notes.txt untracked` — and never infers the badge from a `new file mode`
+  header, which a *staged* new file also has.
 - `sanitize(text)` → the one sanitiser for daemon text (`agt.tui.sanitize`):
   it strips ESC/C1 sequences, bidi and zero-width characters, shows other
   control cells as `^G`, simulates `\r` and expands tabs. Every transcript

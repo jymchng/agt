@@ -41,7 +41,11 @@ async def test_status_and_branch(git, repo):
 
 async def test_diff_and_log(git, repo):
     (repo / "new.txt").write_text("content")
-    assert "-content" not in await git.diff(repo)  # untracked not in diff
+    # STANCE-08: an untracked file is now synthesised as an addition diff, so its
+    # content *is* in the worktree diff; the staged diff is what the index has,
+    # and an untracked file is not in the index.
+    assert "+content" in await git.diff(repo)
+    assert "content" not in await git.diff(repo, staged=True)
     diff = await git.diff(repo, staged=True)
     assert isinstance(diff, str)
     entries = await git.log(repo, limit=5)
