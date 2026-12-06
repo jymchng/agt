@@ -314,7 +314,7 @@ async def test_the_report_names_what_it_cannot_measure(runtime, tmp_path):
     instructions, custom agents and deferred tools are *named* as
     unmeasurable, so the absence of those rows reads as a gap in agt rather than
     as a session that has none of them. Skills are no longer on the list: the
-    idx is measured as its own category now, and a skill that exists in this
+    index is measured as its own category now, so a skill that exists in this
     workspace is counted rather than excused.
     """
     session_id = await _session_in(runtime, tmp_path)
@@ -344,14 +344,24 @@ async def test_the_skills_category_measures_the_index_that_is_sent(runtime, tmp_
     without = await context_report(runtime, session_id)
     assert "skills" not in without["categories"]
 
-    repo = _repo_of(tmp_path)
-    _write_skill(repo, "pdf", PDF_SKILL)
+    repo = tmp_path / "project"
+    manifest = repo / ".agt" / "skills" / "pdf" / "SKILL.md"
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    manifest.write_text(
+        "---\nname: pdf\ndescription: Extract text and tables from PDF files\n---\n\n"
+        "Use pdftotext for the text layer.\n",
+        encoding="utf-8",
+    )
+    # The report reads the registry's scan of this workspace, and that scan is a
+    # cache; a file written behind the daemon's back only appears after a
+    # reload — which is exactly what ``/reload-skills`` asks for.
+    runtime.skills.reload(str(repo))
     with_skills = await context_report(runtime, session_id)
 
     assert with_skills["categories"]["skills"] > 0
     assert with_skills["used"] == sum(with_skills["categories"].values())
-    # The prompt remainder shrank by the same amount the new row added: the
-    # index was moved between categories, not counted twice.
+    # The index moved out of the prompt remainder into its own row rather than
+    # being counted in both: the two together still describe the same prompt.
     assert (
         with_skills["categories"]["system prompt"] + with_skills["categories"]["skills"]
         >= without["categories"]["system prompt"]
