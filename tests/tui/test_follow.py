@@ -126,3 +126,29 @@ async def test_the_pill_is_painted_on_the_last_transcript_row(session_page):
     # And it is right-aligned on that row.
     assert lines[-1].rstrip().endswith(JUMP_PILL)
     assert len(lines[-1]) >= width - 2
+
+
+async def test_a_real_scroll_message_pauses_following(session_page):
+    """The scroll itself must reach the page, not a simulated flag.
+
+    The page used to handle ``on_scroll``, which Textual never sends (there is no
+    ``Scroll`` event in Textual 8): the pill and the sticky header were dead in
+    the real runtime while their unit tests — which called the handler by hand —
+    passed. This scrolls the real widget and waits for the message.
+    """
+    app, pilot, _session = session_page
+    page = app.screen
+    if getattr(page, "page_name", "") != "session":
+        pytest.skip("the session page did not open")
+    page._transcript.add_user("a prompt")
+    page._transcript.add_agent("\n".join(f"line {n}" for n in range(200)), seconds=2.0)
+    page._redraw_transcript()
+    await pilot.pause()
+    view = page.query_one("#conversation")
+    assert view.max_scroll_y > 0, "nothing to scroll: the test would prove nothing"
+    view.scroll_to(y=20, animate=False)
+    for _ in range(20):
+        await pilot.pause()
+        if not page._following:
+            break
+    assert page._following is False, "scrolling up did not pause auto-follow"

@@ -49,9 +49,10 @@ from agt.tui.pages.base import PageBase
 from agt.tui.permission_actions import Decision, prompt_for
 from agt.tui.permission_prompt_widget import PermissionPrompt
 from agt.tui.plan_prompt import PlanState, editor_name, planning_header, planning_state
+from agt.tui.scroll_view import ConversationScroll
 from agt.tui.state.store import changes_the_session
 from agt.tui.theme import glyphs, style
-from agt.tui.transcript import Transcript
+from agt.tui.transcript import Transcript, sticky_prompt_row
 
 #: The fastest the transcript is repainted while text streams (ARCH-10).
 #: A fast model emits hundreds of tokens a second and a terminal repaint each is
@@ -108,6 +109,9 @@ class SessionPage(PageBase):
        pending the input is not merely obscured — it is not there at all. */
     SessionPage .hidden-by-prompt { display: none; }
     SessionPage #plan-header { height: auto; padding: 0; background: ansi_default; }
+    /* The sticky prompt (TERM-09): one dim row that exists only when the last
+       prompt has scrolled out of view, so it does not move the composer. */
+    SessionPage #sticky-prompt { height: auto; padding: 0; background: ansi_default; }
     """
 
     def __init__(self, app_ref, params: dict | None = None, **kwargs) -> None:
@@ -161,13 +165,20 @@ class SessionPage(PageBase):
         self._plan_dialog_request: str | None = None
         #: The daemon permission request id the plan dialog will answer.
         self._plan_request_id: str | None = None
+        #: Which row the last user prompt starts on and what it said, so the
+        #: sticky header can tell when it has scrolled out of view (TERM-09).
+        self._last_prompt: tuple[int, str] | None = None
 
     # ── layout ───────────────────────────────────────────────────────────────
 
     def compose(self):
         yield from self.compose_base()
         with Vertical(id="session-body"):
-            with VerticalScroll(id="conversation"):
+            # The last prompt, pinned here once it has scrolled out of view
+            # (TERM-09). Empty and zero-height while the prompt is visible, so
+            # it costs no row in the common case.
+            yield Static("", id="sticky-prompt")
+            with ConversationScroll(id="conversation"):
                 yield Static("", id="conversation-text")
             # `Planning: <plan path>` above the composer while the session is
             # in plan mode (PLAN-02); empty and zero-height otherwise.
@@ -556,7 +567,10 @@ class SessionPage(PageBase):
         # The transcript is laid out at the pane's full width: an echoed user
         # message must line up, bar for bar, with the composer below it.
         width = max(20, widget.size.width or self.size.width)
-        rows = self._transcript.render(width)
+        marks: dict = {}
+        rows = self._transcript.render(width, marks=marks)
+        self._last_prompt = marks.get("last_prompt")
+        self._update_sticky_prompt(self._last_prompt, width)
         # A running shell command's tail hangs under the conversation at the
         # answer's indent, above the composer that will replace it (REND-10).
         live = self._live_tails.render(width, indent=2)
@@ -575,6 +589,60 @@ class SessionPage(PageBase):
                 self.query_one("#conversation", VerticalScroll).scroll_end(animate=False)
             except Exception:
                 pass
+
+    # ── the sticky prompt (TERM-09) ──────────────────────────────────────────
+
+    def _update_sticky_prompt(self, last_prompt: tuple[int, str] | None, width: int) -> None:
+        """Show the last prompt above the viewport once it has scrolled away.
+
+        Claude Code pins the most recent prompt to the top of the transcript
+        viewport when it is no longer visible, so a reader at the end of a long
+        answer can still see what was asked. The decision needs two facts —
+        where the prompt's rows start, and how far the viewport has scrolled —
+        and both come from the record, not from a guess:
+
+        * a prompt that has never been sent draws nothing (nothing to repeat);
+        * a prompt whose first row is still on screen draws nothing (the row is
+          right there, and a pinned copy would say it twice);
+        * the header is one dim row, never more, so the composer does not move
+          as it appears.
+        """
+        try:
+            widget = self.query_one("#sticky-prompt", Static)
+        except Exception:
+            return
+        if not last_prompt or self._focus_view:
+            widget.update("")
+            return
+        row_index, text = last_prompt
+        if not (text or "").strip():
+            widget.update("")
+            return
+        if self._prompt_visible(row_index):
+            # Still on screen: the header would repeat a row a few lines below.
+            widget.update("")
+            return
+        widget.update(sticky_prompt_row(text, width=width))
+
+    def _prompt_visible(self, row_index: int) -> bool:
+        """Whether the transcript's row *row_index* is inside the viewport now.
+
+        Compared against the scroll offset minus the viewport's top padding: the
+        conversation carries one padded row above the transcript
+        (``padding: 1 0 0 0``), so at the very top of the transcript
+        ``scroll_y`` is 1, and testing ``row_index < scroll_y`` alone reported
+        row 0 as scrolled away — the header then repeated a prompt that was on
+        screen two rows below it (found live in tmux).
+        """
+        try:
+            view = self.query_one("#conversation", VerticalScroll)
+            scrolled = float(view.scroll_y)
+
+            padding = view.styles.padding
+            top = float(getattr(padding.top, "value", 0) or 0) if padding else 0.0
+        except Exception:
+            return True
+        return row_index >= scrolled - top
 
     # ── auto-follow and the jump-to-bottom pill (TERM-04) ────────────────────
 
@@ -633,14 +701,34 @@ class SessionPage(PageBase):
         width = max(20, widget.size.width or self.size.width)
         self._paint_transcript(self._transcript.render(width), width)
 
-    async def on_scroll(self, event) -> None:
-        """A scroll decides whether new output may move the viewport."""
+    async def on_conversation_scroll_scrolled(self, event) -> None:
+        """React to the viewport moving: auto-follow and the sticky prompt.
+
+        Textual has no ``Scroll`` event, so this arrives from
+        :class:`agt.tui.scroll_view.ConversationScroll`, which posts it from
+        ``watch_scroll_y``. The old ``on_scroll`` handler was never called by
+        anything, which left TERM-04's pill and TERM-09's header dead in the
+        real runtime (found by scrolling a long transcript in tmux).
+        """
+        event.stop()
+        # Read the offset from the widget rather than the message: `follows`
+        # applies the one-row slack a bare `y >= max_scroll_y` comparison misses.
         following = self._is_at_bottom()
         if following:
             self._new_since_pause = 0
         if following != self._following:
             self._following = following
             self._draw_follow_pill()
+        self._refresh_sticky_prompt()
+
+    def _refresh_sticky_prompt(self) -> None:
+        """Redraw the sticky header for the scroll position it now has."""
+        try:
+            widget = self.query_one("#conversation-text", Static)
+            width = max(20, widget.size.width or self.size.width)
+        except Exception:
+            return
+        self._update_sticky_prompt(self._last_prompt, width)
 
     def action_jump_to_bottom(self) -> None:
         """``Ctrl+End``: resume following and go to the end of the transcript."""

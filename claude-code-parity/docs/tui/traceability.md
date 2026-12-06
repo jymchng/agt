@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 69 | 181 | 164 | 4 | 21 | 439 |
+| all | 70 | 181 | 163 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -72,7 +72,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | TERM-06 | Selection and copy work through Textual: a drag selects across widgets, `Screen.get_selected_text` returns… — Missing: click to expand a collapsed item, click to place the cursor, and Ctrl+click to… | partial |
 | TERM-07 | `AgtApp._copy_with_fallback` tries the platform helper (`agt.tui.clipboard.copy_to_clipboard`:… | done |
 | TERM-08 | Ctrl+O toggles `AgtApp.detailed_transcript`, which pages consult when drawing entries; the binding exists… — There is no navigable transcript screen: no `/` search with highlighting, no n/N, j/k,… | partial |
-| TERM-09 | Not implemented: there is no sticky prompt header. The session page's top row is the session title rule… | gap |
+| TERM-09 | `agt.tui.transcript.sticky_prompt_row` builds the one dim row (`accent` caret, `subtle` words) that repeats… | done |
 | TERM-10 | `/focus` toggles the focus view. `CommandActions._do_focus` calls `SessionPage.toggle_focus_view`, which… | done |
 | TERM-11 | Every page implements `on_resize` and redraws (`SessionPage.on_resize` re-wraps the transcript and the… | done |
 | TERM-12 | `Ctrl+L` is bound to `AgtApp.action_redraw` (`GLOBAL_BINDINGS`), which writes `agt.tui.terminal.FORCE_REDRAW`… | done |

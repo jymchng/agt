@@ -116,6 +116,41 @@ its place.
 The key in the hint is `live_tail.BACKGROUND_KEY`, never a literal in a row:
 inside tmux the prefix *is* Ctrl+B, which is why the hint prints it twice.
 
+### The sticky prompt header (TERM-09)
+
+`agt.tui.transcript.sticky_prompt_row(text, width=…)` builds the one dim row
+that repeats the last prompt once it has scrolled out of the viewport:
+
+```text
+❯ what does this repo do?
+```
+
+It is `accent` for the caret and `subtle` for the words — the header is a note
+about what was asked, not a second copy of the answer — and it is cut with `…`
+rather than wrapped, because it is exactly one row and the composer must not
+move as it appears.
+
+Where it goes, and when, is `SessionPage`'s decision, and it needs two facts
+that only the record can supply:
+
+- **where the prompt's rows start.** `Transcript.render(width, marks=…)` fills
+  `marks["last_prompt"]` with `(row_index, text)`, because counting rows from
+  outside the renderer is guesswork once answers wrap and tool runs collapse;
+- **whether that row is on screen.** Compared against the viewport's
+  `scroll_y` *minus its top padding* — the conversation carries one padded row
+  above the transcript, so a plain `row_index < scroll_y` reported row 0 as
+  scrolled away and the header repeated a prompt sitting two rows below it
+  (found live in tmux).
+
+**Scrolls are messages.** Textual has no `Scroll` event, so
+`agt.tui.scroll_view.ConversationScroll.watch_scroll_y` posts
+`ConversationScroll.Scrolled` and the page answers it. This matters more than
+the header: the page used to define `on_scroll`, which nothing ever called, so
+both the header *and* TERM-04's auto-follow pill were dead in the real runtime
+while their unit tests (which called the handler directly) passed. A TUI test
+that invokes a handler proves the handler, never the wiring — scroll the real
+widget in a test, and scroll a long transcript in tmux before believing either.
+
 ### The model's reasoning (REND-11, REND-12)
 
 The reference splits reasoning across its two views, and so does agt — one

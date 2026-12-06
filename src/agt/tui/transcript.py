@@ -64,6 +64,7 @@ __all__ = [
     "Transcript",
     "TranscriptEntry",
     "assistant_metadata",
+    "sticky_prompt_row",
     "summary_row",
     "tool_row",
     "user_band",
@@ -439,6 +440,26 @@ def reasoning_rows(
     row.append(f"{glyphs().reason} ", style=style("subtle"))
     row.append(middle_truncate(summary, room), style=style("subtle"))
     return [row]
+
+
+def sticky_prompt_row(text: str, *, width: int = 80) -> Text:
+    """The sticky header's row: ``❯ <prompt…>``, one dim line (TERM-09).
+
+    Claude Code pins the most recent prompt to the top of the viewport once it
+    has scrolled out of view, so a reader deep in a long answer still knows what
+    was asked. It is *dim* and *one* row: the prompt it repeats already exists a
+    few rows above, and a header that shouted would compete with the answer the
+    user is actually reading. The line is cut with the glyph set's ellipsis
+    rather than wrapped, because the header has a fixed height of one row.
+    """
+    width = max(4, width)
+    g = glyphs()
+    prompt = " ".join((text or "").split())
+    room = max(1, width - BAR_GAP)
+    row = Text(no_wrap=True, overflow="crop")
+    row.append(f"{g.prompt} ", style=style("accent"))
+    row.append(_cut(prompt, room), style=style("subtle"))
+    return row
 
 
 def tool_row(
@@ -900,13 +921,19 @@ class Transcript:
             return min(width, self.max_answer_width)
         return width
 
-    def render(self, width: int) -> list[Text]:
+    def render(self, width: int, *, marks: dict | None = None) -> list[Text]:
         """Every entry as styled rows at *width*, blank rows between distinct blocks.
 
         A run of tool calls becomes one :func:`summary_row`; an answer is
         followed by its :func:`assistant_metadata` footer. Blank rows separate
         one block from the next, which is what makes a long conversation
         scannable.
+
+        *marks*, when given, is filled with positions the page needs and cannot
+        work out itself without rendering a second time — today just
+        ``last_prompt``: ``(row_index, text)`` for the last user message, which
+        is what the sticky header (TERM-09) shows once it has scrolled away.
+        ``None`` when no prompt was drawn.
         """
         width = max(1, width)
         rows: list[Text] = []
@@ -916,6 +943,7 @@ class Transcript:
         reads = 0
         writes = 0
         thoughts_seconds: float | None = None
+        last_prompt: tuple[int, str] | None = None
 
         def flush_tools() -> None:
             nonlocal commands, thoughts, reads, writes, thoughts_seconds
@@ -971,6 +999,11 @@ class Transcript:
             measure = width
             if entry.kind in ("agent", "header"):
                 measure = self.answer_width(width)
+            if entry.kind == "user":
+                # Recorded before the rows go down: the sticky header needs
+                # the row the prompt starts on to know when it has scrolled
+                # away (TERM-09).
+                last_prompt = (len(rows), entry.text)
             rows.extend(self.render_entry(entry, measure))
             previous_kind = entry.kind
         # The answer still arriving is drawn last, under everything already
@@ -980,6 +1013,8 @@ class Transcript:
                 rows.append(Text(""))
             rows.extend(self.render_entry(self.streaming, self.answer_width(width)))
         flush_tools()
+        if marks is not None:
+            marks["last_prompt"] = last_prompt
         return rows
 
     def render_entry(self, entry: TranscriptEntry, width: int) -> list[Text]:
