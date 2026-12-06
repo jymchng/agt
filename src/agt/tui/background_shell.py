@@ -39,10 +39,12 @@ from agt.tui.theme import glyphs
 
 __all__ = [
     "BACKGROUND_WORDS",
+    "FOCUSED_WORDS",
     "MANAGE_WORDS",
     "background_row",
     "background_text",
     "counts_from_status",
+    "focused_pill",
     "footer_pill",
     "footer_pill_from_status",
     "manage_hint",
@@ -56,6 +58,13 @@ BACKGROUND_WORDS = "Running in the background"
 
 #: What the key does, after the arrow: ``↓ to manage``.
 MANAGE_WORDS = "to manage"
+
+#: What the pill says once Down has focused it: the verb changes from the key
+#: that gets you there (``↓ to manage``) to the key that acts now
+#: (``enter to view tasks``), because the arrow has already been pressed and
+#: repeating it would name a key that is no longer the next move
+#: (``claude-code-monitor.md`` U2).
+FOCUSED_WORDS = "enter to view tasks"
 
 
 def manage_hint() -> str:
@@ -104,6 +113,24 @@ def footer_pill(shells: int | None, monitors: int | None = 0) -> str:
     if not counts:
         return ""
     return sanitize(f"{', '.join(counts)} {glyphs().sep} {manage_hint()}")
+
+
+def focused_pill(shells: int | None, monitors: int | None = 0) -> str:
+    """``1 monitor · enter to view tasks`` — the pill while Down has focused it.
+
+    Same counts, same separator, different last segment: focus is the only thing
+    that changes, because the reader who pressed Down already knows how they got
+    here and now needs to know what acts. Nothing running still means no pill —
+    there is nothing to focus, so there is nothing to say.
+    """
+    counts: list[str] = []
+    if shells:
+        counts.append(_plural(int(shells), "shell"))
+    if monitors:
+        counts.append(_plural(int(monitors), "monitor"))
+    if not counts:
+        return ""
+    return sanitize(f"{', '.join(counts)} {glyphs().sep} {FOCUSED_WORDS}")
 
 
 def counts_from_status(status: dict[str, Any] | None) -> tuple[int, int] | None:

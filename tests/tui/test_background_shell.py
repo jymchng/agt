@@ -24,6 +24,7 @@ from agt.tui.background_shell import (
     background_row,
     background_text,
     counts_from_status,
+    focused_pill,
     footer_pill,
     footer_pill_from_status,
     manage_hint,
@@ -283,3 +284,38 @@ def test_a_foreground_call_still_opens_its_tail() -> None:
         )
     ) is True
     assert tails.render(80, indent=2)
+
+
+# ── the focused pill (KEY-08) ───────────────────────────────────────────────
+
+
+def test_the_pill_names_the_arrow_until_it_is_focused() -> None:
+    assert footer_pill(1, 0) == "1 shell · ↓ to manage"
+
+
+def test_a_focused_pill_names_the_key_that_acts_now() -> None:
+    """Focus moves the next move from "get here" to "do something".
+
+    Repeating ``↓ to manage`` after Down had been pressed would tell the reader
+    to press the key they had just pressed (``claude-code-monitor.md`` U2).
+    """
+    assert focused_pill(1, 0) == "1 shell · enter to view tasks"
+
+
+def test_the_counts_do_not_change_when_the_pill_gains_focus() -> None:
+    """Only the last segment changes: the numbers are the daemon's, not focus's."""
+    assert focused_pill(3, 1) == "3 shells, 1 monitor · enter to view tasks"
+
+
+def test_a_focused_pill_still_pluralises_its_kinds() -> None:
+    assert focused_pill(2, 2) == "2 shells, 2 monitors · enter to view tasks"
+
+
+def test_nothing_running_means_nothing_to_focus() -> None:
+    """An empty pill, not ``0 shells · enter to view tasks``."""
+    assert focused_pill(0, 0) == ""
+    assert focused_pill(None, None) == ""
+
+
+def test_a_monitor_alone_still_gets_a_focused_pill() -> None:
+    assert focused_pill(0, 1) == "1 monitor · enter to view tasks"
