@@ -695,12 +695,11 @@ class ApiRouter:
 
     async def _workspace_diff(self, conn: Connection, frame: Frame) -> dict:
         _ = conn
-        return {
-            "diff": await self.runtime.workspaces.diff(
-                self._require(frame.payload, "path"),
-                staged=bool(frame.payload.get("staged")),
-            )
-        }
+        result = await self.runtime.workspaces.diff(
+            self._require(frame.payload, "path"),
+            staged=bool(frame.payload.get("staged")),
+        )
+        return result.to_dict()
 
     async def _workspace_review(self, conn: Connection, frame: Frame) -> dict:
         _ = conn

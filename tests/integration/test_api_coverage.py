@@ -87,6 +87,26 @@ async def test_workspace_status_diff_log(client, tmp_path):
     assert log["log"][0]["subject"] == "init"
 
 
+async def test_workspace_diff_synthesises_an_untracked_file(client, tmp_path):
+    """The route carries the addition diff *and* the per-file flag (STANCE-08)."""
+    repo = make_git_workspace(tmp_path)
+    await client.request("workspace.register", {"path": str(repo)})
+    (repo / "fresh.py").write_text("print('hello')\n")
+    (repo / "README.md").write_text("demo\nchanged\n")
+
+    reply = await client.request("workspace.diff", {"path": str(repo)})
+
+    assert "+print('hello')" in reply["diff"].splitlines()
+    assert "new file mode 100644" in reply["diff"].splitlines()
+    files = {entry["path"]: entry for entry in reply["files"]}
+    assert files["fresh.py"]["untracked"] is True
+    assert files["README.md"]["untracked"] is False
+    assert reply["truncated"] is False and reply["empty"] is False
+    # Staged is the index, where an untracked file is not, so it is not there.
+    staged = await client.request("workspace.diff", {"path": str(repo), "staged": True})
+    assert "fresh.py" not in staged["diff"]
+
+
 async def test_workspace_status_requires_path_or_agent(client):
     with pytest.raises(AgtError):
         await client.request("workspace.status", {})

@@ -32,7 +32,11 @@ The grammar, taken from the design reference (``tui-design.md`` §2.4.10,
 * **Hunk headers** stay as the dim ``@@ -1,4 +1,6 @@`` row they are.
 * **File headers collapse**: ``diff --git a/x b/x``, ``--- a/x`` and
   ``+++ b/x`` become one muted bold row naming the path, because three lines of
-  raw header are noise in a terminal.
+  raw header are noise in a terminal. A file the daemon reports as *untracked*
+  gets the word ``untracked`` after its path — the reference's
+  ``notes.txt untracked`` row (STANCE-08) — drawn only from
+  ``workspace.diff``'s per-file flag, never guessed from a ``new file mode``
+  header (a staged new file has one too).
 * **Wrapping, never truncating** — a diff's content is the point, so a long
   line wraps; continuation rows carry no number and are indented to the content
   column.
@@ -53,6 +57,7 @@ lists of :class:`rich.text.Text` at a given width and can be unit-tested.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 
@@ -63,7 +68,15 @@ from rich.text import Text
 from agt.tui.sanitize import sanitize
 from agt.tui.theme import glyphs, palette, style
 
-__all__ = ["WORD_RATIO", "is_unified_diff", "render_diff"]
+__all__ = ["UNTRACKED_BADGE", "WORD_RATIO", "is_unified_diff", "render_diff"]
+
+#: The badge an untracked file's header carries, worded as the reference's
+#: ``notes.txt untracked`` row words it (capture cc/16).
+UNTRACKED_BADGE = "untracked"
+
+#: How much of the row a file header must keep for its path before the badge is
+#: dropped: a badge that eats the path has cost more than it told the reader.
+_MIN_PATH_CELLS = 8
 
 #: How alike two lines must be before their changed *words* are emphasised
 #: instead of the two whole lines being treated as unrelated. A cheap ratio is
@@ -201,6 +214,11 @@ class _Line:
 class _File:
     path: str = ""
     lines: list[_Line] = field(default_factory=list)
+    #: Whether a ``diff --git`` line opened this block. It decides how the
+    #: ``---``/``+++`` header pair is read: inside a ``diff --git`` block the pair
+    #: is that file's own header (``--- /dev/null`` for a new file), while a bare
+    #: ``--- a/x`` with no ``diff --git`` starts a new file by definition.
+    git_header: bool = False
 
     @property
     def extension(self) -> str:
@@ -230,7 +248,7 @@ def _parse(text: str) -> list[_File]:
         if git:
             if current is not None and current.lines:
                 files.append(current)
-            current = _File(path=_clean_path(git.group("b")))
+            current = _File(path=_clean_path(git.group("b")), git_header=True)
             old_no = new_no = 0
             continue
         minus = _MINUS_FILE.match(line)
@@ -238,9 +256,14 @@ def _parse(text: str) -> list[_File]:
             # ``--- a/x`` immediately followed by ``+++ b/x`` is the file header
             # pair; a removed line whose content starts with ``--`` is not.
             old_path = _clean_path(minus.group("path"))
-            if current is not None and current.lines:
-                files.append(current)
-                current = None
+            if current is None or not current.git_header:
+                # A bare header pair (no ``diff --git`` above it) opens a new
+                # file; one *inside* a ``diff --git`` block belongs to that block
+                # and must not split it — ``--- /dev/null`` is exactly what a
+                # synthesised new file's header looks like (STANCE-08).
+                if current is not None:
+                    files.append(current)
+                current = _File(git_header=False)
             continue
         plus = _PLUS_FILE.match(line)
         if plus:
@@ -529,30 +552,46 @@ def _plain_rows(text: str, digits: int, width: int, token: str) -> list[Text]:
     return rows
 
 
-def _header_row(path: str, width: int) -> list[Text]:
-    """``◆ src/agt/tui/diff.py`` — the three raw header lines collapsed into one."""
+def _header_row(path: str, width: int, *, untracked: bool = False) -> list[Text]:
+    """``◆ src/agt/tui/diff.py`` — the three raw header lines collapsed into one.
+
+    An *untracked* file carries the word ``untracked`` after its path, as the
+    reference's ``notes.txt untracked`` row does (STANCE-08). The badge is drawn
+    from data the daemon sent (``DiffResult.files``), never guessed from
+    ``new file mode`` — a *staged* new file also has that header, and calling it
+    untracked would be a lie about the index.
+    """
     glyph = f"{glyphs().diamond} "
     mark = cell_len(glyph)
+    badge = f" {UNTRACKED_BADGE}" if untracked else ""
+    # A badge is not worth losing the path to: on a very narrow row the path is
+    # the only thing that identifies the file, so the badge is dropped instead.
+    if badge and mark + cell_len(badge) + _MIN_PATH_CELLS > width:
+        badge = ""
+    badge_width = cell_len(badge)
     # The glyph sits on the first row only; continuations are indented past it,
     # so the path keeps its own measure and no row overruns the width.
-    body_width = max(1, width - mark)
+    body_width = max(1, width - mark - badge_width)
+    chunks = _chunks(path, body_width)
     rows: list[Text] = []
-    for position, (start, end) in enumerate(_chunks(path, body_width)):
+    for position, (start, end) in enumerate(chunks):
         row = Text()
         row.append(glyph if position == 0 else " " * mark, style=style("muted", bold=True))
         row.append(path[start:end], style=style("muted", bold=True))
+        if badge and position == len(chunks) - 1:
+            row.append(badge, style=style("subtle"))
         if row.cell_len > width:
             row.truncate(width, overflow="crop")
         rows.append(row)
     return rows
 
 
-def _file_rows(file: _File, width: int) -> list[Text]:
+def _file_rows(file: _File, width: int, *, untracked: bool = False) -> list[Text]:
     """One file's header, hunks and numbered lines, in order."""
     digits = _number_width(file, width)
     rows: list[Text] = []
     if file.path:
-        rows.extend(_header_row(file.path, width))
+        rows.extend(_header_row(file.path, width, untracked=untracked))
     extension = file.extension
     for line in file.lines:
         if line.kind in ("add", "del", "ctx"):
@@ -567,8 +606,14 @@ def _file_rows(file: _File, width: int) -> list[Text]:
     return rows
 
 
-def render_diff(text: str, width: int) -> list[Text]:
+def render_diff(text: str, width: int, *, untracked: Iterable[str] = ()) -> list[Text]:
     """Render unified diff *text* as styled rows of at most *width* cells.
+
+    *untracked* is the set of paths the daemon reported as untracked
+    (``workspace.diff``'s ``files[].untracked``); each such file's header row
+    gains the ``untracked`` badge. It is a keyword with an empty default because
+    most callers draw a diff they have no metadata for (a tool result), and a
+    renderer must not invent a badge it was not told about.
 
     Returns ``[]`` for an empty diff: the caller owns its empty state (the
     workspace page prints ``" select a worktree to see its diff"``), and a
@@ -577,6 +622,7 @@ def render_diff(text: str, width: int) -> list[Text]:
     width = max(1, int(width))
     if not text or not text.strip():
         return []
+    flagged = set(untracked or ())
     # The diff came from the daemon, so it is untrusted like any other daemon
     # string (TERM-25): ESC sequences go, `\r` is simulated, tabs are expanded
     # and a pathological line is cut before it reaches a row.
@@ -586,7 +632,7 @@ def render_diff(text: str, width: int) -> list[Text]:
         _emphasise(file)
         if position:
             rows.append(Text(""))
-        rows.extend(_file_rows(file, width))
+        rows.extend(_file_rows(file, width, untracked=file.path in flagged))
     if len(rows) > MAX_ROWS:
         hidden = len(rows) - MAX_ROWS
         rows = rows[:MAX_ROWS]

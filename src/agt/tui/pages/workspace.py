@@ -8,8 +8,14 @@
      feature/tui    agent-3f2a   /srv/code/agt/.worktrees/tui
      ── detail ──────────────────────────────────────────── ws_9f2c ─────────
      ◆ workspace.diff
-     + added the page chrome
-     - removed the old hint row
+     ◆ notes.txt untracked
+           @@ -0,0 +1,2 @@
+       1 + first line
+       2 + second line
+     ◆ README.md
+       1   demo
+       2 - old line
+       2 + new line
      ...
      enter diff · s status · l log · r refresh · esc back
 
@@ -20,6 +26,13 @@ reply: a ``workspace.diff`` body goes through :func:`agt.tui.diff.render_diff`,
 so it arrives numbered, banded and word-emphasised (REND-08) rather than as raw
 ``+``/``-`` lines; ``workspace.status`` and ``workspace.log`` are plain lines,
 additions in the success token and removals in danger.
+
+An untracked file is part of that reply (STANCE-08): the daemon synthesises its
+addition diff, flags it in ``files[].untracked``, and this page hands those
+paths to the renderer, so the file's header row carries the ``untracked`` badge
+the reference shows. A diff the daemon had to cut, or one with more untracked
+files than its cap, ends with a note saying so — a partial answer is never drawn
+as a complete one.
 """
 
 from __future__ import annotations
@@ -30,7 +43,7 @@ from rich.text import Text
 from textual.containers import Vertical
 from textual.widgets import DataTable, Static
 
-from agt.tui.diff import is_unified_diff, render_diff
+from agt.tui.diff import render_diff
 from agt.tui.pages.base import PageBase, rule
 from agt.tui.theme import glyphs, style
 from agt.tui.widgets import fit
@@ -38,6 +51,36 @@ from agt.tui.widgets import fit
 __all__ = ["WorkspacePage"]
 
 _EMPTY_DIFF = " select a worktree to see its diff"
+
+
+def _untracked_paths(result: dict) -> set[str]:
+    """The paths ``workspace.diff`` flagged as untracked, for the badge.
+
+    ``files[].untracked`` is the daemon's answer (``DiffResult.to_dict``), so a
+    renderer badges exactly the files git has never seen — and nothing when an
+    older daemon answers without ``files`` at all.
+    """
+    return {
+        str(entry.get("path") or "")
+        for entry in (result or {}).get("files") or []
+        if isinstance(entry, dict) and entry.get("untracked") and entry.get("path")
+    }
+
+
+def _diff_notes(result: dict) -> str:
+    """The closing note for a diff reply: what was cut, never just silence.
+
+    A truncated diff and a diff with more untracked files than the cap are both
+    *partial* answers; a page that drew them as complete would let a reader
+    believe they had seen every change.
+    """
+    notes: list[str] = []
+    omitted = int((result or {}).get("untracked_omitted") or 0)
+    if omitted:
+        notes.append(f"{omitted} more untracked file(s) not shown")
+    if (result or {}).get("truncated"):
+        notes.append("diff truncated by the daemon's size cap")
+    return "; ".join(notes)
 
 
 class WorkspacePage(PageBase):
@@ -248,7 +291,10 @@ class WorkspacePage(PageBase):
         except Exception as exc:
             self._safe_notify(f"{request_type} failed: {exc}", "error")
             return
-        data = result.get("diff") or result.get("log") or result.get("status")
+        if request_type == "workspace.diff":
+            data = result.get("diff")
+        else:
+            data = result.get("log") or result.get("status")
         body = Text()
         header = Text()
         header.append(f"{glyphs().diamond} {request_type}", style=style("accent", bold=True))
@@ -257,29 +303,39 @@ class WorkspacePage(PageBase):
         body.append("\n")
         text = str(data or "")
         width = max(20, self._width() - 2)
-        if request_type == "workspace.diff" and is_unified_diff(text):
+        if request_type == "workspace.diff":
             # REND-08: a diff is numbered, banded and word-emphasised rather
             # than printed as raw `+`/`-` lines. `tool_execution._result_rows`
-            # uses the same renderer for an edit result.
-            rows = render_diff(text, width)
+            # uses the same renderer for an edit result. STANCE-08: the files
+            # the daemon flagged as untracked get the `untracked` badge on their
+            # header row, from `files[].untracked` — the badge is data, not a
+            # guess at git's headers (a staged new file has `new file mode` too).
+            rows = render_diff(text, width, untracked=_untracked_paths(result))
             if rows:
                 body.append_text(Text("\n").join(rows))
                 body.append("\n")
             else:
                 body.append(_EMPTY_DIFF, style=style("muted"))
-        else:
-            lines = text.splitlines()
-            if not lines:
-                body.append(_EMPTY_DIFF, style=style("muted"))
-            for line in lines:
-                if line.startswith("+"):
-                    token = "success"
-                elif line.startswith("-"):
-                    token = "danger"
-                else:
-                    token = "muted"
-                body.append(fit(line, width), style=style(token))
-                body.append("\n")
+            notes = _diff_notes(result)
+            if notes:
+                body.append(f" {glyphs().ellipsis} {notes}", style=style("warning"))
+            try:
+                self.query_one("#workspace-detail", Static).update(body)
+            except Exception:
+                pass
+            return
+        lines = text.splitlines()
+        if not lines:
+            body.append(_EMPTY_DIFF, style=style("muted"))
+        for line in lines:
+            if line.startswith("+"):
+                token = "success"
+            elif line.startswith("-"):
+                token = "danger"
+            else:
+                token = "muted"
+            body.append(fit(line, width), style=style(token))
+            body.append("\n")
         try:
             self.query_one("#workspace-detail", Static).update(body)
         except Exception:
