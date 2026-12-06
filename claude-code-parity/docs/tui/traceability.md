@@ -243,7 +243,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | REND-11 | `agt.tui.transcript.reasoning_rows(text, *, width)` draws the detailed view's reasoning row: one `∴… | done |
 | REND-12 | The thinking span is the daemon's measurement, not a row count. `agt.turns.engine` starts a monotonic timer… | done |
 | REND-13 | `agt.tui.transcript.turn_summary` builds Claude Code's closing line: `✻ <verb> for <elapsed> · done <clock>`,… — The shell/monitor counts are wired: `TurnEngine._finish_summary` writes… | partial |
-| REND-14 | The transcript's live row is `agt.tui.running`: while a turn runs the session page draws `✻ <Verb>ing… (Ns ·… — What the live row does *not* carry: Claude Code's hook progress `(<status>… n/m)`, its… | partial |
+| REND-14 | The transcript's live row is `agt.tui.running`: while a turn runs the session page draws `✻ <Verb>ing… (Ns ·… — The slot is a widget, not a transcript tail: appending the line to the scrollback put it… | partial |
 | REND-15 | `AgtApp.detailed_transcript` (Ctrl+O) is passed to the pages, which ask for more rows from… — There is no dedicated detailed view: no right-aligned `HH:MM:SS <model>` stamp from… | partial |
 | REND-16 | The four rows exist in `agt.tui.transcript.tool_row` with `agt.tui.tool_result` owning the words. `●… — Missing: `● Calling <server>…` / `Called <server> N times` (no MCP client) and the cron… | partial |
 | REND-17 | Errors surface as `Notice` rows: `agt.tui.notice.Notice` carries severity and a `● ` marker,… — There is no distinction between provider errors, retries (attempt and delay),… | partial |
