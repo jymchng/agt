@@ -89,5 +89,16 @@ The user asked for **100% parity with Claude Code according to the docs in
 - No fabricated state: missing metrics are omitted, not shown as zero;
   unimplemented features are listed dimmed with the capability named.
 - Python 3.12+, Textual, Rich, pytest. `uvx ruff check src/ tests/` with the
-  configured glyph allow-list. Suite takes ~9 minutes: pass generous timeouts.
+  configured glyph allow-list. Pass generous timeouts: the suite is **not** the
+  9 minutes this file used to claim. Measured on 2026-12-06 (8 cores, load ~2):
+  the non-TUI half (`tests/unit tests/broker tests/processes tests/integration`,
+  ~740 tests) takes ~14 minutes, and the TUI half (`tests/tui`, ~1450 tests) is
+  dominated by Textual app startup at ~60–90 s per file — budget **1.5–2 hours
+  for the whole suite**, and do not read a slow TUI file as a hang.
+- Never let a test touch the real `~/.local/share/agt`: `tests/conftest.py`'s
+  autouse `_never_touch_the_real_data_directory` puts `HOME`, `XDG_DATA_HOME`,
+  `XDG_CONFIG_HOME` and `XDG_RUNTIME_DIR` in a temporary directory laid out like
+  a real home. It exists because the suite once ran `logout()` against the live
+  path and deleted a signed-in credential; `tests/unit/test_data_dir_isolation.py`
+  pins the behaviour.
 - Keep `docs/` prose in sync when behaviour changes.

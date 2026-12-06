@@ -40,19 +40,28 @@ def test_the_credentials_path_is_sandboxed() -> None:
     from agt.auth.credentials import session_path
 
     path = session_path()
-    sandbox = Path(os.environ["XDG_DATA_HOME"])
-    assert sandbox in path.parents, f"{path} is outside the test sandbox"
+    sandbox_home = Path(os.environ["HOME"])
+    assert sandbox_home in path.parents, f"{path} is outside the test sandbox"
     assert path != _live_data_dir() / "chatgpt.json"
 
 
 def test_the_data_database_and_runtime_dirs_are_sandboxed() -> None:
     from agt.config.paths import data_dir, runtime_dir
 
-    sandbox_data = Path(os.environ["XDG_DATA_HOME"])
+    sandbox_home = Path(os.environ["HOME"])
     sandbox_run = Path(os.environ["XDG_RUNTIME_DIR"])
-    assert sandbox_data in data_dir().parents, data_dir()
+    assert sandbox_home in data_dir().parents, data_dir()
     assert sandbox_run in runtime_dir().parents, runtime_dir()
     assert data_dir() != _live_data_dir()
+
+
+def test_the_sandbox_mirrors_a_real_layout() -> None:
+    """``XDG_DATA_HOME`` under home keeps ``data_dir()`` and ``~`` in agreement."""
+    from agt.config.paths import data_dir
+
+    home = Path(os.environ["HOME"])
+    assert data_dir() == home / ".local" / "share" / "agt"
+    assert Path(os.environ["XDG_DATA_HOME"]) in data_dir().parents
 
 
 def test_home_is_pointed_at_the_sandbox() -> None:
@@ -92,4 +101,4 @@ def test_no_test_leaves_files_in_the_live_data_directory() -> None:
     if not live.exists():
         pytest.skip("no live data directory on this machine")
     assert data_dir() != live
-    assert str(data_dir()).startswith(str(Path(os.environ["XDG_DATA_HOME"])))
+    assert Path(os.environ["XDG_DATA_HOME"]) in data_dir().parents

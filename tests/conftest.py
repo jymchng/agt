@@ -44,13 +44,18 @@ def _never_touch_the_real_data_directory(tmp_path_factory, monkeypatch):
     must not land where a running daemon's socket lives.
     """
     base = tmp_path_factory.mktemp("isolated-xdg")
-    monkeypatch.setenv("XDG_DATA_HOME", str(base / "data"))
+    home = base / "home"
+    # The sandbox mirrors a real machine's layout instead of inventing one:
+    # ``XDG_DATA_HOME`` sits *under* the home directory, so a path derived from
+    # ``Path.home()`` and a path derived from ``XDG_DATA_HOME`` agree, exactly as
+    # they do outside a test. Pointing them at unrelated directories made
+    # ``data_dir()`` disagree with ``~/.local/share`` and broke a config test
+    # that asserts the default database path lives under home.
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_DATA_HOME", str(home / ".local" / "share"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(base / "run"))
     monkeypatch.delenv("AGT_CHATGPT_SESSION", raising=False)
-    for variable in ("HOME", "XDG_CONFIG_HOME"):
-        # Not removed: some libraries require *a* home. Pointed at the sandbox
-        # instead, so user-global discovery finds nothing it should not.
-        monkeypatch.setenv(variable, str(base / variable.lower()))
     yield
 
 
