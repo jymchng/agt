@@ -225,6 +225,13 @@ class UiSection(BaseModel):
     #: a snippet and decoding grey text. Off for a screen reader or a terminal
     #: whose palette makes the tokens indistinguishable.
     syntax_highlighting: bool = True
+    #: Whether the system spell checker underlines misspellings in the composer
+    #: (COMP-25). Off by default, as in the reference: the check costs a
+    #: subprocess per new word, and a user who has not asked for underlines
+    #: should not pay for them. ``checker`` names the program to use; empty
+    #: means "the first of aspell, hunspell, ispell on PATH".
+    spell_check: bool = False
+    checker: str = ""
     #: Whether the prompt suggests what to ask (COMP-24): a rotating example in
     #: the empty prompt, and a ghost continuation after a turn. Claude Code's
     #: ``promptSuggestions``. On by default; off leaves the plain ``Ask

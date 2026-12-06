@@ -525,6 +525,14 @@ class Composer(Widget):
         #: ghost needs a turn behind it: with no history there is nothing to
         #: continue, and the placeholder does the suggesting instead.
         self.last_prompt = ""
+        #: Whether the system checker underlines misspellings (``ui.spell_check``,
+        #: COMP-25). Off by default, as in the reference: the check costs a
+        #: subprocess per new word, and nobody who has not asked for underlines
+        #: should pay for them.
+        self.spell_check = False
+        #: The checker program (``ui.checker``); empty picks the first of aspell,
+        #: hunspell and ispell on ``PATH``.
+        self.checker = ""
 
     # ── layout ───────────────────────────────────────────────────────────────
 
@@ -1218,6 +1226,19 @@ class Composer(Widget):
     @property
     def text(self) -> str:
         return self._area.text
+
+    def misspelled(self) -> list[tuple[int, int]]:
+        """The ``(start, end)`` spans of the draft's misspellings (COMP-25).
+
+        Empty when the feature is off or the machine has no checker — the two
+        cases are deliberately indistinguishable to a caller, because in both
+        the honest answer is "underline nothing" rather than a guess.
+        """
+        if not self.spell_check:
+            return []
+        from agt.tui.spellcheck import underline_spans
+
+        return underline_spans(self.text, preferred=self.checker)
 
     def set_text(self, value: str) -> None:
         """Replace the prompt text and put the cursor at the end.

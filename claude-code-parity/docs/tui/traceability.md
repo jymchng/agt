@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 75 | 182 | 157 | 4 | 21 | 439 |
+| all | 76 | 182 | 156 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -130,7 +130,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | COMP-22 | `agt.tui.shortcuts` holds one registry of `Shortcut(key, what, action/command/composer)`; `HelpDialog`… | done |
 | COMP-23 | Ctrl+G opens the draft in ``$VISUAL``/``$EDITOR``: `AgtApp.action_edit_prompt` → `_edit_in_editor`, which… — The chord ``ctrl+x ctrl+e`` is not bound (no chord handling exists), the temp file is… | partial |
 | COMP-24 | No prompt suggestions: `Composer` always shows the static ``PLACEHOLDER``, and nothing produces a greyed… | gap |
-| COMP-25 | No spell check: the prompt is a plain `TextArea` with no external checker and no underline styling. | gap |
+| COMP-25 | `agt.tui.spellcheck` delegates to the machine's checker over ispell's pipe protocol, trying `aspell`,… | done |
 | COMP-26 | Not applicable: voice dictation is a claude.ai desktop/mobile feature (push-to-talk, speech to text in the… | n.a. |
 | COMP-27 | No vim mode: there is no ``editor_mode`` key in `agt.config.models.UiSection`, no INSERT/NORMAL/VISUAL state… | gap |
 | COMP-28 | The daemon can queue: `TurnEngine.submit` enqueues when a turn is running (`turn_store.enqueue`,… — The TUI knows nothing about the queue: there is no ``⎿ Queued · ctrl+x ctrl+s to send… | partial |

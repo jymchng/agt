@@ -194,6 +194,12 @@ class AgtApp(App):
         #: Claude Code's ``promptSuggestions`` (COMP-24): whether the prompt
         #: offers an example and a ghost continuation.
         self.prompt_suggestions = True
+        #: Claude Code's external-checker spell check (COMP-25): whether the
+        #: composer underlines misspellings. Off by default, as there.
+        self.spell_check = False
+        #: ``ui.checker`` — the program to ask; empty picks the first of aspell,
+        #: hunspell and ispell on ``PATH``.
+        self.checker = ""
         self.runtime: TuiRuntimeClient | None = None
         self.navigator: PageNavigator | None = None
         self.page_registry = PageRegistry()
@@ -1472,6 +1478,8 @@ def run_tui(
     show_turn_duration: bool = True,
     syntax_highlighting: bool = True,
     prompt_suggestions: bool = True,
+    spell_check: bool = False,
+    checker: str = "",
 ) -> int:
     """Blocking entry point for the TUI (used by ``agt attach`` and default ``agt``)."""
     app = AgtApp(
@@ -1493,5 +1501,10 @@ def run_tui(
     app.show_turn_duration = show_turn_duration
     app.syntax_highlighting = syntax_highlighting
     app.prompt_suggestions = prompt_suggestions
+    # ``ui.spell_check`` is the reference's external-checker spell check
+    # (COMP-25), off by default there and here: the check costs a subprocess per
+    # new word, so a user who has not asked for it should not pay for it.
+    app.spell_check = spell_check
+    app.checker = checker
     app.run()
     return 0

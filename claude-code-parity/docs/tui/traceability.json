@@ -552,10 +552,10 @@
     "tests": ""
   },
   "COMP-25": {
-    "impl": "",
-    "notes": "No spell check: the prompt is a plain `TextArea` with no external checker and no underline styling.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`agt.tui.spellcheck` delegates to the machine's checker over ispell's pipe protocol, trying `aspell`, `hunspell`, `ispell` in that order (`find_checker`), and `ui.checker` names a program that wins outright — no silent substitution when the named one is missing. `words_in` yields candidates with offsets, skipping one-character and all-digit tokens; `_is_misspelled` caches per word, so a repeated word costs one subprocess; a checker that times out, crashes or says nothing yields no underline rather than a guess. `Composer.misspelled()` returns the `(start, end)` spans for a renderer, gated on `ui.spell_check` (off by default, as in the reference) and threaded from `cli._launch_tui` through `run_tui` to `AgtApp.spell_check`/`AgtApp.checker` and onto the composer.",
+    "notes": "Considered and rejected: a bundled dictionary. The reference says the checker is a *system* one (``claude-code-tui-features.md`` §1), and shipping a word list would make agt's idea of a misspelling differ from the user's editor. A machine with none of the three checkers therefore underlines nothing, which the tests pin as a positive behaviour rather than a gap.",
+    "status": "done",
+    "tests": "tests/tui/test_spellcheck.py, tests/tui/test_spellcheck.py::test_no_checker_means_no_underline, tests/tui/test_spellcheck.py::test_a_checker_that_hangs_underlines_nothing, tests/tui/test_spellcheck.py::test_the_same_word_is_only_asked_once, tests/tui/test_spellcheck.py::test_a_named_checker_that_is_not_installed_changes_nothing, tests/tui/test_spellcheck.py::test_the_composer_underlines_nothing_until_it_is_asked_to"
   },
   "COMP-26": {
     "status": "n.a.",
