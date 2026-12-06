@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 56 | 183 | 175 | 4 | 21 | 439 |
+| all | 58 | 183 | 173 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -176,7 +176,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | CMD-26 | `/btw` is `CommandActions._do_btw`, which refuses explicitly: `btw is unavailable: agt records every message… — There is no side-query channel in the daemon (every provider call persists into the… | gap |
 | CMD-27 | `/goal [pause/resume/clear/condition]` (`CommandActions._do_goal`) keeps the objective in… — The TUI command does not use the daemon: the objective lives on the app object, so it… | partial |
 | CMD-28 | There is no `/loop` command. The daemon has `agt.schedules.service.ScheduleService` (`parse_cron`,… — No prompt is run now and then rescheduled, no `⎿ Scheduled <id> (Every minute, next run… | gap |
-| CMD-29 | No `/recap` and no summary source: `agt.tui.commands.ACTIONS` has no `recap` entry, and nothing in… | gap |
+| CMD-29 | A new daemon route `session.recap` (`ApiRouter._session_recap`) reads the session's item log and composes one… | done |
 | CMD-30 | There is no `/config` command. `config.get` and `config.reload` exist (`agt.runtime.api.ApiRouter`),… — No searchable settings list, no in-place toggles or enum cycling, no per-row storage… | gap |
 | CMD-31 | `/theme` (`CommandActions._do_theme`) toggles dark<->light through `AgtApp.action_toggle_theme` (also F10).… — There is no `/theme` picker: no `Auto` row, no `New custom theme…`, no live preview, no… | gap |
 | CMD-32 | No `/keybindings` command and no keybindings file: bindings are the Python literals `AgtApp.GLOBAL_BINDINGS`… — There is no `{context, bindings}` file under the config directory, no `$EDITOR` launch… | gap |
@@ -314,7 +314,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | SESS-16 | Worktrees are real daemon machinery:… — Isolation is per *agent process*, not per session created from the TUI: there is no `-w`… | partial |
 | SESS-17 | No `Resume this conversation?` notice: resuming reads the session and renders the transcript with no estimate… | gap |
 | SESS-18 | Not applicable: Remote Control, cloud sessions, teleport, desktop/mobile hand-off and share links are… | n.a. |
-| SESS-19 | No recap, and no attach-time summary: `/recap` is not in `agt.tui.commands.ACTIONS` and no code produces a… | gap |
+| SESS-19 | A new daemon route `session.recap` (`ApiRouter._session_recap`) reads the session's item log and composes one… | done |
 | SESS-20 | No prompt-cache accounting: `agt.providers.base.Usage` carries the token fields the Anthropic/OpenAI adapters… | gap |
 | SESS-21 | Within one TUI process the draft survives page switches because the composer is a widget of the session page… — There is no per-session draft store: leaving a session and coming back rebuilds the page,… | partial |
 | SESS-22 | No cache-warm confirmation. Changing the model is `session.configure`-shaped only in the sense that `/models`… | gap |

@@ -28,6 +28,7 @@ from agt.runtime.usage import stats_report, usage_report
 from agt.sessions.parity import PERMISSION_MODES
 from agt.sessions.plans import plan_path_if_exists, write_plan_file
 from agt.turns.plan_flow import apply_plan_decision
+from agt.turns.recap import RECAP_NOTE, compose_recap, recap_from_items
 from agt.turns.usage import context_report, session_usage_report
 from agt.utils import iso_now
 from agt.workspaces.listing import MAX_ENTRIES as MAX_LISTING_ENTRIES
@@ -141,6 +142,7 @@ class ApiRouter:
             "session.rewind": self._session_rewind,
             "session.checkpoints": self._session_checkpoints,
             "session.usage": self._session_usage,
+            "session.recap": self._session_recap,
             "session.shell": self._session_shell,
             "grant.list": self._grant_list,
             "grant.add": self._grant_add,
@@ -1390,6 +1392,22 @@ class ApiRouter:
             "usage": await session_usage_report(self.runtime, session_id),
             "context": await context_report(self.runtime, session_id),
         }
+
+    async def _session_recap(self, conn: Connection, frame: Frame) -> dict:
+        """One line describing what this session has been about (SESS-19).
+
+        Composed in the daemon because the item log is daemon state: a client
+        that read the log itself would need the whole transcript to say one
+        line, and two clients could disagree about the same session. The answer
+        says it is a *description* of the record rather than a model's summary,
+        so nobody reads it as one.
+        """
+        _ = conn
+        session_id = self._require(frame.payload, "session_id")
+        session = await self.runtime.sessions.get(session_id)
+        items = await self.runtime.items.list(session_id, limit=5000)
+        line = recap_from_items(items, session_name=str(session.get("name") or ""))
+        return {"recap": line, "line": compose_recap(line), "note": RECAP_NOTE}
 
     # ------------------------------------------------------- user shell mode
     async def _session_shell(self, conn: Connection, frame: Frame) -> dict:

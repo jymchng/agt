@@ -798,10 +798,10 @@
     "tests": ""
   },
   "CMD-29": {
-    "status": "gap",
-    "impl": "",
-    "notes": "No `/recap` and no summary source: `agt.tui.commands.ACTIONS` has no `recap` entry, and nothing in `agt.turns` or `agt.sessions` produces a one-line description of a session. `conversation_items` stores a `turn_summary` kind (`agt.turns.items.ITEM_KINDS`) but no code writes one. SESS-19 is the same gap.",
-    "tests": ""
+    "status": "done",
+    "impl": "A new daemon route `session.recap` (`ApiRouter._session_recap`) reads the session's item log and composes one line in `agt.turns.recap.recap_from_items`: `※ recap: 3 turns in agt — edited 2 files, ran 5 commands; last: \"…\"`. Every number is counted from a `user`/`tool_use`/`turn_summary` item, so a session with no work says `no tool calls` rather than dropping the clause, and a session with no turns says exactly that. `/recap` (`CommandActions._do_recap`) asks the route and prints the line plus a note saying it is composed from the record rather than summarised.",
+    "notes": "Deliberate adaptation: Claude Code asks a model to summarise, which is why its recap reads as prose. agt has no summariser, so the line is a *description* of the durable record: it cannot hallucinate a detail the session never contained, it costs no provider call, and it says what it is. A model-written recap remains a possible future for the row's `partial` half. Reattach shows no automatic recap: replay is exact from the event store, which is the row's own stated preference (`adapted: off by default`), and there is no setting that would turn one on.",
+    "tests": "tests/tui/test_recap.py::test_an_empty_session_says_so_rather_than_inventing_a_description tests/tui/test_recap.py::test_a_session_that_only_talked_does_not_claim_tool_calls tests/tui/test_recap.py::test_the_counts_come_from_the_items_and_are_separated_by_kind tests/tui/test_recap.py::test_the_turn_count_prefers_the_recorded_summaries tests/tui/test_recap.py::test_the_newest_prompt_is_the_one_quoted tests/tui/test_recap.py::test_a_long_prompt_is_cut_to_one_line tests/tui/test_recap.py::test_copied_counts_read_as_english tests/tui/test_recap.py::test_the_printed_line_wears_claude_codes_mark tests/tui/test_recap.py::test_the_note_says_what_the_line_is tests/tui/test_recap.py::test_the_daemon_route_composes_the_line tests/tui/test_recap.py::test_the_command_asks_the_daemon_and_prints_the_line"
   },
   "CMD-30": {
     "impl": "There is no `/config` command. `config.get` and `config.reload` exist (`agt.runtime.api.ApiRouter`), `/reload` (`CommandActions._do_reload`) applies a changed file and reports which sections took effect, and the settings page (`agt.tui.pages.settings.SettingsPage`) prints the received config read-only.",
@@ -1476,10 +1476,10 @@
     "tests": "tests/integration/test_runtime_e2e.py::test_multiple_tui_clients_consistent_state"
   },
   "SESS-19": {
-    "status": "gap",
-    "impl": "",
-    "notes": "No recap, and no attach-time summary: `/recap` is not in `agt.tui.commands.ACTIONS` and no code produces a one-line session description — `conversation_items` declares a `turn_summary` kind (`agt.turns.items.ITEM_KINDS`) that nothing ever writes. Reattach is exact replay from the event store (`events.replay` backfill in the TUI's `TuiRuntimeClient`), which is agt's correct behaviour and the row's own preference, but the `※ recap:` line and the setting that would enable it have no counterpart. CMD-29 is the same gap.",
-    "tests": ""
+    "status": "done",
+    "impl": "A new daemon route `session.recap` (`ApiRouter._session_recap`) reads the session's item log and composes one line in `agt.turns.recap.recap_from_items`: `※ recap: 3 turns in agt — edited 2 files, ran 5 commands; last: \"…\"`. Every number is counted from a `user`/`tool_use`/`turn_summary` item, so a session with no work says `no tool calls` rather than dropping the clause, and a session with no turns says exactly that. `/recap` (`CommandActions._do_recap`) asks the route and prints the line plus a note saying it is composed from the record rather than summarised.",
+    "notes": "Deliberate adaptation: Claude Code asks a model to summarise, which is why its recap reads as prose. agt has no summariser, so the line is a *description* of the durable record: it cannot hallucinate a detail the session never contained, it costs no provider call, and it says what it is. A model-written recap remains a possible future for the row's `partial` half. Reattach shows no automatic recap: replay is exact from the event store, which is the row's own stated preference (`adapted: off by default`), and there is no setting that would turn one on.",
+    "tests": "tests/tui/test_recap.py::test_an_empty_session_says_so_rather_than_inventing_a_description tests/tui/test_recap.py::test_a_session_that_only_talked_does_not_claim_tool_calls tests/tui/test_recap.py::test_the_counts_come_from_the_items_and_are_separated_by_kind tests/tui/test_recap.py::test_the_turn_count_prefers_the_recorded_summaries tests/tui/test_recap.py::test_the_newest_prompt_is_the_one_quoted tests/tui/test_recap.py::test_a_long_prompt_is_cut_to_one_line tests/tui/test_recap.py::test_copied_counts_read_as_english tests/tui/test_recap.py::test_the_printed_line_wears_claude_codes_mark tests/tui/test_recap.py::test_the_note_says_what_the_line_is tests/tui/test_recap.py::test_the_daemon_route_composes_the_line tests/tui/test_recap.py::test_the_command_asks_the_daemon_and_prints_the_line"
   },
   "SESS-20": {
     "impl": "",

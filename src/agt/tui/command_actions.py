@@ -37,6 +37,7 @@ from agt.tui.commands_data import (
 from agt.tui.formatters import compact_token_count, context_percent
 from agt.tui.pages.status import open_settings_dialog
 from agt.tui.templates import load_templates
+from agt.turns.recap import RECAP_NOTE
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +69,6 @@ UNAVAILABLE: dict[str, str] = {
     "plugin-authoring": "agt has no plugin system to write a mod for",
     "powerup": "agt has no lessons feature",
     "radio": "agt has no radio",
-    "recap": "agt has no summariser, so it cannot recap the session",
     "reload-plugins": "agt has no plugin system",
     "reload-skills": "agt has no skill system",
     "sandbox": "agt confines tool calls to the workspace root but has no sandbox policy to configure",
@@ -1173,9 +1173,30 @@ class CommandActions:
         self._say(" · ".join(checks))
 
     async def _do_recap(self, argument: str) -> None:
-        """``/recap`` — no summariser, so agt says so rather than inventing one."""
+        """``/recap`` — one line on what this session has been about (SESS-19).
+
+        The line is composed by the daemon from the session's own item log, so
+        every number in it is true and it cannot invent a summary: agt has no
+        summariser, and a recap that read like a model's prose but was written
+        by the client would be a fabrication. The command names what the line is
+        (a description of the record) rather than letting a reader assume
+        otherwise.
+        """
         _ = argument
-        self._say(f"/recap is unavailable: {UNAVAILABLE['recap']}", "warning")
+        session_id = current_session_id(self.app)
+        if not session_id:
+            self._say("/recap needs an open session", "warning")
+            return
+        try:
+            answer = await self.client.request("session.recap", {"session_id": session_id})
+        except Exception as exc:
+            self._say(f"could not recap the session: {exc}", "error")
+            return
+        line = str((answer or {}).get("line") or "")
+        if not line:
+            self._say("/recap came back empty", "warning")
+            return
+        self._say(f"{line} · {(answer or {}).get('note') or RECAP_NOTE!s}")
 
     async def _do_release_notes(self, _argument: str) -> None:
         """``/release-notes`` — the running version, and the changelog if installed."""
