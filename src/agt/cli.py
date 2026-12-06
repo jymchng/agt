@@ -163,6 +163,34 @@ def cmd_daemon(args) -> int:
     return main_daemon(args.config)
 
 
+def cmd_login(args) -> int:
+    from agt.auth.credentials import AuthError
+    from agt.auth.http import TransportError
+    from agt.auth.login import login, logout, status
+
+    # The parser restricts ``provider`` to ``chatgpt`` (it is the only account
+    # agt can sign in to), so there is no unknown-provider branch here: a dead
+    # branch that never runs is worse than none, because it reads as a guard.
+    action = getattr(args, "login_command", None) or "start"
+    try:
+        if action == "status":
+            return 0 if status() is not None else 1
+        if action == "logout":
+            logout()
+            return 0
+        login()
+        return 0
+    except AuthError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except TransportError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("\nthe sign-in was cancelled; nothing was stored.", file=sys.stderr)
+        return 130
+
+
 def cmd_status(args) -> int:
     async def handler(client: RuntimeClient):
         status = await client.request("runtime.status", {})
@@ -754,6 +782,34 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("version", help="print version").set_defaults(func=cmd_version)
     sub.add_parser("config", help="print effective configuration").set_defaults(func=cmd_config)
+
+    login_p = sub.add_parser(
+        "login",
+        help="sign in with a ChatGPT subscription (device code)",
+        description=(
+            "Sign in with the ChatGPT subscription you already pay for, so agt can reach "
+            "the Responses API without an API key. Prints a short code and waits for you "
+            "to approve it; the credential is stored under $XDG_DATA_HOME/agt with mode 0600."
+        ),
+    )
+    login_p.add_argument(
+        "provider",
+        nargs="?",
+        default="chatgpt",
+        choices=["chatgpt"],
+        help="who to sign in to (default, and only: chatgpt)",
+    )
+    login_p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
+    login_p.set_defaults(func=cmd_login, login_command="start")
+
+    logout_p = sub.add_parser("logout", help="remove the stored ChatGPT credential")
+    logout_p.add_argument("provider", nargs="?", default="chatgpt", choices=["chatgpt"])
+    logout_p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
+    logout_p.set_defaults(func=cmd_login, login_command="logout")
+
+    auth_p = sub.add_parser("auth", help="show the ChatGPT sign-in state (no credential)")
+    auth_p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
+    auth_p.set_defaults(func=cmd_login, login_command="status", provider="chatgpt")
 
     daemon_p = sub.add_parser("daemon", help="start the runtime daemon in this terminal")
     daemon_p.add_argument("--config", dest="config", default=argparse.SUPPRESS, help="config file path")

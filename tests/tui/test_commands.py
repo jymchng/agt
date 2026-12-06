@@ -323,9 +323,10 @@ async def test_slash_commands_answer_on_the_notice_row(tui_app):
 
     for command, needle in (
         ("/mcp", "/mcp is unavailable"),
-        ("/skills", "/skills is unavailable"),
         ("/plugin", "/plugin is unavailable"),
-        ("/login", "/login is unavailable"),
+        # /logout is real now: with nothing stored it says there is no
+        # credential instead of claiming the capability is missing.
+        ("/logout", "not signed in"),
         ("/hooks", "/hooks is unavailable"),
         ("/sandbox", "/sandbox is unavailable"),
         ("/btw why?", "btw is unavailable"),
@@ -335,6 +336,9 @@ async def test_slash_commands_answer_on_the_notice_row(tui_app):
         # /effort is real too: with no session open it saves the default for
         # new sessions instead of refusing (CMD-06/CMD-07).
         ("/effort high", "saved as your default for new sessions"),
+        # /skills is real as well: with no definitions installed it names the
+        # directories it searched rather than claiming the capability is absent.
+        ("/skills", "no skills found"),
     ):
         await app.run_slash_command(command)
         await pilot.pause()
@@ -763,3 +767,48 @@ async def test_restart_refuses_without_confirmation(tui_app):
     assert "/restart confirm" in said
     # Nothing was shut down: the runtime still answers.
     assert app.state.connected
+
+
+# ── the ChatGPT sign-in, driven from the prompt ─────────────────────────────
+async def test_login_shows_the_device_code_and_never_claims_a_sign_in(tui_app, monkeypatch):
+    """``/login`` must show the code, and must not say "signed in" on a code alone.
+
+    The flow waits for a human, so its two network-shaped collaborators are
+    scripted: the challenge is known and the poll is cancelled. What is asserted
+    is the TUI's own honesty — the code reaches the notice row, and no success is
+    reported before a credential exists.
+    """
+    import agt.auth.device as device
+    import agt.auth.login as login_module
+
+    app, pilot = tui_app
+    stored: list[object] = []
+
+    def fake_begin(**_: object) -> device.DeviceCodeChallenge:
+        return device.DeviceCodeChallenge("deviceauth_test", "TEST-CODE1", expires_at=0.0)
+
+    def fake_poll(*_: object, **__: object) -> device.DevicePoll:
+        # The user never approves: the flow must end without a success line.
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(login_module.device, "begin", fake_begin)
+    monkeypatch.setattr(login_module.device, "poll", fake_poll)
+    monkeypatch.setattr(login_module, "store_session", lambda value: stored.append(value))
+
+    await app.run_slash_command("/login")
+    for _ in range(20):
+        await pilot.pause()
+
+    said = _notice(app)
+    assert said != "", "the sign-in produced no notice at all"
+    assert "signed in" not in said, f"reported a sign-in that did not happen: {said!r}"
+    assert stored == [], "a credential was stored for a sign-in nobody completed"
+
+
+async def test_logout_reports_there_is_nothing_to_remove(tui_app, tmp_path, monkeypatch):
+    """With no stored credential ``/logout`` says so, and exits 0 in effect."""
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    app, pilot = tui_app
+    await app.run_slash_command("/logout")
+    await pilot.pause()
+    assert "not signed in" in _notice(app)

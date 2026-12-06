@@ -64,8 +64,6 @@ IMMEDIATE_COMMANDS = frozenset(
 
 #: agt has no MCP support at all, so this one line is the whole, honest answer.
 NO_MCP = "No MCP servers"
-#: agt holds no account: it talks to the provider endpoint in ``config.toml``.
-NO_ACCOUNT = "no account needed: agt talks to the endpoint in config.toml"
 
 #: Commands Claude Code lists that agt has no backend for. The value is the
 #: reason, and :meth:`CommandActions._handler` turns it into the answer
@@ -109,8 +107,6 @@ UNAVAILABLE: dict[str, str] = {
     "dataviz": "agt bundles no design skills",
     "deep-research": "agt bundles no research workflow",
     "fewer-permission-prompts": "agt does not mine transcripts for an allowlist; /permissions lists what is granted",
-    "login": NO_ACCOUNT,
-    "logout": NO_ACCOUNT,
     "mcp": NO_MCP,
 }
 
@@ -279,6 +275,76 @@ class CommandActions:
     async def _do_config(self, _argument: str) -> None:
         """``/config`` — the settings page, which is where agt's settings are read."""
         await self.app.navigator.navigate("settings")
+
+    async def _do_login(self, _argument: str) -> None:
+        """``/login`` — sign in with a ChatGPT subscription, in place.
+
+        The device code is the only flow that works from inside a TUI: it needs
+        no browser on this machine and no listener, so the user can approve the
+        code on a phone. The sign-in *waits for a human*, so it runs as a
+        background worker — blocking the composer on it would freeze the app for
+        as long as the user takes.
+
+        Every line the flow prints becomes a notice, through
+        :meth:`_login_notice`, which hops back to the app's thread. The claim
+        "signed in" is only ever made after the credential has been written;
+        a code that was merely issued is reported as a code.
+        """
+        import asyncio
+
+        from agt.auth.credentials import AuthError
+        from agt.auth.login import describe_session, login
+
+        self._say("starting the ChatGPT device-code sign-in…", "info")
+
+        def run() -> None:
+            try:
+                session = login(out=self._login_notice)
+            except AuthError as exc:
+                self._login_notice("sign-in failed: " + str(exc))
+                return
+            except Exception as exc:  # a network or store failure is still a sentence
+                self._login_notice("sign-in failed: " + str(exc))
+                return
+            self._login_notice("✓ signed in: " + describe_session(session))
+
+        # ``login`` is blocking stdlib HTTP plus a sleep between polls, so it
+        # belongs on a thread; the worker keeps it off the event loop while
+        # staying cancellable with the app.
+        self.app.run_worker(asyncio.to_thread(run), exclusive=False)
+
+    def _login_notice(self, line: str) -> None:
+        """One line of the sign-in flow, as a notice on the app's own thread.
+
+        The flow calls this from a worker thread, and Textual widgets may only
+        be touched from the event loop: ``call_from_thread`` is what makes the
+        line visible instead of raising "must run in the event loop" from inside
+        a background sign-in.
+        """
+        text = line.rstrip()
+        if not text:
+            return
+        try:
+            self.app.call_from_thread(self._say, text, "info")
+        except Exception:  # the app is shutting down; the line is not worth raising
+            logger.debug("sign-in notice dropped at teardown", exc_info=True)
+
+    async def _do_logout(self, _argument: str) -> None:
+        """``/logout`` — remove the stored ChatGPT credential."""
+        from agt.auth.credentials import AuthError
+        from agt.auth.login import logout
+
+        try:
+            removed = logout(out=lambda _line: None)
+        except AuthError as exc:
+            self._say(f"sign-out failed: {exc}", "error")
+            return
+        self._say(
+            "signed out: the stored ChatGPT credential was removed"
+            if removed
+            else "not signed in: there is no stored ChatGPT credential",
+            "success" if removed else "info",
+        )
 
     async def _do_agents(self, argument: str) -> None:
         """``/agents`` — the agents page, or the definitions it can spawn from.
