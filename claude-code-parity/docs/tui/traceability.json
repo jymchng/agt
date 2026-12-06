@@ -603,7 +603,7 @@
     "impl": "Ctrl+C on an empty prompt arms exit: `action_quit_confirm` shows ``press ctrl+c again to exit (agents keep running)`` and a second press within `QUIT_CONFIRM_SECONDS` (4 s) calls `App.exit`. Ctrl+D is bound to the same action in `GLOBAL_BINDINGS`. With text, Ctrl+C clears the draft first.",
     "notes": "The wording and the window differ from Claude Code (``Press Ctrl-C again to exit``, 0.8 s), Ctrl+D does not delete the character under the cursor when the prompt has text (the app-level binding fires before the `TextArea`'s own ``ctrl+d``→delete-right in some orders), and Ctrl+C inside the prompt is forwarded so the app owns it. Exiting detaches: `on_unmount` closes the client and leaves the runtime running.",
     "status": "partial",
-    "tests": "tests/tui/test_claude_code_keys.py::test_ctrl_c_twice_on_an_empty_draft_arms_the_exit, tests/tui/test_claude_code_keys.py::test_ctrl_c_clears_the_draft_before_arming_exit"
+    "tests": "tests/tui/test_claude_code_keys.py::test_ctrl_c_twice_on_an_empty_draft_arms_the_exit, tests/tui/test_claude_code_keys.py::test_ctrl_c_clears_the_draft_before_arming_exit, tests/tui/test_claude_code_keys.py::test_the_claude_code_keys_are_bound"
   },
   "COMP-34": {
     "impl": "The session page says whose it is in its own header row (`SessionPage.title_row`: `◆ <session name> · agt v<version> <provider>:<model>`, agt's brand mark rather than a Claude Code title rule, with the working directory on the second row) and the mode in the footer pill.",
@@ -846,10 +846,10 @@
     "tests": ""
   },
   "CMD-37": {
-    "impl": "`/skills` is `CommandActions._do_skills`, which answers `No skills`; there is no `/reload-skills`. `agt.instructions.system_prompt` accepts a `skills` list but nothing discovers `SKILL.md` files.",
-    "notes": "No skill loader, no `SKILL.md` frontmatter parsing, no reload route and no per-skill context cost. EXT-04/EXT-05 are unimplemented; the command only states that.",
-    "status": "gap",
-    "tests": ""
+    "impl": "`agt.skills.discovery.load_skills` reads project `.agt/skills` and `.claude/skills` plus user `~/.config/agt/skills` packages (`<name>/SKILL.md`), parses Claude-style frontmatter/body and invocation flags, reports malformed files and project-over-user shadowing, and estimates index tokens. `SkillRegistry` caches per workspace and explicitly reloads. Daemon `skills.list`/`skills.reload` IPC exposes skills, diagnostics, searched directories and scan count; `/skills` and `/reload-skills` render those results through notices. The turn engine injects model-invocable skill index entries into the prompt.",
+    "notes": "Loader/list/reload and prompt index are implemented. The TUI notice is a compact list rather than Claude Code's full `/skills` management dialog (sorting, enable/disable, plugin-lock state and usage history are not modeled).",
+    "status": "partial",
+    "tests": "tests/unit/test_skills.py"
   },
   "CMD-38": {
     "impl": "`/plugins` is `CommandActions._do_plugins`, which answers `No plugins`; there is no `/reload-plugins`.",

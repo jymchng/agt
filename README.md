@@ -189,6 +189,7 @@ command for new sessions.
 
 - [docs/architecture.md](docs/architecture.md) — components and boundaries
 - [docs/headless-cli.md](docs/headless-cli.md) — headless prompts, sessions, and a tested workspace example
+- [docs/wasmer-experiment.md](docs/wasmer-experiment.md) — Wasmer packages and runtime feasibility checks
 - [docs/ipc-protocol.md](docs/ipc-protocol.md) — wire protocol reference
 - [docs/broker.md](docs/broker.md) — MPMC broker semantics
 - [docs/agent-sdk.md](docs/agent-sdk.md) — building agents

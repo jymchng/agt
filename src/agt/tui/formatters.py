@@ -133,11 +133,17 @@ def fit_or_ellipsis(text: str, width: int) -> str:
     room = max(1, width - cell_len(ellipsis))
     out: list[str] = []
     used = 0
-    for character in text:
-        size = cell_len(character)
+    # Rich measures display cells, but slicing by code point can still split
+    # a grapheme (e.g. a base letter from its combining accent). Keep each
+    # grapheme intact while respecting its terminal-cell width.
+    from rich.text import Text
+
+    for cluster in Text(text).divide:
+        value = cluster.plain
+        size = cell_len(value)
         if used + size > room:
             break
-        out.append(character)
+        out.append(value)
         used += size
     return "".join(out) + ellipsis
 

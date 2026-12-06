@@ -193,7 +193,7 @@ _READ_VERBS = frozenset({"Read", "Search", "Find", "List", "Fetch"})
 #: What the focus view keeps: the user's prompts, the agent's answers and the
 #: divider headers that say which agent spoke (TERM-10).
 _FOCUS_KINDS = frozenset({"user", "agent", "header"})
-_WRITE_VERBS = frozenset({"Edit", "Write", "Patch"})
+_WRITE_VERBS = frozenset({"Edit", "Update", "Write", "Patch"})
 
 
 # ── small formatting helpers ──────────────────────────────────────────────────
@@ -356,36 +356,32 @@ def summary_row(
     seconds: float | None = None,
     width: int = 0,
 ) -> Text:
-    """``+ 6 commands, 7 thoughts``: one dim line for a whole run of tool calls.
+    """``● Ran 2 commands, read 3 files and wrote 1 file.``: collapsed activity.
 
-    Claude Code reports what a turn *did* rather than how many times it called a
-    tool — ``Thought for 8s, ran 2 commands, read 3 files and wrote 1 file`` —
-    so the same run is described as verb phrases. While the turn is still
-    running only the counts that exist are named (``+ 1 command``), and once it
-    closes the duration leads the line because that is the reference's order.
-
-    Both counts are pluralised on their own and each part is dropped when it is
-    zero, so a run of three tool calls and no thoughts reads ``+ 3 commands``.
-    *width*, when given, indents the line to the answer's column.
+    Clauses follow the Claude Code capture order (commands, reads, writes,
+    then thought duration). Zero counts are omitted; *width* is ignored so this
+    activity marker stays flush-left.
     """
     g = glyphs()
     parts: list[str] = []
-    if seconds is not None and seconds > 0:
-        parts.append(f"Thought for {max(1, round(seconds))}s")
     if commands:
-        parts.append(f"ran {commands} command" + ("" if commands == 1 else "s"))
+        parts.append(f"Ran {commands} command" + ("" if commands == 1 else "s"))
     if reads:
         parts.append(f"read {reads} file" + ("" if reads == 1 else "s"))
     if writes:
         parts.append(f"wrote {writes} file" + ("" if writes == 1 else "s"))
+    if seconds is not None and seconds > 0:
+        parts.append(f"Thought for {max(1, round(seconds))}s")
     if thoughts and seconds is None:
-        # Only when the duration is unknown: "Thought for 8s" already says it.
         parts.append(f"{thoughts} thought" + ("" if thoughts == 1 else "s"))
     row = Text()
-    if width:
-        row.append(" " * _indent(width))
-    row.append(f"{g.plus} ", style=style("muted"))
+    # The activity summary is a flush-left transcript block, unlike the indented
+    # assistant prose: ``● Ran 3 commands, read 1 file, wrote 2 files.``
+    del width  # retained for call-site symmetry; this row starts in column zero
+    row.append(f"{g.bullet} ", style=style("muted"))
     row.append(", ".join(parts), style=style("muted"))
+    row.append(".", style=style("muted"))
+    return row
     return row
 
 

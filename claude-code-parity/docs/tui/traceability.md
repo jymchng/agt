@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 78 | 182 | 154 | 4 | 21 | 439 |
+| all | 78 | 183 | 153 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -184,7 +184,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | CMD-34 | `/output-style` is not a command and no output style is applied: `AgtConfig` has no `output_style` key and… — EXT-12 has no implementation, so there is nothing for the command to open or set. | gap |
 | CMD-35 | `/memory` is not a command. `/init` (`CommandActions._do_init`) only checks `Path.cwd()/AGENTS.md` and… — There is no memory viewer (MEM-11) and no `⎿ memory` listing UI; the instructions bundle… | partial |
 | CMD-36 | `/hooks` is not a command. There is no hook runner in the daemon either: `agt` has no hooks module, no… | gap |
-| CMD-37 | `/skills` is `CommandActions._do_skills`, which answers `No skills`; there is no `/reload-skills`.… — No skill loader, no `SKILL.md` frontmatter parsing, no reload route and no per-skill… | gap |
+| CMD-37 | `agt.skills.discovery.load_skills` reads project `.agt/skills` and `.claude/skills` plus user… — Loader/list/reload and prompt index are implemented. The TUI notice is a compact list… | partial |
 | CMD-38 | `/plugins` is `CommandActions._do_plugins`, which answers `No plugins`; there is no `/reload-plugins`. — No plugin manifest loader, no namespacing, no trust prompt, no scope handling and no… | gap |
 | CMD-39 | `/mcps` is `CommandActions._do_mcps`, which answers `NO_MCP` (`"No MCP servers"`). — There is no MCP client in the daemon at all (no `mcp.*` routes, no transport), so there… | gap |
 | CMD-40 | `/sandbox` is not a command. `agt.turns.tools` executes shell argv without a shell and rejects a missing… — No `Sandbox`/`Dependencies` tabs, no `◯ sandbox disabled (⏎ to configure)` description… | gap |
