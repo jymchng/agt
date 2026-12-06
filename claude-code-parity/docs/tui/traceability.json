@@ -2562,10 +2562,10 @@
     "tests": "tests/integration/test_runtime_e2e.py::test_multiple_tui_clients_consistent_state, tests/integration/test_runtime_e2e.py::test_durable_event_replay"
   },
   "STANCE-04": {
-    "impl": "`MonitorManager._deliver` submits a turn for every batch of lines (`turn_engine.submit(..., source=\"monitor\")`).",
-    "status": "gap",
-    "tests": "",
-    "notes": "agt has the reference's weakness, worse: there is no line filter — `monitor.start`/the `Monitor` tool accept a description, command, process, deadline and source, but no `pattern` — so every burst costs a model turn and nothing can be told to stay silent without producing output. (The reference's fix, a pattern filter that suppresses unmatched lines before a turn is spent, is absent.)"
+    "impl": "`agt.monitors.filter` is the line filter: `compile_filter(pattern, is_regex=)` builds a `LineFilter` (plain substring by default, a regular expression when the flag is set, `None` for an empty pattern so a monitor cannot claim to filter and pass everything), and `matches()` answers per line. `MonitorManager._deliver` applies it **before** anything is spent — an unmatched burst returns without an event, an item append or a `turn.submit`, and a burst with one match delivers only the matching lines and spends one turn. The filter runs before trimming to `MAX_LINES_PER_EVENT`, so a match past the cap is not hidden. The settings persist in migration `0007_monitor_pattern` (`pattern`, `pattern_is_regex`), so a monitor restarted from the database filters the same way; the `Monitor` tool accepts `pattern` and `pattern_is_regex` and passes them through `Runtime.start_monitor`.",
+    "status": "done",
+    "tests": "tests/unit/test_monitor_filter.py, tests/unit/test_monitor_filter.py::test_an_unmatched_burst_spends_no_turn, tests/unit/test_monitor_filter.py::test_only_the_matching_lines_are_delivered, tests/unit/test_monitor_filter.py::test_a_regex_filter_is_read_from_the_stored_flag, tests/unit/test_monitor_tool.py, tests/unit/test_persistence.py::test_migrations_idempotent",
+    "notes": "An invalid regular expression raises when the filter is built rather than being quietly treated as a substring: that is a typo with a user present to see it, and a silent fallback would look like the pattern worked. The end-of-process event deliberately bypasses the filter — a command that exited is news whatever the pattern says — and the unmatched lines stay in the process log, so asking what the command printed still gets the truth."
   },
   "STANCE-05": {
     "impl": "`MonitorManager._deliver` caps a batch at `MAX_LINES_PER_EVENT = 200` lines and appends `… +N more lines` to the text the model receives; it also emits `monitor.event` with `lines` and `dropped`, and appends a `monitor` item carrying the same body.",

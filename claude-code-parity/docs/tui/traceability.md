@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 76 | 182 | 156 | 4 | 21 | 439 |
+| all | 77 | 182 | 155 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -540,7 +540,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | STANCE-01 | Processes and monitors are daemon state: `agt.processes.supervisor.ProcessSupervisor` owns the process tree… — The row is about a *session* ending, and agt has no `--continue`/`--resume` flag… | partial |
 | STANCE-02 | Leaving only detaches: `/exit`, `/q`, `/quit` call `app.exit()`, and Ctrl+C (draft empty) or Ctrl+D twice… — There is no `Exit and stop tasks` / `Move to background and exit` / `Stay` dialog. The… | partial |
 | STANCE-03 | Several clients can attach to one daemon: `agt.broker.ClientRegistry` tracks them, state changes go through… — The transcript corruption the row warns about cannot happen because there is one writer… | partial |
-| STANCE-04 | `MonitorManager._deliver` submits a turn for every batch of lines (`turn_engine.submit(...,… — agt has the reference's weakness, worse: there is no line filter — `monitor.start`/the… | gap |
+| STANCE-04 | `agt.monitors.filter` is the line filter: `compile_filter(pattern, is_regex=)` builds a `LineFilter` (plain… | done |
 | STANCE-05 | `MonitorManager._deliver` caps a batch at `MAX_LINES_PER_EVENT = 200` lines and appends `… +N more lines` to… — The daemon side avoids the reference's truncation-into-nothing. The UI side does not… | partial |
 | STANCE-06 | Not applicable: agt has no keybindings file, so there is no reserved or invalid binding that could fail… | n.a. |
 | STANCE-07 | Unavailable commands are answered, never silently dropped: `agt.tui.command_actions.CommandActions.run`… — They are not *listed*: `agt.tui.commands.ACTIONS` advertises commands (including `/pair`,… | partial |

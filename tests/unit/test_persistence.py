@@ -36,6 +36,9 @@ async def test_migrations_idempotent(db):
         "0005_turn_payload",
         # CMD-06: a session's own model and effort.
         "0006_session_model",
+        # STANCE-04: a monitor's line filter, so an unmatched burst never costs
+        # a model turn.
+        "0007_monitor_pattern",
     ]
     assert applied == expected
     assert second == []

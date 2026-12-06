@@ -7,12 +7,12 @@ settled here and can never fall through to an agent as chat.
 
 The command set is Claude Code's, so some of its commands map onto something
 agt's runtime really has — sessions, forks, checkpoints, goals, schedules,
-grants, instructions, plan mode, usage — and those do the real thing. The rest
-are commands Claude Code has and agt has no backend for at all (plugins, MCP,
-skills, a cloud account, a mobile app, a sandbox policy UI…). Those still exist,
-because the menu has to match, and they answer through :data:`UNAVAILABLE` with
-the capability they are missing, because a silently successful no-op is worse
-than an honest refusal.
+grants, instructions, skills, plan mode, usage — and those do the real thing.
+The rest are commands Claude Code has and agt has no backend for at all
+(plugins, MCP, a cloud account, a mobile app, a sandbox policy UI…). Those still
+exist, because the menu has to match, and they answer through :data:`UNAVAILABLE`
+with the capability they are missing, because a silently successful no-op is
+worse than an honest refusal.
 """
 
 from __future__ import annotations
@@ -89,7 +89,6 @@ UNAVAILABLE: dict[str, str] = {
     "powerup": "agt has no lessons feature",
     "radio": "agt has no radio",
     "reload-plugins": "agt has no plugin system",
-    "reload-skills": "agt has no skill system",
     "sandbox": "agt confines tool calls to the workspace root but has no sandbox policy to configure",
     "security-review": "agt has no security-review pass: that needs a model turn agt does not run",
     "simplify": "agt has no simplify pass: that needs a model turn agt does not run",
@@ -113,7 +112,6 @@ UNAVAILABLE: dict[str, str] = {
     "login": NO_ACCOUNT,
     "logout": NO_ACCOUNT,
     "mcp": NO_MCP,
-    "skills": "agt has no skill system",
 }
 
 
@@ -1169,6 +1167,81 @@ class CommandActions:
             f"{row.get('kind')}:{row.get('pattern')}" for row in grants[:4]
         )
         self._say(f"{head} · {len(grants)} grant(s): {patterns}")
+
+    async def _do_skills(self, _argument: str) -> None:
+        """``/skills`` — the ``SKILL.md`` packages this session can see (CMD-37).
+
+        Claude Code's ``/skills`` is a list with each skill's source and a token
+        estimate; the notice row is agt's one channel for a command's result, so
+        the same facts are packed into a readable line: the count, then
+        ``name (~N tok)`` per skill. ``~`` marks the count as an estimate, which
+        it is — nothing reports what a request cost.
+
+        An empty answer names the directories that were searched rather than
+        saying "none": "no skills" without a path leaves a user with a file in
+        the wrong place and no way to find out. The directory list comes from the
+        daemon's own scan, so it cannot drift from where it actually looked.
+        """
+        result = await self._skill_scan("skills.list")
+        if result is None:
+            return
+        rows = result.get("skills") or []
+        if not rows:
+            self._say(self._no_skills_line(result), "info")
+            for problem in result.get("diagnostics") or []:
+                self._say(problem, "warning")
+            return
+        listed = ", ".join(f"{row['name']} (~{row.get('tokens') or 0} tok)" for row in rows[:6])
+        more = f" and {len(rows) - 6} more" if len(rows) > 6 else ""
+        self._say(f"{len(rows)} skill(s): {listed}{more}")
+        for problem in result.get("diagnostics") or []:
+            self._say(problem, "warning")
+
+    async def _do_reload_skills(self, _argument: str) -> None:
+        """``/reload-skills`` — re-read the skill directories, then report (EXT-05).
+
+        Claude Code's ``/reload-skills`` is "pick up skills added or changed on
+        disk during this session", so this asks the daemon to scan again and
+        reports what the new scan found — including the problems, because a file
+        that appeared but could not be read is exactly what a user reloading
+        after an edit needs to be told.
+        """
+        result = await self._skill_scan("skills.reload")
+        if result is None:
+            return
+        rows = result.get("skills") or []
+        diagnostics = result.get("diagnostics") or []
+        if not rows:
+            self._say(f"reloaded 0 skills · {self._searched_line(result)}", "info")
+        else:
+            self._say(f"reloaded {len(rows)} skill(s): {', '.join(str(row['name']) for row in rows[:6])}", "success")
+        for problem in diagnostics:
+            self._say(problem, "warning")
+
+    async def _skill_scan(self, method: str) -> dict | None:
+        """Ask the daemon for the skill directories; ``None`` when it cannot answer."""
+        try:
+            return await self.client.request(
+                method, {"session_id": current_session_id(self.app) or None}
+            )
+        except Exception as exc:
+            # A daemon older than this TUI has no skill routes at all, and that
+            # is a different problem from a broken manifest: say which one it is
+            # rather than reporting "no skills" for a daemon that cannot look.
+            self._say(f"{method} failed: {exc}", "error")
+            return None
+
+    @staticmethod
+    def _searched_line(result: dict) -> str:
+        """``searched <a>, <b>`` — the directories the daemon actually read."""
+        directories = [str(path) for path in result.get("directories") or []]
+        if not directories:
+            return "no skill directories to search"
+        return f"searched {', '.join(directories)}"
+
+    def _no_skills_line(self, result: dict) -> str:
+        searched = self._searched_line(result)
+        return f"no skills found — {searched}; add <dir>/<name>/SKILL.md to create one"
 
     async def _do_memory(self, _argument: str) -> None:
         """``/memory`` — the instruction files the runtime actually loaded.

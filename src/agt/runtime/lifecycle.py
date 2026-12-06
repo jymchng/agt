@@ -331,6 +331,8 @@ class Runtime:
         process_id: str | None = None,
         deadline: float | None = None,
         source: str = "process",
+        pattern: str | None = None,
+        pattern_is_regex: bool = False,
     ) -> dict:
         """Start a monitor for the model's ``Monitor`` tool (REND-16, MON-01).
 
@@ -354,6 +356,8 @@ class Runtime:
             process_id=process_id,
             deadline=deadline,
             source=source,
+            pattern=pattern,
+            pattern_is_regex=pattern_is_regex,
         )
 
     async def _resolve_session_workspace_id(self, session_id: str) -> str | None:

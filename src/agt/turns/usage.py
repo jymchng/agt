@@ -126,10 +126,6 @@ UNACCOUNTED: tuple[tuple[str, str], ...] = (
         "agt has no MCP client, so no server instructions are in the prompt",
     ),
     (
-        "skills",
-        "agt has no skill system, so no skill index is in the prompt",
-    ),
-    (
         "custom agents",
         "agt lists no agent definitions to the model; only the definition of the "
         "agent actually running is part of its prompt",
@@ -182,18 +178,36 @@ async def context_report(runtime, session_id: str) -> dict[str, Any]:
     items = await runtime.items.list(session_id, include_hidden=False)
 
     # The system string is assembled once; the two blocks are then read back
-    # from the loader, which records exactly what it injected.
-    system = await runtime.instructions.system_prompt(session_id=session_id, runtime=runtime)
+    # from the loader, which records exactly what it injected. The skill index
+    # is passed exactly as the turn engine passes it, so the `system prompt`
+    # remainder below describes the request a turn would really send.
+    workspace = await runtime._resolve_session_workspace(session_id)
+    index = _skills_index(runtime, workspace)
+    system = await runtime.instructions.system_prompt(
+        session_id=session_id, runtime=runtime, skills=index
+    )
     memory_files = _memory_files(runtime)
     memory_tokens = min(_estimate(system), sum(row["tokens"] for row in memory_files))
+    # Skills are measured separately from the prompt remainder because they are
+    # the one category a user can shrink by deleting a directory, and the index
+    # line is all a request pays for until a skill is actually loaded.
+    skills_tokens = min(
+        max(0, _estimate(system) - memory_tokens),
+        sum(_estimate(f"- {row['name']}: {row['description']}") for row in index),
+    )
     counts: dict[str, int] = {
-        "system prompt": max(0, _estimate(system) - memory_tokens),
+        "system prompt": max(0, _estimate(system) - memory_tokens - skills_tokens),
         "system tools": sum(
             _estimate(spec.description + str(spec.input_schema)) for spec in runtime.tool_specs()
         ),
         "memory": memory_tokens,
         "messages": sum(_estimate(item.get("content") or "") for item in items),
     }
+    # A category with nothing in it is omitted rather than shown as zero: a row
+    # reading "Skills: 0" claims there are none, when the truth is that this
+    # session never looked.
+    if skills_tokens:
+        counts["skills"] = skills_tokens
 
     used = sum(counts.values())
     window = cfg.context_window
@@ -301,3 +315,21 @@ async def _autocompact_setting(runtime, session_id: str, *, window: int) -> dict
 
 def _estimate(text: str) -> int:
     return (len(text) + 3) // 4
+
+
+def _skills_index(runtime, workspace: str | None) -> list[dict]:
+    """The skills the model is told about, as the turn engine would pass them.
+
+    ``/context`` has to read the same index the next request would carry, or its
+    ``skills`` row describes a prompt nobody sends. A registry that is not wired
+    (a partial daemon, a diagnostic call) contributes nothing rather than failing
+    the report.
+    """
+    registry = getattr(runtime, "skills", None)
+    if registry is None:
+        return []
+    try:
+        return registry.index(workspace)
+    except Exception:  # a report must never fail on one broken manifest
+        logger.debug("skill index unavailable", exc_info=True)
+        return []

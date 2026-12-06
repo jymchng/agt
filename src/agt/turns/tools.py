@@ -593,6 +593,11 @@ async def _monitor(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     description = str(args.get("description") or args.get("command") or "monitor")
     if ctx.start_monitor is None:
         raise ProtocolError("Monitor is unavailable without a process supervisor")
+    # ``pattern`` is the reference's line filter (STANCE-04): only matching
+    # lines wake the model, so a chatty command can be left running without
+    # spending a turn on every burst. ``pattern_is_regex`` says which reading of
+    # the string was meant, since ``ERROR`` and ``error:\\s+\\w+`` are not
+    # distinguishable after the fact.
     record = await ctx.start_monitor(
         session_id=ctx.session_id,
         agent_id=ctx.agent_id,
@@ -601,6 +606,8 @@ async def _monitor(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         process_id=args.get("process_id"),
         deadline=args.get("timeout"),
         source=args.get("source", "process"),
+        pattern=args.get("pattern"),
+        pattern_is_regex=bool(args.get("pattern_is_regex", False)),
     )
     return ToolResult(content=f"Monitor started · task {record['id']}", data=record)
 

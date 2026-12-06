@@ -104,6 +104,7 @@ queue at hello.
 | `schedule.create` / `list` / `delete` / `pause` | schedule fields | scheduled turns |
 | `trust.status` / `set` | `{path?, trusted?}` | workspace trust |
 | `instructions.list` | `{session_id?}` | loaded instruction files |
+| `skills.list` / `skills.reload` | `{session_id?}` \| `{workspace?}` | the `SKILL.md` packages found on disk (CMD-37, EXT-04/05): `{skills: [{name, description, path, directory, source, when_to_use, argument_hint, user_invocable, model_invocable, tokens}], diagnostics, directories, workspace, reloaded, scans}`. `directories` is every path that was searched, in order, whether or not it exists — a client with no skills names them instead of saying "none". `diagnostics` reports a manifest that could not be read or parsed, and a name shadowed by a more specific source; nothing is silently dropped. `skills.list` may answer from the last scan of that workspace and `skills.reload` never does (`reloaded: true`, and `scans` counts them), which is what `/reload-skills` means |
 | `agent.spawn` | `{session_id? , parent_id?, name, role?, model?}` | agent |
 | `agent.list` / `get` | filters | agents (+process, children, context) |
 | `agent.message` | `{target_agent_id, content}` | delivered to the durable inbox (agent-to-agent; it does **not** start a turn — a client's prompt uses `turn.submit`) |

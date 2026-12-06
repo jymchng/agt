@@ -417,6 +417,17 @@ ALTER TABLE sessions ADD COLUMN effort TEXT;
 """
 
 
+#: A monitor's line filter (STANCE-04): when a pattern is set, only output lines
+#: matching it reach the model, so a noisy command can be left running without
+#: spending a turn on every burst. ``regex`` records whether the pattern is a
+#: regular expression or a plain substring, so the filter can be re-read from the
+#: database without having to guess what the user meant.
+MIGRATION_0007_MONITOR_PATTERN = """
+ALTER TABLE monitors ADD COLUMN pattern TEXT;
+ALTER TABLE monitors ADD COLUMN pattern_is_regex INTEGER NOT NULL DEFAULT 0;
+"""
+
+
 MIGRATIONS: list[tuple[str, str]] = [
     ("0001_init", MIGRATION_0001_INIT),
     ("0002_session_execution_config", MIGRATION_0002_NOTIFICATION_PREFERENCES),
@@ -424,6 +435,7 @@ MIGRATIONS: list[tuple[str, str]] = [
     ("0004_agent_definition", MIGRATION_0004_AGENT_DEFINITION),
     ("0005_turn_payload", MIGRATION_0005_TURN_PAYLOAD),
     ("0006_session_model", MIGRATION_0006_SESSION_MODEL),
+    ("0007_monitor_pattern", MIGRATION_0007_MONITOR_PATTERN),
 ]
 
 

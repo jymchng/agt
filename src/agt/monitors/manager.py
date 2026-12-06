@@ -21,6 +21,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from agt.monitors.filter import compile_filter, matches
 from agt.utils import iso_now
 
 logger = logging.getLogger(__name__)
@@ -56,6 +57,8 @@ class MonitorManager:
         source: str = "process",
         batch_seconds: float = DEFAULT_BATCH_SECONDS,
         max_events: int | None = None,
+        pattern: str | None = None,
+        pattern_is_regex: bool = False,
     ) -> dict:
         monitor_id = f"mon_{uuid.uuid4().hex[:12]}"
         deadline_at = (
@@ -63,8 +66,8 @@ class MonitorManager:
         )
         await self.runtime.db.execute(
             "INSERT INTO monitors (id, session_id, agent_id, process_instance_id, description, source,"
-            " state, deadline_at, batch_seconds, max_events, created_at) VALUES (?, ?, ?, ?, ?, ?,"
-            " 'running', ?, ?, ?, ?)",
+            " state, deadline_at, batch_seconds, max_events, pattern, pattern_is_regex, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)",
             (
                 monitor_id,
                 session_id,
@@ -75,6 +78,8 @@ class MonitorManager:
                 deadline_at,
                 batch_seconds,
                 max_events,
+                (str(pattern) if pattern else None),
+                1 if pattern_is_regex else 0,
                 iso_now(),
             ),
         )
@@ -193,6 +198,18 @@ class MonitorManager:
         record = await self.get(monitor_id)
         if record is None:
             return
+        # The line filter (STANCE-04) runs here, before anything is spent: the
+        # whole point of a pattern is that an unmatched burst does not cost a
+        # model turn. Filtering before trimming matters too — matching against a
+        # burst that had already been truncated would hide matches past the cap.
+        line_filter = compile_filter(
+            record.get("pattern"), is_regex=bool(record.get("pattern_is_regex"))
+        )
+        if line_filter is not None:
+            kept = [line for line in lines if matches(line_filter, line)]
+            if not kept:
+                return
+            lines = kept
         trimmed = lines[:MAX_LINES_PER_EVENT]
         dropped = len(lines) - len(trimmed)
         text = "\n".join(trimmed)

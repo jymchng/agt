@@ -126,7 +126,7 @@ CATEGORY_NOTES: dict[str, str] = {
     "mcp instructions": "instructions an MCP server injects (agt has no MCP client)",
     "custom agents": "agent definitions listed to the model (agt lists none)",
     "memory": "the instruction files (CLAUDE.md/AGENTS.md chain) and memory files in the prompt",
-    "skills": "the skills index in the prompt (agt has no skill system)",
+    "skills": "the skills index in the prompt: one line per model-invocable skill",
     "messages": "the visible conversation items, which the next request resends",
 }
 

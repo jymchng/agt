@@ -791,14 +791,21 @@ class TurnEngine:
     async def _build_request(
         self, session_id: str, turn: dict, agent: dict, tools: list, config: ModelConfig | None = None
     ) -> Request:
+        workspace = await self.runtime._resolve_session_workspace(session_id)
         system = await self.runtime.instructions.system_prompt(
             session_id=session_id,
             agent=agent,
             session=turn,
-            # Without the runtime there is no way to turn the session into a
-            # directory, and both the workspace instructions and the agent
-            # definition's body are looked up under it.
+            # Resolved once here rather than twice: the same directory decides
+            # the instructions, the agent definition's body and the skill index,
+            # and an agent must not be told about skills from another project.
+            workspace=workspace,
             runtime=self.runtime,
+            # The skills index is the only way the model learns a skill exists,
+            # so it is passed rather than left for a later "load on demand": the
+            # registry decides which skills may be listed (a skill marked
+            # `disable-model-invocation` is not one of them).
+            skills=await self._skills_index(workspace),
         )
         messages = await self._messages(session_id, agent["id"])
         config = config or self._model_config(turn, agent)
@@ -810,6 +817,22 @@ class TurnEngine:
             temperature=config.temperature,
             thinking_budget=config.thinking_budget,
         )
+
+    async def _skills_index(self, workspace: str | None) -> list[dict]:
+        """The skills the model may be told about, in this workspace (EXT-04).
+
+        A manifest that cannot be read is already a diagnostic on ``skills.list``
+        and must not take a turn down with it, so an unexpected failure yields an
+        empty index rather than an exception the loop would have to recover from.
+        """
+        registry = getattr(self.runtime, "skills", None)
+        if registry is None:  # pragma: no cover - wired in lifecycle.start
+            return []
+        try:
+            return registry.index(workspace)
+        except Exception:  # a broken manifest must not fail a turn
+            logger.warning("could not build the skill index", exc_info=True)
+            return []
 
     def _with_references(self, item: dict, workspace_root: str | None) -> str:
         """The user's words, followed by the current contents of what they mentioned.

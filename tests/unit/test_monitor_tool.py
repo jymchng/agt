@@ -99,6 +99,10 @@ async def test_start_monitor_reaches_the_manager_with_the_tools_arguments() -> N
             "process_id": None,
             "deadline": 60.0,
             "source": "process",
+            # No pattern asked for: the filter is off, and saying so explicitly
+            # keeps the tool's contract visible at the call site.
+            "pattern": None,
+            "pattern_is_regex": False,
         }
     ]
 
