@@ -30,6 +30,7 @@ from pathlib import Path
 
 from rich.text import Text
 from textual.app import App, ComposeResult
+from textual.events import MouseScrollDown, MouseScrollUp
 
 from agt.tui.clipboard import copy_to_clipboard, copy_to_tmux_buffer
 from agt.tui.command_actions import CommandActions, argument_of
@@ -56,6 +57,7 @@ from agt.tui.pages.tasks import TasksPage
 from agt.tui.pages.workspace import WorkspacePage
 from agt.tui.restore import SignalRestorer, restore_sequences
 from agt.tui.runtime_client import TuiRuntimeClient
+from agt.tui.scroll_speed import DEFAULT_SPEED, ScrollSpeed, clamp_speed, rows_for_notch, streak_after
 from agt.tui.state.store import Notice, UIState
 from agt.tui.statusline import StatusState
 from agt.tui.terminal import (
@@ -166,6 +168,8 @@ class AgtApp(App):
         start_session: bool = False,
         motion: str = "full",
         glyphs_setting: str = "auto",
+        scroll_speed: int = DEFAULT_SPEED,
+        scroll_acceleration: bool = True,
         **kwargs,
     ) -> None:
         super().__init__(**kwargs)
@@ -243,6 +247,17 @@ class AgtApp(App):
         #: When the goal's counter was last repainted, so it ages once a second
         #: rather than once a tick.
         self._goal_painted_at: float = 0.0
+        #: The wheel multiplier and its acceleration (CMD-42), from the
+        #: configuration, so the choice a user saved with ``/scroll-speed`` is in
+        #: force from the first notch rather than after the dialog is reopened.
+        self.scroll_speed: ScrollSpeed = ScrollSpeed(
+            speed=clamp_speed(scroll_speed), acceleration=bool(scroll_acceleration)
+        )
+        self.scroll_sensitivity_y = float(self.scroll_speed.speed)
+        #: How many notches this flick has accumulated, and when the last one
+        #: arrived: the acceleration state, reset by the clock rather than a timer.
+        self._scroll_streak: int = 0
+        self._scroll_at: float = 0.0
         #: The model and effort the open session will send with (CMD-06). The
         #: daemon owns the choice, so it is followed from ``session.model_changed``
         #: and never set from what the client asked for; empty until a page or an
@@ -583,6 +598,111 @@ class AgtApp(App):
     def set_goal(self, goal: dict | None) -> None:
         """Public: a page publishes the goal it read for this session (BG-26)."""
         self.session_goal = dict(goal or {})
+
+    # ── wheel scrolling (CMD-42) ─────────────────────────────────────────────
+
+    def scroll_speed_setting(self) -> ScrollSpeed:
+        """The wheel multiplier and acceleration in force."""
+        return self.scroll_speed.clamped()
+
+    def apply_scroll_speed(self, value: ScrollSpeed) -> None:
+        """Adopt *value* and persist it, so the choice survives a restart.
+
+        Persisted here rather than in the daemon: this is a display preference,
+        and two clients on two terminals may want different ones. A write that
+        fails is reported but kept in memory — refusing to scroll differently
+        because a config file is read-only would be the worse half of the
+        trade.
+        """
+        self.scroll_speed = value.clamped()
+        self._scroll_streak = 0
+        self._scroll_at = 0.0
+        try:
+            from agt.config.writer import write_ui_setting
+
+            write_ui_setting("scroll_speed", self.scroll_speed.speed)
+            write_ui_setting("scroll_acceleration", self.scroll_speed.acceleration)
+        except OSError as exc:
+            self._notify("warning", f"scroll speed kept for this run only: {exc}")
+
+    def open_scroll_speed_dialog(self) -> bool:
+        """Push the ``/scroll-speed`` dialog (CMD-42)."""
+        from agt.tui.components.scroll_speed_dialog import ScrollSpeedDialog, describe
+
+        def chosen(value: ScrollSpeed) -> None:
+            self.apply_scroll_speed(value)
+            # The dialog closes on save, so without this the screen returns to
+            # the transcript with no sign of what was written — and the setting
+            # only shows itself the next time someone scrolls.
+            self._notify("success", f"scroll speed: {describe(self.scroll_speed_setting())}")
+
+        try:
+            self.push_screen(ScrollSpeedDialog(self.scroll_speed_setting(), on_done=chosen))
+        except Exception:  # pragma: no cover - no screen stack in a headless test
+            return False
+        return True
+
+    def on_mouse_scroll_down(self, event) -> None:
+        """One wheel notch down, accelerated when the notches come fast."""
+        self._scroll_by(1, event)
+
+    def on_mouse_scroll_up(self, event) -> None:
+        """One wheel notch up, accelerated when the notches come fast."""
+        self._scroll_by(-1, event)
+
+    def _now(self) -> float:
+        """The app's own clock, so a test can pin it without touching the stdlib.
+
+        Patching ``time.monotonic`` at module level would freeze every timer in
+        Textual along with the wheel's — so the seam is here, one method for the
+        one measurement that has to be deterministic to be testable.
+        """
+        return time.monotonic()
+
+    def _scroll_by(self, direction: int, event) -> None:
+        """Set how far this notch scrolls, then let Textual deliver it.
+
+        The hook is ``on_event``, not ``on_mouse_scroll_down``: the driver posts
+        the wheel to the app, and :meth:`App.on_event` forwards a mouse event to
+        the screen *without* running message handlers on the app — so a handler
+        named after the message would never run. Here it does run, before the
+        forwarding that lets the widget under the pointer scroll itself.
+
+        Rows are applied through ``scroll_sensitivity_y``, Textual's own
+        "rows per notch" knob, rather than by calling ``scroll_down(speed=…)``:
+        that ``speed`` is the *animation* speed, so passing a row count to it
+        would have set nothing and animated the rest at a nonsense rate.
+
+        Ctrl and Shift turn the wheel into a horizontal scroll (TERM-05), which
+        this multiplier does not speak to; those notches keep the terminal's own
+        rate rather than being scaled by a vertical setting.
+        """
+        if getattr(event, "ctrl", False) or getattr(event, "shift", False):
+            return
+        now = self._now()
+        since = now - self._scroll_at if self._scroll_at else None
+        speed = self.scroll_speed_setting()
+        rows = rows_for_notch(
+            speed.speed,
+            streak=self._scroll_streak,
+            since_last=since,
+            acceleration=speed.acceleration,
+        )
+        self._scroll_streak = streak_after(self._scroll_streak, since)
+        self._scroll_at = now
+        # The direction is carried by which event the driver sent; sensitivity
+        # is a magnitude, so it needs no sign here.
+        self.scroll_sensitivity_y = float(rows)
+
+    async def on_event(self, event) -> None:
+        """Scale the wheel before forwarding it (CMD-42).
+
+        Only the two wheel events are intercepted; everything else goes straight
+        through, so this hook stays cheaper than the dispatch it wraps.
+        """
+        if isinstance(event, (MouseScrollDown, MouseScrollUp)):
+            self._scroll_by(1 if isinstance(event, MouseScrollDown) else -1, event)
+        await super().on_event(event)
 
     def turn_running(self) -> bool:
         """Whether a turn is in flight in the session on screen (CMD-51).
@@ -1306,6 +1426,8 @@ def run_tui(
     progress: bool = True,
     motion: str = "full",
     glyphs_setting: str = "auto",
+    scroll_speed: int = DEFAULT_SPEED,
+    scroll_acceleration: bool = True,
 ) -> int:
     """Blocking entry point for the TUI (used by ``agt attach`` and default ``agt``)."""
     app = AgtApp(
@@ -1315,6 +1437,8 @@ def run_tui(
         start_session=True,
         motion=motion,
         glyphs_setting=glyphs_setting,
+        scroll_speed=scroll_speed,
+        scroll_acceleration=scroll_acceleration,
     )
     # ``ui.progress = false`` turns the tab's OSC 9;4 indicator off (TERM-15);
     # it is read here so the setting is honoured without the app reading config.

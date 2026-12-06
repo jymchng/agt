@@ -34,8 +34,10 @@ from agt.tui.commands_data import (
     switch_model,
     switch_theme,
 )
+from agt.tui.components.scroll_speed_dialog import describe
 from agt.tui.formatters import compact_token_count, context_percent
 from agt.tui.pages.status import open_settings_dialog
+from agt.tui.scroll_speed import MAX_SPEED, ScrollSpeed, clamp_speed
 from agt.tui.templates import load_templates
 from agt.turns.recap import RECAP_NOTE
 
@@ -979,6 +981,41 @@ class CommandActions:
             return
         focused = bool(toggle())
         self._say("focus view on · showing prompts and responses" if focused else "focus view off")
+
+    async def _do_scroll_speed(self, argument: str) -> None:
+        """``/scroll-speed [1-10|accelerate|noaccelerate]`` — the wheel (CMD-42).
+
+        Bare, it opens the dialog; the argument forms set one thing directly, for
+        a user who knows what they want and does not want a modal in the way. The
+        multiplier and the curve are display settings, so they persist to
+        ``config.toml`` rather than to daemon state: they change what this client
+        draws, and a second client on another terminal may want different ones.
+        """
+        typed = argument.strip().casefold()
+        current = self.app.scroll_speed_setting()
+        if not typed:
+            self.app.open_scroll_speed_dialog()
+            return
+        speed, acceleration = current.speed, current.acceleration
+        if typed in {"accelerate", "accel", "on"}:
+            acceleration = True
+        elif typed in {"noaccelerate", "no-accel", "off"}:
+            acceleration = False
+        else:
+            try:
+                speed = clamp_speed(int(typed))
+            except ValueError:
+                self._say(
+                    f"/scroll-speed takes 1-{MAX_SPEED}, accelerate or noaccelerate",
+                    "warning",
+                )
+                return
+            if str(speed) != typed:
+                # Name the clamp: silently turning 99 into 10 would leave the
+                # user believing the setting is 99.
+                self._say(f"scroll speed is 1-{MAX_SPEED}; using {speed}", "warning")
+        self.app.apply_scroll_speed(ScrollSpeed(speed=speed, acceleration=acceleration))
+        self._say(f"scroll speed: {describe(self.app.scroll_speed_setting())}", "success")
 
     async def _do_theme(self, argument: str) -> None:
         """``/theme [name]`` — switch theme by name, or name the active one."""

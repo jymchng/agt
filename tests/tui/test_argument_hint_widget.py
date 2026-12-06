@@ -102,3 +102,30 @@ async def test_a_broken_theme_token_does_not_escape_the_hint_painter(monkeypatch
         composer._area.text = "/goal"
         composer._show_argument_hint()  # must not raise
         assert _hint(app).strip() == ""
+
+
+async def test_submitting_clears_the_hint_with_the_text() -> None:
+    """A stale hint under an empty prompt describes nothing.
+
+    ``/scroll-speed`` + Enter left its ``[1-10|accelerate|noaccelerate]`` under
+    an empty composer: the prompt cleared, the hint did not. It is the same
+    class of bug as the ``KeyError`` above — decoration outliving its subject —
+    but it showed only on a real screen, where the leftover read as though the
+    command were still waiting for an argument.
+    """
+    async with _mounted() as (app, pilot):
+        composer = app.query_one(Composer)
+        composer._area.focus()
+        # The hint describes what comes *next*, so it appears once the command
+        # name is complete — which is what Tab does here.
+        composer._area.text = "/scroll-speed"
+        composer._area.move_cursor(composer._area.document.end)
+        composer.refresh_menu()
+        await pilot.pause()
+        composer.complete_from_menu()
+        await pilot.pause()
+        assert _hint(app).strip() == "[1-10|accelerate|noaccelerate]"
+        composer.submit()
+        await pilot.pause()
+        assert composer.text == ""
+        assert _hint(app).strip() == ""

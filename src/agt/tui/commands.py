@@ -110,6 +110,7 @@ ACTIONS: dict[str, str] = {
     "tasks": "View and manage this session's background work",
     "terminal-setup": "Set up Shift+Enter for newlines",
     "theme": "Change the theme",
+    "scroll-speed": "Set the wheel scroll speed and acceleration",
     "tui": "Set the terminal UI renderer (classic | fullscreen)",
     "usage": "Show session cost, plan usage, activity",
     "workflows": "Browse running and completed workflows",
@@ -186,6 +187,7 @@ ARGUMENT_HINTS: dict[str, str] = {
     "resume": "[session]",
     "rewind": "[n]",
     "theme": "[name]",
+    "scroll-speed": "[1-10|accelerate|noaccelerate]",
 }
 
 

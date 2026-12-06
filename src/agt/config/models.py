@@ -189,6 +189,16 @@ class UiSection(BaseModel):
     #: ``AGT_TUI_REDUCED_MOTION`` (any value but ``0``) forces at least
     #: ``reduced`` so a shell profile can set it without editing config.toml.
     motion: Motion = Motion.FULL
+    #: Rows one wheel notch scrolls (CMD-42). ``2`` is Textual's own default, so
+    #: a user who never opens ``/scroll-speed`` scrolls exactly as before. A
+    #: value outside 1..10 is a configuration error like any other invalid key:
+    #: the loader reports the offending file, and ``/scroll-speed`` clamps only
+    #: what a *user* types at the prompt, where there is someone to tell.
+    scroll_speed: int = Field(default=2, ge=1, le=10)
+    #: Whether a fast flick scrolls further than its individual notches would
+    #: (CMD-42). On by default: without it, crossing a long transcript is a
+    #: hundred single notches.
+    scroll_acceleration: bool = True
     #: The glyph set: ``unicode`` (default) or ``ascii`` for terminals and
     #: screen readers that cannot show the box-drawing set (A11Y-02). ``auto``
     #: derives it from ``TERM`` and the locale, so a ``dumb`` terminal or a

@@ -193,16 +193,25 @@ def _launch_tui(socket_path: str, config=None, *, motion: str | None = None,
     """
     from agt.tui.app import run_tui
 
+    # Imported beside the app, not at module import: ``agt --help`` must not pay
+    # for Textual. The default is the TUI's own, so a config that says nothing
+    # and a flag that says nothing cannot disagree.
+    from agt.tui.scroll_speed import DEFAULT_SPEED
+
     theme = "dark"
     progress = True
     lowest_motion = "full"
     glyphs_setting = "auto"
+    scroll_speed = DEFAULT_SPEED
+    scroll_acceleration = True
     if config is not None:
         ui = getattr(config, "ui", None)
         theme = getattr(ui, "theme", theme) or theme
         progress = bool(getattr(ui, "progress", progress))
         lowest_motion = str(getattr(ui, "motion", lowest_motion) or lowest_motion)
         glyphs_setting = str(getattr(ui, "glyphs", glyphs_setting) or glyphs_setting)
+        scroll_speed = int(getattr(ui, "scroll_speed", scroll_speed) or scroll_speed)
+        scroll_acceleration = bool(getattr(ui, "scroll_acceleration", scroll_acceleration))
     if motion:
         lowest_motion = motion
     if glyphs_choice:
@@ -213,6 +222,8 @@ def _launch_tui(socket_path: str, config=None, *, motion: str | None = None,
         progress=progress,
         motion=lowest_motion,
         glyphs_setting=glyphs_setting,
+        scroll_speed=scroll_speed,
+        scroll_acceleration=scroll_acceleration,
     )
 
 

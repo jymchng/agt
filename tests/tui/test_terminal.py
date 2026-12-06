@@ -298,21 +298,18 @@ def test_the_launch_path_passes_the_users_display_settings(monkeypatch):
 
     seen: dict = {}
 
-    def fake(
-        socket_path,
-        default_page="home",
-        *,
-        theme_name="dark",
-        progress=True,
-        motion="full",
-        glyphs_setting="auto",
-    ):
+    # ``**extra`` rather than a fixed list: this fake exists to prove the file's
+    # values reach the app, and a new display key (CMD-42's wheel) must not need
+    # the test rewritten to keep asserting that.
+    def fake(socket_path, default_page="home", *, theme_name="dark", progress=True,
+             motion="full", glyphs_setting="auto", **extra):
         seen.update(
             socket_path=socket_path,
             theme=theme_name,
             progress=progress,
             motion=motion,
             glyphs=glyphs_setting,
+            **extra,
         )
         return 0
 
@@ -324,6 +321,8 @@ def test_the_launch_path_passes_the_users_display_settings(monkeypatch):
             progress = False
             motion = "reduced"
             glyphs = "ascii"
+            scroll_speed = 6
+            scroll_acceleration = False
 
     assert cli._launch_tui("/run/agt.sock", Cfg) == 0
     assert seen == {
@@ -332,6 +331,8 @@ def test_the_launch_path_passes_the_users_display_settings(monkeypatch):
         "progress": False,
         "motion": "reduced",
         "glyphs": "ascii",
+        "scroll_speed": 6,
+        "scroll_acceleration": False,
     }
 
 
@@ -342,7 +343,7 @@ def test_a_flag_outranks_the_config_file(monkeypatch):
     seen: dict = {}
 
     def fake(socket_path, default_page="home", *, theme_name="dark", progress=True,
-             motion="full", glyphs_setting="auto"):
+             motion="full", glyphs_setting="auto", **_extra):
         seen.update(motion=motion, glyphs=glyphs_setting)
         return 0
 

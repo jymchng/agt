@@ -1046,6 +1046,10 @@ class Composer(Widget):
         self.pastes.clear()
         files = self.mentioned_files(expanded or text)
         self._area.text = ""
+        # The buffer is empty now, so the hint for the command just run must go
+        # with it: ``/scroll-speed`` is submitted and its ``[1-10|…]`` would
+        # otherwise sit under an empty composer describing nothing (COMP-16).
+        self._show_argument_hint()
         self.post_message(self.Submitted(expanded or text, files))
 
     def mentioned_files(self, text: str | None = None) -> list[dict]:
