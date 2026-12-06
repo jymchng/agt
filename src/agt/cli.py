@@ -18,7 +18,7 @@ from pathlib import Path
 from agt import __version__
 from agt.config import DEFAULT_CONFIG_TOML, load_config
 from agt.config.paths import config_file_path, resolve_socket_path, socket_candidates
-from agt.exceptions import AgtError
+from agt.exceptions import AgtError, NotFoundError
 from agt.ipc.client import RuntimeClient
 
 CONNECT_TIMEOUT = 3.0
@@ -467,6 +467,119 @@ def cmd_agents_definitions(args) -> int:
     return asyncio.run(_with_client(args.config, handler))
 
 
+def cmd_message_send(args) -> int:
+    """``agt message send <to> <text>`` — deliver to an agent's durable inbox.
+
+    ``<to>`` is an agent name or id, because a name is what a user sees in
+    ``agt peers`` and in the TUI; an id is accepted for a script that already
+    has one. The message goes through the same ``agent.message`` route the
+    TUI's own send uses, so it lands in the conversation and the inbox together
+    rather than in a second, private channel.
+    """
+
+    async def handler(client: RuntimeClient):
+        agent = await _resolve_agent(client, args.to)
+        result = await client.request(
+            "agent.message",
+            {"target_agent_id": agent["id"], "content": args.text},
+        )
+        print(f"sent to {agent['name']} ({agent['id']}): {result['message_id']}")
+        return 0
+
+    return asyncio.run(_with_client(args.config, handler))
+
+
+def cmd_message_list(args) -> int:
+    """``agt message list <session>`` — the session's messages, oldest first."""
+
+    async def handler(client: RuntimeClient):
+        # Read the session first: an unknown id must say so rather than print an
+        # empty table, which would claim the session exists and has no messages.
+        session = await client.request("session.get", {"session_id": args.session})
+        name = (session.get("session") or {}).get("name") or args.session
+        result = await client.request(
+            "session.messages",
+            {"session_id": args.session, "limit": args.limit},
+        )
+        rows = [
+            {
+                "role": message.get("role") or "-",
+                "at": message.get("created_at", ""),
+                "agent": message.get("agent_id") or "-",
+                "text": _one_line(message.get("content") or "", 70),
+            }
+            for message in result.get("messages") or []
+        ]
+        if not rows:
+            print(f"{name} has no messages")
+            return 0
+        _print_table(rows, ["role", "at", "agent", "text"])
+        return 0
+
+    return asyncio.run(_with_client(args.config, handler))
+
+
+def cmd_peers(args) -> int:
+    """``agt peers`` — every live agent, so a sender knows what it can name.
+
+    Claude Code's ``/peers`` lists the agents a message can reach; the same list
+    read from the CLI is what makes ``agt message send <name>`` usable in a
+    script, where there is no menu to look at.
+    """
+
+    async def handler(client: RuntimeClient):
+        result = await client.request("agent.list", {})
+        rows = [
+            {
+                "id": agent["id"],
+                "name": agent["name"],
+                "role": agent.get("role") or "-",
+                "status": agent["status"],
+                "session": agent["session_id"],
+            }
+            for agent in result.get("agents") or []
+        ]
+        _print_table(rows, ["name", "id", "role", "status", "session"])
+        return 0
+
+    return asyncio.run(_with_client(args.config, handler))
+
+
+async def _resolve_agent(client: RuntimeClient, name_or_id: str) -> dict:
+    """The agent *name_or_id* addresses, preferring an exact id.
+
+    An id is unambiguous; a name is only unique within its session, so an
+    ambiguous name is refused with the candidates rather than sent to whichever
+    one happened to come first — a message delivered to the wrong agent is not
+    something the sender can take back.
+    """
+    result = await client.request("agent.list", {})
+    agents = result.get("agents") or []
+    for agent in agents:
+        if agent["id"] == name_or_id:
+            return agent
+    matches = [agent for agent in agents if agent["name"] == name_or_id]
+    if not matches:
+        known = ", ".join(sorted({agent["name"] for agent in agents})) or "none"
+        raise NotFoundError(
+            f"no agent named {name_or_id!r}",
+            details=f"known agents: {known}",
+        )
+    if len(matches) > 1:
+        sessions = ", ".join(f"{a['id']} ({a['session_id']})" for a in matches)
+        raise NotFoundError(
+            f"{len(matches)} agents are named {name_or_id!r}",
+            details=f"pass an id instead: {sessions}",
+        )
+    return matches[0]
+
+
+def _one_line(text: str, width: int) -> str:
+    """*text* flattened to one row, cut at *width* — a table cell, not a body."""
+    flat = " ".join(text.split())
+    return flat if len(flat) <= width else flat[: width - 1] + "…"
+
+
 def cmd_agents_inspect(args) -> int:
     async def handler(client: RuntimeClient):
         result = await client.request("agent.get", {"agent_id": args.agent_id})
@@ -690,6 +803,23 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
     p.set_defaults(func=cmd_agents_terminate)
 
+    message_p = sub.add_parser("message", help="send and read agent messages")
+    message_sub = message_p.add_subparsers(dest="message_command", required=True)
+    p = message_sub.add_parser("send", help="send a message to an agent's inbox")
+    p.add_argument("to", help="an agent name (see `agt peers`) or an agent id")
+    p.add_argument("text", help="the message body")
+    p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
+    p.set_defaults(func=cmd_message_send)
+    p = message_sub.add_parser("list", help="list a session's messages, oldest first")
+    p.add_argument("session", help="the session id")
+    p.add_argument("--limit", type=int, default=200, help="how many to read (max 1000)")
+    p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
+    p.set_defaults(func=cmd_message_list)
+
+    peers_p = sub.add_parser("peers", help="list the live agents a message can reach")
+    peers_p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
+    peers_p.set_defaults(func=cmd_peers)
+
     broker_p = sub.add_parser("broker", help="inspect the MPMC broker")
     broker_sub = broker_p.add_subparsers(dest="broker_command", required=True)
     p = broker_sub.add_parser("status")
@@ -753,6 +883,11 @@ def main(argv: list[str] | None = None) -> int:
         return args.func(args)
     except AgtError as exc:
         print(f"error [{exc.code}]: {exc}", file=sys.stderr)
+        # ``details`` is where a refusal says what to do instead ("known agents:
+        # …"). Printing only the message threw that away, so a wrong agent name
+        # left the user with no list to choose from.
+        if getattr(exc, "details", None):
+            print(f"       {exc.details}", file=sys.stderr)
         return 1
     except ConnectionError as exc:
         print(f"error: {exc}", file=sys.stderr)
