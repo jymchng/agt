@@ -1620,10 +1620,10 @@
     "tests": ""
   },
   "BG-16": {
-    "impl": "",
-    "status": "gap",
-    "tests": "",
-    "notes": "No match pattern: `monitor.start` accepts `description`, `command`, `process_id`, `deadline`, `source` and `max_events`, but no filter, and `_deliver` turns every captured line into an event, so a chatty command spends a turn per batch with no way to stay silent."
+    "impl": "Same implementation as STANCE-04, seen from the monitor's side: `agt.monitors.filter` gives `monitor.start` a line filter. `MonitorManager.start` takes `pattern` and `pattern_is_regex`, stores them in the monitors table (migration `0007_monitor_pattern`), and `_deliver` consults `compile_filter` before it emits anything: an unmatched burst returns immediately — no `monitor.event`, no item append and no `turn.submit` — and a burst with one matching line delivers only the matched lines, so a chatty command costs one turn per match instead of one per batch. The `Monitor` tool passes `pattern`/`pattern_is_regex` through `Runtime.start_monitor`.",
+    "status": "done",
+    "tests": "tests/unit/test_monitor_filter.py, tests/unit/test_monitor_filter.py::test_an_unmatched_burst_spends_no_turn, tests/unit/test_monitor_filter.py::test_only_the_matching_lines_are_delivered, tests/unit/test_monitor_filter.py::test_a_regex_filter_is_read_from_the_stored_flag, tests/unit/test_monitor_tool.py",
+    "notes": "The filter runs before the `MAX_LINES_PER_EVENT` trim, so a match beyond the cap is not lost. An invalid regular expression raises when the filter is built, where a user can see it, instead of being read as a substring."
   },
   "BG-17": {
     "impl": "Monitors are counted in the footer: `StatusState.monitors` comes from `runtime.status()[\"background\"][\"monitors\"]` and `StatusLine._task_words` renders `1 monitor`/`N monitors` as its own segment.",

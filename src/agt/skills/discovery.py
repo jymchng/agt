@@ -21,11 +21,14 @@ subset, and every file this loader accepts is a file Claude Code would accept
 too.
 
 Directories are searched most specific first — the workspace's own
-``.agt/skills`` (then Claude Code's ``.claude/skills``, read for compatibility,
-as the instruction loader already does with ``.claude/rules``), then the user's
-``~/.config/agt/skills`` and ``~/.claude/skills``. A project skill shadows a
-user skill of the same name, and the shadowed file is named in
-:attr:`SkillSet.diagnostics` so "my edit did nothing" has an answer.
+``.agt/skills`` (then Claude Code's ``.claude/skills``, read for compatibility
+the way the instruction loader already reads ``.claude/rules`` inside a
+workspace), then the user's ``~/.config/agt/skills``. The home directory is
+agt's own and not Claude Code's, which is the rule the agent-definition and
+instruction loaders already follow: a workspace gets the compatibility
+directory, a machine gets agt's. A project skill shadows a user skill of the
+same name, and the shadowed file is named in :attr:`SkillSet.diagnostics` so
+"my edit did nothing" has an answer.
 
 Nothing here raises. A directory that cannot be listed, a manifest that cannot
 be read, a frontmatter that cannot be parsed and a skill with no ``name`` or
@@ -56,12 +59,14 @@ MANIFEST = "SKILL.md"
 
 #: Where skills are looked for, most specific first. The order *is* the
 #: precedence rule, and the second entry of each pair is what
-#: ``Skill.source`` reports.
+#: ``Skill.source`` reports. ``.claude/skills`` is read *inside the workspace*
+#: only: that is the compatibility directory for a project that came from
+#: Claude Code, whereas a machine-level directory is agt's own — the same split
+#: the agent-definition and instruction loaders make.
 SKILL_DIRS: tuple[tuple[str, str], ...] = (
     (".agt/skills", "project"),
     (".claude/skills", "project"),
     ("~/.config/agt/skills", "user"),
-    ("~/.claude/skills", "user"),
 )
 
 #: A name is typed after a slash and stored in a settings row, so it is kept

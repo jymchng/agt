@@ -242,7 +242,9 @@ def test_the_unaccounted_list_is_drawn_dimmed_and_named():
     body = plain(rows)
     assert "Not accounted for" in body
     assert "mcp tools: agt has no MCP client" in body
-    assert "skills: agt has no skill system" in body
+    # Skills used to be named here; now the daemon measures the index, so the
+    # gap moved from this list to a real category (see the report tests).
+    assert "skills:" not in body
     # Dimmed: the reason rows are drawn in the recessive token, not the body one.
     from agt.tui.theme import style
 
@@ -309,9 +311,11 @@ async def test_the_report_names_what_it_cannot_measure(runtime, tmp_path):
     """``unaccounted`` is part of the report, with a reason for each entry.
 
     It is the reason the category rows can be trusted: MCP tools, MCP
-    instructions, skills, custom agents and deferred tools are *named* as
+    instructions, custom agents and deferred tools are *named* as
     unmeasurable, so the absence of those rows reads as a gap in agt rather than
-    as a session that has none of them.
+    as a session that has none of them. Skills are no longer on the list: the
+    idx is measured as its own category now, and a skill that exists in this
+    workspace is counted rather than excused.
     """
     session_id = await _session_in(runtime, tmp_path)
     report_ = await context_report(runtime, session_id)
@@ -319,13 +323,39 @@ async def test_the_report_names_what_it_cannot_measure(runtime, tmp_path):
     names = [entry["name"] for entry in report_["unaccounted"]]
     assert names == [name for name, _ in UNACCOUNTED]
     assert "mcp tools" in names
-    assert "skills" in names
+    assert "skills" not in names
     for entry in report_["unaccounted"]:
         assert entry["reason"], entry
         assert "agt" in entry["reason"], entry
     # And nothing unmeasurable was smuggled into the measured categories.
     for name in names:
         assert name not in report_["categories"]
+
+
+async def test_the_skills_category_measures_the_index_that_is_sent(runtime, tmp_path):
+    """A workspace with skills reports them instead of excusing them (CMD-37).
+
+    The index line is what a request pays for until a skill is loaded, so that is
+    what the category counts — and a workspace with no skills omits the row
+    rather than showing a zero, because zero would claim there are none rather
+    than that this session carries no index.
+    """
+    session_id = await _session_in(runtime, tmp_path)
+    without = await context_report(runtime, session_id)
+    assert "skills" not in without["categories"]
+
+    repo = _repo_of(tmp_path)
+    _write_skill(repo, "pdf", PDF_SKILL)
+    with_skills = await context_report(runtime, session_id)
+
+    assert with_skills["categories"]["skills"] > 0
+    assert with_skills["used"] == sum(with_skills["categories"].values())
+    # The prompt remainder shrank by the same amount the new row added: the
+    # index was moved between categories, not counted twice.
+    assert (
+        with_skills["categories"]["system prompt"] + with_skills["categories"]["skills"]
+        >= without["categories"]["system prompt"]
+    )
 
 
 async def test_the_report_counts_only_categories_it_can_read(runtime, tmp_path):

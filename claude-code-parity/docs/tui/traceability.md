@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 77 | 182 | 155 | 4 | 21 | 439 |
+| all | 78 | 182 | 154 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -343,7 +343,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | BG-13 | `MonitorManager._pump` ends a monitor with a state and a reason: `expired` (deadline), `failed` (`script… — None of the four notice sentences is emitted as a transcript row: `_end` records state… | partial |
 | BG-14 | `MonitorManager._pump` consumes only what the log reader returns as lines and never folds stderr into the… — The choice is not documented and not visible: `ProcessSupervisor` merges stdout and… | partial |
 | BG-15 | `monitor.start` goes through no permission check of its own; the Monitor tool would inherit the shell rules… — There is no `Monitor` permission prompt (PERM-01 has no prompt at all), no `1. Yes`/`2.… | gap |
-| BG-16 | No match pattern: `monitor.start` accepts `description`, `command`, `process_id`, `deadline`, `source` and… | gap |
+| BG-16 | Same implementation as STANCE-04, seen from the monitor's side: `agt.monitors.filter` gives `monitor.start` a… | done |
 | BG-17 | Monitors are counted in the footer: `StatusState.monitors` comes from… — No `1 monitor · ↓ to manage` prompt (BG-02), no monitors group in the tasks dialog… | partial |
 | BG-18 | `MonitorManager.stop(monitor_id)` ends a monitor, `monitor.stop` exposes it, `task.cancel` cancels a task,… — `x` in the tasks page cancels tasks, not monitors or shells, and there is no stop-task… | partial |
 | BG-19 | No WebSocket monitor source: `monitor.start` has a `source` field but nothing opens a socket, and no address… | gap |
