@@ -282,7 +282,12 @@ def _expand(directory: str, workspace: str | None) -> Path | None:
     workspace, so with no workspace there is no project tree to read.
     """
     if directory.startswith("~"):
-        return Path(directory).expanduser()
+        # ``~`` needs a home directory, which a WASIX app does not have. There
+        # is then no user tree to read, so the directory simply does not exist.
+        from agt.config.paths import expand_home
+
+        expanded = expand_home(directory)
+        return expanded if not str(expanded).startswith("~") else None
     candidate = Path(directory)
     if candidate.is_absolute():
         return candidate

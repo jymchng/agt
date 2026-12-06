@@ -87,8 +87,17 @@ def peer_credentials(sock: object) -> tuple[int, int, int] | None:
 
 
 def expand_path(value: str | Path) -> Path:
-    """Expand ``~`` and environment variables in a path value."""
-    return Path(os.path.expandvars(str(value))).expanduser()
+    """Expand ``~`` and environment variables in a path value.
+
+    ``~`` is left unexpanded on a host with no home directory (WASIX) instead of
+    raising: the caller's path then simply does not exist, which is what an
+    optional user-level file is expected to do.
+    """
+    text = os.path.expandvars(str(value))
+    try:
+        return Path(text).expanduser()
+    except (RuntimeError, KeyError):
+        return Path(text)
 
 
 def truncate(text: str, limit: int = 2000) -> str:

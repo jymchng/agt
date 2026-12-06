@@ -316,6 +316,13 @@ class Runtime:
             await self.broker.stop()
         if self.supervisor is not None:
             await self.supervisor.stop_all(grace=grace)
+            # Stopping processes *starts* work: each exit watcher wakes, records
+            # the final status and emits the exit event, all through the
+            # database. Closing it before those writes landed raised
+            # ``PersistenceError: Cannot operate on a closed database`` and left
+            # "Task exception was never retrieved" in the log (measured on a
+            # real WASIX run), so they are drained first.
+            await self.supervisor.drain()
         if self._event_pump is not None:
             self._event_pump.cancel()
             try:

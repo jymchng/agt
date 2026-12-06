@@ -72,13 +72,20 @@ _PIPE_TRANSPORT_ERROR = "Pipe transport is for pipes/sockets only"
 def package_path_env() -> str:
     """PYTHONPATH entries that let a child import the daemon's own ``agt``.
 
-    Usually empty: agt is installed, and an inherited environment already finds
-    it. It matters on a host that runs agt from a source directory (the Wasmer
-    Edge image puts the package at ``/app/src``), where a spawned agent dies with
-    ``No module named 'agt'`` unless the daemon passes its own import path on -
-    which is exactly what the Edge probe reproduced. Only entries that actually
-    contain the package are included, so a family of unrelated ``sys.path``
-    additions is not sprayed into every child.
+    Usually just one entry: on a normal host agt is installed and an inherited
+    environment already finds it. It matters on a host that runs agt from a
+    source directory (the Wasmer Edge image puts the package at ``/app/src``),
+    where a spawned agent dies with ``No module named 'agt'`` unless the daemon
+    passes its own import path on - which is exactly what the Edge probe
+    reproduced.
+
+    Every *other* ``sys.path`` entry the daemon has but a bare child would not
+    is passed along too. That is what makes a dependency installed with
+    ``pip --target`` usable by a spawned agent: ``pydantic`` lives in
+    ``/app/.wasix/site``, is found by the daemon only because it was put on
+    ``sys.path``, and the child inherits neither the directory nor the
+    knowledge. Entry order is preserved, so a child resolves the same module
+    the parent did.
     """
     import agt
 
@@ -88,7 +95,24 @@ def package_path_env() -> str:
         return ""
     existing = os.environ.get("PYTHONPATH", "")
     parts = [p for p in existing.split(os.pathsep) if p]
-    return os.pathsep.join([root, *[p for p in parts if p != root]])
+    ordered = [root]
+    for entry in sys.path:
+        if not entry or entry in ordered or entry in parts:
+            continue
+        # Only directories a child could actually import from, and never the
+        # interpreter's own stdlib (which a child finds by itself): passing
+        # those would add noise and can shadow a different stdlib version.
+        if not os.path.isdir(entry):
+            continue
+        # A stdlib entry a child finds by itself would only add noise here, and
+        # passing one can shadow a different stdlib version.
+        stdlib_entry = entry.startswith(sys.prefix) or entry.startswith(sys.base_prefix)
+        third_party = "site-packages" in entry or "dist-packages" in entry
+        if stdlib_entry and not third_party:
+            continue
+        ordered.append(entry)
+    parts = [p for p in parts if p not in ordered]
+    return os.pathsep.join([*ordered, *parts])
 
 
 def child_environment(base: dict | None = None) -> dict:

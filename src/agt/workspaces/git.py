@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -91,14 +92,35 @@ def _mentions_file(diff: str, name: str) -> bool:
 
 
 class GitAdapter:
-    """Runs git commands with explicit argument lists and timeouts."""
+    """Runs git commands with explicit argument lists and timeouts.
+
+    ``git`` is an *optional* host capability. A WASIX image ships no ``git``
+    binary (measured on the Wasmer Python package: ``shutil.which("git")`` is
+    ``None``), and while a workspace can still be registered, read from and
+    written to, there is no repository to ask about. :meth:`is_repository`
+    therefore answers ``False`` when the binary is absent instead of raising:
+    a caller deciding "should I make a worktree?" wants a no, not an error that
+    aborts the whole ``session.create``. Commands a *user* asked for still
+    raise (:class:`GitError`), because silently answering "no changes" to
+    ``/diff`` would be a fabricated result.
+    """
 
     def __init__(self, timeout: float = 30.0) -> None:
         self.timeout = timeout
 
+    @staticmethod
+    def available() -> bool:
+        """Whether a ``git`` executable exists on this host at all."""
+        return shutil.which("git") is not None
+
     async def run(self, *args: str, cwd: str | Path | None = None) -> tuple[int, str, str]:
         from agt.processes.backend import spawn
 
+        if not self.available():
+            # Checked first, so the failure is the same on every backend: the
+            # thread backend's Popen raises FileNotFoundError, the asyncio one
+            # raises its own OSError, and neither message says which command.
+            raise GitError(f"cannot execute git: no git executable on this host (command: {args[:1]})")
         try:
             # Through the process backend: a WASIX host has no asyncio pipe
             # transports, so git would otherwise be unable to run at all.
@@ -135,6 +157,9 @@ class GitAdapter:
         return out
 
     async def is_repository(self, path: str | Path) -> bool:
+        if not self.available():
+            logger.info("git is not installed on this host; %s has no repository", path)
+            return False
         code, _, _ = await self.run("rev-parse", "--is-inside-work-tree", cwd=path)
         return code == 0
 

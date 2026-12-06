@@ -100,6 +100,43 @@ async def test_git_failure_raises(git, repo):
         await git.check("rev-parse", "--verify", "no-such-ref", cwd=repo)
 
 
+async def test_no_git_binary_means_no_repository(git, repo, monkeypatch):
+    """A host without git (WASIX) reports "not a repository", never an error.
+
+    ``session.create`` asks ``is_repository`` only to decide whether to make a
+    worktree. Raising there aborted the whole session on WASIX, where the
+    measured failure was ``cannot execute git: [Errno 44] No such file or
+    directory: 'git'``.
+    """
+    import shutil
+
+    monkeypatch.setattr(shutil, "which", lambda _name: None)
+    assert await git.is_repository(repo) is False
+    # A user-visible command still raises rather than pretending git answered.
+    with pytest.raises(GitError, match="cannot execute git"):
+        await git.check("status", cwd=repo)
+
+
+async def test_worktree_skipped_when_git_is_absent(repo, tmp_path, monkeypatch):
+    import shutil
+
+    from agt.persistence.database import Database
+    from agt.persistence.migrations import Migrator
+    from agt.persistence.repositories.workspaces import WorkspaceRepository
+
+    monkeypatch.setattr(shutil, "which", lambda _name: None)
+    db = Database(tmp_path / "nogt.db")
+    await db.connect()
+    await Migrator(db).migrate()
+    rows = WorkspaceRepository(db)
+    await rows.insert(workspace_id="ws_nogit", path=str(repo), name="project")
+    manager = WorktreeManager(rows, GitAdapter(timeout=5.0), None)
+    agent = {"id": "agent_nogit", "session_id": "s1", "name": "main"}
+    # None, not an exception: the session is usable without a worktree.
+    assert await manager.create_for_agent(str(repo), "ws_nogit", agent) is None
+    await db.close()
+
+
 async def test_default_branch(git, repo):
     branch = await git.default_branch(repo)
     assert isinstance(branch, str) and branch

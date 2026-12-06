@@ -98,7 +98,13 @@ class InstructionLoader:
                 for rule_dir in RULE_DIRS:
                     files.extend(self._load_rules(Path(directory) / rule_dir, seen))
         for raw, is_file in USER_FILES:
-            path = Path(raw).expanduser()
+            from agt.config.paths import expand_home
+
+            path = expand_home(raw)
+            if str(path).startswith("~"):
+                # No home directory on this host (WASIX): there are no user-level
+                # instructions to read, which is a normal state, not a failure.
+                continue
             if is_file:
                 files.extend(self._load(path, seen, "user"))
             else:
@@ -167,7 +173,12 @@ class InstructionLoader:
     def memory_files(self, workspace: str | None, *, agent: dict | None = None) -> list[MemoryFile]:
         out: list[MemoryFile] = []
         for raw in ("~/.config/agt/memory/MEMORY.md",):
-            path = Path(raw).expanduser()
+            from agt.config.paths import expand_home
+
+            path = expand_home(raw)
+            if str(path).startswith("~"):
+                # No home directory (WASIX): there is no user-level memory file.
+                continue
             if path.is_file():
                 out.append(MemoryFile(path=str(path), content=path.read_text(errors="replace"), kind="user"))
         if workspace:
@@ -190,7 +201,14 @@ class InstructionLoader:
     def write_memory(self, workspace: str | None, text: str, *, kind: str = "project") -> MemoryFile:
         """Append one note to the project (or user) memory file."""
         if kind == "user" or not workspace:
-            target = Path("~/.config/agt/memory/MEMORY.md").expanduser()
+            from agt.config.paths import data_dir_guard, expand_home
+
+            target = expand_home("~/.config/agt/memory/MEMORY.md")
+            if str(target).startswith("~"):
+                # No home directory (WASIX): a user-level memory has nowhere to
+                # live, so it goes under the data directory the platform does
+                # provide rather than inventing a home.
+                target = data_dir_guard() / "memory" / "MEMORY.md"
         else:
             target = Path(workspace) / ".agt" / "memory" / "MEMORY.md"
         target.parent.mkdir(parents=True, exist_ok=True)

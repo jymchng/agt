@@ -251,3 +251,38 @@ async def test_sigterm_without_handler_is_an_explicit_stop(runtime: Runtime, sup
     stopped = supervisor.get_by_agent("agent_sig")
     assert stopped.status is ProcessStatus.STOPPED
     assert stopped.exit_kind is ProcessExitKind.EXPLICIT
+
+
+async def test_drain_settles_status_writes_before_database_close(runtime: Runtime, supervisor):
+    """Shutdown must not close the database under an in-flight status write.
+
+    Measured failure on WASIX: stopping the runtime raised
+    ``PersistenceError: execute failed: Cannot operate on a closed database``
+    from the supervisor's fire-and-forget persist task, and the exit watcher's
+    own write followed with ``no active connection``. Both are writes that were
+    *started* by the termination, so a shutdown that closes the database
+    immediately loses them.
+    """
+    import asyncio
+
+    await seed_agent(runtime, "agent_drain")
+    await supervisor.spawn(
+        make_spec(runtime, "agent_drain", "s1", [sys.executable, "-m", "agt.examples.echo_agent"])
+    )
+    await wait_for(lambda: _is_ready(supervisor, "agent_drain"), timeout=20)
+
+    await supervisor.stop_all(grace=5.0)
+    await supervisor.drain(timeout=5.0)
+    # Nothing is left that could reach the database after this point.
+    assert not [t for t in supervisor._persist_tasks if not t.done()]
+    assert not [t for t in supervisor._watcher_tasks if not t.done()]
+
+    # The stop is durable: committed before the connection is closed, so a
+    # fresh read on the same database (a daemon restart) still sees it.
+    from agt.persistence.repositories.processes import ProcessRepository
+
+    db2 = runtime.db
+    instance_id = supervisor.get_by_agent("agent_drain").instance_id
+    row = await ProcessRepository(db2).get(instance_id)
+    assert row["status"] == ProcessStatus.STOPPED.value
+    await asyncio.sleep(0)

@@ -90,10 +90,20 @@ class ProcessSupervisor:
         self._processes: dict = {}
         self._pump_tasks: dict[str, list[asyncio.Task]] = {}
         self._exit_watchers: dict[str, asyncio.Task] = {}
+        #: Every exit watcher ever started for this supervisor, including ones
+        #: already removed from :attr:`_exit_watchers` by ``_cleanup_tasks``
+        #: while they were still running ``handle_exit``. :meth:`drain` needs
+        #: those: they are the writes that were in flight at shutdown.
+        self._watcher_tasks: set[asyncio.Task] = set()
+
         self._restart_tasks: dict[str, asyncio.Task] = {}
         self._registration_waiters: dict[str, asyncio.Future] = {}
         self._completed_agents: set[str] = set()
         self._stopping = False
+        #: Fire-and-forget status writes (see :meth:`_sync_status`), kept so
+        #: shutdown can wait for them instead of closing the database under a
+        #: write that was already in flight.
+        self._persist_tasks: set[asyncio.Task] = set()
         #: Warned once about a backend with no process groups.
         self._warned_no_groups = False
         self._monitor_enabled = monitor_enabled
@@ -192,9 +202,12 @@ class ProcessSupervisor:
             asyncio.get_running_loop().create_task(self._pump(process.stdout, instance, "stdout")),
             asyncio.get_running_loop().create_task(self._pump(process.stderr, instance, "stderr")),
         ]
-        self._exit_watchers[instance.instance_id] = asyncio.get_running_loop().create_task(
+        watcher = asyncio.get_running_loop().create_task(
             self._exit_watcher(process, instance)
- )
+        )
+        self._exit_watchers[instance.instance_id] = watcher
+        self._watcher_tasks.add(watcher)
+        watcher.add_done_callback(self._watcher_tasks.discard)
         await self._emit(
             PROCESS_STARTED,
             session_id=spec.session_id,
@@ -612,9 +625,36 @@ class ProcessSupervisor:
             await self.repo.update_fields(instance.instance_id, status=instance.status.value)
 
         try:
-            asyncio.get_running_loop().create_task(_persist())
+            task = asyncio.get_running_loop().create_task(_persist())
         except RuntimeError:
-            pass
+            # No loop (a unit test driving the instance directly): the status
+            # lives on the object, which is all such a caller reads.
+            return
+        # Tracked, not dropped: this write reaches the database, and a shutdown
+        # that closed it while the write was queued turned a clean stop into
+        # ``PersistenceError: Cannot operate on a closed database`` (measured on
+        # WASIX). :meth:`drain` awaits these.
+        self._persist_tasks.add(task)
+        task.add_done_callback(self._persist_tasks.discard)
+
+    async def drain(self, *, timeout: float = 5.0) -> None:
+        """Wait for the status writes and exit watchers already in flight.
+
+        Shutdown terminates processes, which *starts* work rather than finishing
+        it: an exit watcher wakes, records the final status and emits the exit
+        event through the database. Closing the database first used to fail both
+        writes. Bounded, because a wedged watcher must not hold a shutdown open.
+        """
+        pending: list[asyncio.Task] = [
+            task for task in self._watcher_tasks if not task.done()
+        ]
+        pending.extend(task for task in self._persist_tasks if not task.done())
+        if not pending:
+            return
+        results = await asyncio.wait(pending, timeout=timeout)
+        for task in results[1]:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
 
     async def _emit(self, event_type: str, **payload) -> None:
         if self.emitter is None:

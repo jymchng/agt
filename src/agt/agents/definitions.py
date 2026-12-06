@@ -296,7 +296,12 @@ def load_definition(path: Path | str, *, source: str = "") -> tuple[Definition |
 
 def _expand(directory: str, workspace: str | None) -> Path | None:
     if directory.startswith("~"):
-        return Path(directory).expanduser()
+        # ``~`` needs a home directory, which a WASIX app does not have; with no
+        # home there is simply no user-level tree to read.
+        from agt.config.paths import expand_home
+
+        expanded = expand_home(directory)
+        return None if str(expanded).startswith("~") else expanded
     if not workspace:
         return None
     return Path(workspace) / directory

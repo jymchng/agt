@@ -31,6 +31,7 @@ from typing import Any
 from agt.config.paths import data_dir
 
 __all__ = [
+    "SESSION_ENV",
     "AuthError",
     "ChatGPTSession",
     "auth_claim",
@@ -40,6 +41,11 @@ __all__ = [
     "session_path",
     "store_session",
 ]
+
+#: Names the session file explicitly, for a deployment with no home directory.
+#: A *file* path, never the credential itself: a secret in the environment is
+#: readable by every process and lands in `docker inspect`-shaped output.
+SESSION_ENV = "AGT_CHATGPT_SESSION"
 
 #: How early the access token must be refreshed before a request, in seconds.
 #: A minute is longer than any single request needs to start, and shorter than
@@ -132,7 +138,17 @@ class ChatGPTSession:
 
 
 def session_path() -> Path:
-    """Where the session file lives (``$XDG_DATA_HOME/agt/chatgpt.json``)."""
+    """Where the session file lives (``$XDG_DATA_HOME/agt/chatgpt.json``).
+
+    ``AGT_CHATGPT_SESSION`` overrides it, which is how a deployment supplies a
+    credential it does not want to place in a home directory: a Wasmer Edge app
+    has no ``HOME`` at all, and its filesystem is ephemeral unless a volume is
+    mounted. The override names a *file*, so the same 0600 rules apply — it is
+    a credential, not a token in an environment variable.
+    """
+    override = os.environ.get(SESSION_ENV)
+    if override:
+        return Path(override).expanduser()
     return data_dir() / "chatgpt.json"
 
 
