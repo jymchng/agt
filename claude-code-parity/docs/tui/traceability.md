@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 61 | 183 | 170 | 4 | 21 | 439 |
+| all | 63 | 183 | 168 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -189,7 +189,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | CMD-39 | `/mcps` is `CommandActions._do_mcps`, which answers `NO_MCP` (`"No MCP servers"`). — There is no MCP client in the daemon at all (no `mcp.*` routes, no transport), so there… | gap |
 | CMD-40 | `/sandbox` is not a command. `agt.turns.tools` executes shell argv without a shell and rejects a missing… — No `Sandbox`/`Dependencies` tabs, no `◯ sandbox disabled (⏎ to configure)` description… | gap |
 | CMD-41 | `/add-dir` is not a command. `/cd <path>` (`CommandActions._do_cd`) resolves the path, compares it with the… — Neither command changes anything: a session's workspace is bound at creation… | partial |
-| CMD-42 | No `/scroll-speed` and no scroll multiplier: `agt.tui.commands.ACTIONS` has no entry, `AgtApp` has no wheel… | gap |
+| CMD-42 | `/scroll-speed` opens a dialog listing every multiplier from 1 to 10 (with `home`/`end`, `a` for… | done |
 | CMD-43 | `/debug [field]` (`CommandActions._do_debug`) packs `version`, `mode`, `model`, `socket`, `db` and `uptime`… — No `/doctor` (no checks, no proposed fixes), no `/release-notes`, no `/feedback`/`/bug`… | partial |
 | CMD-44 | No bundled skills or workflows: there is no skill loader (`agt/instructions` reads instruction files and… | gap |
 | CMD-45 | Not applicable: these are Anthropic account, cloud and product commands (`/login`, `/logout`, `/upgrade`,… | n.a. |
@@ -307,7 +307,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | SESS-09 | `SessionManager.compact(session_id, keep=N, dry_run=...)` can truncate the newest N messages, which is the… — No `Summarize from here`/`Summarize up to here`: there is no model-side summarisation… | gap |
 | SESS-10 | `[model] autocompact_threshold` (default 0.9) and `context_report`'s `buffer` computation exist, so the… — Nothing compacts automatically: no code path calls `SessionManager.compact` on a usage… | gap |
 | SESS-11 | `/compact [keep]` (`CommandActions._do_compact`) previews when called with no argument and truncates with… — Compaction is truncation without a summary, so there is no focus-text argument, no… | partial |
-| SESS-12 | A daemon report exists: `session.context` -> `agt.turns.usage.context_report` returns `window`, `used`,… — Nothing renders it: no `Context usage` block, no 20×10 grid, no per-category rows, no… | gap |
+| SESS-12 | `/context` opens `ContextDialog` (`agt.tui.components.context_dialog`), and `/context all` opens it expanded.… | done |
 | SESS-13 | The aggregation is real: `agt.turns.usage.session_usage_report` sums `usage_records` over the session and its… — There is no Usage tab and no `Session` block: none of `Estimated cost:`, `Total duration… | partial |
 | SESS-14 | Not applicable: the plan-limit bars are an Anthropic subscription display (5-hour window, weekly per-model… | n.a. |
 | SESS-15 | Not applicable: waiting out a usage limit and resuming at the reset is an Anthropic subscription behaviour.… | n.a. |
