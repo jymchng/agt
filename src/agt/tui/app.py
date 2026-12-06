@@ -111,6 +111,11 @@ GLOBAL_BINDINGS = [
 #: these predates the parity work, and the TUI says so instead of drawing blank.
 PARITY_METHODS = ("session.mode", "runtime.capabilities")
 
+#: Agent statuses that mean *a turn is in flight*: the ones a command waits for
+#: (CMD-51). ``idle`` and ``created`` are deliberately absent — an agent that
+#: exists is not an agent at work.
+_WORKING_AGENT_STATUSES = frozenset({"running", "waiting", "blocked"})
+
 #: Agent statuses that count as a live sub-agent for the footer's ``← N agents``.
 _LIVE_AGENT_STATUSES = frozenset({"created", "starting", "idle", "running", "waiting", "blocked"})
 
@@ -578,6 +583,29 @@ class AgtApp(App):
     def set_goal(self, goal: dict | None) -> None:
         """Public: a page publishes the goal it read for this session (BG-26)."""
         self.session_goal = dict(goal or {})
+
+    def turn_running(self) -> bool:
+        """Whether a turn is in flight in the session on screen (CMD-51).
+
+        Read from the same folded status the footer draws, so "busy" means the
+        same thing to the command gate as to the ``esc to interrupt`` hint. A
+        page with no session is never busy: there is nothing for a command to
+        wait for.
+        """
+        session_id = self.current_session_id
+        if not session_id:
+            return False
+        # The session's own agents, as the store has them: ``running`` (and the
+        # two states a turn can block in) is what "a turn is in flight" means,
+        # and ``idle`` is not it — an idle agent is live but has nothing to
+        # wait for. The daemon-wide count would make one session's turn block
+        # another session's commands.
+        for agent in self.state.agents.values():
+            if str(agent.get("session_id") or "") != session_id:
+                continue
+            if str(agent.get("status") or "").casefold() in _WORKING_AGENT_STATUSES:
+                return True
+        return False
 
     def live_agent_count(self) -> int:
         """How many agents other than the root are working for this session.

@@ -24,7 +24,7 @@ from pathlib import Path
 
 from agt import __version__
 from agt.tui.clipboard import copy_to_clipboard
-from agt.tui.commands import CommandInfo, resolve_alias
+from agt.tui.commands import NAVIGATION, CommandInfo, resolve_alias
 from agt.tui.commands_data import (
     list_themes,
     load_model_state,
@@ -41,7 +41,21 @@ from agt.turns.recap import RECAP_NOTE
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["UNAVAILABLE", "CommandActions", "argument_of", "current_session_id"]
+__all__ = [
+    "IMMEDIATE_COMMANDS",
+    "UNAVAILABLE",
+    "CommandActions",
+    "argument_of",
+    "current_session_id",
+]
+
+#: The commands that answer while a turn runs (CMD-51): every one of them only
+#: *reads* daemon state, so their answer is true whatever the turn is doing.
+#: ``/context`` is here on the row's own instruction (``adapted: /context may
+#: also open at once``); ``/autocompact`` is Claude Code's list.
+IMMEDIATE_COMMANDS = frozenset(
+    {"status", "tasks", "usage", "cost", "stats", "model", "effort", "context", "autocompact"}
+)
 
 #: agt has no MCP support at all, so this one line is the whole, honest answer.
 NO_MCP = "No MCP servers"
@@ -145,10 +159,29 @@ class CommandActions:
             logger.debug("notice skipped during teardown", exc_info=True)
 
     async def run(self, command: CommandInfo) -> None:
-        """Run *command*; unknown names are answered, never forwarded."""
+        """Run *command*; unknown names are answered, never forwarded.
+
+        While a turn runs only the *reading* commands answer (CMD-51). Claude
+        Code's rule, and the reason for it: a command that changes the session
+        cannot take effect mid-turn — the turn already holds the context it is
+        working from — so running it silently would report a change that has not
+        happened yet. The reading commands are the ones whose answer is true
+        whatever the turn is doing: ``/status``, ``/tasks``, ``/usage``,
+        ``/model``, ``/effort``, ``/context`` (agt's own addition: it only
+        reads the daemon's accounting) and ``/autocompact``.
+        """
         name = resolve_alias(command.name)
         if name != command.name:
             command = CommandInfo(command.kind, name, target=command.target, argument=command.argument)
+        # An unknown name is answered as unknown whether or not a turn runs:
+        # the gate exists to defer work, and there is no work here to defer.
+        known = self.handles(name) or NAVIGATION.get(name) is not None
+        if known and name not in IMMEDIATE_COMMANDS and self._turn_running():
+            # Not a refusal: the command has not been rejected, it has been
+            # *deferred*, and saying which is the difference between a user who
+            # waits and a user who thinks the command is broken.
+            self._say(f"/{command.name} waits for the running turn · esc to interrupt", "warning")
+            return
         handler = self._handler(name)
         if handler is None:
             # A project's own `.agt/commands/<name>.md` is a command too: its body
@@ -162,6 +195,16 @@ class CommandActions:
         except Exception as exc:  # a command must never take the TUI down with it
             logger.debug("slash command /%s failed", command.name, exc_info=True)
             self._say(f"/{command.name}: {exc}", "error")
+
+    def _turn_running(self) -> bool:
+        """Whether a turn is in flight in the session on screen (CMD-51).
+
+        Asked of the app rather than the store: the app folds the daemon's
+        ``working`` signal and the session's agents into one answer, and a
+        second reading of the same state is a second answer that can disagree.
+        """
+        busy = getattr(self.app, "turn_running", None)
+        return bool(busy()) if callable(busy) else False
 
     async def _run_template(self, name: str, argument: str) -> bool:
         """Run a custom command file's prompt; False when there is no such file.
