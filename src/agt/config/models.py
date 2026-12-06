@@ -135,7 +135,9 @@ class ModelSection(BaseModel):
     #: percentage ("16.7K (8%)"). No endpoint reports it, so it is configured.
     context_window: int = Field(default=200_000, gt=0)
     #: Wire protocol: ``anthropic`` (Messages API, the default), ``openai``
-    #: (chat completions) or ``fake`` (a scripted provider, for tests).
+    #: (chat completions), ``chatgpt`` (a signed-in ChatGPT subscription over the
+    #: Responses API — see ``docs/chatgpt-signin.md``, it needs no ``api_key``)
+    #: or ``fake`` (a scripted provider, for tests).
     protocol: str = "anthropic"
     #: Cap on output tokens per model call.
     max_tokens: int = Field(default=8192, ge=1, le=200_000)

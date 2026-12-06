@@ -27,7 +27,13 @@ default_restart_policy = "on_failure"
 base_url = "http://localhost:4000"
 name = "gpt-6-luna"
 # api_key = "..."
+# anthropic (Messages API), openai (chat completions), chatgpt (a signed-in
+# subscription over the Responses API) or fake (a scripted provider).
+# `chatgpt` needs `agt login chatgpt` first, not an api_key; see
+# docs/chatgpt-signin.md.
 protocol = "anthropic"
+# For the ChatGPT subscription, address the Responses endpoint instead:
+# base_url = "https://chatgpt.com/backend-api/codex"
 timeout = 120
 temperature = 0.0
 max_tokens = 8192
