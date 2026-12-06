@@ -341,7 +341,11 @@ def test_slash_menu_filters_and_completes():
             await pilot.pause()
 
             assert not composer.menu_open, "the menu stays hidden until a '/' is typed"
-            composer._area.text = "/ag"
+            # ``set_text`` is the programmatic draft: it puts the caret at the
+            # end, which is where typing leaves it. Completion is decided by the
+            # caret's token (COMP-15), so a bare ``_area.text =`` would leave the
+            # caret at 0 and there would be nothing under it to complete.
+            composer.set_text("/ag")
             composer.refresh_menu()
             await pilot.pause()
             assert composer.menu_open
@@ -353,7 +357,7 @@ def test_slash_menu_filters_and_completes():
             assert not composer.menu_open, "completing closes the menu"
 
             # A space ends the command token, so the menu gets out of the way.
-            composer._area.text = "/agents something"
+            composer.set_text("/agents something")
             composer.refresh_menu()
             assert not composer.menu_open
 

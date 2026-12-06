@@ -1,29 +1,30 @@
-"""The composer: an OpenCode-shaped prompt delimited by heavy bars.
+"""The composer: Claude Code's prompt, fenced by two full-width rules.
 
-There is no box and no right border. A heavy ``┃`` gutter runs down the left of
-every composer row, the prompt sits between two blank gutter rows, the mode and
-the model are named on the row under it, and the frame closes with ``╹`` and a
-run of ``▀`` that spans the full width::
+There is no box and no gutter. A full-width rule sits above the prompt, the
+prompt is one ``❯``-marked line between them, and a second rule closes the
+frame::
 
-    ┃
-    ┃  Ask anything… "Fix broken tests"
-    ┃
-    ┃  Safe · gpt-6-luna · high
-    ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+    ────────────────────────────────────────────────────────────
+    ❯ Ask anything… "Fix broken tests"
+    ────────────────────────────────────────────────────────────
+      ⏵⏵ accept edits on (shift+tab to cycle) · ? for shortcuts
 
 The rows are drawn as text in the composer's own statics rather than as a
-Textual border: the bottom edge has to be one continuous run of ``▀`` starting
-in the gutter column and reaching the right edge, which a border's corner cell
-cannot express. Drawing them ourselves also keeps every character inside the
-theme's glyph set, so ``glyphs = "ascii"`` swaps them too.
+Textual border, so the rules run gutter to gutter and every character stays
+inside the theme's glyph set (``glyphs = "ascii"`` swaps them too).
 
-The slash menu opens above the prompt as a floating ``┃ … ┃`` box, one row per
-command, with the name padded to a fixed column::
+The slash menu opens above the prompt, one row per command, as the name and one
+space and the description — ragged, not aligned into a column, because the
+longest name would push every short row far right::
 
-    ┃ /btw          One-shot answer without adding to the conversation  ┃
-    ┃ /clear        Clear session                                       ┃
-    ┃
-    ┃  /
+    /btw Ask a side question
+    /clear Start a new session with empty context
+
+It is not tied to the start of the prompt (COMP-15): typing ``hi /st`` offers
+``/status``, and accepting it rewrites only ``/st``. A slash that does not open a
+word — ``src/agt``, ``a/b``, the ``//`` of a URL — is a path, not a command, and
+opens nothing. When exactly one command matches, the rest of it is drawn after
+the caret as dim ghost text that Enter, Tab or Right accepts.
 
 Every colour is a theme token and every character a theme glyph.
 
@@ -57,7 +58,10 @@ from agt.tui.composer_text import (
     PasteCache,
     Stash,
     StashedDraft,
+    accept_command_token,
     collapse_pasted,
+    command_ghost,
+    command_token,
     sanitize_pasted,
     stripped_note,
 )
@@ -198,7 +202,12 @@ class _PromptArea(TextArea):
                 event.prevent_default()
                 composer.move_menu(1 if key == "down" else -1)
                 return
-            if key == "tab":
+            if key == "tab" or (key == "right" and composer.ghost):
+                # Tab always accepts the highlighted row. Right accepts the ghost
+                # — Claude Code's ghost text is taken with Enter, Tab *or* Right —
+                # and is otherwise ordinary cursor movement, because stealing
+                # Right from a prompt that is merely browsing would make the
+                # arrow keys unusable while a list is open.
                 event.stop()
                 event.prevent_default()
                 composer.complete_from_menu()
@@ -411,6 +420,9 @@ class Composer(Widget):
         self._custom_commands: list[dict] = []
         #: Where the popup's token starts, and which popup it is.
         self._menu_start = 0
+        #: Where the command token under the caret ends (the whole token, so an
+        #: accept can replace the part typed *after* the caret too).
+        self._menu_end = 0
         self._menu_kind = "command"
         #: The session's workspace listing, as ``workspace.files`` returned it
         #: (``entries``, ``truncated``, …). Empty until a fetch lands.
@@ -545,7 +557,7 @@ class Composer(Widget):
         return self.text.strip() == getattr(chosen, "syntax", "").strip()
 
     def _cursor(self) -> int:
-        """The caret's index into :attr:`text` (0 when it cannot be read)."""
+        """The caret's index into :attr:`text` (the end when it cannot be read)."""
         try:
             row, column = self._area.cursor_location
             lines = self.text.split("\n")
@@ -737,14 +749,25 @@ class Composer(Widget):
     def refresh_menu(self) -> None:
         """Show the popup matching what is typed, or hide it.
 
-        Two prefixes open it, with the same keys:
+        Two prefixes open it, with the same keys, and neither is tied to the
+        start of the prompt:
 
-        * ``/`` at the start of the prompt lists slash commands.
+        * ``/`` that *opens a word* — the start of the draft or just after
+          whitespace — lists slash commands (COMP-15). The caret must be inside
+          that token, so a slash mid-word (``src/agt``, ``a/b``) or one followed
+          by a space (``a / b``) is prose and opens nothing: popping a command
+          menu while someone types a path is the bug this rule prevents.
+
+          Shell mode is the same case in another form: after ``!`` the draft is a
+          command *for this machine*, where ``/tmp`` is the first thing anyone
+          types, so agt's own commands are not offered there.
         * ``@`` anywhere in the line lists agent names and workspace files —
           Claude Code's mention popup (``captures/codex/28-at-mention-popup``:
-          ``enter/tab insert · esc close · ↑/↓ select``). A mention therefore
-          has to be remembered per-row, because accepting one replaces only the
-          typed token, not the whole prompt.
+          ``enter/tab insert · esc close · ↑/↓ select``).
+
+        Either way the completed token is remembered with its bounds, because
+        accepting a row replaces only that token, not the whole prompt: mid-prompt
+        completion that wiped the sentence around it would be worse than none.
         """
         token = mention_token(self.text, self._cursor())
         if token is not None:
@@ -777,13 +800,22 @@ class Composer(Widget):
                 self.close_menu()
                 return
         else:
-            text = self.text
-            head = text.split("\n", 1)[0]
-            if not head.startswith("/") or " " in head:
+            if self.shell_mode:
+                # Shell mode writes a command *for this machine* (COMP-19), where
+                # ``/tmp`` and ``/usr/bin/env`` are paths. Offering agt's own
+                # commands there would be the same mistake as offering them over
+                # ``src/agt``.
                 self.close_menu()
                 return
-            rows = suggestions(head, self._custom_commands)
-            self._menu_start = 0
+            command = command_token(self.text, self._cursor())
+            if command is None:
+                self.close_menu()
+                return
+            # ``/`` alone lists every command (the ``/`` menu *is* the palette),
+            # and each further letter filters it.
+            rows = suggestions(command.query, self._custom_commands)
+            self._menu_start = command.start
+            self._menu_end = command.end
             self._menu_kind = "command"
             if not rows:
                 self.close_menu()
@@ -791,6 +823,7 @@ class Composer(Widget):
         self._menu_rows = rows
         self._menu_index = min(self._menu_index, len(rows) - 1)
         self._paint_menu()
+        self._paint_ghost()
 
     def _show_argument_hint(self) -> None:
         """Draw ``/model [name]``'s ``[name]`` dim after the prompt (COMP-16).
@@ -822,6 +855,8 @@ class Composer(Widget):
         self._menu_rows = []
         self._menu_index = 0
         self._menu_start = 0
+        self._menu_end = 0
+        self._clear_ghost()
         try:
             menu = self.query_one("#composer-menu", Static)
             menu.update(Text(""))
@@ -829,6 +864,38 @@ class Composer(Widget):
         except Exception:
             return
         self._show_argument_hint()
+
+    def _paint_ghost(self) -> None:
+        """Paint the rest of an unambiguous command after the caret (COMP-15).
+
+        The rule itself is :func:`agt.tui.composer_text.command_ghost`; this only
+        hands the answer to ``TextArea.suggestion``, which draws it dim and
+        inserts it on Right — so the ghost, the key that accepts it and the
+        command list all come from one candidate set and cannot disagree.
+        """
+        candidates = (
+            [row.syntax for row in self._menu_rows] if self._menu_kind == "command" else []
+        )
+        ghost = command_ghost(self.text, self._cursor(), candidates)
+        try:
+            self._area.suggestion = ghost
+        except Exception:  # pragma: no cover - not mounted yet, or tearing down
+            return
+
+    def _clear_ghost(self) -> None:
+        """Drop the ghost; used whenever the popup closes or the draft changes."""
+        try:
+            self._area.suggestion = ""
+        except Exception:  # pragma: no cover - not mounted yet
+            return
+
+    @property
+    def ghost(self) -> str:
+        """The ghost text currently drawn after the caret (``""`` when none)."""
+        try:
+            return self._area.suggestion
+        except Exception:  # pragma: no cover - not mounted yet
+            return ""
 
     def move_menu(self, delta: int) -> None:
         """Move the menu's highlight by *delta*, wrapping at both ends."""
@@ -838,19 +905,29 @@ class Composer(Widget):
         self._paint_menu()
 
     def complete_from_menu(self) -> None:
-        """Accept the highlighted row: a whole command, or just the ``@`` token.
+        """Accept the highlighted row, replacing only the token under the caret.
 
-        A slash command *is* the prompt, so it replaces it. A mention is one
-        token inside a sentence, so only the token from the ``@`` to the caret
-        is replaced and the rest of the line survives — completing a mention
-        must not throw away the message around it.
+        Claude Code completes in the middle of a prompt (COMP-15), so neither
+        kind of row may replace the draft: a command replaces the ``/token`` the
+        caret is in, a mention replaces the ``@token``, and everything typed
+        before or after survives byte for byte. ``please /com| more words``
+        becomes ``please /compact more words``.
+
+        A command accepted at the *end* of the draft keeps one space after it, so
+        what is typed next is the command's argument rather than a longer name.
         """
         if not self._menu_rows:
             return
         chosen = self._menu_rows[self._menu_index]
         if self._menu_kind == "command":
-            self._area.text = f"{chosen.syntax} "
-            self._area.move_cursor(self._area.document.end)
+            text, caret = accept_command_token(
+                self.text,
+                chosen.syntax,
+                start=self._menu_start,
+                end=self._menu_end,
+            )
+            self._area.text = text
+            self._area.move_cursor(self._location_of(caret))
             self.close_menu()
             self._show_argument_hint()
             return
@@ -969,10 +1046,18 @@ class Composer(Widget):
         return self._area.text
 
     def set_text(self, value: str) -> None:
-        """Replace the prompt text and put the cursor at the end."""
+        """Replace the prompt text and put the cursor at the end.
+
+        The caret goes to the *end of the whole draft*, which is where a draft
+        typed by a person leaves it — and where completion looks, since COMP-15
+        decides from the token under the caret. A caller that set the buffer with
+        the caret left at ``(0, 0)`` would be describing a different situation
+        from the one on screen. Callers that want the caret elsewhere (a test of
+        mid-token completion) move it themselves.
+        """
         self._area.text = value
         try:
-            self._area.move_cursor((0, len(value.split("\n")[-1])))
+            self._area.move_cursor(self._location_of(len(value)))
         except Exception:  # pragma: no cover - cursor position is best effort
             pass
 
