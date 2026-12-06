@@ -241,6 +241,55 @@ def cmd_login(args) -> int:
         return 130
 
 
+def cmd_models(args) -> int:
+    """Print the models the signed-in plan may use, and which one is in effect.
+
+    A subscription's catalogue belongs to the *account*, so the only honest
+    source is the endpoint. Discovery failures are reported as such rather than
+    papered over with a guessed list.
+    """
+    from agt.auth.credentials import AuthError, load_session
+    from agt.config.loader import load_config
+    from agt.providers.base import ProviderError
+    from agt.providers.chatgpt import CodexCredential
+    from agt.providers.codex_models import KNOWN_MODELS, discover, pick_default
+
+    config = load_config(args.config)
+    model = config.model
+    try:
+        session = load_session()
+    except AuthError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    if session is None:
+        print(
+            "no ChatGPT account is signed in. Run `agt login chatgpt` first.",
+            file=sys.stderr,
+        )
+        return 1
+    credential = CodexCredential(
+        access_token=session.access_token, account_id=session.account_id
+    )
+    base = model.base_url.rstrip("/")
+    try:
+        available = discover(base, credential, timeout=model.timeout)
+    except ProviderError as exc:  # pragma: no cover - discover does not raise
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    if available is None:
+        print("the catalogue could not be read; these are the measured defaults:", file=sys.stderr)
+        available = list(KNOWN_MODELS)
+    for slug in available:
+        print(f"{'*' if slug == pick_default(model.name, available) else ' '} {slug}")
+    if model.name not in available:
+        print(
+            f"\nconfigured model {model.name!r} is not offered by this plan;"
+            f" agt will use {pick_default(model.name, available)!r}",
+            file=sys.stderr,
+        )
+    return 0
+
+
 def cmd_status(args) -> int:
     async def handler(client: RuntimeClient):
         status = await client.request("runtime.status", {})
@@ -885,6 +934,12 @@ def build_parser() -> argparse.ArgumentParser:
     auth_p = sub.add_parser("auth", help="show the ChatGPT sign-in state (no credential)")
     auth_p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
     auth_p.set_defaults(func=cmd_login, login_command="status", provider="chatgpt")
+
+    models_p = sub.add_parser(
+        "models", help="list the models the signed-in ChatGPT plan may use"
+    )
+    models_p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
+    models_p.set_defaults(func=cmd_models)
 
     daemon_p = sub.add_parser("daemon", help="start the runtime daemon in this terminal")
     daemon_p.add_argument("--config", dest="config", default=argparse.SUPPRESS, help="config file path")

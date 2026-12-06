@@ -31,12 +31,16 @@ guessing either produces a wrong diagnosis:
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 from agt.providers.base import ModelConfig, ProviderError, Request, StreamEvent, Usage
+from agt.providers.codex_models import discover, pick_default
 from agt.providers.http import post_json_stream
+
+logger = logging.getLogger(__name__)
 
 __all__ = ["ChatGPTProvider", "CodexCredential", "to_responses_input"]
 
@@ -83,6 +87,42 @@ class ChatGPTProvider:
         self.config = config
         self._credentials = credentials
         self._session_id = str(uuid.uuid4())
+        #: The model actually sent. ``None`` until the first request resolves it
+        #: against the plan's catalogue (see :meth:`_model_for`).
+        self._resolved_model: str | None = None
+
+    async def _model_for(self, credential: CodexCredential) -> str:
+        """The configured model, or the plan's own first choice when it is not allowed.
+
+        A model name is a property of the *account*, not of agt, so a config
+        written on one plan fails on another with
+        ``The 'gpt-5.1-codex' model is not supported when using Codex with a
+        ChatGPT account`` — an error that reads like broken authentication but is
+        not. Ask the catalogue once, then send a name this plan accepts.
+        """
+        if self._resolved_model is not None:
+            return self._resolved_model
+        configured = self.config.name
+        if self._is_public():
+            self._resolved_model = configured
+            return configured
+        available = discover(self._url(), credential, timeout=self.config.timeout)
+        if available is None:
+            # The catalogue could not be read. Try the configured name rather
+            # than rewriting a config that may be perfectly correct.
+            self._resolved_model = configured
+            return configured
+        chosen = pick_default(configured, available)
+        if chosen != configured:
+            logger.warning(
+                "model %r is not offered to this ChatGPT plan; using %r from its catalogue"
+                " (available: %s)",
+                configured,
+                chosen,
+                ", ".join(available[:6]),
+            )
+        self._resolved_model = chosen
+        return chosen
 
     def _url(self) -> str:
         base = self.config.base_url.rstrip("/")
@@ -114,10 +154,10 @@ class ChatGPTProvider:
         )
         return headers
 
-    def payload(self, request: Request) -> dict[str, Any]:
+    def payload(self, request: Request, model: str | None = None) -> dict[str, Any]:
         instructions, items = to_responses_input(request)
         body: dict[str, Any] = {
-            "model": self.config.name,
+            "model": model or self.config.name,
             "instructions": instructions,
             "input": items,
             "stream": True,
@@ -153,12 +193,14 @@ class ChatGPTProvider:
         except Exception as exc:  # a credential failure is not a model failure
             raise ProviderError(f"could not obtain a ChatGPT credential: {exc}") from None
 
+        model = await self._model_for(credential)
+
         scanner = _Scan()
         usage = Usage()
         try:
             async for line in post_json_stream(
                 self._url(),
-                self.payload(request),
+                self.payload(request, model),
                 headers=self._headers(credential),
                 timeout=self.config.timeout,
             ):

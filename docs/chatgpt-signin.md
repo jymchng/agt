@@ -25,7 +25,31 @@ Then point the model section at the Responses endpoint and select the protocol:
 [model]
 protocol = "chatgpt"
 base_url = "https://chatgpt.com/backend-api/codex"
-name = "gpt-5.1-codex"
+name = "gpt-6.2-sol"
+```
+
+The model name is **resolved against your plan, not trusted as written.** A
+ChatGPT subscription serves a plan-specific catalogue — `gpt-6.2-sol`,
+`gpt-6.1-terra`, `gpt-5.6-luna`, … — and an invented name such as
+`gpt-5.1-codex` is answered with `HTTP 400: The 'gpt-5.1-codex' model is not
+supported when using Codex with a ChatGPT account`, which reads like broken
+authentication but is not. So the provider asks
+`GET /codex/models?client_version=…` once per provider, skips entries marked
+`hide`, and:
+
+* keeps your `name` if the plan offers it;
+* otherwise uses the plan's own first choice and logs which one it picked;
+* sends your `name` unchanged if the catalogue cannot be read at all — an
+  outage must not rewrite a correct config.
+
+`agt.providers.codex_models` holds that logic; the measured catalogue for a
+`plus` plan on 2026-12-06 was `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra`,
+`gpt-6.1-sol`, `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-luna`
+(plus hidden `gpt-reserve`, `gpt-5.6-sol`, `gpt-5.6-terra`, `codex-auto-review`).
+List the ones your account may use with:
+
+```bash
+agt models          # prints the resolved catalogue
 ```
 
 `protocol = "chatgpt"` is the only switch: it selects
@@ -214,9 +238,8 @@ blocking the composer on it would freeze the app for as long as the user takes.
 
 * **No revocation on logout.** The device flow has no revocation endpoint, so
   logout removes the local file and says so.
-* **The model catalogue is not discovered.** Which models a plan may use is
-  plan-dependent and answered by the endpoint; agt does not query it, so a
-  `model_not_found` from the endpoint is reported as the endpoint sent it.
+* **The catalogue is discovered, but not browsed.** `agt models` lists what the
+  plan offers; there is no per-model price or capability discovery.
 * **One account at a time.** The store holds one session; signing in again
   replaces it.
 * **No `dynamic_agent_client` surface.** Only the client id the device endpoints
