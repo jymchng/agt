@@ -167,6 +167,7 @@ ALIASES: dict[str, str] = {
 #: entry here is one whose handler reads its argument.
 ARGUMENT_HINTS: dict[str, str] = {
     "add-dir": "<path>",
+    "autocompact": "[auto|150k]",
     "background": "[prompt]",
     "cd": "<dir>",
     "code-review": "[path]",

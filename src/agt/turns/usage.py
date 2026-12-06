@@ -8,9 +8,12 @@ report. When no model on a session is priced, the cost is ``unpriced`` — never
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 __all__ = ["context_report", "session_usage_report"]
+
+logger = logging.getLogger(__name__)
 
 
 def _fmt_tokens(n: int) -> str:
@@ -120,7 +123,13 @@ async def context_report(runtime, session_id: str, *, include_all: bool = False)
     used = sum(counts.values())
     window = cfg.context_window
     free = max(0, window - used)
-    buffer = int(window * (1.0 - cfg.autocompact_threshold))
+    # ``buffer`` is the room the threshold reserves *below* the window, and it
+    # has to agree with ``/autocompact``: a session that set its own threshold
+    # would otherwise read one buffer here and another there, and the user could
+    # not tell which number the (eventual) trigger will use. The setting itself
+    # rides along, so a renderer can name the window rather than only the gap.
+    setting = await _autocompact_setting(runtime, session_id, window=window)
+    buffer = max(0, window - int(setting["tokens"]))
     return {
         "window": window,
         "used": used,
@@ -128,8 +137,34 @@ async def context_report(runtime, session_id: str, *, include_all: bool = False)
         "free": free,
         "buffer": buffer,
         "autocompact": True,
+        "autocompact_setting": setting,
         "categories": counts,
         "detail": include_all,
+    }
+
+
+async def _autocompact_setting(runtime, session_id: str, *, window: int) -> dict[str, Any]:
+    """The session's auto-compact threshold, or the config's when unavailable.
+
+    A context report is a reading, and it must not fail because the session row
+    is gone or the service is not wired (a partial daemon, a diagnostic call):
+    the config's own fraction is the answer in that case, and it is labelled as
+    coming from the model so the caller can see which source it read.
+    """
+    service = getattr(runtime, "autocompact", None)
+    if service is not None:
+        try:
+            return await service.get(session_id)
+        except Exception:  # a missing session must not break /context
+            logger.debug("autocompact setting unavailable for %s", session_id, exc_info=True)
+    threshold = float(getattr(runtime.config.model, "autocompact_threshold", 0.9) or 0.9)
+    tokens = int(window * threshold)
+    return {
+        "value": "auto",
+        "tokens": tokens,
+        "floor": 1,
+        "ceiling": window,
+        "source": "model",
     }
 
 

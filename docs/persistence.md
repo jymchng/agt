@@ -39,7 +39,7 @@ Current migrations:
 | `permission_requests` | Approval audit trail | id PK, category, operation, args, status, resolved_at/by |
 | `broker_queues` | Durable queue metadata | name PK, durable, capacity, visibility_timeout, max_retries |
 | `broker_messages` | Durable messages + delivery state | (message_id, queue) PK, state, retries, max_retries, expire_at |
-| `settings_values` | Daemon-owned user preferences (`scope`, `key`, `value`) — e.g. `model.default` / `model.effort`, the model and effort new sessions start with (CMD-06/CMD-07). No client edits `config.toml` to change them | (scope, key) PK, value, updated_at |
+| `settings_values` | Daemon-owned user preferences (`scope`, `key`, `value`) — e.g. `model.default` / `model.effort`, the model and effort new sessions start with (CMD-06/CMD-07), and one `session:<session-id>` / `autocompact` row per session whose auto-compaction threshold was set by hand (CMD-12; `auto` is the absence of the row, so the config keeps being followed). No client edits `config.toml` to change them | (scope, key) PK, value, updated_at |
 
 Indexes cover the hot paths: events by `(session_id, seq)`, `(event_type,
 seq)`, `(agent_id, seq)`; agents by session/parent/status; tasks by
