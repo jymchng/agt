@@ -362,13 +362,14 @@ def test_slash_menu_filters_and_completes():
     asyncio.run(run())
 
 
-async def test_help_opens_the_claude_code_modal(tui):
-    """Literal parity: ``/help`` points at the keys, it does not list them.
+async def test_help_opens_the_shortcut_panel(tui):
+    """``?`` / ``/help`` lists the keys that work (COMP-22).
 
-    Claude Code's help dialog is a panel, but the TUI's ``/help`` command is a
-    two-line pointer: the ``/`` menu lists the commands and ``?`` lists the
-    keys. The modal is asserted on its exact body text so a future
-    "improvement" that turns it back into a reference page fails here.
+    Claude Code's ``?`` is a panel of keys, not a pointer at itself. The body is
+    asserted through the registry so a future "improvement" that goes back to a
+    two-line modal fails here — and the height assertion pins the bug that was
+    found in a real pty, where a one-row Static held every line and silently
+    cropped all but the first.
     """
     app, pilot = tui
     await app.navigator.navigate("home")
@@ -378,22 +379,26 @@ async def test_help_opens_the_claude_code_modal(tui):
         await pilot.pause()
 
     # The modal is its own Screen: read the widget tree rather than one compositor,
-    # because a centered dialog's second body line can fall outside the painted
-    # strip while still being rendered content.
+    # because a centered dialog's rows can fall outside the painted strip while
+    # still being rendered content.
     screen = "\n".join(written_text(app.screen))
-    assert "Use / to see all available commands," in screen
-    assert "or press ? for shortcuts." in screen
+    assert "Shortcuts" in screen
+    for line in HELP_BODY:
+        assert line.strip() in screen, line
+    assert "to cycle permission modes" in screen
+    assert "to see the full transcript" in screen
     assert "ok enter" in screen
     # It is a modal, not a page.
     assert from_dialog(app)
     assert not hasattr(app.screen, "page_name")
 
-    # Every body line must actually get a row. Reading the widget tree is not
-    # enough here: a one-row Static still *holds* both lines and silently crops
-    # the second, which is exactly the bug this pins (found in a real pty, not
-    # in run_test).
+    # Every body line must actually get a row. Two columns halve the row count
+    # at a wide terminal, so the count comes from the layout, not the registry.
+    from agt.tui.shortcuts import panel_rows
+
     body = app.screen.query_one("#help-body")
-    assert body.size.height >= len(HELP_BODY)
+    rows, _column = panel_rows(app.screen.size.width)
+    assert body.size.height >= len(rows)
 
 
 def written_text(widget, depth: int = 0) -> list[str]:
