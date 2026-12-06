@@ -53,6 +53,7 @@ class AgentOrchestrator:
         tasks=None,           # TaskManager (injected)
         sessions=None,        # SessionManager (injected)
         socket_path: str | None = None,
+        endpoint=None,
     ) -> None:
         self.config = config
         self.settings = config.agents
@@ -68,6 +69,10 @@ class AgentOrchestrator:
         self.tasks = tasks
         self.sessions = sessions
         self.socket_path = socket_path
+        #: The transport the runtime listens on, when it is not the historic Unix
+        #: socket. It is forwarded to each child as the few environment keys in
+        #: :mod:`agt.ipc.endpoint_env`; ``None`` means "unix at socket_path".
+        self.endpoint = endpoint
 
     # ------------------------------------------------------------ spawning
     @property
@@ -209,6 +214,12 @@ class AgentOrchestrator:
             env["AGT_WORKTREE_PATH"] = worktree_path
         if workspace_path := agent_row.get("workspace_path"):
             env["AGT_WORKSPACE_PATH"] = str(workspace_path)
+        if self.endpoint is not None and self.endpoint.kind != "unix":
+            # A child that only received AGT_SOCKET_PATH would try a Unix socket
+            # that the runtime never bound (it does not exist on WASIX).
+            from agt.ipc.endpoint_env import child_environment
+
+            env.update(child_environment(self.endpoint))
         return ProcessSpec(
             agent_id=agent_row["id"],
             session_id=agent_row["session_id"],

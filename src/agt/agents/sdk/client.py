@@ -16,6 +16,26 @@ logger = logging.getLogger(__name__)
 MessageHandler = Callable[[dict], Awaitable[None]]
 
 
+def _endpoint_from_env():
+    """The IPC endpoint the spawning runtime named, or ``None`` for a socket.
+
+    ``None`` is the important case: an agent started by hand against a Unix
+    socket has no transport keys in its environment, and must keep working
+    exactly as it did.
+    """
+    from agt.ipc.endpoint_env import ENDPOINT_KIND_KEY, ENDPOINT_VALUE_KEY, TOKEN_PATH_KEY
+    from agt.ipc.transport import Endpoint
+
+    kind = os.environ.get(ENDPOINT_KIND_KEY, "").strip().lower()
+    if not kind or kind == "unix":
+        return None
+    address = os.environ.get(ENDPOINT_VALUE_KEY, "").strip()
+    if not address:
+        raise RuntimeError(f"{ENDPOINT_KIND_KEY}={kind} but {ENDPOINT_VALUE_KEY} is empty")
+    token_path = os.environ.get(TOKEN_PATH_KEY, "").strip()
+    return Endpoint(kind, address, token_path=token_path or None)
+
+
 class AgentContext(dict):
     """Execution context delivered by the runtime at registration time."""
 
@@ -70,7 +90,10 @@ class AgentClient:
         self.capabilities = capabilities or {}
         self.heartbeat_interval = heartbeat_interval
         self.name = name
-        self.client = RuntimeClient(self.socket_path)
+        # The endpoint comes from the environment the runtime spawned us with:
+        # a Unix path normally, or a TCP address plus a token file on a platform
+        # with no ``AF_UNIX`` (WASIX). Absent keys keep the socket path.
+        self.client = RuntimeClient(self.socket_path, endpoint=_endpoint_from_env())
         self.context = AgentContext()
         self._handlers: dict[str, list[MessageHandler]] = {}
         self._heartbeat_task: asyncio.Task | None = None

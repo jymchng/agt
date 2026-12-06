@@ -54,6 +54,16 @@ class RuntimeSection(BaseModel):
     database_path: Path = Path("~/.local/share/agt/agt.db")
     log_file: Path | None = Path("~/.local/share/agt/agt.log")
     log_level: str = "INFO"
+    #: ``unix`` (the default) binds ``socket_path``; ``tcp`` binds a fixed
+    #: loopback port for platforms without Unix domain sockets (WASIX). TCP
+    #: always requires the credential in ``auth_token_path`` because it has no
+    #: kernel peer credentials.
+    transport: str = "unix"
+    tcp_host: str = "127.0.0.1"
+    tcp_port: int = Field(default=0, ge=0, le=65535)
+    #: Where the TCP credential lives. Empty means "beside the database", which
+    #: is the daemon's private directory.
+    auth_token_path: Path | None = None
     heartbeat_interval: float = Field(default=10.0, gt=0, le=3600)
     heartbeat_timeout: float = Field(default=45.0, gt=0)
     reconnect: bool = True
@@ -67,6 +77,26 @@ class RuntimeSection(BaseModel):
         if upper not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
             raise ValueError(f"log_level must be one of DEBUG/INFO/WARNING/ERROR/CRITICAL, got {value!r}")
         return upper
+
+    @field_validator("transport")
+    @classmethod
+    def _valid_transport(cls, value: str) -> str:
+        lower = value.lower()
+        if lower not in {"unix", "tcp"}:
+            raise ValueError(f"transport must be unix or tcp, got {value!r}")
+        return lower
+
+    @field_validator("tcp_host")
+    @classmethod
+    def _loopback_host(cls, value: str) -> str:
+        """Only loopback is allowed: the token is a local boundary, not a network one."""
+        host = value.strip()
+        if host not in {"127.0.0.1", "::1", "localhost"}:
+            raise ValueError(
+                f"tcp_host must be loopback (127.0.0.1, ::1 or localhost), got {value!r}"
+            )
+        return host
+
 
 
 class BrokerSection(BaseModel):

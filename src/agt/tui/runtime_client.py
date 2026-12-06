@@ -25,8 +25,13 @@ class TuiRuntimeClient:
         on_event: EventCallback,
         on_connection_change: ConnectionCallback | None = None,
         reconnect: bool = True,
+        endpoint=None,
     ) -> None:
         self.socket_path = socket_path
+        #: ``None`` means the Unix socket at *socket_path*; a
+        #: :class:`agt.ipc.transport.Endpoint` selects TCP and carries the token
+        #: file the client reads to authenticate.
+        self.endpoint = endpoint
         self.on_event = on_event
         self.on_connection_change = on_connection_change
         self.reconnect = reconnect
@@ -49,7 +54,7 @@ class TuiRuntimeClient:
         return connected
 
     async def _connect_once(self) -> bool:
-        client = RuntimeClient(self.socket_path)
+        client = RuntimeClient(self.socket_path, endpoint=self.endpoint)
         try:
             await client.connect(client_kind="tui", capabilities={"tool": "tui"})
         except Exception as exc:

@@ -164,6 +164,12 @@ class Runtime:
         )
         self.agents = AgentManager(self.agents_repo, self.dispatcher.emit)
         hierarchy = Hierarchy(self.agents_repo, cfg.agents)
+        # Where this daemon listens. Decided before the orchestrator so every
+        # spawned agent is told the right transport (a WASIX host has no Unix
+        # socket, and a child told only AGT_SOCKET_PATH cannot connect).
+        from agt.ipc.transport import endpoint_from_config, write_token
+
+        self.endpoint = endpoint_from_config(cfg.runtime)
         self.orchestrator = AgentOrchestrator(
             cfg,
             self.supervisor,
@@ -175,6 +181,7 @@ class Runtime:
             conversations=self.conversations,
             sessions=None,  # wired below (cycle)
             socket_path=str(cfg.runtime.socket_path),
+            endpoint=self.endpoint,
         )
         self.sessions = SessionManager(sessions_repo, self.agents_repo, tasks_repo, self.dispatcher.emit)
         self.sessions.orchestrator = self.orchestrator
@@ -233,6 +240,16 @@ class Runtime:
         self.delegation = DelegationService(self)
 
         self.api = ApiRouter(self)
+        # The endpoint decides *where* the daemon listens; the transport module
+        # creates the stream. ``unix`` (the default) keeps the historic socket
+        # path and its vetting; ``tcp`` exists for platforms without
+        # ``AF_UNIX`` (WASIX) and then requires a credential, because TCP
+        # offers no kernel peer credentials.
+        if self.endpoint.requires_token:
+            assert self.endpoint.token_path is not None
+            self.api.auth.expected_token = write_token(self.endpoint.token_path)
+            # The daemon log must not carry the secret; the path is safe.
+            logger.info("ipc token written to %s", self.endpoint.token_path)
         self.ipc = IPCServer(
             cfg.runtime.socket_path,
             self.api.handle_frame,
@@ -240,6 +257,7 @@ class Runtime:
             control_buffer=cfg.broker.outbound_buffer,
             event_buffer=cfg.broker.event_buffer,
             on_disconnect=self.api.on_disconnect,
+            endpoint=self.endpoint,
         )
 
         # Start subsystems: broker first (restores durable queues), then IPC.
@@ -258,6 +276,7 @@ class Runtime:
             RUNTIME_STARTED,
             version=__version__,
             socket_path=str(cfg.runtime.socket_path),
+            endpoint=(endpoint.describe() if (endpoint := getattr(self, "endpoint", None)) else ""),
             database_path=str(cfg.runtime.database_path),
         )
         logger.info(
@@ -493,6 +512,10 @@ class Runtime:
                 "monitors": int((monitors or {}).get("n") or 0),
             },
             "socket_path": str(self.config.runtime.socket_path),
+            # The endpoint the daemon really listens on: a TCP runtime has no
+            # socket file, and a client that only knew ``socket_path`` would look
+            # for one that does not exist.
+            "endpoint": getattr(self, "endpoint", None).describe() if getattr(self, "endpoint", None) else "",
             "database_path": str(self.config.runtime.database_path),
             **usage,
         }
