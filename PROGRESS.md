@@ -67,8 +67,19 @@ Four blockers were hit at runtime and fixed at their cause:
 | `cannot execute git: [Errno 44]` on `session.create` | git is an optional capability: `is_repository` answers `False` (no worktree, session usable) while `/diff` still raises |
 | `Cannot operate on a closed database` at shutdown | `ProcessSupervisor.drain()` settles exit watchers and status writes before `db.close()` |
 
-`docs/wasmer-experiment.md` (findings) and `docs/wasmer-deployment.md` (the
-deploy guide) carry the measured tables and the dependency-index instructions.
+The deployment itself is now files rather than prose. `experiments/wasmer-edge/`
+holds the Edge app — `app.yaml`, `main.py` (the entry point that answers the five
+WASIX differences in order), `requirements.txt`, `config.toml` — and
+`verify_deploy.py`, which checks them against the code: the config through the
+real `AgtConfig`, the transport against what WASIX can bind, every written path
+under the volume, and that the entry point does not import `agt` before
+`prepare()` puts it on `sys.path`. 30 checks, run as a test by
+`tests/unit/test_wasmer_deployment.py` so the guide cannot rot.
+
+- `docs/wasmer-deployment-guide.md` — the procedure (commands, files, acceptance
+  sequence, troubleshooting from the failures actually seen).
+- `docs/wasmer-deployment.md` — the findings, and why each fix took its shape.
+- `docs/wasmer-experiment.md` — the feasibility record.
 
 **One regression this work caused, and the fix:** giving the shared path helper
 `share` instead of `.local/share` resolved the data directory to `~/share/agt`,
@@ -78,6 +89,26 @@ anything about a turn; fixed in `aee1723` and pinned by
 `tests/unit/test_no_home_directory.py` in both directions.
 
 ---
+
+## The test suite: measured green, and no longer destructive
+
+Measured end to end on 2026-12-06 with nothing else running:
+
+```
+2568 collected, 2553 passed, 7 skipped, 0 failed — 29m36s (8 cores)
+```
+
+Getting to zero was a mix of real bugs and stale tests, and they are worth
+separating because only the first group was ever going to be found by running
+the suite:
+
+| Failure | What it was |
+| --- | --- |
+| 4 in `test_codex_models.py` | tests that only passed on a machine with a real ChatGPT login; now a stub credential |
+| 2 in `test_hub.py` | **real bug**: `fit_or_ellipsis` called `Text(text).divide` as an iterator; it is a method, so every over-long hub row raised `TypeError`. Now `rich.cells.split_graphemes`, which keeps combining accents attached to their base letter |
+| 4 in `test_submit_gate.py` | **real bug**: `SessionPage._deliver` recorded the prompt on `self.composer`, and `query_one` raises `NoMatches` on a page that is not mounted — so submit died on a composer lookup. The `composer` property now answers `None` pre-mount |
+| 4 wording assertions | stale since `deb2398` changed the summary to `Ran 1 command.` with the thought span last; `test_summary_verbs.py` already pinned the new format |
+| 1 in `test_terminal.py` | a closed set of launch keys left behind by `endpoint`, `spell_check` and `checker`, which the launcher passes |
 
 ## Test isolation: a real credential was deleted, and it is fixed
 
@@ -127,10 +158,10 @@ configured in the app; the local run needed only a credential path.
 
 ## Environment notes for whoever picks this up
 
-- The full suite takes **1.5–2 hours**, not the ~9 minutes this file claimed.
-  Measured 2026-12-06 on 8 cores: the non-TUI half (~740 tests) is 14 minutes;
-  the TUI half (~1450 tests) runs at 60–90 s per file because each test file
-  starts a Textual app. A slow TUI file is not a hang. **Run it alone.**
+- The full suite takes **~30 minutes**, not the ~9 minutes this file claimed.
+  Measured end to end on 2026-12-06 (8 cores, nothing else running): 2568
+  collected, 2553 passed, 7 skipped, **0 failed, in 29m36s**. Budget 45 minutes;
+  a slow TUI file is not a hang. **Run it alone.**
   Starting it and then driving the TUI in tmux or running the WASIX probe
   concurrently makes `test_session_page_composer_submit_sends_message` hang in a
   spawn timeout; the symptom is a suite stuck at 2% with `ep_poll` in
