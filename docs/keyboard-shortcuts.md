@@ -101,7 +101,9 @@ Code draws, and the key is not bound, so pressing it does nothing.
 | `ctrl+w`, `alt+d` | Kill the previous / next word, into the ring |
 | `ctrl+y` / `alt+y` | Yank the newest kill / yank-pop to an older one |
 | `↑` / `↓` | Move through the slash menu while it is open |
-| `tab` | Complete the highlighted command |
+| `tab` | Complete the highlighted command (replacing only the word under the cursor) |
+| `enter` | Complete it too, and run a command that is already exactly typed |
+| `→` | Accept the ghost text after the cursor |
 | `escape` | Close the slash menu without submitting |
 | `/name` | Run a command (see below) |
 | `?` on an empty prompt | The shortcut panel |
@@ -113,11 +115,16 @@ collapses to one atomic `[Pasted text #N +L lines]` token with the hint
 zero-width, bidi overrides and the Unicode tag block — are stripped from every
 paste, with a one-line notice on the footer.
 
-Typing `/` at the start of the prompt opens a menu of commands, filtered as you
-type. A slash only means *command* at the **start** of the prompt followed by a
-name: `src/agt/tui` or `a / b` are ordinary prose and go to the agent. A command
-is never sent to an agent as chat, and an unknown one reports itself in the
-notice row instead.
+Typing `/` at the start of the prompt — or just after a space, anywhere in the
+prompt — opens a menu of commands, filtered as you type. A slash only means
+*command* when it opens a word: `src/agt/tui`, `a/b` and `https://…` are ordinary
+prose and go to the agent. `tab` or `enter` accepts the highlighted row and
+replaces **only** the word under the cursor, so `hi /st` becomes `hi /status`
+with the rest of the prompt untouched; `escape` closes the menu and keeps the
+text. When exactly one command matches, the rest of it is drawn dim after the
+cursor as ghost text, and `enter`, `tab` or `→` accepts it. A command is never
+sent to an agent as chat, and an unknown one reports itself in the notice row
+instead.
 
 | Command | Action |
 | --- | --- |

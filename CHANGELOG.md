@@ -4,6 +4,25 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `/` command completion in the middle of a prompt, with ghost text (COMP-15).
+  A slash that *opens a word* — at the start of the draft or just after a space —
+  offers the commands, so `hi /st` suggests `/status`; accepting a row replaces
+  only that word, leaving the rest of the prompt byte for byte. When exactly one
+  command matches, the rest of it is drawn dim after the cursor and Enter, Tab or
+  `→` accepts it. A slash inside a word (`src/agt`, `a/b`, `https://…`) still
+  offers nothing: that is a path, not a command.
+
+### Changed
+
+- The composer module's own description no longer says it is "an OpenCode-shaped
+  prompt delimited by heavy bars" with a fixed-column menu — neither has been
+  true since the Claude Code frame landed. A docstring that describes behaviour
+  the code does not have is worse than none: it is the design record.
+
 ## [0.1.0] - 2026-12-03
 
 ### Fixed
