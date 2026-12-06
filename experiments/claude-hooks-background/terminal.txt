@@ -1,0 +1,25 @@
+⚠ claude.ai connectors are disabled because ANTHROPIC_API_KEY or another auth so
+urce is set and takes precedence over your claude.ai login · Unset it to load yo
+ur organization's connectors
+Claude Code doesn't recognize the model "gpt-6-luna", so it assumes a context wi
+ndow of 1m tokens. Update Claude Code, or see https://code.claude.com/docs/en/mo
+del-config#correct-the-window-for-a-gateway-or-custom-model-id to set the window
+.
+[claude-code:unrecognized_model] {"model":"gpt-6-luna","query_source":"sdk"}
+42
+
+42
+
+
+
+
+
+
+
+
+
+
+
+
+
+Pane is dead (status 0, Sun Dec  6 16:42:39 2026)
