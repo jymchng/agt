@@ -76,6 +76,50 @@ orchestrator or custom tool that starts them and returns results. Neither the
 SDK hook nor the SSH sketch proves that the built-in `Agent` tool routes each
 child to a different machine.
 
+## PreToolUse hooks and existing implementations
+
+The documented [`PreToolUse` hook](https://code.claude.com/docs/en/hooks)
+can match `Agent`, inspect the task and agent type, deny or allow the call,
+modify its input, and add context. It does not expose a documented field for
+replacing the `Agent` tool implementation or returning a successful remote
+subagent result. `updatedInput` changes arguments for the same tool. A hook
+could deny the local call and direct Claude to invoke a separate remote-worker
+MCP tool; that is a model-mediated reroute, not transparent replacement of
+the original call. A hook could also launch a remote job itself and return a
+denial reason or context, but the result is then not a normal successful
+`Agent` tool result and timeout, deduplication, cancellation, and permissions
+must be designed explicitly. These are design possibilities, not tested
+Claude Code behaviors.
+
+Use a real custom MCP tool for remote delegation when a reliable structured
+result is required. A hook can enforce policy around calls; the tool and its
+orchestrator own the remote task lifecycle. `PostToolUse` can modify a tool
+result only after a tool executes, so it does not by itself prevent the
+original local subagent from running. Background agents and subagent handback
+have different result timing, as the hooks reference describes.
+
+GitHub examples examined on 2026-12-06:
+
+- [Sterll/claude-terminal SSH launcher](https://github.com/Sterll/claude-terminal/blob/main/src/main/utils/sshClaudeSpawn.js)
+  implements `spawnClaudeCodeProcess` by starting `ssh -T` and passing its
+  stdin/stdout to the SDK; it separately handles stderr and SSH exit status.
+  Its [tests](https://github.com/Sterll/claude-terminal/blob/main/tests/utils/sshClaudeSpawn.test.js)
+  cover the launcher. This is a remote SDK session, not evidence that native
+  `Agent` calls are individually redirected to different machines.
+- [runloopai/remote-agents-sdk](https://github.com/runloopai/remote-agents-sdk)
+  provides a cloud devbox plus Axon bidirectional message bus for remote
+  Claude sessions. Its README lists streaming, tool events, cancellation, and
+  auto-approval, and states that interactive permission requests are pending.
+  This is a vendor-specific remote session integration, not an SSH hook.
+- [Freestyle's sandbox guide](https://www.freestyle.sh/docs/guides/run-claude-code-in-a-sandbox)
+  documents a VM bridge through `spawnClaudeCodeProcess`; it is a useful
+  implementation reference, though not the same as a built-in `Agent` router.
+
+These are source and documentation inspections, not independent end-to-end
+tests or endorsements. No example was verified that transparently redirects
+each native `Agent` call through `PreToolUse` and preserves all native
+subagent lifecycle semantics.
+
 ## Implications for agt and Wasmer
 
 For agt, use a transport-neutral parent/worker protocol over an authenticated,
