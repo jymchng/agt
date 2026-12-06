@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 59 | 183 | 172 | 4 | 21 | 439 |
+| all | 60 | 183 | 171 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -127,7 +127,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | COMP-19 | `!` on an *empty* prompt enters shell mode: `_PromptArea._on_key` sees `exclamation_mark` with no text, calls… | done |
 | COMP-20 | Not applicable: Claude Code sends a leading `#` as an ordinary prompt (the quick-add was removed upstream),… | n.a. |
 | COMP-21 | No emoji shortcodes: nothing in `agt/tui` maps ``:name:`` to an emoji, and there is no popup source for them… | gap |
-| COMP-22 | ``?`` on an empty prompt opens a modal: `_PromptArea._on_key` intercepts ``question_mark`` when ``not… — The panel is Claude Code's *content*, not agt's: `HELP_BODY` is two hard-coded lines… | gap |
+| COMP-22 | `agt.tui.shortcuts` holds one registry of `Shortcut(key, what, action/command/composer)`; `HelpDialog`… | done |
 | COMP-23 | Ctrl+G opens the draft in ``$VISUAL``/``$EDITOR``: `AgtApp.action_edit_prompt` → `_edit_in_editor`, which… — The chord ``ctrl+x ctrl+e`` is not bound (no chord handling exists), the temp file is… | partial |
 | COMP-24 | No prompt suggestions: `Composer` always shows the static ``PLACEHOLDER``, and nothing produces a greyed… | gap |
 | COMP-25 | No spell check: the prompt is a plain `TextArea` with no external checker and no underline styling. | gap |
