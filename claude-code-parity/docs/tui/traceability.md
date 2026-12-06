@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 74 | 182 | 158 | 4 | 21 | 439 |
+| all | 75 | 182 | 157 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -519,7 +519,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | HEAD-07 | `agt.ipc.client.RuntimeClient` exposes `connect`, `request(type, payload)`, `on_push`, `subscribe_events`,… — The router's surface is smaller than the TUI's needs and much smaller than the Claude… | partial |
 | HEAD-08 | No `agt doctor`: `agt.cli.build_parser` has no `doctor` subcommand and no code checks the daemon, versions,… | gap |
 | HEAD-09 | No update, install, auth or purge subcommand. `/update` in the TUI answers `agt <version> — updating is not… | gap |
-| HEAD-10 | No shell completions: nothing in `agt.cli` or the package emits a bash/zsh/fish completion script, and there… | gap |
+| HEAD-10 | `agt completion {bash,zsh,fish}` (`agt.cli.cmd_completion`) prints a script generated from the CLI's own… | done |
 | HEAD-11 | Logging goes to `~/.local/share/agt/agt.log` (`[runtime] log_file`) at `[runtime] log_level`, set up by… — There is no `--debug [filter]` and no `--debug-file <path>` flag. The design goal holds —… | partial |
 | HEAD-12 | The daemon configures one provider at a time with `[model]`: `protocol` (`anthropic`, `openai`, `fake`),… | done |
 | HEAD-13 | No model aliases, no plan/execute model split and no fallback model: `[model]` has one `name`,… | gap |

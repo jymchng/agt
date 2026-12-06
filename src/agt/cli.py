@@ -125,6 +125,20 @@ def _spawn_daemon(config_path: str | None) -> subprocess.Popen | None:
 
 
 # --------------------------------------------------------------------------- commands
+def cmd_completion(args) -> int:
+    """Print a completion script for the shell on the command line (HEAD-10).
+
+    The script is generated from the parser ``main`` just built, so a subcommand
+    added tomorrow appears in the completion without a second list to maintain —
+    and it goes to stdout, so ``agt completion bash > /etc/bash_completion.d/agt``
+    is the whole installation.
+    """
+    from agt.completions import completion_script
+
+    print(completion_script(args.shell, build_parser()), end="")
+    return 0
+
+
 def cmd_version(_args) -> int:
     print(f"agt {__version__}")
     return 0
@@ -727,6 +741,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-start", action="store_true", help="never spawn a runtime for a headless run"
     )
     sub = parser.add_subparsers(dest="command")
+
+    completion_p = sub.add_parser("completion", help="print a shell completion script")
+    completion_p.add_argument("shell", choices=["bash", "zsh", "fish"], help="which shell")
+    completion_p.set_defaults(func=cmd_completion)
 
     sub.add_parser("version", help="print version").set_defaults(func=cmd_version)
     sub.add_parser("config", help="print effective configuration").set_defaults(func=cmd_config)

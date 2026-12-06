@@ -2466,10 +2466,10 @@
     "tests": ""
   },
   "HEAD-10": {
-    "status": "gap",
-    "impl": "",
-    "notes": "No shell completions: nothing in `agt.cli` or the package emits a bash/zsh/fish completion script, and there is no `completion` subcommand.",
-    "tests": ""
+    "status": "done",
+    "impl": "`agt completion {bash,zsh,fish}` (`agt.cli.cmd_completion`) prints a script generated from the CLI's own `argparse` parser by `agt.completions`: `subcommands()` walks the tree yielding `(path, option_strings)` and `completion_script()` renders it as a `complete -F` file for bash, a `#compdef` file for zsh or a `complete -c` file for fish. Nothing is a hand-written word list, so a subcommand added to `build_parser` appears in all three scripts with no second list to keep in step. bash arms match the exact command path, zsh declares one function per path, and fish gates each nested rule on `__fish_seen_subcommand_from <parent>`. The script goes to stdout, so `agt completion bash > /etc/bash_completion.d/agt` is the installation.",
+    "notes": "An unknown shell exits 2 through argparse's `choices` rather than printing an empty script: a script with no completions in it looks like it worked. powershell is left out on purpose — the reference names three shells, and a fourth script nobody asked for is a fourth thing to be wrong. zsh and fish are not installed in this container, so their scripts are asserted structurally (the `#compdef` prologue, a function per path, the fish parent guard) while the bash script is executed for real in a `bash` subprocess.",
+    "tests": "tests/unit/test_completions.py, tests/unit/test_completions.py::test_the_bash_script_is_valid_bash_and_actually_completes, tests/unit/test_completions.py::test_the_bash_script_offers_a_subcommands_children, tests/unit/test_completions.py::test_every_subcommand_appears_in_every_script, tests/unit/test_completions.py::test_the_fish_script_gates_nested_commands_on_their_parent, tests/unit/test_completions.py::test_the_cli_prints_a_script_and_exits_zero"
   },
   "HEAD-11": {
     "status": "partial",
