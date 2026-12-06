@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 54 | 184 | 176 | 4 | 21 | 439 |
+| all | 56 | 183 | 175 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -95,8 +95,8 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | ID | Feature | Status |
 |---|---|---|
-| A11Y-01 | agt has no motion setting at all: there is no ``--motion``/``--reduced-motion`` flag… | gap |
-| A11Y-02 | `agt.tui.theme.ASCII_GLYPHS` and `UNICODE_GLYPHS` are parallel `Glyphs` dataclasses and `Theme.with_glyphs()`… — Nothing selects it automatically: `resolve_theme` is defined in `agt/tui/theme.py` and… | partial |
+| A11Y-01 | `ui.motion` is `full` / `reduced` / `off` (`agt.config.models.Motion`, validated), and… | done |
+| A11Y-02 | `AgtApp.__init__` resolves the theme through `agt.tui.theme.resolve_theme` instead of loading a name, so the… | done |
 | A11Y-03 | Only one piece exists: `StatusState.screen_reader` makes `agt.tui.statusline.StatusLine.render` emit… — There is no screen-reader mode: no ``--ax-screen-reader`` flag in `agt.cli`, no… | gap |
 | A11Y-04 | Colour is never the only carrier: `agt.tui.transcript.tool_row` draws ``●``/``✗`` plus a verb, statuses in… — The ``no-color`` theme is reachable only by naming it (``/theme no-color`` or… | partial |
 | A11Y-05 | Every page action has a key: `AgtApp.GLOBAL_BINDINGS` (escape, ctrl+c, ctrl+d, shift+tab, ctrl+o, ctrl+t,… — The help surface is not generated from the registries:… | partial |
