@@ -32,10 +32,17 @@ from agt.tui import motion
 @pytest.fixture(autouse=True)
 def _restore_motion():
     """Every test starts at ``full`` and leaves the process-wide level alone."""
+    from agt.tui.theme import current_theme, use_theme
+
     before = motion.motion_level()
+    theme = current_theme()
     motion.set_motion(Motion.FULL)
     yield
     motion.set_motion(before)
+    # Constructing an ``AgtApp`` installs the resolved theme process-wide, so
+    # the theme is put back too: the ASCII set leaking out of one test shows up
+    # as a strange failure in whichever later test renders a glyph.
+    use_theme(theme)
 
 
 def test_the_three_levels_are_the_documented_names() -> None:

@@ -97,7 +97,7 @@ def _seconds_of(duration_ms) -> float | None:
     return value / 1000.0 if value >= 0 else None
 
 
-def _stamp(created_at) -> float:
+def stamp(created_at) -> float:
     """Parse a daemon ISO timestamp into a unix time; ``0.0`` when unreadable."""
     text = str(created_at or "")
     if not text:
@@ -169,7 +169,7 @@ def fill_transcript(
         )
         # The closing line names when the turn *finished*, which is when its
         # summary item was written (Claude Code: ``done 12:58 PM``).
-        entry.timestamp = _stamp(summary_item.get("created_at")) or entry.timestamp
+        entry.timestamp = stamp(summary_item.get("created_at")) or entry.timestamp
         plan = plans_by_turn.pop(str(item.get("turn_id")), None)
         if plan is not None:
             _add_plan(transcript, plan, entry.agent)

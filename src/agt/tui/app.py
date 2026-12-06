@@ -37,6 +37,7 @@ from agt.tui.commands import NAVIGATION, CommandInfo
 from agt.tui.components.command_palette import CommandPalette
 from agt.tui.components.help_dialog import HelpDialog
 from agt.tui.components.status_bar import StatusBar
+from agt.tui.items import stamp
 from agt.tui.motion import level_from_config, set_motion, ticks
 from agt.tui.navigation.navigator import PageNavigator
 from agt.tui.pages.activity import ActivityPage
@@ -231,6 +232,12 @@ class AgtApp(App):
         #: ``current_mode``: Textual's ``App`` already uses that name for the
         #: screen-mode stack.
         self.permission_mode: str = ""
+        #: The goal the open session is working toward (BG-26): the daemon's
+        #: own record, so the footer names a goal only when one exists.
+        self.session_goal: dict = {}
+        #: When the goal's counter was last repainted, so it ages once a second
+        #: rather than once a tick.
+        self._goal_painted_at: float = 0.0
         #: The model and effort the open session will send with (CMD-06). The
         #: daemon owns the choice, so it is followed from ``session.model_changed``
         #: and never set from what the client asked for; empty until a page or an
@@ -429,6 +436,11 @@ class AgtApp(App):
             agents=self.live_agent_count(),
             shells=int(background.get("shells") or 0),
             monitors=int(background.get("monitors") or 0),
+            # The goal the session is working toward (BG-26), followed from
+            # ``goal.set``/``goal.cleared`` and from a page's own fetch; empty
+            # unless the daemon said there is one.
+            goal_state=str(self.session_goal.get("state") or ""),
+            goal_since=stamp(self.session_goal.get("created_at")),
             transcript=self.detailed_transcript,
             flash=self.state.notice.message if (self.state.notice and self.state.notice.severity == "info") else "",
             # A toast is the composer's own line and outranks a notice flash:
@@ -482,6 +494,16 @@ class AgtApp(App):
         if self._driving and not self.animations_stopped and ticks():
             self.state.frame += 1
             changed = True
+        # The goal's elapsed counter is information, so it ages on its own once
+        # a second even while nothing else runs (BG-26) — the same rule as the
+        # tool row's counter at ``reduced``. Once a second, not once a tick: the
+        # value's smallest unit is a second, so a faster repaint would redraw
+        # the same text twelve times.
+        if ticks() and self.session_goal.get("state") == "active":
+            now = time.monotonic()
+            if now - self._goal_painted_at >= 1.0:
+                self._goal_painted_at = now
+                changed = True
         if changed:
             self._redraw_status()
 
@@ -524,6 +546,38 @@ class AgtApp(App):
         payload = envelope.get("payload") or {}
         self.session_model = str(payload.get("model") or self.session_model)
         self.session_effort = str(payload.get("effort") or self.session_effort)
+
+    def _track_goal(self, envelope: dict) -> None:
+        """Keep the footer's goal segment in step with the daemon's record.
+
+        ``/goal``, ``/goal clear``, a client that clears it and the engine's own
+        evaluation all emit an event; following the event rather than the
+        command means the footer never shows a goal that has been cleared, and
+        never misses one set from another client (BG-26).
+        """
+        kind = envelope.get("event_type")
+        if kind not in {"goal.set", "goal.cleared", "goal.paused", "goal.achieved"}:
+            return
+        if envelope.get("session_id") and envelope.get("session_id") != self.current_session_id:
+            return
+        if kind == "goal.cleared":
+            self.session_goal = {}
+            return
+        payload = envelope.get("payload") or {}
+        condition = str(payload.get("condition") or "")
+        state = "achieved" if kind == "goal.achieved" else ("paused" if kind == "goal.paused" else "active")
+        self.session_goal = {
+            # The record's own fields are kept where the event carries them and
+            # filled from what we had otherwise: the *state* is the news, and a
+            # segment that lost its start time would drop its elapsed counter.
+            **self.session_goal,
+            "condition": condition or self.session_goal.get("condition", ""),
+            "state": state,
+        }
+
+    def set_goal(self, goal: dict | None) -> None:
+        """Public: a page publishes the goal it read for this session (BG-26)."""
+        self.session_goal = dict(goal or {})
 
     def live_agent_count(self) -> int:
         """How many agents other than the root are working for this session.
@@ -836,6 +890,7 @@ class AgtApp(App):
             notify_runtime_event(self, envelope, self.state.notifications_enabled)
             self._track_mode(envelope)
             self._track_model(envelope)
+            self._track_goal(envelope)
             screen = self.screen
             if hasattr(screen, "on_runtime_event"):
                 await screen.on_runtime_event(envelope)

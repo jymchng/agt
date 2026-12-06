@@ -298,8 +298,22 @@ def test_the_launch_path_passes_the_users_display_settings(monkeypatch):
 
     seen: dict = {}
 
-    def fake(socket_path, default_page="home", *, theme_name="dark", progress=True):
-        seen.update(socket_path=socket_path, theme=theme_name, progress=progress)
+    def fake(
+        socket_path,
+        default_page="home",
+        *,
+        theme_name="dark",
+        progress=True,
+        motion="full",
+        glyphs_setting="auto",
+    ):
+        seen.update(
+            socket_path=socket_path,
+            theme=theme_name,
+            progress=progress,
+            motion=motion,
+            glyphs=glyphs_setting,
+        )
         return 0
 
     monkeypatch.setattr("agt.tui.app.run_tui", fake)
@@ -308,6 +322,50 @@ def test_the_launch_path_passes_the_users_display_settings(monkeypatch):
         class ui:
             theme = "light"
             progress = False
+            motion = "reduced"
+            glyphs = "ascii"
 
     assert cli._launch_tui("/run/agt.sock", Cfg) == 0
-    assert seen == {"socket_path": "/run/agt.sock", "theme": "light", "progress": False}
+    assert seen == {
+        "socket_path": "/run/agt.sock",
+        "theme": "light",
+        "progress": False,
+        "motion": "reduced",
+        "glyphs": "ascii",
+    }
+
+
+def test_a_flag_outranks_the_config_file(monkeypatch):
+    """``--reduced-motion`` is the answer for a user who wants it off *now*."""
+    from agt import cli
+
+    seen: dict = {}
+
+    def fake(socket_path, default_page="home", *, theme_name="dark", progress=True,
+             motion="full", glyphs_setting="auto"):
+        seen.update(motion=motion, glyphs=glyphs_setting)
+        return 0
+
+    monkeypatch.setattr("agt.tui.app.run_tui", fake)
+
+    class Cfg:
+        class ui:
+            theme = "dark"
+            progress = True
+            motion = "off"
+            glyphs = "unicode"
+
+    cli._launch_tui("/run/agt.sock", Cfg, motion="reduced", glyphs_choice="ascii")
+    assert seen == {"motion": "reduced", "glyphs": "ascii"}
+
+
+def test_the_reduced_motion_shorthand_sets_the_level():
+    from agt import cli
+
+    parser = cli.build_parser()
+    args = parser.parse_args(["--reduced-motion"])
+    assert cli._motion_from_args(args) == "reduced"
+    args = parser.parse_args([])
+    assert cli._motion_from_args(args) is None, "no flag leaves the file's value alone"
+    args = parser.parse_args(["--motion", "off"])
+    assert cli._motion_from_args(args) == "off"

@@ -85,6 +85,13 @@ class StatusState:
     #: How many background shells and monitors are live (``1 shell``, ``2 monitors``).
     shells: int = 0
     monitors: int = 0
+    #: The goal the session is working toward (BG-26): ``active``, ``paused``,
+    #: ``achieved`` … — empty when there is none, because a footer that named a
+    #: goal the session does not have would be the worst kind of wrong.
+    goal_state: str = ""
+    #: When the goal was set (epoch seconds). The footer counts from it, so the
+    #: elapsed time is the goal's age rather than the turn's.
+    goal_since: float = 0.0
     #: The detailed-transcript notice (``Showing detailed transcript``).
     transcript: bool = False
     #: A transient line Claude Code shows beside the hint (``draft stashed``).
@@ -106,6 +113,29 @@ class StatusState:
     screen_reader: bool = False
     #: A transient notice, drawn above this row by the app (never here).
     notice: str = ""
+
+
+def goal_elapsed(since: float, *, now: float | None = None) -> str:
+    """The goal's age in the largest unit only: ``45s``, ``3m``, ``1h``, ``2d``.
+
+    Empty under a second, and empty for a goal with no recorded start: a
+    counter that begins at an invented zero would claim time that did not pass.
+    """
+    import time as _time
+
+    started = float(since or 0.0)
+    if started <= 0:
+        return ""
+    seconds = int(max(0.0, (_time.time() if now is None else now) - started))
+    if seconds < 1:
+        return ""
+    if seconds < 60:
+        return f"{seconds}s"
+    if seconds < 3600:
+        return f"{seconds // 60}m"
+    if seconds < 86400:
+        return f"{seconds // 3600}h"
+    return f"{seconds // 86400}d"
 
 
 def mode_segment(mode: str) -> tuple[str, str]:
@@ -154,6 +184,9 @@ class StatusLine:
         if state.transcript:
             parts.append(("Showing detailed transcript", "subtle", "sep"))
             parts.append((TRANSCRIPT_HINT, "subtle", "sep"))
+        goal = self._goal_words()
+        if goal:
+            parts.append((goal, "agent", "sep"))
         if state.agents > 0:
             agents = "1 agent" if state.agents == 1 else f"{state.agents} agents"
             parts.append((f"{glyphs().left} {agents}", "subtle", "sep"))
@@ -172,6 +205,29 @@ class StatusLine:
         elif not self.running() and not state.transcript:
             parts.append((SHORTCUTS_HINT, "subtle", "sep"))
         return parts
+
+    def _goal_words(self) -> str:
+        """``◎ /goal active (3m)`` or ``◎ /goal paused`` — the goal segment.
+
+        Claude Code puts it immediately after the permission-mode pill and its
+        cycle hint, in the permission colour, and counts elapsed from when the
+        goal was *set*, so ``3m`` is the goal's age rather than the turn's. A
+        paused goal carries no counter: a paused clock that kept counting would
+        report time the goal did not spend working.
+
+        The elapsed is dropped under a second and in the largest unit only
+        (``45s``, ``3m``, ``1h``): a footer with ``1h 47m 12s`` in it shoves the
+        hint off the end of a narrow terminal, and the precision buys nothing.
+        """
+        state = self.state
+        if not state.goal_state:
+            return ""
+        mark = glyphs().goal
+        word = str(state.goal_state).strip().casefold()
+        if word != "active":
+            return f"{mark} /goal {word}"
+        elapsed = goal_elapsed(state.goal_since)
+        return f"{mark} /goal active{' (' + elapsed + ')' if elapsed else ''}"
 
     def _task_words(self) -> str:
         """``1 shell``, ``2 monitors`` or ``1 shell, 1 monitor`` — the pill's count."""

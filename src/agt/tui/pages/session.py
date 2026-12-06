@@ -265,6 +265,7 @@ class SessionPage(PageBase):
         # The footer's pill names the mode this session will send with; the
         # daemon owns it, so it is read rather than remembered.
         await self._publish_mode()
+        await self._publish_goal()
         await self._publish_background()
         await self._publish_plan()
         await self._publish_workspace(session)
@@ -404,6 +405,23 @@ class SessionPage(PageBase):
             self.publish_mode("")
             return
         self.publish_mode(str(result.get("mode") or ""))
+
+    async def _publish_goal(self) -> None:
+        """Read the session's goal and hand it to the footer (BG-26).
+
+        Read rather than remembered: the goal belongs to the daemon, another
+        client can clear it, and the engine changes its state as it evaluates
+        the condition. A failure leaves the footer's segment blank, which is the
+        honest reading of "we do not know of a goal".
+        """
+        if not self.session_id:
+            return
+        try:
+            result = await self.client.request("goal.get", {"session_id": self.session_id})
+        except Exception:
+            self.agt_app.set_goal(None)
+            return
+        self.agt_app.set_goal(result.get("goal"))
 
     def _redraw_title(self) -> None:
         try:
@@ -817,6 +835,11 @@ class SessionPage(PageBase):
             self._redraw_transcript()
         self._sync_permission_prompt(envelope)
         self._sync_plan(envelope)
+        # The footer's goal segment follows the daemon's record (BG-26); the
+        # event says *that* it changed, the read says what it now is, so a
+        # second client's /goal or /goal clear lands here too.
+        if envelope.get("event_type") in {"goal.set", "goal.cleared"}:
+            await self._publish_goal()
         if self._absorb_stream(envelope):
             return
         # Only a session-changing event earns the refetch. ``apply_event``

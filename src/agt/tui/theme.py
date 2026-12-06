@@ -163,6 +163,8 @@ class Glyphs:
     """The footer's mode mark while a mode asks first (``⏸``)."""
     dashed: str = "\u254c"
     """A dashed rule (``╌``): the plan approval dialog fences its plan with it."""
+    goal: str = "o"
+    """The footer's goal mark (``◎``): a goal is being worked toward (BG-26)."""
 
 
 UNICODE_GLYPHS = Glyphs(
@@ -208,6 +210,7 @@ UNICODE_GLYPHS = Glyphs(
     mode_go="\u23f5\u23f5",
     mode_pause="\u23f8",
     dashed="\u254c",
+    goal="\u25ce",
 )
 
 ASCII_GLYPHS = Glyphs(

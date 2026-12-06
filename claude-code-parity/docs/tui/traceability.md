@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 58 | 183 | 173 | 4 | 21 | 439 |
+| all | 59 | 183 | 172 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -353,7 +353,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | BG-23 | `ScheduleService.create` accepts a one-shot `when` spec (`_parse_when`), which is the primitive a… — There is no wake-up tool: `agt.turns.tools` has no `ScheduleWakeup` entry, so the model… | gap |
 | BG-24 | Not applicable: cloud scheduled tasks and `/schedule` routines need a hosted control plane. agt runs one… | n.a. |
 | BG-25 | The daemon has a real goal service:… — `/goal` (CMD-27) does not use it: the TUI command keeps its own `command_state["goals"]`… | partial |
-| BG-26 | No goal indicator: the footer (`StatusLine.segments`) has no goal segment, no `◎ /goal active (<elapsed>)` or… | gap |
+| BG-26 | `StatusState.goal_state`/`goal_since` carry the daemon's own goal record; `StatusLine._goal_words` draws `◎… | done |
 
 ## 1.13 AGENT — subagents (child agents are child sessions)
 

@@ -19,6 +19,16 @@ from agt.turns.recap import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _restore_theme():
+    """An ``AgtApp`` installs a theme process-wide; put the old one back."""
+    from agt.tui.theme import current_theme, use_theme
+
+    before = current_theme()
+    yield
+    use_theme(before)
+
+
 def _prompt(text: str) -> dict:
     return {"kind": "user", "content": text}
 
