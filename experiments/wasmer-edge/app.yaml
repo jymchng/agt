@@ -1,0 +1,31 @@
+# Wasmer Edge app manifest for agt.
+#
+# Deploy from *this directory*; the package is ``.`` and the start command runs
+# main.py, which prepares the WASIX environment and then hands the process to
+# agt's daemon. The verify path (``lib/verify_deploy.py``) checks this file
+# against the code, so a renamed module or start command fails there instead of
+# in a rollout.
+#
+# Two things this file must not gain:
+#   * a pyproject.toml next to it — the remote builder runs `uv sync` and fails
+#     on a project without the LICENSE file it names;
+#   * a public listener — the daemon binds loopback and authenticates with a
+#     token file, and it is not a public service (see docs/wasmer-deployment.md
+#     section 8).
+kind: wasmer.io/App.v0
+name: agt-edge
+owner: your-namespace
+package: .
+annotations:
+  anybuild.run/config:
+    commands:
+      start: python main.py
+    name: out
+    python_cross_platform: wasix_wasm32
+    # Wasmer's index, not PyPI: no wasip1/cp313 pydantic-core exists on PyPI.
+    python_extra_index_url: https://python-registry.wasix.org/simple
+    python_install_inputs:
+      - requirements.txt
+    python_main_file: main.py
+  anybuild.run/provider: python
+  anybuild.run/version: 0.34.0

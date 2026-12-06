@@ -1,9 +1,15 @@
-# Deploying agt on Wasmer Edge
+# Deploying agt on Wasmer Edge: the findings
 
-This is the operating guide for running agt's real daemon — sessions, turns,
-tools — as a Wasmer Edge app. It is written from what was **actually observed**
-on 2026-12-06, on Edge and on the WASIX Python runtime locally, not from what
-the platform claims. Where a check has not been run, it says so.
+This is the *findings* record for running agt's real daemon — sessions, turns,
+tools — as a Wasmer Edge app: what was observed on 2026-12-06, on Edge and on
+the WASIX Python runtime locally, and why each fix took the shape it did.
+
+**For the step-by-step procedure, read
+[wasmer-deployment-guide.md](wasmer-deployment-guide.md) instead.** That guide
+is the operating document: it names the deployable files in
+`experiments/wasmer-edge/`, gives the commands, and its claims are checked by
+`experiments/wasmer-edge/verify_deploy.py`. This page keeps the measured detail
+and the reasoning behind the code changes.
 
 The short version: the daemon starts on WASIX — on Edge and locally — and a real
 session runs a real provider-backed turn with a working tool call. Auth is a

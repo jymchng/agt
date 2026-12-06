@@ -1,0 +1,50 @@
+# The daemon configuration for the Wasmer Edge app.
+#
+# Every path here is under the mounted volume. An Edge instance is ephemeral, so
+# anything written to the image is lost; the volume is the only thing that
+# survives a rollout, and it is therefore the only place the database, the log
+# and the IPC token may live.
+#
+# transport = "tcp" is not a preference: WASIX has no Unix domain sockets
+# (``socket.AF_UNIX`` is absent from the runtime), so a unix-transport daemon
+# cannot bind at all. The host is validated to loopback and the port is fixed,
+# because port 0 is refused by the platform and a client that discovers a random
+# port cannot be trusted to find the same one.
+
+[runtime]
+database_path = "/app/.wasix/data/agt.db"
+# Unused with the tcp transport, but kept so tools that read the key still
+# resolve it to somewhere writable rather than failing on a missing parent.
+socket_path = "/app/.wasix/data/agt.sock"
+log_file = "/app/.wasix/data/agt.log"
+log_level = "INFO"
+transport = "tcp"
+tcp_host = "127.0.0.1"
+tcp_port = 18911
+# The bearer token a local client must present. The daemon writes it on every
+# start with mode 0600; a client reads the file, and the token is never placed
+# in an environment variable, a URL or a log.
+auth_token_path = "/app/.wasix/data/agt-ipc.token"
+
+[agents]
+# WASIX starts processes through the thread backend, which is slower to reach
+# "registered" than a fork on a normal host: the agent imports agt, opens the
+# IPC connection and authenticates before the supervisor sees it.
+spawn_timeout = 60.0
+
+[model]
+# A ChatGPT subscription account. No api_key: the account is the credential and
+# it is read from the file AGT_CHATGPT_SESSION names (main.py points that at the
+# volume). The model name is resolved against the plan's own catalogue on the
+# first request, so this is a starting point rather than a guess baked in.
+protocol = "chatgpt"
+base_url = "https://chatgpt.com/backend-api/codex"
+name = "gpt-6-luna"
+max_tokens = 4096
+
+# A plain API-key provider instead:
+# protocol = "anthropic"
+# base_url = "https://api.anthropic.com/v1"
+# name = "claude-sonnet-4-5"
+# api_key comes from the deployment's secrets, never from this file.
+

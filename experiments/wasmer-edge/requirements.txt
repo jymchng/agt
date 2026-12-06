@@ -1,0 +1,12 @@
+# The app's runtime dependencies, installed into the image by Wasmer's builder.
+#
+# These are the import names the daemon actually needs at run time; anything
+# else in pyproject.toml is a development tool and must not be shipped. The
+# builder reads this file (``python_install_inputs`` in app.yaml) and installs
+# from ``python_extra_index_url``, which has to be Wasmer's index: PyPI serves
+# no ``wasip1``/cp313 ``pydantic-core`` wheel in any release, so a PyPI-only
+# install cannot satisfy pydantic on this platform.
+textual>=0.80
+rich>=13.7
+pydantic>=2.7
+aiosqlite>=0.20

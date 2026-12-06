@@ -190,7 +190,8 @@ command for new sessions.
 - [docs/architecture.md](docs/architecture.md) — components and boundaries
 - [docs/headless-cli.md](docs/headless-cli.md) — headless prompts, sessions, and a tested workspace example
 - [docs/wasmer-experiment.md](docs/wasmer-experiment.md) — Wasmer packages and runtime feasibility checks
-- [docs/wasmer-deployment.md](docs/wasmer-deployment.md) — running the daemon, sessions and turns on Wasmer Edge
+- [docs/wasmer-deployment-guide.md](docs/wasmer-deployment-guide.md) — the step-by-step guide to deploying the daemon, sessions and turns on Wasmer Edge (checked by `experiments/wasmer-edge/verify_deploy.py`)
+- [docs/wasmer-deployment.md](docs/wasmer-deployment.md) — the findings behind that guide: what was measured, and why each fix took its shape
 - [docs/chatgpt-signin.md](docs/chatgpt-signin.md) — signing in with a ChatGPT subscription instead of an API key
 - [docs/ipc-protocol.md](docs/ipc-protocol.md) — wire protocol reference
 - [docs/broker.md](docs/broker.md) — MPMC broker semantics
