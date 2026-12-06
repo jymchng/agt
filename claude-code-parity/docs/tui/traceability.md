@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 67 | 181 | 166 | 4 | 21 | 439 |
+| all | 69 | 181 | 164 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -240,8 +240,8 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | REND-08 | `agt.tui.diff` is the one diff renderer: `render_diff(text, width) -> list[Text]` parses unified diff text… | done |
 | REND-09 | `agt.tui.transcript.summary_row(commands, thoughts, *, reads, writes, seconds, width)` collapses a run of… — Remaining: the *running* form (`● Thinking for 7s, reading 2 files… (ctrl+o to expand)`… | partial |
 | REND-10 | `agt.tui.live_tail` is the whole live tail: `live_rows()` draws the block from the buffered lines, the… | done |
-| REND-11 | `agt.tui.transcript` has no `∴` reasoning rows: `summary_row` counts `thoughts` but the text of a reasoning… | gap |
-| REND-12 | No `Thought for Ns` line and no `reasoning` activity label with an elapsed ticker; the summary row's… | gap |
+| REND-11 | `agt.tui.transcript.reasoning_rows(text, *, width)` draws the detailed view's reasoning row: one `∴… | done |
+| REND-12 | The thinking span is the daemon's measurement, not a row count. `agt.turns.engine` starts a monotonic timer… | done |
 | REND-13 | `agt.tui.transcript.turn_summary` builds Claude Code's closing line: `✻ <verb> for <elapsed> · done <clock>`,… — Shell and monitor counts are still inputs `turn_summary` accepts but the session page… | partial |
 | REND-14 | The running-turn footer is `agt.tui.statusline.StatusLine`: while a turn runs the mode pill is followed by… — The footer is not Claude Code's activity line: it carries no literal label (`waiting for… | partial |
 | REND-15 | `AgtApp.detailed_transcript` (Ctrl+O) is passed to the pages, which ask for more rows from… — There is no dedicated detailed view: no right-aligned `HH:MM:SS <model>` stamp from… | partial |
