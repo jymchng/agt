@@ -177,22 +177,43 @@ def cmd_stop(args) -> int:
     return asyncio.run(_with_client(args.config, handler))
 
 
-def _launch_tui(socket_path: str, config=None) -> int:
+def _launch_tui(socket_path: str, config=None, *, motion: str | None = None,
+                glyphs_choice: str | None = None) -> int:
     """Start the TUI, passing the user's own display settings through.
 
     The TUI never reads configuration itself (the daemon owns state); the few
-    *display* choices it needs — the theme and whether the terminal's progress
-    indicator is wanted (TERM-15) — are handed over here.
+    *display* choices it needs — the theme, whether the terminal's progress
+    indicator is wanted (TERM-15), how much may animate (A11Y-01) and which
+    glyph set to draw (A11Y-02) — are handed over here.
+
+    A flag wins over the file: ``--reduced-motion`` is the one-key answer for a
+    user who wants motion off *now* rather than edited into config.toml, and
+    the environment variable still cannot raise the level above what the flag
+    or the file asked for.
     """
     from agt.tui.app import run_tui
 
     theme = "dark"
     progress = True
+    lowest_motion = "full"
+    glyphs_setting = "auto"
     if config is not None:
         ui = getattr(config, "ui", None)
         theme = getattr(ui, "theme", theme) or theme
         progress = bool(getattr(ui, "progress", progress))
-    return run_tui(socket_path, theme_name=theme, progress=progress)
+        lowest_motion = str(getattr(ui, "motion", lowest_motion) or lowest_motion)
+        glyphs_setting = str(getattr(ui, "glyphs", glyphs_setting) or glyphs_setting)
+    if motion:
+        lowest_motion = motion
+    if glyphs_choice:
+        glyphs_setting = glyphs_choice
+    return run_tui(
+        socket_path,
+        theme_name=theme,
+        progress=progress,
+        motion=lowest_motion,
+        glyphs_setting=glyphs_setting,
+    )
 
 
 def cmd_prompt(args) -> int:
@@ -312,7 +333,12 @@ def cmd_attach(args) -> int:
             print("runtime did not become ready in time; see ~/.local/share/agt/daemon.out")
             return 1
     socket_path = str(resolve_socket_path(socket_path))
-    return _launch_tui(socket_path, config)
+    return _launch_tui(
+        socket_path,
+        config,
+        motion=_motion_from_args(args),
+        glyphs_choice=getattr(args, "glyphs", None),
+    )
 
 
 def cmd_sessions_list(args) -> int:
@@ -475,6 +501,41 @@ def cmd_broker_queues(args) -> int:
 
 
 # --------------------------------------------------------------------------- parser
+def _add_display_flags(parser: argparse.ArgumentParser) -> None:
+    """The flags that change what the TUI draws, not what the daemon does.
+
+    They live on the two TUI entry points (``agt attach`` and the default
+    ``agt``), and each one overrides the same ``[ui]`` key in config.toml:
+    these are the settings a user changes for *this* terminal, right now.
+    """
+    parser.add_argument(
+        "--motion",
+        choices=["full", "reduced", "off"],
+        default=None,
+        help="how much may animate: full, reduced (still marks, ticking elapsed) or off",
+    )
+    parser.add_argument(
+        "--reduced-motion",
+        dest="reduced_motion",
+        action="store_true",
+        default=False,
+        help="shorthand for --motion reduced (A11Y-01)",
+    )
+    parser.add_argument(
+        "--glyphs",
+        choices=["auto", "unicode", "ascii"],
+        default=None,
+        help="glyph set: auto derives it from TERM and the locale (A11Y-02)",
+    )
+
+
+def _motion_from_args(args) -> str | None:
+    """The motion level a flag asked for, or ``None`` to use the configuration."""
+    if getattr(args, "reduced_motion", False):
+        return "reduced"
+    return getattr(args, "motion", None)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="agt",
@@ -518,6 +579,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--workspace", help="workspace path for the headless session")
     parser.add_argument("--name", help="session name for a headless run")
     parser.add_argument("--model", help="model override")
+    # The display flags also sit on the top level, so ``agt --reduced-motion``
+    # works without naming the ``attach`` subcommand.
+    _add_display_flags(parser)
     parser.add_argument(
         "--permission-mode",
         help="start the session in this permission mode (default, acceptEdits, plan, dontAsk, bypassPermissions)",
@@ -541,6 +605,7 @@ def build_parser() -> argparse.ArgumentParser:
     attach_p = sub.add_parser("attach", help="attach a TUI client to the runtime")
     attach_p.add_argument("--config", dest="config", default=argparse.SUPPRESS, help="config file path")
     attach_p.add_argument("--no-start", action="store_true", help="never spawn a daemon")
+    _add_display_flags(attach_p)
     attach_p.set_defaults(func=cmd_attach, no_start=False)
 
     status_p = sub.add_parser("status", help="print runtime status")

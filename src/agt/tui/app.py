@@ -37,6 +37,7 @@ from agt.tui.commands import NAVIGATION, CommandInfo
 from agt.tui.components.command_palette import CommandPalette
 from agt.tui.components.help_dialog import HelpDialog
 from agt.tui.components.status_bar import StatusBar
+from agt.tui.motion import level_from_config, set_motion, ticks
 from agt.tui.navigation.navigator import PageNavigator
 from agt.tui.pages.activity import ActivityPage
 from agt.tui.pages.agent import AgentPage
@@ -69,6 +70,7 @@ from agt.tui.theme import (
     glyphs,
     load_theme,
     on_theme_change,
+    resolve_theme,
     textual_theme_colors,
     use_theme,
 )
@@ -156,6 +158,8 @@ class AgtApp(App):
         theme_name: str = "dark",
         version: str = "0.1.0",
         start_session: bool = False,
+        motion: str = "full",
+        glyphs_setting: str = "auto",
         **kwargs,
     ) -> None:
         super().__init__(**kwargs)
@@ -184,11 +188,20 @@ class AgtApp(App):
             SettingsPage,
         ):
             self.page_registry.register(page_cls.page_name, page_cls)
+        #: How much animates (A11Y-01). Set before the first paint so the very
+        #: first frame is already still at ``reduced``, rather than animating
+        #: once and then freezing.
+        self.motion = set_motion(level_from_config(motion))
         #: The palette is process-wide; the app follows it so its CSS agrees.
+        #: Resolution also picks the glyph set, so a terminal that cannot show
+        #: the box characters gets the ASCII one without being told (A11Y-02).
         try:
-            use_theme(load_theme(theme_name))
+            theme, notices = resolve_theme(theme_name, glyphs_setting)
+            use_theme(theme)
+            self._launch_notices = list(notices)
         except Exception:
             logger.debug("theme %r unavailable; keeping the current one", theme_name)
+            self._launch_notices = []
         self._unsubscribe_theme = on_theme_change(self._apply_theme)
         self._notice_deadline = 0.0
         #: A composer toast and when it retires; separate from the notice row
@@ -290,6 +303,11 @@ class AgtApp(App):
 
     async def _start_runtime(self) -> None:
         connected = await self.runtime.start() if self.runtime is not None else False
+        # Say what fell back before saying the runtime is up: a user who gets
+        # the ASCII glyph set or the dark theme instead of the name they asked
+        # for should learn it from one line, not from a screen that looks wrong.
+        for notice in getattr(self, "_launch_notices", ()):
+            self._notify("warning", notice)
         if not connected:
             self._notify(
                 "warning",
@@ -445,6 +463,12 @@ class AgtApp(App):
         armed — arming and disarming per turn was tried and cost more than the
         idle ticks — but a tick that changes nothing does no work and repaints
         nothing.
+
+        At ``reduced`` the frame still advances, because the elapsed tickers
+        read it and they are information; the *marks* they draw are frozen
+        by the renderers themselves (:mod:`agt.tui.motion`). At ``off``
+        nothing advances at all, which is Claude Code's reduced behaviour: the
+        counters move only when another change repaints the row.
         """
         changed = False
         if self.state.notice is not None and (
@@ -455,7 +479,7 @@ class AgtApp(App):
         if self._toast and self._toast_deadline and time.monotonic() >= self._toast_deadline:
             self._toast = ""
             changed = True
-        if self._driving and not self.animations_stopped:
+        if self._driving and not self.animations_stopped and ticks():
             self.state.frame += 1
             changed = True
         if changed:
@@ -1197,6 +1221,8 @@ def run_tui(
     *,
     theme_name: str = "dark",
     progress: bool = True,
+    motion: str = "full",
+    glyphs_setting: str = "auto",
 ) -> int:
     """Blocking entry point for the TUI (used by ``agt attach`` and default ``agt``)."""
     app = AgtApp(
@@ -1204,6 +1230,8 @@ def run_tui(
         default_page=default_page,
         theme_name=theme_name,
         start_session=True,
+        motion=motion,
+        glyphs_setting=glyphs_setting,
     )
     # ``ui.progress = false`` turns the tab's OSC 9;4 indicator off (TERM-15);
     # it is read here so the setting is honoured without the app reading config.

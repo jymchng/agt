@@ -54,6 +54,7 @@ from rich.text import Text
 
 from agt.tui.formatters import compact_duration, middle_truncate, short_model, wrap_display_text
 from agt.tui.markdown import markdown_rows
+from agt.tui.motion import still_marks
 from agt.tui.notice import Notice, Severity, severity_of
 from agt.tui.sanitize import sanitize
 from agt.tui.theme import glyphs, style
@@ -436,8 +437,13 @@ def tool_row(
     if frame is not None and ok and not duration:
         # Still running: OpenCode turns a braille spinner where the marker sits
         # and adds no duration, because there is no finished span to report.
+        # Under reduced motion the spinner is one still cell (A11Y-01): a mark
+        # that loops forever is exactly what that setting asks to stop, and the
+        # row still says it is running by *not* showing a duration.
         spinner = getattr(g, "tool_spinner", ())
         marker = spinner[frame % len(spinner)] if spinner else g.bullet
+        if still_marks() and spinner:
+            marker = spinner[0]
         marker_token = "accent"
     else:
         marker = g.bullet if ok else g.fail

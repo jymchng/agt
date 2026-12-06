@@ -25,6 +25,7 @@ from rich.style import Style
 __all__ = [
     "ASCII_GLYPHS",
     "BUILTIN_THEMES",
+    "GLYPH_ENV",
     "THEME_BACKGROUNDS",
     "TOKENS",
     "UNICODE_GLYPHS",
@@ -529,7 +530,7 @@ def contrast_ratio(fg: tuple[int, int, int], bg: tuple[int, int, int]) -> float:
 
 def resolve_theme(
     name: str,
-    glyph_setting: str = "unicode",
+    glyph_setting: str = "auto",
     *,
     env: Mapping[str, str] | None = None,
     screen_reader: bool = False,
@@ -537,8 +538,12 @@ def resolve_theme(
     """The theme to start with, plus notices for anything that fell back.
 
     ``NO_COLOR`` (any value) wins over every setting; an unknown name falls
-    back to ``dark`` with a notice. ``glyphs = "ascii"`` (or a screen reader)
-    uses the ASCII glyph set.
+    back to ``dark`` with a notice. The glyph set is ``ascii`` when the setting
+    says so, when a screen reader is on, or — for ``auto`` — when the terminal
+    cannot show the Unicode set: ``TERM=dumb``, no UTF-8 in the locale chain,
+    or ``AGT_TUI_GLYPHS=ascii``. That derivation is the whole point of
+    ``auto``: a caller that had to name the set would have to know the terminal
+    it is drawing on, which is what the environment already says.
     """
     import os
 
@@ -554,8 +559,49 @@ def resolve_theme(
             notices.append(f"{exc}; using the dark theme")
         if theme is None:
             theme = BUILTIN_THEMES["dark"]
-    ascii_glyphs = glyph_setting == "ascii" or screen_reader
+    ascii_glyphs = (
+        glyph_setting == "ascii"
+        or screen_reader
+        or (glyph_setting == "auto" and not terminal_is_unicode(environ))
+    )
+    # Say so when the terminal forced it rather than the setting: a user who
+    # asked for ASCII knows why they see flat marks, and a screen reader has
+    # its own reason. Anything else is news.
+    if ascii_glyphs and not screen_reader and glyph_setting != "ascii":
+        notices.append("terminal is not UTF-8; using the ASCII glyph set")
     return theme.with_glyphs(ASCII_GLYPHS if ascii_glyphs else UNICODE_GLYPHS), tuple(notices)
+
+
+#: Locale variables that decide whether the terminal can draw the Unicode set.
+_LOCALE_VARS = ("LC_ALL", "LC_CTYPE", "LANG")
+
+#: The environment keys that force an ASCII glyph set.
+GLYPH_ENV = "AGT_TUI_GLYPHS"
+
+
+def terminal_is_unicode(env: Mapping[str, str] | None = None) -> bool:
+    """Whether the terminal can be expected to draw the Unicode glyph set.
+
+    Three signals, cheapest first: an explicit ``AGT_TUI_GLYPHS=ascii``, a
+    ``TERM=dumb`` (a serial console or a pipe pretending to be a terminal), and
+    a locale chain with no ``UTF-8``/``utf8`` in it. A UTF-8 locale is the only
+    evidence the terminal agrees with the assumption, so its absence — not just
+    a contradicting value — is what decides against Unicode.
+    """
+    import os
+
+    environ = os.environ if env is None else env
+    if str(environ.get(GLYPH_ENV, "")).casefold() == "ascii":
+        return False
+    if str(environ.get("TERM", "")).strip().casefold() == "dumb":
+        return False
+    for var in _LOCALE_VARS:
+        value = str(environ.get(var, "")).casefold()
+        if not value:
+            continue
+        # The first set variable is the one the C library honours.
+        return "utf-8" in value or "utf8" in value
+    return True
 
 
 def _hex_or(token: str, fallback: str, theme: Theme | None = None) -> str:

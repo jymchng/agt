@@ -142,7 +142,10 @@ class HubSession:
         name, token = _STATE_GLYPH.get(self.state, ("bullet", "muted"))
         value = getattr(glyphs(), name, glyphs().bullet)
         # A spinner field is a tuple of frames; a row draws one still frame, so
-        # the hub does not spend a redraw per tick on six rows.
+        # the hub does not spend a redraw per tick on six rows — which is also
+        # why the hub needs no separate reduced-motion path: it is already
+        # static, and A11Y-01's static-dot requirement is met by drawing the
+        # first frame.
         if isinstance(value, tuple):
             value = value[0]
         return str(value), token

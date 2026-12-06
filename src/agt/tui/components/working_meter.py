@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from rich.text import Text
 
+from agt.tui.motion import still_marks
 from agt.tui.theme import glyphs, style
 
 __all__ = [
@@ -75,12 +76,16 @@ def meter_cells_at(frame: int, cells: int = METER_CELLS, lit: int = LIT_CELLS) -
     one cell per frame and reappears on the left after it leaves the right. A
     lit run of the full width therefore stays full, which is the honest
     degenerate case rather than a special one.
+
+    Under reduced motion the run does not travel (A11Y-01): the meter is drawn
+    at frame 0, so it is still a meter — lit cells in a track — but it no
+    longer sweeps.
     """
     lit = max(0, min(lit, cells))
     if lit == 0:
         return glyphs().working_track * cells
     filled, empty = glyphs().working_fill, glyphs().working_track
-    position = frame % cells
+    position = 0 if still_marks() else frame % cells
     return "".join(
         filled if (i - position) % cells < lit else empty for i in range(cells)
     )

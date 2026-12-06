@@ -21,6 +21,32 @@ class ToolVerbosity(StrEnum):
     VERBOSE = "verbose"
 
 
+class Motion(StrEnum):
+    """How much decorative animation the TUI draws (A11Y-01).
+
+    ``full`` animates; ``reduced`` freezes every decorative mark but keeps the
+    elapsed counters ticking once a second (elapsed time is information, not
+    decoration); ``off`` repaints only when something else changes, which is
+    what Claude Code's reduced mode does.
+    """
+
+    FULL = "full"
+    REDUCED = "reduced"
+    OFF = "off"
+
+
+class GlyphsChoice(StrEnum):
+    """Which glyph set the chrome draws (A11Y-02).
+
+    ``auto`` reads the terminal: ``TERM=dumb`` or a locale that is not UTF-8
+    gets the ASCII set, because box characters on such a terminal are mojibake.
+    """
+
+    AUTO = "auto"
+    UNICODE = "unicode"
+    ASCII = "ascii"
+
+
 class RuntimeSection(BaseModel):
     model_config = ConfigDict(validate_assignment=True)
 
@@ -156,6 +182,18 @@ class UiSection(BaseModel):
     #: while a turn runs (TERM-15). On by default; off for terminals whose tab
     #: bar shows it badly.
     progress: bool = True
+    #: How much animation the TUI draws (A11Y-01). ``full`` is everything;
+    #: ``reduced`` keeps the elapsed counters ticking once a second but freezes
+    #: every decorative mark into a still glyph; ``off`` repaints only when
+    #: something else changes, which is Claude Code's own reduced behaviour.
+    #: ``AGT_TUI_REDUCED_MOTION`` (any value but ``0``) forces at least
+    #: ``reduced`` so a shell profile can set it without editing config.toml.
+    motion: Motion = Motion.FULL
+    #: The glyph set: ``unicode`` (default) or ``ascii`` for terminals and
+    #: screen readers that cannot show the box-drawing set (A11Y-02). ``auto``
+    #: derives it from ``TERM`` and the locale, so a ``dumb`` terminal or a
+    #: non-UTF-8 locale gets the ASCII set without being told.
+    glyphs: GlyphsChoice = GlyphsChoice.AUTO
 
 
 class NotificationsSection(BaseModel):
