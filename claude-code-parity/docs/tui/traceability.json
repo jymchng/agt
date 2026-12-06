@@ -492,10 +492,10 @@
     "tests": "tests/tui/test_commands.py::test_unknown_command_is_answered_and_never_sent_to_the_agent, tests/tui/test_commands.py::test_unknown_command_resolves_to_an_action_not_chat, tests/tui/test_commands.py::test_a_slash_only_commands_at_the_start_of_a_prompt, tests/tui/test_composer_exact_command.py::test_an_exact_command_is_run_by_the_first_enter, tests/tui/test_composer_exact_command.py::test_a_prefix_still_only_completes, tests/tui/test_composer_exact_command.py::test_a_mention_is_never_exact"
   },
   "COMP-15": {
-    "impl": "",
-    "notes": "``/`` completion only fires while the prompt is a single token: `Composer.refresh_menu` returns early when the first line does not start with ``/`` or contains a space, so a slash mid-prompt completes nothing and there is no ghost text. Comment narration in `composer.py` describes the opposite of the code here.",
-    "status": "gap",
-    "tests": ""
+    "status": "done",
+    "impl": "The trigger rules are pure functions in `agt.tui.composer_text` (`command_token`, `accept_command_token`, `caret_in_code_fence`, `command_ghost`) and the composer applies them in `refresh_menu`/`complete_from_menu`. A `/` fires completion when it is at the start of the draft **or directly after whitespace**, and the caret sits inside that token with no whitespace between the slash and the caret. Tab, Enter and Right accept; `complete_from_menu` replaces only the token, so the words on either side survive (`please /co| more` -> `please /compact more` with the caret after it). `command_ghost` returns the single unambiguous remainder, painted dim after the caret and cleared when nothing is unique.",
+    "notes": "Deliberately narrow: `src/agt`, `a/b`, `https://…` and `a / b` do not fire, because a path and a URL are what a `/` most often is mid-sentence, and a menu that opened for every path would be unusable. `!`-shell mode is excluded, since `!` takes the whole line. A mid-prompt command still *runs* only as prose — `parse_command` resolves a leading slash, and changing that is COMP-14's row, not completion's; completing without running is the honest half, and it is what the reference's own ghost text does. `/` alone still lists every command (unchanged). Verified in tmux: `hi /st` shows the filtered menu and Tab yields `hi /status`; `src/agt` opens nothing; `/reca` ghosts the dim `p` of `/recap`.",
+    "tests": "tests/tui/test_composer_mid_prompt.py"
   },
   "COMP-16": {
     "impl": "`agt.tui.commands.ARGUMENT_HINTS` maps a command to its placeholder (`model` -> `[name]`, `cd` -> `<dir>`) and `argument_hint(name)` resolves an alias first, so `/new` keeps `/clear`'s hint. `composer_argument_hint(prompt)` is the rule: a hint appears only when the prompt is exactly one command name. The composer paints it in a dedicated `#composer-hint` `Static` to the right of the prompt (`Composer._show_argument_hint`, called from `complete_from_menu` and `close_menu`), so it tracks every edit instead of appearing once.",
@@ -2040,10 +2040,10 @@
     "tests": "tests/broker/test_broker_integration.py::test_message_size_limit_enforced, tests/broker/test_broker_integration.py::test_backpressure_rejects_when_full, tests/broker/test_broker_integration.py::test_duplicate_detection_durable_queue, tests/broker/test_broker_integration.py::test_max_retries_dead_letters"
   },
   "MSG-21": {
-    "impl": "`commands.list` and the `SendMessage` tool give the model and the menu the same view, and `agt agents definitions` / `agt agents spawn` cover the CLI side.",
-    "notes": "No `agt message send|list` and no `agt peers` subcommand yet.",
-    "status": "partial",
-    "tests": "tests/unit/test_agent_messaging.py"
+    "status": "done",
+    "impl": "`agt message send <to> <text>`, `agt message list <session> [--limit N]` and `agt peers` (`agt.cli.cmd_message_send`, `cmd_message_list`, `cmd_peers`). `send` accepts an agent name or id, resolves it through `agent.list` (`_resolve_agent`) and delivers through the same `agent.message` route the TUI uses, so the conversation row and the durable inbox are written together. `peers` is the list that makes a name addressable from a script.",
+    "notes": "`message`, not `msg`: one name for the command, matching the `agent.message` route it calls. An id wins over a name because a name is only unique within its session, and an ambiguous name is refused with the candidate ids rather than sent to whichever came first — a message delivered to the wrong agent cannot be taken back. An unknown agent refuses with `NOT_FOUND` and lists the real names (the `details` line `main` now prints for every `AgtError`). `message list` reads `session.get` first, so an unknown session refuses instead of printing an empty table, and an empty session says `«name» has no messages` rather than showing nothing. Verified against a live daemon: `peers` empty before a session exists, `send` by name and by id, `list` reading both back, and the three refusal paths.",
+    "tests": "tests/integration/test_cli_live.py::test_cli_peers_and_message_flow, tests/integration/test_cli_live.py::test_message_send_by_name_uses_the_name_a_user_sees, tests/integration/test_cli_live.py::test_an_unknown_agent_is_refused_with_the_list_of_real_ones, tests/integration/test_cli_live.py::test_an_unknown_session_is_refused_rather_than_shown_empty, tests/integration/test_cli_live.py::test_an_empty_session_says_so_by_name, tests/integration/test_cli_live.py::test_the_ambiguous_name_is_refused_rather_than_guessed, tests/integration/test_cli_live.py::test_a_long_message_is_flattened_to_one_table_row"
   },
   "MSG-22": {
     "impl": "",

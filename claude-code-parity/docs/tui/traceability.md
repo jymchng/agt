@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 63 | 183 | 168 | 4 | 21 | 439 |
+| all | 65 | 182 | 167 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -120,7 +120,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | COMP-12 | `Composer.menu_row` draws Claude Code's shape: name, one space, description, padded to the frame — no box, no… — Still missing: the `↓ N more` footer for rows that do not fit (`#composer-menu` is capped… | partial |
 | COMP-13 | Every command agt cannot back still exists and answers honestly rather than disappearing:… — The answers are notices, not dimmed rows in the ``/`` menu: `suggestions()` returns every… | partial |
 | COMP-14 | A leading slash is always resolved by `agt.tui.commands.resolve_command` and never reaches the agent. Enter… — That wording is not Claude Code's ``No commands match "/x"`` and there is no ``did you… | partial |
-| COMP-15 | ``/`` completion only fires while the prompt is a single token: `Composer.refresh_menu` returns early when… | gap |
+| COMP-15 | The trigger rules are pure functions in `agt.tui.composer_text` (`command_token`, `accept_command_token`,… | done |
 | COMP-16 | `agt.tui.commands.ARGUMENT_HINTS` maps a command to its placeholder (`model` -> `[name]`, `cd` -> `<dir>`)… | done |
 | COMP-17 | `@` in the composer offers agents, agent definitions and workspace paths in one list, and a path mention… | done |
 | COMP-18 | The composer's `@` popup has two sources, both in `agt.tui.mentions`: agent names (`agents_mention`, from the… — Agent-*definition* mentions (`.agt/agents` Markdown files) are still absent, because… | partial |
@@ -428,7 +428,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | MSG-18 | No hub and no peek: `agt.tui.pages.sessions.SessionsPage` is a flat table and the agents page groups by… | gap |
 | MSG-19 | `SendMessage` accepts `notify_when_idle` and `Messenger.waiting_messages` reports a peer's queued depth. — No notice is ever delivered when the target goes idle: there is no watcher, no stored… | partial |
 | MSG-20 | The broker enforces its own limits on every inbox (`agt.config.models.BrokerSection`): `max_message_size`… — These are transport guards, not messaging guards: there is no per-pair burst limit, no… | partial |
-| MSG-21 | `commands.list` and the `SendMessage` tool give the model and the menu the same view, and `agt agents… — No `agt message send/list` and no `agt peers` subcommand yet. | partial |
+| MSG-21 | `agt message send <to> <text>`, `agt message list <session> [--limit N]` and `agt peers`… | done |
 | MSG-22 | Teams are not started. The schema has a slot for them — `sessions.team_id` exists (migration 0003) — but no… | planned |
 | MSG-23 | Message hooks wait for the hook mechanism, which does not exist yet (EXT-01). | planned |
 | MSG-24 | Not applicable: agt has no cross-session inbound gating because every session is equivalent and none is… | n.a. |
