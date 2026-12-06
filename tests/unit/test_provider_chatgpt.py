@@ -387,3 +387,31 @@ async def test_an_unexpected_credential_error_is_wrapped():
 
 def test_usage_defaults_to_zero_and_is_only_emitted_when_reported():
     assert Usage().input_tokens == 0
+
+
+async def test_a_refusal_is_shown_as_what_the_agent_said():
+    """A refusal is an answer, not a failure: it must reach the transcript.
+
+    The turn engine records ``text`` and ``tool_use`` events only, so a refusal
+    published under a kind of its own would be a row the engine drops. It is
+    mapped to ``text`` instead, and this test is what says so out loud.
+    """
+    lines = [
+        *_event({"type": "response.refusal.delta", "delta": "I cannot help with that."}),
+        *_event({"type": "response.completed", "response": {"status": "completed"}}),
+    ]
+    with _Server(lines) as server:
+        events = await _drain(_provider(server), _request())
+    assert "".join(event.text for event in events if event.kind == "text") == "I cannot help with that."
+    assert [event.kind for event in events if event.kind == "done"] == ["done"]
+
+
+async def test_an_error_event_mid_stream_is_reported_and_ends_the_answer():
+    lines = [
+        *_event({"type": "response.output_text.delta", "delta": "before"}),
+        *_event({"type": "error", "message": "the account is out of quota"}),
+    ]
+    with _Server(lines) as server:
+        events = await _drain(_provider(server), _request())
+    assert any(event.kind == "error" and "quota" in event.error for event in events)
+    assert events[-1].stop_reason == "error"

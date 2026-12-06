@@ -373,6 +373,11 @@ class _Scan:
             )
             return []
         if kind == "response.refusal.delta":
+            # A refusal is an *answer*, not a failure: the surface that would
+            # carry it is the transcript. Mapped to ``text`` because that is the
+            # only event kind the turn engine records — a ``thought``-style kind
+            # of its own would be a row the engine silently drops, which is a
+            # worse outcome than showing the refusal as what the agent said.
             delta = event.get("delta")
             return [("text", delta)] if isinstance(delta, str) and delta else []
         return []
