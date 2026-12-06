@@ -353,6 +353,10 @@ class TurnEngine:
             events = await self._stream(provider, request)
             text_parts: list[str] = []
             thinking_parts: list[str] = []
+            # When the first thinking delta arrived: the span from there to the
+            # item's write is how long the model reasoned, which is what the
+            # ``Thought for Ns`` row reports (REND-12).
+            thinking_started: float | None = None
             tool_calls: list[StreamEvent] = []
             round_usage = Usage()
             round_stop = "end_turn"
@@ -362,6 +366,7 @@ class TurnEngine:
                     await self._stream_delta(session_id, turn, agent, "text", event.text)
                 elif event.kind == "thinking":
                     thinking_parts.append(event.text)
+                    thinking_started = thinking_started or time.monotonic()
                     await self.runtime.dispatcher.emit(
                         "turn.delta",
                         session_id=session_id,
@@ -384,6 +389,15 @@ class TurnEngine:
                     content="".join(thinking_parts),
                     agent_id=agent["id"],
                     turn_id=turn["id"],
+                    payload={
+                        # The reasoning span, so a transcript rebuilt from the
+                        # log can say ``Thought for Ns`` (REND-12) rather than
+                        # counting a row and guessing.
+                        "duration_ms": int(
+                            max(0.0, time.monotonic() - (thinking_started or time.monotonic()))
+                            * 1000
+                        )
+                    },
                 )
             if text.strip():
                 await self.runtime.items.append(

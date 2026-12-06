@@ -409,6 +409,38 @@ def _answer_rows(text: str, width: int, *, marker: bool = True) -> list[Text]:
 # ── tool rows ────────────────────────────────────────────────────────────────
 
 
+def reasoning_rows(
+    text: str,
+    *,
+    width: int = 80,
+) -> list[Text]:
+    """The model's own reasoning: one ``∴ <summary>`` row, dimmed (REND-11).
+
+    This is the *detailed* transcript's form (Ctrl+O). The reference prints a
+    reasoning *summary* there rather than the raw thinking — ``∴ Reading project
+    files`` — because the summary is what a reader can act on; the full trace is
+    the item log's business and stays there (``items.thinking_items``). The text
+    arrives as a stream of deltas full of newlines, so it is collapsed to one
+    line and cut to the measure with ``…``: a wrapped paragraph of raw
+    chain-of-thought is noise beside the answer it led to, not information.
+
+    The duration is deliberately *not* drawn here. In the collapsed view Claude
+    Code folds the thinking span into the run's grouped line — ``Thought for 8s,
+    read 1 file`` (REND-12) — and its detailed view shows the ``∴`` rows with no
+    duration beside them; printing both would say the same fact twice on one
+    screen. ``Transcript.render`` does the folding.
+    """
+    width = max(8, width)
+    summary = " ".join((text or "").split())
+    if not summary:
+        return []
+    room = max(8, width - _indent(width) - 2)
+    row = Text(" " * _indent(width))
+    row.append(f"{glyphs().reason} ", style=style("subtle"))
+    row.append(middle_truncate(summary, room), style=style("subtle"))
+    return [row]
+
+
 def tool_row(
     tool: str,
     args: str = "",
@@ -540,7 +572,7 @@ def _notice_rows(text: str, body: str, severity: Severity, width: int) -> list[T
 class TranscriptEntry:
     """One narrative event: what was said or done, by whom, and how it went."""
 
-    #: ``user`` | ``agent`` | ``tool`` | ``notice`` | ``header``.
+    #: ``user`` | ``agent`` | ``tool`` | ``reasoning`` | ``notice`` | ``header``.
     kind: str
     text: str = ""
     agent: str = ""
@@ -803,6 +835,12 @@ class Transcript:
                 return entry
         return None
 
+    def add_reasoning(self, text: str, *, seconds: float | None = None) -> TranscriptEntry:
+        """Append the model's reasoning (REND-11): a ``∴ summary`` row, dimmed."""
+        return self._add(
+            TranscriptEntry(kind="reasoning", text=text, seconds=seconds)
+        )
+
     def add_plan(
         self,
         plan: str,
@@ -905,6 +943,15 @@ class Transcript:
                 # Focus view: only what the user said and what the agent
                 # answered, so a long autonomous turn reads as a conversation.
                 continue
+            if entry.kind == "reasoning" and self.collapse_tools:
+                # REND-12: the collapsed view folds the thinking span into the
+                # run's grouped line (``Thought for 8s, read 1 file``) instead of
+                # drawing a row of its own, which is what the reference does —
+                # the detailed view is where the ``∴`` summaries belong.
+                thoughts += 1
+                if entry.seconds:
+                    thoughts_seconds = (thoughts_seconds or 0.0) + entry.seconds
+                continue
             if entry.kind == "tool" and self.collapse_tools:
                 verb = _verb(entry.tool)
                 thoughts += entry.thoughts
@@ -965,6 +1012,8 @@ class Transcript:
                 replaying=self.replaying,
                 flash_since=entry.flash_since,
             )
+        if kind == "reasoning":
+            return reasoning_rows(entry.text, width=width)
         if kind == "notice":
             return _notice_rows(entry.text, entry.output, severity_of(entry.severity), width)
         if kind == "plan":

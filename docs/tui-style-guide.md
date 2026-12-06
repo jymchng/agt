@@ -19,7 +19,7 @@ from agt.tui.permission_prompt import prompt_rows   # a request as the approval 
 - `glyphs()` → `.bullet ●`, `.diamond ◆`, `.prompt ❯`, `.ok ✓`, `.fail ✗`,
   `.warn !`, `.info ·`, `.sep ·`, `.ellipsis …`, `.right →`, `.up ↑`,
   `.down ↓`, `.elbow └`, `.ring ◜…`, `.meter_full ▰`, `.meter_empty ▱`,
-  `.effort_mark ◉`. The `/context` grid has its own four cells —
+  `.effort_mark ◉`, `.reason ∴`. The `/context` grid has its own four cells —
   `.context_full ⛁`, `.context_part ⛀`, `.context_free ⛶`, `.context_buffer ⛝` —
   and the ASCII glyph set keeps four *distinct* characters for them, because a
   grid of `#` and `.` alone cannot show the boundary cell or the reserved band.
@@ -115,6 +115,43 @@ its place.
 
 The key in the hint is `live_tail.BACKGROUND_KEY`, never a literal in a row:
 inside tmux the prefix *is* Ctrl+B, which is why the hint prints it twice.
+
+### The model's reasoning (REND-11, REND-12)
+
+The reference splits reasoning across its two views, and so does agt — one
+function per view, no page builds a row by hand.
+
+**Detailed view (Ctrl+O):** `agt.tui.transcript.reasoning_rows` owns the row.
+
+```python
+from agt.tui.transcript import reasoning_rows
+
+rows = reasoning_rows(thinking_text, width=width)
+```
+
+The anatomy is one `∴ <summary>` row, inset to the answer's column and drawn in
+`subtle`, because reasoning is a note *about* the answer and must never
+out-shout it. The summary is one row, collapsed to a single line and cut to the
+measure with `…`: thinking arrives as a stream of deltas full of newlines, and a
+wrapped paragraph of raw chain-of-thought is noise. `Transcript.add_reasoning`
+is the model's entry point and `items.thinking_items` the item-log one — a
+rebuild draws reasoning **where it happened**, interleaved with the speech, never
+collected at the end of the turn (that would say the model reasoned after it
+answered).
+
+**Collapsed view:** reasoning is folded into the run's grouped line, not drawn
+as a row — `Transcript.render` counts reasoning entries into the same counter a
+collapsed tool run uses, so a turn reads `+ Thought for 8s, ran 1 command,
+read 1 file`. That is Claude Code's own split: its detailed capture
+(`12-transcript-view-ctrl-o.txt`) shows `∴ Reading project files` with no
+duration, and its collapsed captures show `Thought for 8s, read 1 file` with no
+`∴` row. Drawing both would put the same fact on screen twice.
+
+The duration is the daemon's measurement of the reasoning span, carried on the
+`thinking` item's `payload.duration_ms`; consecutive reasoning spans before a
+run's line add up, because the reader wants the time the turn spent thinking.
+A reasoning item with no duration still counts (`1 thought`) and says nothing
+about time: no measurement is invented, never shown as `Thought for 0s`.
 
 ## Checks before you report
 

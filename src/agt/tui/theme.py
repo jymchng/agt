@@ -180,6 +180,10 @@ class Glyphs:
     context_buffer: str = "\u26dd"
     """A cell of the reserved compaction band (``⛝``)."""
 
+    # ── reasoning rows (REND-11) ────────────────────────────────────────────
+    reason: str = "\u2234"
+    """Marks a row of the model's own reasoning (``∴ summary``)."""
+
 
 UNICODE_GLYPHS = Glyphs(
     prompt="❯",
@@ -229,6 +233,7 @@ UNICODE_GLYPHS = Glyphs(
     context_part="\u26c0",
     context_free="\u26f6",
     context_buffer="\u26dd",
+    reason="\u2234",
 )
 
 ASCII_GLYPHS = Glyphs(
@@ -278,6 +283,9 @@ ASCII_GLYPHS = Glyphs(
     context_part="+",
     context_free=".",
     context_buffer="-",
+    # "therefore" has no ASCII form, so a reasoning row gets a distinct mark
+    # rather than reusing the bullet a tool row already owns.
+    reason=":",
 )
 
 

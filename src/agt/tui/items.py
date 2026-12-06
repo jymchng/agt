@@ -33,6 +33,7 @@ __all__ = [
     "plan_items",
     "spoken_items",
     "summaries_by_turn",
+    "thinking_items",
 ]
 
 #: Item kinds that are *spoken*: what a reader sees as a prompt or an answer.
@@ -134,13 +135,19 @@ def fill_transcript(
     """
     rows = spoken_items(items)
     plans = plan_items(items)
-    if not rows and not plans:
+    thinking = thinking_items(items)
+    if not rows and not plans and not thinking:
         return 0
     summaries = summaries_by_turn(items)
     known = agents or {}
     transcript.clear()
     plans_by_turn = {str(item.get("turn_id")): item for item in plans}
     results = tool_results_by_id(items)
+    # Reasoning is drawn where it happened rather than beside the answer it led
+    # to: the ordered pass below interleaves it with the speech (REND-11).
+    reasoning_by_seq = {
+        _order_key(item): item for item in thinking
+    }
     last_seq: object = None
     for item in rows[hidden:]:
         role = str(item.get("role") or "")
@@ -155,6 +162,8 @@ def fill_transcript(
         # them ``+ ran 1 command``).
         for call in calls_between(items, last_seq, item.get("seq")):
             _add_tool_call(transcript, call, results, known, live=live)
+        for key in sorted(k for k in reasoning_by_seq if _between(k, last_seq, item.get("seq"))):
+            _add_reasoning(transcript, reasoning_by_seq.pop(key))
         last_seq = item.get("seq")
         agent_id = str(item.get("agent_id") or "")
         agent = known.get(agent_id) or {}
@@ -184,6 +193,10 @@ def fill_transcript(
     # on a failed call — still belong on screen: they are what happened.
     for call in calls_between(items, last_seq, None):
         _add_tool_call(transcript, call, results, known, live=live)
+    # Reasoning after the last spoken row — a turn interrupted mid-thought, or
+    # one whose answer never landed — is still what happened (REND-11).
+    for key in sorted(reasoning_by_seq):
+        _add_reasoning(transcript, reasoning_by_seq[key])
     # A plan whose turn has no spoken answer still belongs on screen.
     for item in plans_by_turn.values():
         agent = known.get(str(item.get("agent_id") or "")) or {}
@@ -269,6 +282,50 @@ def _summary_of(payload: dict) -> str:
                 return value
         return ""
     return str(args or "")
+
+
+def thinking_items(items: list[dict]) -> list[dict]:
+    """The model's reasoning items, in order (REND-11).
+
+    The daemon writes a ``thinking`` item per round with the text the model
+    actually reasoned and, since this row, the span it took (REND-12). Only
+    items with text are returned: an empty reasoning item is a round that
+    thought nothing, and drawing ``∴`` over nothing would claim otherwise.
+    """
+    return [
+        item
+        for item in items
+        if item.get("kind") == "thinking" and str(item.get("content") or "").strip()
+    ]
+
+
+def _order_key(item: dict) -> str:
+    """A sortable key for an item's place in the log (``seq``, then row id)."""
+    seq = item.get("seq")
+    return f"{int(seq):012d}" if isinstance(seq, int) else str(item.get("id") or "")
+
+
+def _between(key: str, after: object, upto: object) -> bool:
+    """Whether *key* sits in ``(after, upto]``, tolerating a missing bound.
+
+    A bound that is not an integer simply widens the window, the same rule
+    :func:`calls_between` follows: a reasoning row in the wrong place is much
+    better than one that vanished.
+    """
+    start = _order_key({"seq": after}) if isinstance(after, int) else ""
+    end = _order_key({"seq": upto}) if isinstance(upto, int) else ""
+    if start and key <= start:
+        return False
+    return not (end and key > end)
+
+
+def _add_reasoning(transcript: Transcript, item: dict) -> None:
+    """Draw one reasoning item; its payload carries how long it took."""
+    payload = item.get("payload") or {}
+    transcript.add_reasoning(
+        str(item.get("content") or ""),
+        seconds=_seconds_of(payload.get("duration_ms")),
+    )
 
 
 def _add_tool_call(
