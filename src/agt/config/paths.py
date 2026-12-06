@@ -66,7 +66,13 @@ def data_dir_guard() -> Path:
 def _xdg(env: str, fallback: str) -> Path:
     """An XDG directory: the environment variable, else under home, else a temp default.
 
-    The last branch is what makes the daemon startable on WASIX: an app instance
+    *fallback* is the XDG default **relative to the home directory**, so the two
+    callers spell their platforms' layouts literally (``.config`` and
+    ``.local/share``). Passing just the last component instead would silently
+    relocate a user's data — ``~/.local/share/agt`` becoming ``~/share/agt``,
+    where the credential written yesterday is not found.
+
+    The temp branch is what makes the daemon startable on WASIX: an app instance
     has no home, but it does have a writable temp directory, and a credential or
     database under it is reachable for the life of that instance. Deployments
     that need to survive a restart set ``XDG_DATA_HOME`` to a mounted volume —
@@ -94,7 +100,7 @@ def config_file_path() -> Path:
 
 def data_dir() -> Path:
     """Runtime data directory (``~/.local/share/agt``)."""
-    return _xdg("XDG_DATA_HOME", "share") / "agt"
+    return _xdg("XDG_DATA_HOME", ".local/share") / "agt"
 
 
 def runtime_dir() -> Path:

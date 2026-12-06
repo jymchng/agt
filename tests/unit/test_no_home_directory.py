@@ -95,3 +95,36 @@ def test_a_workspace_instruction_file_is_still_found_without_a_home(no_home, tmp
     loader = InstructionLoader()
     found = loader.discover(workspace=str(tmp_path))
     assert any("Be brief." in item.content for item in found)
+
+
+def test_data_dir_keeps_the_xdg_default_layout_with_a_home(monkeypatch, tmp_path):
+    """With a home and no XDG variables, the paths are the XDG defaults.
+
+    The no-home branch made this easy to get wrong: passing only ``share`` to
+    the shared helper resolved to ``~/share/agt`` instead of
+    ``~/.local/share/agt``, which *silently relocated a user's data* — the
+    credential `agt login` had written was not found, and `agt auth` said "not
+    signed in" while the file sat in the old place. Measured on the host, not
+    reasoned about, so it is pinned here.
+    """
+    monkeypatch.setattr(pathlib.Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    assert paths.data_dir() == tmp_path / ".local" / "share" / "agt"
+    assert paths.config_file_path() == tmp_path / ".config" / "agt" / "config.toml"
+
+
+def test_data_dir_honours_xdg_data_home_with_a_home(monkeypatch, tmp_path):
+    monkeypatch.setattr(pathlib.Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg-data"))
+    assert paths.data_dir() == tmp_path / "xdg-data" / "agt"
+
+
+def test_the_credential_is_looked_for_where_login_wrote_it(monkeypatch, tmp_path):
+    """`agt auth` and `agt login` must agree on one path, with a home present."""
+    monkeypatch.setattr(pathlib.Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    monkeypatch.delenv("AGT_CHATGPT_SESSION", raising=False)
+    from agt.auth.credentials import session_path
+
+    assert session_path() == tmp_path / ".local" / "share" / "agt" / "chatgpt.json"
