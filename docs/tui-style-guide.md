@@ -19,7 +19,10 @@ from agt.tui.permission_prompt import prompt_rows   # a request as the approval 
 - `glyphs()` → `.bullet ●`, `.diamond ◆`, `.prompt ❯`, `.ok ✓`, `.fail ✗`,
   `.warn !`, `.info ·`, `.sep ·`, `.ellipsis …`, `.right →`, `.up ↑`,
   `.down ↓`, `.elbow └`, `.ring ◜…`, `.meter_full ▰`, `.meter_empty ▱`,
-  `.effort_mark ◉`.
+  `.effort_mark ◉`. The `/context` grid has its own four cells —
+  `.context_full ⛁`, `.context_part ⛀`, `.context_free ⛶`, `.context_buffer ⛝` —
+  and the ASCII glyph set keeps four *distinct* characters for them, because a
+  grid of `#` and `.` alone cannot show the boundary cell or the reserved band.
 - `rule(title, width=w, note="3 total")` → `── sessions ──────────── 3 total ──`.
 - `fit(text, width)` → truncates with `…`. `kv_rows([(label, value)], width)`
   → aligned label/value rows.

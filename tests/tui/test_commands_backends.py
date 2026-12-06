@@ -352,18 +352,32 @@ async def test_loop_creates_a_real_schedule(tui_app, runtime):
 
 
 async def test_context_reports_the_runtime_accounting(tui_app, runtime):
-    """``/context`` reads ``session.usage``'s context grid, not a local guess."""
+    """``/context`` reads ``session.usage``'s context report, not a local guess.
+
+    The block itself is SESS-12's screen (``tests/tui/test_context_dialog.py``);
+    this asserts the *route* the command reads, so a command that stopped asking
+    the daemon — and drew its own arithmetic instead — fails here.
+    """
+    from agt.tui.components.context_dialog import ContextDialog
+
     app, pilot = tui_app
     session_id = await _session(runtime, "tui-context")
     await _append(runtime, session_id, "user", "z" * 400)
+    # The report counts *items*, because the turn engine builds the next request
+    # from them; a row in the legacy conversation store is not sent.
+    await runtime.items.append(session_id, "user", content="z" * 400, role="user")
     await _open(app, pilot, session_id)
 
     await app.run_slash_command("/context")
-    await pilot.pause()
+    for _ in range(4):
+        await pilot.pause()
 
-    line = _notice(app)
-    assert line.startswith("≈")
-    assert "system prompt" in line
+    assert isinstance(app.screen, ContextDialog)
+    report = app.screen.report
+    assert report["categories"]["messages"] == 100
+    assert report["window"] == runtime.config.model.context_window
+    app.screen.action_close()
+    await pilot.pause()
 
 
 async def test_plan_turns_plan_mode_on(tui_app, runtime):

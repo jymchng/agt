@@ -1,0 +1,539 @@
+"""The ``/context`` block (SESS-12): Claude Code's ``Context usage`` grid.
+
+The shape is the reference's (``cc-parity/captures/tui/28-context-command.txt``)::
+
+    ⎿ Context usage
+      ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁
+      … ten rows of twenty cells …
+      ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛁ ⛀ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶  Context Usage
+      gpt-6-luna  22.2k/200k tokens (11.1%)
+
+      Estimated tokens by category
+      ⛁ System prompt: 1.6k tokens (0.8%)
+      ⛁ System tools: 2.6k tokens (1.3%)
+      ⛁ Memory: 400 tokens (0.2%)
+      ⛁ Messages: 12.1k tokens (6.1%)
+      ⛶ Free space: 183.3k tokens (91.7%)
+      ⛝ Autocompact buffer: 20k tokens (10%)
+      Auto-compact window: 90% of 200k tokens (source: config [model] autocompact_threshold)
+      Auto-compaction is off: agt has no automatic compaction; /compact [keep] is manual
+
+Two rules govern every row, and both are the repo's ground rules (ARCH-04):
+
+* **A number the daemon does not report is omitted, never rendered as zero.** A
+  category missing from ``report["categories"]`` produces no row at all — not
+  ``Memory: 0 tokens``, which would read as "you have no memory files" when the
+  truth is "this daemon does not measure it". The same holds for ``free`` and
+  ``autocompact``: absent key, absent row.
+* **What the daemon cannot measure is *named*, not hidden.** ``unaccounted`` is
+  part of the report, and its rows are drawn dimmed under
+  ``Not accounted for`` with the daemon's own reason, so a reader can see the
+  shape of the gap instead of mistaking it for an empty category.
+
+The module is Textual-free: :func:`context_rows` returns ``list[Text]``, so the
+anatomy is testable at any width without a terminal and the screen in
+:mod:`agt.tui.components.context_dialog` has nothing left to get wrong. The row
+helpers come from :mod:`agt.tui.status_rows` rather than being copied: the two
+surfaces must agree on the two-cell indent, the label column and the wrap width,
+and two implementations would drift.
+"""
+
+from __future__ import annotations
+
+import re
+
+from rich.text import Text
+
+from agt.tui.formatters import compact_token_count
+from agt.tui.sanitize import sanitize
+
+# The row helpers are imported from ``status_rows`` rather than copied: the two
+# dialogs must agree on the two-cell indent, the label column and the wrap width,
+# and a second implementation would drift from the first. They are private there
+# because the *tabs* are its public surface, not because they may not be shared.
+from agt.tui.status_rows import INDENT, _field, _heading, _plain
+from agt.tui.theme import glyphs, style
+
+__all__ = [
+    "CATEGORY_LABELS",
+    "CATEGORY_NOTES",
+    "CATEGORY_ORDER",
+    "COMPACT_SUGGESTION_PCT",
+    "GRID_CELLS",
+    "GRID_COLUMNS",
+    "GRID_ROWS",
+    "autocompact_rows",
+    "category_rows",
+    "context_rows",
+    "detail_rows",
+    "footer_row",
+    "grid_cells",
+    "grid_lines",
+    "legend_row",
+    "model_line",
+    "suggestion_row",
+    "unaccounted_rows",
+]
+
+#: The grid is twenty cells wide and ten rows deep — Claude Code's own shape,
+#: so the cells a user counts here are the same cells they read there.
+GRID_COLUMNS = 20
+GRID_ROWS = 10
+GRID_CELLS = GRID_COLUMNS * GRID_ROWS
+
+#: When the block starts suggesting ``/compact``. It sits well below the
+#: configured auto-compact threshold (``[model] autocompact_threshold``, 90% by
+#: default) so the hint arrives while there is still room to act on it, and it is
+#: a *display* threshold only: nothing in this daemon compacts on it (SESS-10), so
+#: showing the hint can never change what the session does.
+COMPACT_SUGGESTION_PCT = 60.0
+
+#: The categories the row names, in Claude Code's order, mapped to the words the
+#: dialog prints. A category the daemon reports under a name that is not here is
+#: still drawn (see :func:`category_rows`), so a future daemon category cannot be
+#: swallowed by a stale table.
+CATEGORY_LABELS: dict[str, str] = {
+    "system prompt": "System prompt",
+    "system tools": "System tools",
+    "mcp tools": "MCP tools",
+    "mcp instructions": "MCP server instructions",
+    "custom agents": "Custom agents",
+    "memory": "Memory",
+    "skills": "Skills",
+    "messages": "Messages",
+}
+
+#: The order categories are listed in. It is the reference's order; agt's own
+#: measurable additions (``memory``) sit where the reference puts its file lists.
+CATEGORY_ORDER: tuple[str, ...] = (
+    "system prompt",
+    "system tools",
+    "mcp tools",
+    "mcp instructions",
+    "custom agents",
+    "memory",
+    "skills",
+    "messages",
+)
+
+#: One line per category for the detail section — what the number *is*, in the
+#: terms a user can act on. The notes describe where the text comes from, so
+#: "System prompt: 1.6k tokens" is not mistaken for a fixed cost.
+CATEGORY_NOTES: dict[str, str] = {
+    "system prompt": "the base prompt, plus an agent definition's body and the skills index when present",
+    "system tools": "every tool's description and JSON schema, sent with the request",
+    "mcp tools": "tools an MCP server injects (agt has no MCP client)",
+    "mcp instructions": "instructions an MCP server injects (agt has no MCP client)",
+    "custom agents": "agent definitions listed to the model (agt lists none)",
+    "memory": "the instruction files (CLAUDE.md/AGENTS.md chain) and memory files in the prompt",
+    "skills": "the skills index in the prompt (agt has no skill system)",
+    "messages": "the visible conversation items, which the next request resends",
+}
+
+#: A token count with a whole number of thousands: ``200.0k`` → ``200k``. Applied
+#: in the count formatter below, because the reference writes ``200k``.
+_WHOLE_TENTH = re.compile(r"\.0(?=[kMBT])")
+
+#: A grid cell state to the :class:`~agt.tui.theme.Glyphs` field that draws it.
+#: There is no ``buffer`` state: the reserved band is inside ``free`` (nothing
+#: compacts automatically, so it is not taken out of the free figure), and it is
+#: drawn as one row — ``⛝ Autocompact buffer`` — rather than as cells that would
+#: double-count the space the free figure already contains.
+_CELL_GLYPHS = {
+    "full": "context_full",
+    "part": "context_part",
+    "free": "context_free",
+}
+
+#: A grid cell state to its palette token: used cells carry the accent and free
+#: space recedes, so the filled share is what the eye lands on first.
+_CELL_TOKENS = {"full": "accent", "part": "accent", "free": "subtle"}
+
+
+# ── the grid ────────────────────────────────────────────────────────────────
+
+
+def _cells(fraction: float, count: int) -> list[str]:
+    """*count* cell states for a used *fraction* (``0.0``–``1.0``).
+
+    The filled share is made of whole cells plus at most one *part* cell, which
+    is what ``⛀`` means: the boundary cell of the used band. The epsilon is
+    there because ``0.1 * 200`` is ``20.000000000000004`` in binary floating
+    point, and without it a tenth-full grid would draw a part cell it does not
+    have.
+    """
+    fraction = min(1.0, max(0.0, float(fraction)))
+    filled = fraction * count
+    whole = int(filled)
+    cells = ["full"] * whole
+    if whole < count and filled - whole > 1e-6:
+        cells.append("part")
+    cells.extend(["free"] * (count - len(cells)))
+    return cells
+
+
+def grid_cells(fraction: float) -> list[str]:
+    """The 200 cell states of the grid for a used *fraction* of the window.
+
+    ``0.0`` is an empty grid, ``1.0`` a full one, and anything between fills
+    exactly that share of the cells — the fraction the legend and the percentages
+    beside it report, so the picture and the numbers cannot disagree.
+    """
+    return _cells(fraction, GRID_CELLS)
+
+
+def _row_of(cells: list[str]) -> Text:
+    """One grid row: the cells, each in its own style, separated by a space."""
+    g = glyphs()
+    row = Text(no_wrap=True, overflow="crop")
+    for position, cell in enumerate(cells):
+        if position:
+            row.append(" ")
+        row.append(getattr(g, _CELL_GLYPHS[cell]), style=style(_CELL_TOKENS[cell]))
+    return row
+
+
+def grid_lines(fraction: float) -> list[Text]:
+    """The ten grid rows, indented like every other row of the block."""
+    cells = grid_cells(fraction)
+    rows: list[Text] = []
+    for index in range(GRID_ROWS):
+        span = cells[index * GRID_COLUMNS : (index + 1) * GRID_COLUMNS]
+        row = Text(INDENT)
+        row.append_text(_row_of(span))
+        rows.append(row)
+    return rows
+
+
+def legend_row(fraction: float) -> Text:
+    """``⛁ … ⛶  Context Usage`` — one grid row of cells, then the block's title.
+
+    The legend is the same encoding as the grid above it, not a key to it: a
+    reader who has one look at the twenty cells knows the fill percentage before
+    reading the number on the next line.
+    """
+    row = Text(INDENT)
+    row.append_text(_row_of(_cells(fraction, GRID_COLUMNS)))
+    row.append("  ")
+    row.append("Context Usage", style=style("text", bold=True))
+    return row
+
+
+def model_line(report: dict) -> Text | None:
+    """``gpt-6-luna  22.2k/200k tokens (11.1%)`` — what the grid is filling.
+
+    ``None`` when the daemon reported no window: a fraction over an unknown
+    denominator is not a percentage, and inventing one would put a wrong number
+    on the most-read row of the block.
+    """
+    window = int(report.get("window") or 0)
+    if not window:
+        return None
+    used = int(report.get("used") or 0)
+    row = Text(INDENT)
+    # A model name is daemon text like any other: sanitised before it reaches a
+    # row (TERM-25), because a gateway can name a model anything.
+    model = sanitize(str(report.get("model") or "").strip())
+    if model:
+        row.append(model, style=style("text", bold=True))
+        row.append("  ")
+    row.append(f"{_tokens(used)}/{_tokens(window)} tokens")
+    pct = report.get("pct")
+    if pct is not None:
+        row.append(f" ({_number(pct)}%)")
+    return row
+
+
+# ── the rows ────────────────────────────────────────────────────────────────
+
+
+def _number(value: object) -> str:
+    """``11.1`` → ``11.1``, ``94.0`` → ``94``: never ``94.0%`` in a row."""
+    return f"{float(value):g}" if isinstance(value, (int, float)) else str(value)
+
+
+def _tokens(count: int) -> str:
+    """A token count as the reference writes it: ``1.6k``, ``200k``, ``1M``.
+
+    :func:`agt.tui.formatters.compact_token_count` keeps a trailing ``.0`` on
+    values below a megabyte (``200.0k``); the grid's own line reads ``200k`` in
+    every capture, and a whole number printed with a dropped tenth is not a
+    different value, so the ``.0`` goes here rather than in the shared formatter
+    (whose other callers print ``200.0k`` today and would change with it).
+    """
+    return _WHOLE_TENTH.sub("", compact_token_count(count))
+
+
+def _share(tokens: int, window: int) -> str:
+    """One category's share of the window, the way the reference writes it.
+
+    The smallest non-zero share is ``<0.1%`` — never ``0%``, which would say the
+    category is free when it merely rounds away.
+    """
+    if not window:
+        return ""
+    pct = 100.0 * tokens / window
+    if pct <= 0:
+        return "0%"
+    if pct < 0.05:
+        return "<0.1%"
+    return f"{round(pct, 1):g}%"
+
+
+def _ordered(categories: dict) -> list[str]:
+    """The reported category names in the reference's order, unknown ones last.
+
+    A name the table does not know still gets a row: it is a number the daemon
+    measured, and dropping it would make the rows stop adding up to ``used``.
+    """
+    known = [name for name in CATEGORY_ORDER if name in categories]
+    extra = sorted(name for name in categories if name not in CATEGORY_ORDER)
+    return known + extra
+
+
+def category_rows(report: dict) -> list[Text]:
+    """``⛁ <name>: <tokens> tokens (<pct>%)`` for every category, then free/buffer.
+
+    A category whose count is zero is *omitted*: the daemon measures it and found
+    nothing, so a row saying ``0 tokens`` would be noise on every session that has
+    no such content — and worse, it would look identical to the unmeasured case
+    the ``unaccounted`` block exists to distinguish.
+    """
+    categories = report.get("categories") or {}
+    window = int(report.get("window") or 0)
+    g = glyphs()
+    rows: list[Text] = []
+    for name in _ordered(categories):
+        tokens = int(categories.get(name) or 0)
+        if tokens <= 0:
+            continue
+        label = CATEGORY_LABELS.get(name, name.replace("_", " ").capitalize())
+        share = _share(tokens, window)
+        row = Text(INDENT)
+        row.append(g.context_full, style=style("accent"))
+        row.append(f" {label}: ")
+        row.append(f"{_tokens(tokens)} tokens", style=style("text"))
+        if share:
+            row.append(f" ({share})")
+        rows.append(row)
+
+    free = report.get("free")
+    if free is not None:
+        row = Text(INDENT)
+        row.append(g.context_free, style=style("subtle"))
+        row.append(" Free space: ")
+        row.append(f"{_tokens(int(free))} tokens", style=style("text"))
+        share = _share(int(free), window)
+        if share:
+            row.append(f" ({share})")
+        rows.append(row)
+
+    buffer = report.get("buffer")
+    # The buffer row is dim, as the reference draws it: it is space the
+    # threshold *reserves*, not tokens in the request.
+    if buffer is not None and int(buffer) > 0:
+        row = Text(INDENT)
+        row.append(g.context_buffer, style=style("info"))
+        row.append(" Autocompact buffer: ", style=style("muted"))
+        row.append(f"{_tokens(int(buffer))} tokens", style=style("muted"))
+        share = _share(int(buffer), window)
+        if share:
+            row.append(f" ({share})", style=style("muted"))
+        rows.append(row)
+    return rows
+
+
+def autocompact_rows(report: dict, width: int = 80) -> list[Text]:
+    """``Auto-compact window: … (source: …)`` and, when off, why.
+
+    Both lines exist only when the daemon answered with an ``autocompact``
+    report: a daemon that does not describe its compaction cannot be described
+    by this client, and a guessed threshold would be advice about a policy nobody
+    is running.
+    """
+    autocompact = report.get("autocompact")
+    if not isinstance(autocompact, dict):
+        return []
+    window = int(report.get("window") or 0)
+    rows: list[Text] = []
+    threshold = autocompact.get("threshold")
+    if threshold is not None and window:
+        setting = f"{round(float(threshold) * 100)}% of {_tokens(window)} tokens"
+        source = str(autocompact.get("source") or "config [model] autocompact_threshold")
+        rows.append(_field("Auto-compact window", f"{setting} (source: {source})", width))
+    if autocompact.get("enabled") is False:
+        reason = str(autocompact.get("reason") or "no automatic compaction")
+        rows.append(_plain(f"Auto-compaction is off: {reason}", width, token="subtle"))
+    return rows
+
+
+def suggestion_row(report: dict, width: int = 80) -> Text | None:
+    """The ``/compact`` hint, once the window is :data:`COMPACT_SUGGESTION_PCT` full.
+
+    ``/compact`` here *truncates*: older turns are dropped, not summarised (SESS-11),
+    so the hint says what it costs instead of promising a summary the daemon
+    cannot produce.
+    """
+    pct = report.get("pct")
+    if pct is None:
+        return None
+    try:
+        pct_value = float(pct)
+    except (TypeError, ValueError):
+        return None
+    if pct_value <= COMPACT_SUGGESTION_PCT:
+        return None
+    return _plain(
+        f"Context is {_number(pct_value)}% full · /compact drops older turns to free "
+        "space; it does not summarise them",
+        width,
+        token="warning",
+    )
+
+
+def detail_rows(report: dict, width: int, *, expanded: bool = False) -> list[Text]:
+    """The detail section: each measured category, its tokens and a one-line note.
+
+    ``memory`` additionally lists the files it includes, one row each — those are
+    the only rows a user can act on by editing something — and collapses to a
+    count line with ``/context all to expand`` when *expanded* is false, which is
+    the reference's own split between the summary and the full report.
+    """
+    categories = report.get("categories") or {}
+    if not categories:
+        return []
+    rows: list[Text] = [_heading("Details", width)]
+    for name in _ordered(categories):
+        tokens = int(categories.get(name) or 0)
+        if tokens <= 0:
+            continue
+        label = CATEGORY_LABELS.get(name, name.replace("_", " ").capitalize())
+        note = CATEGORY_NOTES.get(name, "measured by this daemon")
+        rows.append(_field(label, f"{_tokens(tokens)} tokens · {note}", width))
+        if name == "memory":
+            rows.extend(_memory_file_rows(report, width, expanded=expanded))
+    return rows
+
+
+def _memory_file_rows(report: dict, width: int, *, expanded: bool) -> list[Text]:
+    """The memory/instruction files behind the ``memory`` number."""
+    files = report.get("memory_files")
+    if not files:
+        return []
+    if not expanded:
+        return [
+            _plain(
+                f"{len(files)} instruction/memory file(s) · /context all to list them",
+                width,
+                token="subtle",
+            )
+        ]
+    rows: list[Text] = []
+    for entry in files:
+        path = str(entry.get("path") or "")
+        tokens = int(entry.get("tokens") or 0)
+        rows.append(_field(path, f"{_tokens(tokens)} tokens", width, token="muted"))
+    return rows
+
+
+def unaccounted_rows(report: dict, width: int) -> list[Text]:
+    """``Not accounted for`` — the daemon's own list of what it cannot measure.
+
+    This block is the reason the category rows may be trusted: what is missing
+    from the grid is named here with its reason, so an absent ``MCP tools`` row
+    reads as "agt has no MCP client" rather than as "you have no MCP tools".
+    """
+    entries = report.get("unaccounted")
+    if not entries:
+        return []
+    rows: list[Text] = [_heading("Not accounted for", width)]
+    for entry in entries:
+        name = str(entry.get("name") or "")
+        reason = str(entry.get("reason") or "")
+        if not name:
+            continue
+        rows.append(_plain(f"{name}: {reason}" if reason else name, width, token="subtle"))
+    return rows
+
+
+# ── the whole block ─────────────────────────────────────────────────────────
+
+
+def context_rows(report: dict | None, width: int, *, expanded: bool = False) -> list[Text]:
+    """The whole ``/context`` block, in reading order.
+
+    ``report`` is ``none``/empty when the daemon did not answer, and the block
+    then says so in one muted line instead of drawing an empty grid — an empty
+    grid is a *claim* about the session, and a missing answer is not one.
+    """
+    if not report or not report.get("window"):
+        return [
+            _plain(
+                "The daemon did not report context usage, so there is no grid to draw.",
+                width,
+                token="muted",
+            )
+        ]
+
+    window = int(report.get("window") or 0)
+    used = int(report.get("used") or 0)
+    fraction = min(1.0, used / window) if window else 0.0
+
+    rows: list[Text] = []
+    header = Text(INDENT)
+    header.append(glyphs().elbow, style=style("muted"))
+    header.append(" Context usage", style=style("text", bold=True))
+    rows.append(header)
+    rows.extend(grid_lines(fraction))
+    rows.append(legend_row(fraction))
+    line = model_line(report)
+    if line is not None:
+        rows.append(line)
+
+    rows.append(Text(""))
+    categories = report.get("categories") or {}
+    if any(int(value or 0) > 0 for value in categories.values()):
+        rows.append(_heading("Estimated tokens by category", width))
+    rows.extend(category_rows(report))
+    rows.extend(autocompact_rows(report, width))
+
+    hint = suggestion_row(report, width)
+    if hint is not None:
+        rows.append(Text(""))
+        rows.append(hint)
+
+    details = detail_rows(report, width, expanded=expanded)
+    if details:
+        rows.append(Text(""))
+        rows.extend(details)
+
+    unaccounted = unaccounted_rows(report, width)
+    if unaccounted:
+        rows.append(Text(""))
+        rows.extend(unaccounted)
+
+    rows.append(Text(""))
+    rows.append(footer_row(expanded))
+    return rows
+
+
+def footer_row(expanded: bool) -> Text:
+    """``a to collapse/expand · r to refresh · Esc to close``.
+
+    The same shape as the settings dialog's footer (keys in the accent style,
+    their meanings muted), because the two surfaces are opened the same way and a
+    user should not have to learn a second key convention. ``a`` names what the
+    *next* press does, so the row never lies about the current state.
+    """
+    g = glyphs()
+    row = Text(INDENT)
+    verb = "to collapse" if expanded else "to expand the details"
+    row.append("a", style=style("accent", bold=True))
+    row.append(f" {verb} ", style=style("muted"))
+    row.append(g.sep, style=style("subtle"))
+    row.append(" r", style=style("accent", bold=True))
+    row.append(" to refresh ", style=style("muted"))
+    row.append(g.sep, style=style("subtle"))
+    row.append(" Esc", style=style("accent", bold=True))
+    row.append(" to close", style=style("muted"))
+    return row
