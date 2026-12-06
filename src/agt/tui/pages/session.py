@@ -123,6 +123,11 @@ class SessionPage(PageBase):
         #: The item log's shape when it was last drawn: ``(count, last id)``.
         #: ``None`` forces the next refresh to rebuild whatever changed.
         self._last_signature: tuple[int, str] | None = None
+        #: Calls the daemon has told this page are running, by ``tool_use_id``.
+        #: A rebuild from the items must not *guess* this from a missing
+        #: ``tool_result``: an interrupted call has none either, and a spinner
+        #: over one would never stop (REND-18).
+        self._live_calls: set[str] = set()
         #: When the streaming answer was last painted, and the timer for a paint
         #: queued at the end of the current window (ARCH-10's frame cap).
         self._last_stream_paint: float = 0.0
@@ -463,6 +468,7 @@ class SessionPage(PageBase):
             agents=self.store.agents,
             mode=self.store.mode,
             hidden=self._hidden_messages,
+            live=self._live_calls,
         )
         self._last_signature = signature
         self._seen_messages = count
@@ -482,6 +488,9 @@ class SessionPage(PageBase):
         self._hidden_messages = self._seen_messages
         self._worked_seconds = 0.0
         self._last_signature = None
+        # The rows are gone, so what was known about them is gone too: a call
+        # still in flight must be able to draw its spinner again (REND-18).
+        self._live_calls.clear()
         self._redraw_transcript()
 
     def toggle_focus_view(self) -> bool:
@@ -515,6 +524,18 @@ class SessionPage(PageBase):
         """Whether tool rows are hidden (``/focus``)."""
         return self._focus_view
 
+    def repaint_animation(self) -> None:
+        """Advance the animated marks one frame (REND-18).
+
+        The app's clock calls this once a tick while something runs: the
+        transcript is one ``Static`` painted from the entries, so without a
+        repaint a running tool's marker would be drawn once and stand still. The
+        work is a re-render, not a timer of its own — the page owns no clock, and
+        at ``reduced``/``off`` the renderers freeze the marks themselves
+        (:mod:`agt.tui.motion`), so this stays a no-op in effect.
+        """
+        self._redraw_transcript()
+
     def _redraw_transcript(self) -> None:
         # The *level* is a property of the widget, so it is applied before the
         # early return for "not mounted yet": a page built outside an app (a
@@ -524,6 +545,10 @@ class SessionPage(PageBase):
         self._transcript.collapse_tools = not bool(
             getattr(self.agt_app, "detailed_transcript", False)
         )
+        # A running tool's marker advances with the app's one clock (REND-18),
+        # so every surface shows the same phase and a late frame shows the later
+        # one rather than making this row drift behind the others.
+        self._transcript.frame = int(getattr(self.agt_app.state, "frame", 0) or 0)
         try:
             widget = self.query_one("#conversation-text", Static)
         except Exception:
@@ -1027,6 +1052,14 @@ class SessionPage(PageBase):
             "permission.rejected",
         }:
             wanted = prompt_for(self.store.approvals.values(), self.session_id)
+            # The running tool row's marker is a claim about progress, and while
+            # a request is pending the call is not progressing (REND-18): the
+            # row goes steady when the request lands and spins again — or
+            # settles — when it is answered. This event is the only cue: the
+            # request is broadcast *after* the call's own start event, so the
+            # row was drawn spinning and would stay that way.
+            if self._transcript.set_awaiting(wanted is not None):
+                self._redraw_transcript()
             current = prompt.request or {}
             if wanted is not None and wanted.get("id") == current.get("id"):
                 # Same request still waiting: keep the user's focus and any
@@ -1119,7 +1152,7 @@ class SessionPage(PageBase):
             pass
 
     def _absorb_tool_event(self, envelope: dict) -> bool:
-        """Add a tool call to the transcript; ``True`` when a row was added."""
+        """Fold a tool event into the transcript; ``True`` when a row changed."""
         event_type = envelope.get("event_type", "")
         payload = envelope.get("payload") or {}
         if event_type not in {
@@ -1140,8 +1173,27 @@ class SessionPage(PageBase):
             )
         elif args:
             summary = str(args)
+        execution_id = str(payload.get("tool_use_id") or payload.get("execution_id") or "")
         if event_type == "tool.execution.started":
-            return False
+            # The row goes up *before* the call runs, so a long tool is
+            # visible while it works rather than only once it is over — and a
+            # call parked on an approval shows a still marker instead of
+            # looking like a hung one (REND-18). A re-sent start (the daemon
+            # retries) must not draw the same call twice.
+            for entry in self._transcript.entries:
+                if entry.kind == "tool" and entry.execution_id == execution_id:
+                    return False
+            self._live_calls.add(execution_id)
+            # Drawn spinning: the call is in flight. Whether it is *parked* is
+            # learned from the permission event, which arrives after this one
+            # and settles the marker at that point (REND-18).
+            self._transcript.add_tool(
+                tool,
+                summary,
+                execution_id=execution_id,
+                running=bool(execution_id),
+            )
+            return True
         ok = event_type == "tool.execution.completed"
         output = ""
         if not ok:
@@ -1150,14 +1202,28 @@ class SessionPage(PageBase):
             rows = payload.get("output_lines")
             if isinstance(rows, list):
                 output = "\n".join(str(r) for r in rows[:4])
-        self._transcript.add_tool(
-            tool,
-            summary,
+        settled = self._transcript.settle_tool(
+            execution_id,
             ok=ok,
             duration_ms=payload.get("duration_ms"),
             output=output,
-            thoughts=int(payload.get("thoughts") or 0),
+            frame=int(getattr(self.agt_app.state, "frame", 0) or 0),
         )
+        if execution_id:
+            self._live_calls.discard(execution_id)
+        if settled is None:
+            # No start event reached this page (it mounted mid-call), so the
+            # finished row is drawn now; it carries no spinner either way,
+            # because the call is over.
+            self._transcript.add_tool(
+                tool,
+                summary,
+                ok=ok,
+                duration_ms=payload.get("duration_ms"),
+                output=output,
+                thoughts=int(payload.get("thoughts") or 0),
+                execution_id=execution_id,
+            )
         return True
 
     def action_interrupt(self) -> None:

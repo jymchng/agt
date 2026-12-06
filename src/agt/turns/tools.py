@@ -104,6 +104,10 @@ class ToolResult:
     data: dict[str, Any] = field(default_factory=dict)
     #: A running command kept in the background: ``{"process_id": …}``.
     background: dict[str, Any] | None = None
+    #: How long the tool itself ran, in milliseconds. The engine times the
+    #: handler, not the whole call: time a human spent on an approval prompt is
+    #: not the tool working (REND-18).
+    duration_ms: int = 0
 
 
 Handler = Callable[[dict[str, Any], ToolContext], Awaitable[ToolResult]]

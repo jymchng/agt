@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -460,6 +461,10 @@ class TurnEngine:
                     "tool": call.name,
                     "tool_use_id": call.id,
                     "is_error": result.is_error,
+                    # The tool's own span, so a transcript rebuilt from the log
+                    # can report it instead of drawing the row as if it were
+                    # still running (REND-18).
+                    "duration_ms": result.duration_ms,
                     "data": _trim_data(result.data),
                 },
             )
@@ -467,6 +472,7 @@ class TurnEngine:
     async def _execute_tool(
         self, session_id: str, turn: dict, agent: dict, call: StreamEvent, mode: str
     ) -> ToolResult:
+        """Run one tool call; the result carries how long the tool itself ran."""
         execution_id = f"tool_{uuid.uuid4().hex[:12]}"
         tool = get_tool(call.name)
         await self.runtime.dispatcher.emit(
@@ -474,9 +480,16 @@ class TurnEngine:
             session_id=session_id,
             agent_id=agent["id"],
             execution_id=execution_id,
+            # The same call has two names: ``execution_id`` for this one run,
+            # ``tool_use_id`` for the item the log records. A client that draws
+            # the row from the event and rebuilds it from the items needs one
+            # of them in *both* places, or it shows the call twice (REND-18).
+            tool_use_id=call.id,
             tool=call.name,
             args=call.input,
         )
+        duration_ms = 0
+        started_at = 0.0
         try:
             await self._authorize(session_id, agent, tool, call.input, mode)
             await self._snapshot_files(session_id, turn, tool, call.input)
@@ -497,17 +510,27 @@ class TurnEngine:
                 ),
                 approve_plan=lambda plan: self._approve_plan(session_id, turn, agent, plan),
             )
+            # The clock starts at the handler, not at the start event: the
+            # row's duration is the tool's own work, and the time a human spent
+            # on an approval prompt is not the tool running (``38.2s`` for an
+            # ``sleep 8``).
+            started_at = time.monotonic()
             result = await tool.handler(call.input, ctx)
+            duration_ms = int((time.monotonic() - started_at) * 1000)
             await self.runtime.dispatcher.emit(
                 TOOL_COMPLETED,
                 session_id=session_id,
                 agent_id=agent["id"],
                 execution_id=execution_id,
+                tool_use_id=call.id,
                 tool=call.name,
-                duration_ms=0,
+                # The wall-clock span of the call, so the settled row can report
+                # it. It was hardcoded 0, so every tool row claimed "0 ms".
+                duration_ms=duration_ms,
                 output_lines=_head_lines(result.content),
                 thoughts=0,
             )
+            result.duration_ms = duration_ms
             return result
         except PermissionDeniedError as exc:
             # ``⎿ Not run · rejected`` is Claude Code's result line for a call
@@ -518,9 +541,13 @@ class TurnEngine:
                 session_id=session_id,
                 agent_id=agent["id"],
                 execution_id=execution_id,
+                tool_use_id=call.id,
                 tool=call.name,
                 error=str(exc),
                 rejected=True,
+                # It never ran, but the refusal is still a span the row shows;
+                # the time the human took to say no is not the tool's.
+                duration_ms=0,
             )
             return ToolResult(content=f"{exc}", is_error=True)
         except Exception as exc:
@@ -529,10 +556,13 @@ class TurnEngine:
                 session_id=session_id,
                 agent_id=agent["id"],
                 execution_id=execution_id,
+                tool_use_id=call.id,
                 tool=call.name,
                 error=str(exc),
+                # How far it got before it failed is information.
+                duration_ms=duration_ms,
             )
-            return ToolResult(content=f"Error: {exc}", is_error=True)
+            return ToolResult(content=f"Error: {exc}", is_error=True, duration_ms=duration_ms)
 
     async def _authorize(self, session_id: str, agent: dict, tool, args: dict, mode: str) -> None:
         """Enforce the permission mode, then grants, then ask a human."""

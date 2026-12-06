@@ -514,6 +514,15 @@ class AgtApp(App):
         if self._driving and not self.animations_stopped and ticks():
             self.state.frame += 1
             changed = True
+            # A running tool's row carries an animated marker (REND-18), and the
+            # transcript is a `Static` repainted from the entries — so the frame
+            # has to reach the page or the marker would be drawn once and stand
+            # still. Only while a turn is driving: an idle app still paints
+            # nothing.
+            page = self.screen
+            redraw = getattr(page, "repaint_animation", None)
+            if callable(redraw):
+                redraw()
         # The goal's elapsed counter is information, so it ages on its own once
         # a second even while nothing else runs (BG-26) — the same rule as the
         # tool row's counter at ``reduced``. Once a second, not once a tick: the

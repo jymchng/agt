@@ -118,12 +118,19 @@ def fill_transcript(
     agents: dict[str, dict] | None = None,
     mode: str = "",
     hidden: int = 0,
+    live: set[str] | None = None,
 ) -> int:
     """Draw *items* into *transcript*; return how many spoken items there were.
 
     The transcript is cleared first: the item log is the source of truth, so a
     rebuild from it is cheaper to reason about than appending a diff — and it
     is what keeps a rewind, a compaction or an edited history honest.
+
+    *live* names the calls a client has been *told* are running (the daemon's
+    ``tool.execution.started``). A missing ``tool_result`` alone does not mean
+    a call is in flight: an interrupted turn, or a page opened after one, leaves
+    a ``tool_use`` with no result for good, and a spinner over it would never
+    stop (REND-18). Only the live path may claim a call is running.
     """
     rows = spoken_items(items)
     plans = plan_items(items)
@@ -147,7 +154,7 @@ def fill_transcript(
         # every refetch after a turn silently deleted the tool rows (and with
         # them ``+ ran 1 command``).
         for call in calls_between(items, last_seq, item.get("seq")):
-            _add_tool_call(transcript, call, results, known)
+            _add_tool_call(transcript, call, results, known, live=live)
         last_seq = item.get("seq")
         agent_id = str(item.get("agent_id") or "")
         agent = known.get(agent_id) or {}
@@ -176,7 +183,7 @@ def fill_transcript(
     # Tool calls after the last answer — an interrupted turn, or one that ended
     # on a failed call — still belong on screen: they are what happened.
     for call in calls_between(items, last_seq, None):
-        _add_tool_call(transcript, call, results, known)
+        _add_tool_call(transcript, call, results, known, live=live)
     # A plan whose turn has no spoken answer still belongs on screen.
     for item in plans_by_turn.values():
         agent = known.get(str(item.get("agent_id") or "")) or {}
@@ -269,6 +276,8 @@ def _add_tool_call(
     item: dict,
     results: dict[str, dict],
     known: dict[str, dict],
+    *,
+    live: set[str] | None = None,
 ) -> None:
     """Draw one ``tool_use`` item, with its result's success and first lines."""
     payload = item.get("payload") or {}
@@ -286,4 +295,9 @@ def _add_tool_call(
         duration_ms=result_payload.get("duration_ms"),
         output="\n".join(output.splitlines()[:4]),
         agent=str(agent.get("name") or ""),
+        execution_id=use_id,
+        # Running is what the *daemon* said, not what the log is missing
+        # (REND-18): a ``tool_use`` with no result is just as likely to be an
+        # interrupted call, and a spinner over one would never stop.
+        running=use_id in (live or ()),
     )

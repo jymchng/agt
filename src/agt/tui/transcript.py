@@ -52,9 +52,9 @@ from rich.cells import cell_len
 from rich.console import Console
 from rich.text import Text
 
+from agt.tui.animation import flash_token, spinner_frame, tool_marker
 from agt.tui.formatters import compact_duration, middle_truncate, short_model, wrap_display_text
 from agt.tui.markdown import markdown_rows
-from agt.tui.motion import still_marks
 from agt.tui.notice import Notice, Severity, severity_of
 from agt.tui.sanitize import sanitize
 from agt.tui.theme import glyphs, style
@@ -418,6 +418,10 @@ def tool_row(
     width: int = 80,
     output: str = "",
     frame: int | None = None,
+    awaiting: bool = False,
+    replaying: bool = False,
+    flash_since: int | None = None,
+    running: bool | None = None,
 ) -> list[Text]:
     """One expanded tool row plus, when there is any, its result under ``└ ``.
 
@@ -430,20 +434,44 @@ def tool_row(
     *frame*, while the tool is still running, turns the marker into OpenCode's
     braille spinner and leaves the duration off: there is no finished span to
     report yet, and a still ``●`` would claim there is.
+
+    *awaiting* says the call is blocked on the user (an approval or a question),
+    and the marker then stops blinking and draws steady (REND-18): a blink is a
+    claim that work is progressing, and that claim is false while the tool waits.
+
+    *replaying* marks a row from a replayed transcript: history does not animate,
+    so the marker is the still one whatever the clock says.
+
+    *flash_since* is the frame a finished row landed on, and tints it briefly as
+    it settles — the completion flash. ``None`` for a row that was already there.
+
+    *running* says the call is in flight, which is what earns the spinner —
+    never "no duration", because the item log records no duration for a tool
+    that finished, and a marker spinning over history would never stop. Left as
+    ``None`` it falls back to "no duration and a frame", which is what a live
+    streamed call looks like on its first paint.
     """
     width = max(8, width)
     g = glyphs()
     duration = _duration_text(duration_ms)
-    if frame is not None and ok and not duration:
+    flash = flash_token(frame or 0, since=flash_since) if flash_since is not None else None
+    in_flight = running if running is not None else (frame is not None and not duration)
+    if in_flight and frame is not None and ok:
         # Still running: OpenCode turns a braille spinner where the marker sits
         # and adds no duration, because there is no finished span to report.
         # Under reduced motion the spinner is one still cell (A11Y-01): a mark
         # that loops forever is exactly what that setting asks to stop, and the
-        # row still says it is running by *not* showing a duration.
+        # row still says it is running by *not* showing a duration. A waiting
+        # tool is the same still mark, for the opposite reason (REND-18).
         spinner = getattr(g, "tool_spinner", ())
-        marker = spinner[frame % len(spinner)] if spinner else g.bullet
-        if still_marks() and spinner:
-            marker = spinner[0]
+        live = spinner_frame(frame, spinner) or g.bullet
+        marker = tool_marker(
+            live,
+            frame=frame,
+            awaiting=awaiting,
+            rest=spinner[0] if spinner else g.bullet,
+            replaying=replaying,
+        )
         marker_token = "accent"
     else:
         marker = g.bullet if ok else g.fail
@@ -451,7 +479,14 @@ def tool_row(
 
     row = Text()
     row.append(f"{marker} ", style=style(marker_token, bold=not ok))
-    row.append(_verb(tool), style=style("text", bold=True))
+    # A row that has just finished is tinted for a few frames and then settles
+    # to its normal weight (REND-18): the flash is how a completion is noticed
+    # without a bell or a line of its own.
+    verb_token = "text"
+    if flash is not None:
+        verb_token = flash
+        row.stylize(style(flash))
+    row.append(_verb(tool), style=style(verb_token, bold=True))
     room = width - row.cell_len - (len(duration) + 2 if duration else 0) - 1
     target = _target(args, room)
     if target:
@@ -530,6 +565,18 @@ class TranscriptEntry:
     #: neither approved nor rejected, so the transcript must not pick one.
     decision: str = ""
     awaiting: bool = False
+    #: On a tool: the call is *in flight* right now, so its marker spins
+    #: (REND-18). Not the same as a missing duration: the item log does not
+    #: record how long a tool took, so a row rebuilt from history has no
+    #: duration either — and a spinner over a call that finished an hour ago
+    #: would be a lie the screen tells forever.
+    running: bool = False
+    #: On a tool: the daemon's id for this execution, so the completion event
+    #: can settle the row the start event drew instead of adding a second one.
+    execution_id: str = ""
+    #: On a tool: the frame it finished on, so it is tinted briefly and then
+    #: settles (REND-18). ``None`` for a row that was already there.
+    flash_since: int | None = None
     #: On an answer: the background work still running when the turn closed,
     #: as the daemon counted it (BG-01). Zero draws nothing.
     shells_running: int = 0
@@ -563,6 +610,9 @@ class TranscriptEntry:
             thoughts=self.thoughts,
             decision=sanitize(self.decision),
             awaiting=self.awaiting,
+            running=self.running,
+            execution_id=self.execution_id,
+            flash_since=self.flash_since,
             shells_running=self.shells_running,
             monitors_running=self.monitors_running,
         )
@@ -594,6 +644,13 @@ class Transcript:
         #: tool rows and the collapsed runs between them. A render-time filter, so
         #: turning it off restores every row from the same entries.
         self.focus_view = False
+        #: The app's single animation frame (REND-18), so a running tool's marker
+        #: advances with every other surface rather than on a clock of its own.
+        self.frame = 0
+        #: Whether these entries are history being replayed. A replayed
+        #: transcript draws every marker still: the rows are a record, and a
+        #: spinner over a finished call would be motion that means nothing.
+        self.replaying = False
 
     # ── streaming ────────────────────────────────────────────────────────────
 
@@ -669,8 +726,16 @@ class Transcript:
         output: str = "",
         agent: str = "",
         thoughts: int = 0,
+        execution_id: str = "",
+        running: bool = False,
+        awaiting: bool = False,
     ) -> TranscriptEntry:
-        """Append one tool call: a row of its own, or part of a collapsed run."""
+        """Append one tool call: a row of its own, or part of a collapsed run.
+
+        *running* draws the spinner and no duration (REND-18); *execution_id*
+        lets :meth:`settle_tool` find the row again when the daemon reports how
+        the call ended, rather than appending a second row for one call.
+        """
         return self._add(
             TranscriptEntry(
                 kind="tool",
@@ -681,8 +746,62 @@ class Transcript:
                 output=output,
                 agent=agent,
                 thoughts=thoughts,
+                execution_id=execution_id,
+                running=running,
+                awaiting=awaiting,
             )
         )
+
+    def set_awaiting(self, awaiting: bool) -> int:
+        """Mark every running tool row as waiting on the user, or not.
+
+        A permission request is broadcast *after* ``tool.execution.started``, so
+        a row's first paint cannot know it will be parked; this updates it when
+        the request lands and again when it is answered (REND-18). It applies to
+        *every* running row on purpose: the daemon runs one tool at a time and
+        parks the turn while a request is open, so "a request is pending" means
+        "the call on screen is the one waiting". Returns how many rows changed,
+        so a caller can skip a pointless repaint.
+        """
+        changed = 0
+        for entry in self.entries:
+            if entry.kind != "tool" or not entry.running:
+                continue
+            if entry.awaiting is not awaiting:
+                entry.awaiting = awaiting
+                changed += 1
+        return changed
+
+    def settle_tool(
+        self,
+        execution_id: str,
+        *,
+        ok: bool = True,
+        duration_ms: float | None = None,
+        output: str = "",
+        frame: int = 0,
+    ) -> TranscriptEntry | None:
+        """Fill in the result of a call :meth:`add_tool` drew while it ran.
+
+        The row is *settled* rather than re-added: the start event already put
+        the tool's name on screen, and a second row for the same call would
+        show the work twice. Returns ``None`` when no row carries that id (a
+        page that mounted mid-turn, so it never saw the start), and the caller
+        then appends the finished row instead.
+        """
+        if not execution_id:
+            return None
+        for entry in self.entries:
+            if entry.kind == "tool" and entry.execution_id == execution_id:
+                entry.running = False
+                entry.awaiting = False
+                entry.ok = ok
+                entry.duration_ms = duration_ms
+                entry.output = sanitize(output)
+                # The flash is the completion being noticed (REND-18).
+                entry.flash_since = frame
+                return entry
+        return None
 
     def add_plan(
         self,
@@ -837,6 +956,14 @@ class Transcript:
                 duration_ms=entry.duration_ms,
                 width=width,
                 output=entry.output,
+                # The marker spins only while the call really is in flight
+                # (REND-18) — a row rebuilt from the item log has no duration
+                # *and* is not running, and a spinner there would never stop.
+                frame=self.frame,
+                running=entry.running,
+                awaiting=entry.awaiting,
+                replaying=self.replaying,
+                flash_since=entry.flash_since,
             )
         if kind == "notice":
             return _notice_rows(entry.text, entry.output, severity_of(entry.severity), width)
