@@ -1,126 +1,128 @@
 # PROGRESS
 
-State of work, written on **2026-12-06** at the owner's stop order.
-All work — mine and every subagent's — is halted. Every working tree is
-committed and clean; nothing is lost.
+State of work, written on **2026-12-06**.
 
 ---
 
-## What was delivered and finished
+## The two goals, and where they stand
 
-### ChatGPT subscription sign-in (device code) — **done, verified**
+### 1. ChatGPT subscription sign-in — **done, verified**
 
-The last full slice. It lets `agt` talk to a paid ChatGPT plan over the
-Responses API with no `api_key`, signing in with a device code.
+`agt` talks to a paid ChatGPT plan over the Codex Responses API with no
+`api_key`, signing in by device code, and the credential is a **file path**
+(`AGT_CHATGPT_SESSION`), never a token in an environment variable.
 
-Branch `chatgpt-device-login`, worktree `.sxh-worktrees/agt`:
+Verified on 2026-12-06, three independent gates, each with its transcript:
 
-| commit | what |
+| Gate | Evidence |
 |---|---|
-| `7525920` | `auth: sign in with a ChatGPT subscription, by device code` |
-| `caa0025` | `chatgpt: show a refusal as the answer it is` |
-| `38dc02c` | `config: document the chatgpt protocol where the protocol is chosen` |
+| Host provider probe | `experiments/wasix-runtime/probe_chatgpt_host.py` exit 0: plan catalogue read (8 models), turn answered `LIVE-HOST-OK` (31/9 tokens), `Read` tool call returned `1\tprobe-file-content` |
+| Real TUI in tmux | `❯ hi` → `● Hi! What can I help you with?` → `✻ Baked for 2s · done 9:24 PM · 13 tokens`; then a tool call refused outside the workspace and read a file inside it |
+| Inside a WASIX session | `AGT_CHATGPT_SESSION` credential read by the daemon, live turn completed with `WASIX-OK` |
 
-New, 3,473 lines across 19 files: `src/agt/auth/` (`device`, `credentials`,
-`refresh`, `source`, `login`, `http`), `src/agt/providers/chatgpt.py` (the
-Responses client, streaming SSE reader, tool calls, usage),
-`tools/responses_stub.py` (a scripted endpoint for tests),
-`docs/chatgpt-signin.md`, and 77 unit tests.
+The wire protocol was measured against the live endpoints, not guessed. The
+model catalogue is **discovered from the account** (it needs `client_version`);
+a catalogue that cannot be read returns `None` and the configured name is kept,
+so an outage never rewrites a correct config. `agt models` prints what the plan
+serves with `*` on the effective one.
 
-**Verified, not assumed.** Beyond unit tests it was run end-to-end against a
-real daemon: `agt auth` printed `signed in as stub@example.com · plan plus`,
-the headless turn answered, the daemon's tool loop ran a `Bash` call and fed
-`function_call_output` back on the second request, and the TUI in tmux showed
-`chatgpt:gpt-5.1-codex` in the footer and `✻ Brewed for 31s · done 3:15 PM ·
-4 tokens` as the closing line. The wire protocol itself was measured against
-the live endpoints, not guessed (see `docs/chatgpt-signin.md`).
+**Known limits, deliberately:** no revocation on logout (the device flow has no
+revoke endpoint), one account at a time, and only the Codex client id is wired —
+`dynamic_agent_client` is refused with `invalid_client`.
 
-**Known limits, deliberately:** no revocation on logout (the device flow has
-no revoke endpoint), one account at a time, the model catalogue is not
-discovered, and only the Codex client id is wired — `dynamic_agent_client`
-is refused with `invalid_client`.
+`docs/chatgpt-signin.md` is the reference; `tools/import_codex_login.py`
+converts an existing `~/.codex/auth.json`.
 
-### Before that
+### 2. agt sessions on Wasmer — **done and verified under WASIX**
 
-Wasmer transport work (paused): `40405e1` an opt-in loopback TCP IPC
-transport, `b541536` a process-backend abstraction so WASIX can run agents
-and shells, `61803df` giving every child the daemon's import path. Branch
-`wasmer-transport`.
+A real session runs real turns on Wasmer's WASIX Python runtime
+(`wasmer run --volume <repo>:/app --net python/python`), using the repository's
+own code: `Runtime`, the TCP IPC server, `session.create`, `turn.submit`, the
+in-daemon turn engine, the provider layer and the tool loop.
 
-`docs/wasmer-experiment.md` is written and now linked from the README.
+`experiments/wasix-runtime/probe_runtime.py`, measured 2026-12-06:
 
----
+```
+runtime_started     endpoint=tcp:127.0.0.1:18913
+ipc_hello           protocol_version=1
+session_created     session_… root_agent_id=agent_…
+turn_finished       status=completed input_tokens=3268 output_tokens=9
+answer              WASIX-OK
+second_turn_finished status=completed
+tool                tool_use Read
+tool                tool_result "1\twasix-file-ok"
+runtime_stopped
+```
 
-## What is in flight, and exactly where it stopped
+The tool result is the load-bearing line: a tool only runs once the session's
+sandbox root resolves, so it proves the workspace registration, the session's
+`workspace_id` and the process/IO path all work inside WASIX.
 
-### Session-spawns-session — **unfinished, checkpointed**
+Four blockers were hit at runtime and fixed at their cause:
 
-Branch `agent-sessions`, worktree `.sxh-worktrees/agent-sessions`, commit
-`09c9e92` (message says WIP checkpoint, on purpose).
+| Failure | Fix |
+|---|---|
+| `No module named 'agt'` in a spawned child | `package_path_env()` forwards agt's root and every extra `sys.path` entry |
+| `Could not determine home directory.` | `config/paths.py` resolves XDG → home → temp; discovery skips user-global files instead of failing a turn |
+| `cannot execute git: [Errno 44]` on `session.create` | git is an optional capability: `is_repository` answers `False` (no worktree, session usable) while `/diff` still raises |
+| `Cannot operate on a closed database` at shutdown | `ProcessSupervisor.drain()` settles exit watchers and status writes before `db.close()` |
 
-The request was: let a session create sessions. The daemon side landed —
-`src/agt/sessions/spawn.py` with the full spawner, a `session.spawn` IPC
-route, an SDK client method, CLI wiring, a `● Session(...)` transcript row, a
-hierarchy depth guard, and the AGENT-01/AGENT-12 matrix rows. 29 new tests
-(22 unit, 7 integration), plus updates to hierarchy, tool-result and tool
-tests.
+`docs/wasmer-experiment.md` (findings) and `docs/wasmer-deployment.md` (the
+deploy guide) carry the measured tables and the dependency-index instructions.
 
-**The gate that did not run: the full test suite.** Targeted files all pass
-and `ruff` is clean, but the whole-suite run was killed by the stop order. Do
-not merge this as-is — run the full suite first.
-
-### The WIP checkpoints
-
-Because the stop order arrived with several worktrees mid-edit, everything
-uncommitted was committed as a checkpoint so nothing is silently lost. These
-are **not** verified slices; treat each as a place to resume, not a result:
-
-| worktree | commit | contents |
-|---|---|---|
-| main workspace | `e1f44c5` | activity-summary wording, grapheme-safe truncation, `docs/wasmer-experiment.md`, `docs/claude-cloud-agents.md` |
-| `agent-sessions` | `09c9e92` | session spawning (above) |
-| `comp12-fuzzy` | `703b7a4` | fuzzy ranking, `/` menu |
-| `parity-cmd37-finish` | `a769f53` | CMD-37 skills routes and tests |
-| `skills` | `28ddeff` | skills registry, context dialog, summary verbs |
-| `trace-gap` | `47702cf` | keybindings, app wiring |
-| `trace-row` | `c218397` | formatter tests, traceability row |
-
-`git status` is empty in the main workspace and in every worktree.
+**One regression this work caused, and the fix:** giving the shared path helper
+`share` instead of `.local/share` resolved the data directory to `~/share/agt`,
+so credentials written earlier became invisible and `agt auth` said "not signed
+in". Caught by the host probe asserting the account loads *before* it asserts
+anything about a turn; fixed in `aee1723` and pinned by
+`tests/unit/test_no_home_directory.py` in both directions.
 
 ---
 
-## Pre-existing test failures, not caused by this work
+## What is deliberately not done
 
-Six TUI tests were already failing from parallel slices before the
-device-code work started. Verified unrelated (`git show 7525920 --
-src/agt/cli.py` is 56 insertions, 0 deletions):
+**On Wasmer Edge:** the local WASIX run is not a deployed Edge app. Still
+unverified there: SQLite on the S3 volume, persistence across restarts (Edge
+instances are ephemeral), raw public TCP ingress, Git operations (no git binary
+in the image — worktrees are unavailable), and the TUI (Edge serves HTTP; a WASIX
+run has no terminal control). A deployed Edge turn needs a reachable provider
+configured in the app; the local run needed only a credential path.
 
-- `tests/tui/test_submit_gate.py` — 4 tests
-- `tests/tui/test_summary_verbs.py::test_each_part_is_pluralised_on_its_own`
-- `tests/tui/test_terminal.py::test_the_launch_path_passes_the_users_display_settings`
+**Elsewhere in the repo, unchanged by this work:**
 
-Note that the `summary_row` tests overlap directly with the main-workspace
-checkpoint in `e1f44c5`, so that commit may well be the source of the
-`test_summary_verbs` change of behaviour — check there first when resuming.
+- Session-spawns-session (branch `agent-sessions`, commit `09c9e92`) is
+  checkpointed, not merged: targeted tests and `ruff` pass but the full suite
+  has not been run on it.
+- Six TUI tests were failing from parallel slices before the device-code work
+  (4 in `tests/tui/test_submit_gate.py`, plus one each in `test_summary_verbs.py`
+  and `test_terminal.py`). The `summary_row` ones overlap the main-workspace
+  checkpoint `e1f44c5` — check there first.
 
 ---
 
 ## Environment notes for whoever picks this up
 
-- Run tests with `uv run --with pytest --with pydantic --with pytest-asyncio
-  --with textual --with rich python -m pytest`. A bare `uv run pytest` in a
-  fresh worktree fails with `ModuleNotFoundError: pydantic` because the
-  worktree's `.venv` is not populated.
-- Never `pkill -f "agt daemon"` or `pkill -f responses_stub.py` from inside
-  the shell tool: the pattern matches the shell's own command line and kills
-  the session. Kill by PID, or use the managed background-process facility.
+- The full suite takes ~9 minutes. **Run it alone.** Starting it and then
+  driving the TUI in tmux or running the WASIX probe concurrently makes
+  `test_session_page_composer_submit_sends_message` hang in a spawn timeout; the
+  symptom is a suite stuck at 2% with `ep_poll` in `/proc/<pid>/stack`. Kill the
+  hung tree by PID (including stray `agt.examples.echo_agent` children) and
+  re-run with nothing else going.
+- Never `pkill -f "agt daemon"` or `pkill -f responses_stub.py` from inside the
+  shell tool: the pattern matches the shell's own command line and kills the
+  session. Kill by PID.
 - A stale `/run/user/*/agt/agt.sock` is the usual cause of "my change isn't
   showing" before a tmux acceptance run.
-- The scratch directory `.scratch/` is git-ignored; the session-spawn subagent
-  left `.scratch/spawn_smoke.py` there.
+- **tmux is for `agt` only** — `tmux send-keys` to type, `tmux capture-pane -p`
+  to read the screen back, daemon killed by PID afterwards.
+- `.wasix/` is git-ignored: it holds a live credential and ~500 MB of build
+  scratch. The probes live in `experiments/wasix-runtime/` and are tracked.
+- WASIX wheels come from `https://python-registry.wasix.org/simple`, not PyPI
+  (PyPI has no `wasip1`/cp313 `pydantic-core` in any release).
 
 ## Nothing is running
 
-All subagents stopped. The e2e daemon on `/tmp/agtcg` was killed and its
-socket removed, and the stub endpoint is gone. No tmux sessions are open. No
-cron jobs were scheduled.
+No daemons, tmux sessions, subagents or cron jobs were left behind. The
+subagents started during this work to audit the docs and hunt for remaining
+no-`HOME` crash sites were cancelled by the owner before reporting; neither had
+write access, so nothing from them is in the tree.
