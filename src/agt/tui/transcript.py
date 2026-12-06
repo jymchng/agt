@@ -61,12 +61,17 @@ from agt.tui.theme import glyphs, style
 
 __all__ = [
     "INDENT",
+    "RUNNING_VERBS",
+    "TURN_VERBS",
     "Transcript",
     "TranscriptEntry",
     "assistant_metadata",
+    "running_verb",
     "sticky_prompt_row",
     "summary_row",
     "tool_row",
+    "turn_summary",
+    "turn_verb",
     "user_band",
 ]
 
@@ -96,6 +101,31 @@ INDENT = 2
 #: The choice is stable per turn rather than random per frame, so a redraw does
 #: not make the same turn claim it did something different.
 TURN_VERBS = ("Worked", "Cooked", "Cogitated", "Crunched", "Brewed", "Baked", "Noodled")
+
+#: The same verbs as a *running* line shows them: the present participle, so the
+#: row reads as work in progress (``Brewing…``) while the closing summary uses
+#: the past (``Brewed for 2s``). Both come from one list so the two can never
+#: name different work. ``Worked`` has no useful participle (``Working…`` is
+#: already the plain one), which is why it is spelled out here.
+RUNNING_VERBS: dict[str, str] = {
+    "Worked": "Working",
+    "Cooked": "Cooking",
+    "Cogitated": "Cogitating",
+    "Crunched": "Crunching",
+    "Brewed": "Brewing",
+    "Baked": "Baking",
+    "Noodled": "Noodling",
+}
+
+
+def running_verb(summary_verb: str) -> str:
+    """``Brewed`` → ``Brewing``: the participle the live line shows.
+
+    A verb this table does not know is returned unchanged rather than guessed
+    at: a wrong participle (``Cogitateding``) is worse than a plain one, and the
+    caller has no better answer available.
+    """
+    return RUNNING_VERBS.get(summary_verb, summary_verb)
 
 #: Answers stop growing at this many columns even on a wide terminal, because a
 #: 200-column measure is unreadable prose (REND-22). Claude Code caps the same

@@ -90,6 +90,33 @@ are one muted sentence in the page's own voice — never `(no rows)`.
 Hint rows under the content list the page's keys with the key in `accent` bold
 and the verb in `muted`, separated by `glyphs().sep`.
 
+### The ``/`` picker's window and the selection marker (COMP-12, KEY-06)
+
+The picker lists ~90 commands into a popup that fits eight, so two rules keep it
+honest and both were live bugs found by pressing `/` in tmux:
+
+- **the window follows the selection.** `agt.tui.menu_window.window_rows(total,
+  selected)` returns the half-open slice to draw; it always contains the
+  highlight, pins to the head at the top and to the bottom at the end. Drawing a
+  fixed slice from the top let ↓ walk the highlight onto rows that were never
+  painted, so Enter ran a command nobody could see.
+- **the overhang is counted.** `more_rows` gives the reference's `↓ N more` row,
+  and the mirror `↑ N more` once the window has scrolled. The comment on
+  `more_rows` says why the reference's captures only ever show the lower one:
+  they only ever captured the list at its head.
+- **every row carries a two-cell gutter** — `❯ ` when selected, two spaces
+  otherwise — so selecting a row never shifts the names sideways
+  (`captures/tui/05-slash-suggestions.txt`).
+
+Same rule, other key: **Tab never leaves the prompt.** With no popup open,
+Textual's default is `app.action_focus_next`, which handed the keyboard to the
+transcript's scroll container; a widget only reacts to clicks *inside itself*, so
+clicking the prompt did not bring focus back and the composer was dead for the
+rest of the session. `ConversationScroll.can_focus` is `False` (the wheel and the
+page's keys scroll it — it needs no focus) and `_PromptArea` consumes Tab. A TUI
+test that calls a handler proves the handler; a key that moves *focus* has to be
+pressed in the real app, which is what `tests/tui/test_composer_focus.py` does.
+
 ### A running shell command (REND-10)
 
 `agt.tui.live_tail` owns the live block, so no page builds it by hand:
@@ -115,6 +142,38 @@ its place.
 
 The key in the hint is `live_tail.BACKGROUND_KEY`, never a literal in a row:
 inside tmux the prefix *is* Ctrl+B, which is why the hint prints it twice.
+
+### The running turn's line (REND-14)
+
+`agt.tui.running.running_row` draws what the transcript shows while the model
+works — and the page is what decides *when*:
+
+```text
+✻ Working… (11s · ↓ 5.6k tokens)
+  ⎿  Tip: Use /permissions to pre-approve and pre-deny bash, edit, and MCP tools
+```
+
+- the `✻` and the verb are `accent`; the `(elapsed · ↓ N tokens)` is `subtle`.
+  The verb is a *participle* (`RUNNING_VERBS` maps `Brewed` → `Brewing`) so a
+  running turn and its closing summary speak one vocabulary: `✻ Brewing…`
+  becomes `✻ Brewed for 2s`.
+- the verb is chosen **once per turn** from the turn's seed. A verb that changed
+  each repaint would read as a malfunction.
+- `↓ N tokens` is dropped until the first token arrives. `↓ 0 tokens` is a claim
+  the model has written nothing, which is not the same as not knowing yet.
+- the tip appears only after `TIP_SECONDS` (10 s) and rotates every `TIPS`
+  (10 s). A hint that flashes inside a two-second answer reads as a glitch, and
+  the reference's captures with a tip are all long turns. Every tip names a
+  command this build serves — `test_every_tip_names_a_command_this_build_really_serves`
+  holds the list to `commands.ACTIONS`, because a tip advertising a missing
+  feature is worse than no tip.
+
+**The page owns the clock.** `agents.working` counts *agent rows*, and a turn the
+engine runs for a session's root agent is not one — so the app's animation clock
+never advanced and the line sat at `(0s)` for the whole turn. This was found in
+tmux; the unit tests passed because they called the renderer. The page therefore
+attaches its own `LiveTailTicker` (1 s, `active` while a turn runs), the same
+object a running shell's tail uses.
 
 ### The sticky prompt header (TERM-09)
 

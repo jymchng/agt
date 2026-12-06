@@ -48,6 +48,7 @@ from agt.tui.pages.base import PageBase
 from agt.tui.permission_actions import Decision, prompt_for
 from agt.tui.permission_prompt_widget import PermissionPrompt
 from agt.tui.plan_prompt import PlanState, editor_name, planning_header, planning_state
+from agt.tui.running import running_row
 from agt.tui.scroll_view import ConversationScroll
 from agt.tui.state.store import changes_the_session
 from agt.tui.theme import glyphs, style
@@ -167,6 +168,16 @@ class SessionPage(PageBase):
         #: Which row the last user prompt starts on and what it said, so the
         #: sticky header can tell when it has scrolled out of view (TERM-09).
         self._last_prompt: tuple[int, str] | None = None
+        #: When the turn on screen started (``None`` when none is running), and
+        #: how much output it has written. This is what the live line under the
+        #: conversation reports (REND-05): a turn's own clock, so a reattach to a
+        #: session already working shows the elapsed time it really has.
+        self._turn_started: float | None = None
+        self._turn_tokens: int = 0
+        #: The turn's seed, so its verb and its tips do not change mid-turn.
+        self._turn_seed: str = ""
+        #: The 1 s cadence that makes the live line's clock advance (REND-05).
+        self._turn_ticker: LiveTailTicker | None = None
 
     # ── layout ───────────────────────────────────────────────────────────────
 
@@ -246,6 +257,15 @@ class SessionPage(PageBase):
             self._redraw_transcript, active=lambda: self._live_tails.active
         )
         self._live_ticker.attach(self)
+        # The running turn's line has to *tick*, and the app's animation clock
+        # only advances while an agent row is working — a turn the engine runs
+        # for a session's root agent is not one, so the line froze at ``(0s)``
+        # in tmux. This page therefore owns the cadence for its own live line,
+        # exactly as it already does for a running shell's tail.
+        self._turn_ticker = LiveTailTicker(
+            self._redraw_transcript, active=lambda: self._turn_started is not None
+        )
+        self._turn_ticker.attach(self)
         await self.refresh_data()
 
     @property
@@ -579,6 +599,9 @@ class SessionPage(PageBase):
         live = self._live_tails.render(width, indent=2)
         if live:
             rows = [*rows, Text(""), *live]
+        running = self._running_rows(width)
+        if running:
+            rows = [*rows, Text(""), *running]
         if not self._following:
             # New output arrived while the user was reading history: count it
             # for the pill instead of yanking the viewport away (TERM-04).
@@ -592,6 +615,59 @@ class SessionPage(PageBase):
                 self.query_one("#conversation", VerticalScroll).scroll_end(animate=False)
             except Exception:
                 pass
+
+    # ── the running turn's line (REND-05) ────────────────────────────────────
+
+    def _start_turn(self, seed: str = "") -> None:
+        """Note that a turn is running, and when it started.
+
+        Called both when this page submits a prompt and when the daemon reports
+        ``turn.started``, because a session can be *entered* while a turn is
+        already in flight (the reference's reattach capture shows the same line
+        there). Starting twice is harmless: the first clock wins, so the elapsed
+        time is the turn's, not the page's.
+        """
+        if self._turn_started is None:
+            self._turn_started = time.monotonic()
+            self._turn_seed = seed or f"{self.session_id}{self._turn_started}"
+
+    def _end_turn(self) -> None:
+        """The turn is over: the live line goes with it (a summary replaces it)."""
+        self._turn_started = None
+        self._turn_tokens = 0
+        self._turn_seed = ""
+
+    def _running_rows(self, width: int) -> list[Text]:
+        """The live line and its tip, while a turn runs; ``[]`` when idle.
+
+        The elapsed time is recomputed here rather than carried in a timer: the
+        app's animation clock already repaints this page while anything runs, so
+        the line advances with the spinner instead of on a second schedule that
+        could disagree with it.
+        """
+        if self._turn_started is None:
+            return []
+        elapsed = max(0.0, time.monotonic() - self._turn_started)
+        return running_row(
+            elapsed,
+            verb=self._turn_verb(),
+            tokens_out=self._turn_tokens,
+            turn_seed=self._turn_seed,
+            width=width,
+        )
+
+    def _turn_verb(self) -> str:
+        """The participle this turn's line shows, fixed for the turn.
+
+        Picked from the turn's own seed so it is stable across repaints — a
+        verb that changed each frame would read as a malfunction — and taken
+        from :data:`agt.tui.transcript.TURN_VERBS` so the running line and the
+        closing summary speak the same vocabulary (``Brewed`` … ``Brewing``).
+        """
+        from agt.tui.transcript import running_verb, turn_verb
+
+        base = turn_verb(0.0, seed=self._turn_seed)
+        return running_verb(base)
 
     # ── the sticky prompt (TERM-09) ──────────────────────────────────────────
 
@@ -903,6 +979,10 @@ class SessionPage(PageBase):
         """
         if not content.strip():
             return
+        # The live line starts with the keystroke, not with the daemon's
+        # ``turn.started``: the round trip is the first thing a user waits for,
+        # and a turn that has been submitted is running from their point of view.
+        self._start_turn(seed=content)
         await self.client.request(
             "turn.submit",
             {
@@ -943,6 +1023,11 @@ class SessionPage(PageBase):
         touched = self.store.apply_event(envelope)
         if envelope.get("session_id") != self.session_id:
             return
+        # The live line is a claim about a *turn*, so it starts and ends on the
+        # daemon's own turn events rather than on the page's guesses (REND-05).
+        if envelope.get("event_type") == "turn.started":
+            self._start_turn()
+            self._redraw_transcript()
         # A running command's output streams into its live tail (REND-10);
         # the finished call's 3-line preview is what replaces it on completion.
         if self._live_tails.absorb(envelope):
@@ -969,6 +1054,10 @@ class SessionPage(PageBase):
             # stream; move it into the transcript so the items re-read dedupes
             # against it rather than drawing the same words twice.
             if envelope.get("event_type") in {"turn.completed", "turn.failed", "turn.cancelled"}:
+                # The live line belongs to the turn, so it goes before the
+                # closing summary is drawn: two footers over one answer is the
+                # failure this ordering prevents (REND-05).
+                self._end_turn()
                 self._finish_stream()
             await self.refresh_data()
 
@@ -988,11 +1077,16 @@ class SessionPage(PageBase):
         if envelope.get("session_id") != self.session_id:
             return False
         payload = envelope.get("payload") or {}
+        # A delta means a turn is running: this is also how a session *entered*
+        # mid-turn learns about it, since the store does not fold the turn into
+        # the agent rows (REND-05).
+        self._start_turn()
         if payload.get("kind") != "text":
             return False
         text = str(payload.get("text") or "")
         if not text:
             return False
+        self._turn_tokens += len(text.split())
         agent_name = ""
         agent_id = envelope.get("agent_id") or ""
         if agent_id:

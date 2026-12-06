@@ -117,7 +117,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | COMP-09 | `agt/tui/composer_text.py::collapse_pasted` applies Claude Code's threshold (more than 800 characters or more… | done |
 | COMP-10 | No image input at all: no ``[Image #N]`` chip, no attachment keys, no image bytes in a turn payload… | gap |
 | COMP-11 | `agt/tui/composer_text.py::sanitize_pasted` strips zero-width characters, bidi embeddings/overrides/isolates,… | done |
-| COMP-12 | `Composer.menu_row` draws Claude Code's shape: name, one space, description, padded to the frame — no box, no… — Still missing: the `↓ N more` footer for rows that do not fit (`#composer-menu` is capped… | partial |
+| COMP-12 | `Composer.menu_row` draws Claude Code's shape: name, one space, description, padded to the frame — no box, no… — Still missing: fuzzy ranking (the name column uses `str.startswith`). The `↓ N more`… | partial |
 | COMP-13 | Every command agt cannot back still exists and answers honestly rather than disappearing:… — The answers are notices, not dimmed rows in the ``/`` menu: `suggestions()` returns every… | partial |
 | COMP-14 | A leading slash is always resolved by `agt.tui.commands.resolve_command` and never reaches the agent. Enter… — That wording is not Claude Code's ``No commands match "/x"`` and there is no ``did you… | partial |
 | COMP-15 | The trigger rules are pure functions in `agt.tui.composer_text` (`command_token`, `accept_command_token`,… | done |
@@ -243,7 +243,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | REND-11 | `agt.tui.transcript.reasoning_rows(text, *, width)` draws the detailed view's reasoning row: one `∴… | done |
 | REND-12 | The thinking span is the daemon's measurement, not a row count. `agt.turns.engine` starts a monotonic timer… | done |
 | REND-13 | `agt.tui.transcript.turn_summary` builds Claude Code's closing line: `✻ <verb> for <elapsed> · done <clock>`,… — Shell and monitor counts are still inputs `turn_summary` accepts but the session page… | partial |
-| REND-14 | The running-turn footer is `agt.tui.statusline.StatusLine`: while a turn runs the mode pill is followed by… — The footer is not Claude Code's activity line: it carries no literal label (`waiting for… | partial |
+| REND-14 | The transcript's live row is `agt.tui.running`: while a turn runs the session page draws `✻ <Verb>ing… (Ns ·… — What the live row does *not* carry: Claude Code's hook progress `(<status>… n/m)`, its… | partial |
 | REND-15 | `AgtApp.detailed_transcript` (Ctrl+O) is passed to the pages, which ask for more rows from… — There is no dedicated detailed view: no right-aligned `HH:MM:SS <model>` stamp from… | partial |
 | REND-16 | None of these tool lines exist: no `● Skill(<name>)`/`⎿ Loaded skill` (skills unimplemented), no `● Calling… | gap |
 | REND-17 | Errors surface as `Notice` rows: `agt.tui.notice.Notice` carries severity and a `● ` marker,… — There is no distinction between provider errors, retries (attempt and delay),… | partial |
