@@ -1435,8 +1435,7 @@ class ApiRouter:
         a test (or a suspicious user) can tell a fresh read from a cached one.
         """
         _ = conn
-        found = await self._skill_scan(frame.payload, reload=False)
-        return found
+        return await self._skill_scan(frame.payload, reload=False)
 
     async def _skills_reload(self, conn: Connection, frame: Frame) -> dict:
         """Re-read the skill directories, discarding the cached scan (EXT-05).

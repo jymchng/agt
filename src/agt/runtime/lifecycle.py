@@ -45,7 +45,6 @@ from agt.runtime.tools import ToolExecutor
 from agt.runtime.usage import runtime_usage
 from agt.schedules.service import ScheduleService
 from agt.sessions.autocompact import AutocompactService
-from agt.skills.registry import SkillRegistry
 from agt.sessions.manager import SessionManager
 from agt.sessions.model_service import ModelService
 from agt.sessions.parity import (
@@ -56,6 +55,7 @@ from agt.sessions.parity import (
     TodoService,
     TrustService,
 )
+from agt.skills.registry import SkillRegistry
 from agt.tasks.manager import TaskManager
 from agt.tasks.scheduler import TaskScheduler
 from agt.turns.engine import TurnEngine
