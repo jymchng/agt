@@ -5,6 +5,25 @@ Transport: Unix domain socket (`$XDG_RUNTIME_DIR/agt/agt.sock`, else
 JSON (NDJSON). Maximum frame size is `broker.max_message_size` (default
 1 MiB) — larger frames produce an error frame and close the connection.
 
+A loopback TCP transport exists for platforms with no Unix domain sockets —
+the WASIX Python on Wasmer Edge has no `socket.AF_UNIX` at all. It is opt-in
+(`[runtime] transport = "tcp"` with a fixed `tcp_port`), it binds loopback
+only, and it is never unauthenticated: the daemon writes a fresh
+`secrets.token_urlsafe(32)` to `auth_token_path` (default
+`<database dir>/agt-ipc.token`, mode `0600`) on every start, and a
+`runtime.hello` over TCP must carry that token in its payload. The token is
+compared with `hmac.compare_digest`; a missing token and a wrong one get the
+same refusal. Clients read the file (`RuntimeClient` does this when given the
+endpoint), so the secret never travels in an environment variable, a URL or a
+log. A Unix daemon expects no token and writes no file — a client cannot select
+a weaker handshake than the daemon was configured for. The daemon reports the
+endpoint it actually bound as `endpoint` in `runtime.status`
+(`unix:<path>` or `tcp:<host>:<port>`).
+
+Spawned agents learn the endpoint from `AGT_IPC_TRANSPORT`,
+`AGT_IPC_ADDRESS` and `AGT_IPC_TOKEN_PATH` (see `agt.ipc.endpoint_env`); the
+token itself is only ever the file those variables name.
+
 Before binding, the socket directory is vetted exactly as Claude Code vets its
 own (`claude-code-parity/docs/cc-parity/research/runtime-dirs.md` §2.3): the
 leaf may not be a symlink, must be a directory and must be owned by the user;

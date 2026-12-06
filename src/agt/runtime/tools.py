@@ -165,21 +165,25 @@ class ToolExecutor:
             raise ProtocolError("exec requires a non-empty list of argv strings (shell strings are rejected)")
         timeout = min(float(args.get("timeout", self.default_timeout)), MAX_TOOL_TIMEOUT)
         cwd = sandbox_root
-        process = await asyncio.create_subprocess_exec(
-            *argv,
-            cwd=cwd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            stdin=asyncio.subprocess.DEVNULL,
-        )
+        from agt.processes.backend import spawn
+
+        process = await spawn(list(argv), cwd=cwd, new_session=False)
+        assert process.stdout is not None and process.stderr is not None
         try:
-            stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)
+            _returncode, out_bytes, err_bytes = await asyncio.wait_for(
+                asyncio.gather(
+                    process.wait(),
+                    process.stdout.read(),
+                    process.stderr.read(),
+                ),
+                timeout=timeout,
+            )
         except TimeoutError:
             process.kill()
             await process.wait()
             raise TimeoutError(f"exec timed out after {timeout}s") from None
-        out = stdout.decode(errors="replace")
-        err = stderr.decode(errors="replace")
+        out = out_bytes.decode(errors="replace")
+        err = err_bytes.decode(errors="replace")
         if len(out) > MAX_TOOL_OUTPUT:
             await self.emitter(
                 TOOL_OUTPUT,

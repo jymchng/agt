@@ -30,13 +30,25 @@ class AgentRegistrationValidator(Protocol):
 class AuthManager:
     """Performs the hello handshake and binds identities to connections."""
 
-    def __init__(self, agent_validator: AgentRegistrationValidator | None = None) -> None:
+    def __init__(
+        self,
+        agent_validator: AgentRegistrationValidator | None = None,
+        *,
+        expected_token: str = "",
+    ) -> None:
         self._agent_validator = agent_validator
+        #: The credential a token-authenticated connection must present. Empty
+        #: means the transport supplies kernel peer credentials (a Unix socket),
+        #: so no token is expected and none is accepted: a client cannot pick a
+        #: weaker handshake than the daemon configured.
+        self.expected_token = expected_token
 
     async def authenticate(self, conn, payload: dict) -> dict:
         """Process a ``runtime.hello`` payload; returns the welcome payload."""
         if conn.authenticated:
             raise AuthenticationError("connection already authenticated")
+        if self.expected_token:
+            self._check_token(payload.get("token"))
         kind = payload.get("client_kind")
         if kind not in VALID_KINDS:
             raise AuthenticationError(
@@ -99,3 +111,19 @@ class AuthManager:
     def require_authenticated(self, conn, action: str) -> None:
         if not conn.authenticated:
             raise AuthenticationError(f"must send runtime.hello before {action}")
+
+    def _check_token(self, presented: object) -> None:
+        """Compare a connection's token with the runtime's, in constant time.
+
+        A missing token and a wrong one fail the same way on purpose: the answer
+        must not tell an attacker whether they guessed the shape right. The
+        comparison uses :func:`hmac.compare_digest` because a byte-by-byte one
+        leaks the length of the shared prefix to an attacker who can time it.
+        """
+        import hmac
+
+        if not isinstance(presented, str) or not presented:
+            raise AuthenticationError("this runtime requires a token")
+        if not hmac.compare_digest(presented, self.expected_token):
+            raise AuthenticationError("invalid runtime token")
+

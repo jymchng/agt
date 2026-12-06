@@ -173,10 +173,14 @@ class AgtApp(App):
         glyphs_setting: str = "auto",
         scroll_speed: int = DEFAULT_SPEED,
         scroll_acceleration: bool = True,
+        endpoint=None,
         **kwargs,
     ) -> None:
         super().__init__(**kwargs)
         self.socket_path = socket_path
+        #: The IPC endpoint, when the daemon does not listen on a Unix socket.
+        #: ``None`` keeps the historic behaviour for every existing caller.
+        self.endpoint = endpoint
         self.default_page = default_page
         #: Launch into a fresh session (the ``agt`` entry point); tests navigate
         #: for themselves and stay on ``default_page``.
@@ -356,6 +360,7 @@ class AgtApp(App):
         self.navigator = PageNavigator(self, self.build_page)
         self.runtime = TuiRuntimeClient(
             self.socket_path,
+            endpoint=getattr(self, "endpoint", None),
             on_event=self._on_runtime_event,
             on_connection_change=self._on_connection_change,
         )
@@ -1475,6 +1480,7 @@ def run_tui(
     glyphs_setting: str = "auto",
     scroll_speed: int = DEFAULT_SPEED,
     scroll_acceleration: bool = True,
+    endpoint=None,
     show_turn_duration: bool = True,
     syntax_highlighting: bool = True,
     prompt_suggestions: bool = True,
@@ -1491,6 +1497,7 @@ def run_tui(
         glyphs_setting=glyphs_setting,
         scroll_speed=scroll_speed,
         scroll_acceleration=scroll_acceleration,
+        endpoint=endpoint,
     )
     # ``ui.progress = false`` turns the tab's OSC 9;4 indicator off (TERM-15);
     # it is read here so the setting is honoured without the app reading config.

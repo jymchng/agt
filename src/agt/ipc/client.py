@@ -39,9 +39,22 @@ def error_from_payload(payload: dict) -> AgtError:
 class RuntimeClient:
     """Asynchronous request/response client with push-channel support."""
 
-    def __init__(self, socket_path: str, *, max_frame_size: int = 1_048_576) -> None:
+    def __init__(
+        self,
+        socket_path: str,
+        *,
+        max_frame_size: int = 1_048_576,
+        endpoint=None,
+        token: str | None = None,
+    ) -> None:
         self.socket_path = str(socket_path)
         self.max_frame_size = max_frame_size
+        #: ``None`` means "Unix socket at *socket_path*", which is what every
+        #: existing caller gets. An :class:`agt.ipc.transport.Endpoint` selects
+        #: the transport explicitly (TCP), and then *token* - or the endpoint's
+        #: token file - is what proves the client's identity to the daemon.
+        self.endpoint = endpoint
+        self.token = token
         self.connection: Connection | None = None
         self._pending: dict[str, asyncio.Future] = {}
         self._push_handlers: dict[str, list[PushHandler]] = {}
@@ -53,6 +66,16 @@ class RuntimeClient:
     def connected(self) -> bool:
         return self.connection is not None and not self.connection.closed
 
+    def _credential(self) -> str:
+        """The token this client presents, read from the file when not given one."""
+        if self.token:
+            return self.token
+        if self.endpoint is not None and self.endpoint.token_path is not None:
+            from agt.ipc.transport import read_token
+
+            return read_token(self.endpoint.token_path)
+        return ""
+
     async def connect(
         self,
         *,
@@ -62,25 +85,37 @@ class RuntimeClient:
         capabilities: dict | None = None,
     ) -> dict:
         """Connect and perform the hello handshake; returns the welcome payload."""
-        try:
-            reader, writer = await asyncio.open_unix_connection(
-                self.socket_path, limit=self.max_frame_size + 4096
-            )
-        except (FileNotFoundError, ConnectionError, OSError) as exc:
-            raise ConnectionError(f"cannot connect to runtime at {self.socket_path}: {exc}") from exc
+        if self.endpoint is None:
+            try:
+                reader, writer = await asyncio.open_unix_connection(
+                    self.socket_path, limit=self.max_frame_size + 4096
+                )
+            except (FileNotFoundError, ConnectionError, OSError) as exc:
+                raise ConnectionError(
+                    f"cannot connect to runtime at {self.socket_path}: {exc}"
+                ) from exc
+        else:
+            from agt.ipc.transport import TransportError, connect_stream
+
+            try:
+                reader, writer = await connect_stream(
+                    self.endpoint, limit=self.max_frame_size + 4096
+                )
+            except TransportError as exc:
+                raise ConnectionError(str(exc)) from exc
         self._closed_by_user = False
         self.connection = Connection(reader, writer, max_frame_size=self.max_frame_size)
         self.connection.start_writer()
         self._reader_task = asyncio.get_running_loop().create_task(self._read_loop())
-        self.welcome = await self.request(
-            "runtime.hello",
-            {
-                "client_kind": client_kind,
-                "agent_id": agent_id,
-                "process_instance_id": process_instance_id,
-                "capabilities": capabilities or {},
-            },
-        )
+        payload = {
+            "client_kind": client_kind,
+            "agent_id": agent_id,
+            "process_instance_id": process_instance_id,
+            "capabilities": capabilities or {},
+        }
+        if self.endpoint is not None and self.endpoint.requires_token:
+            payload["token"] = self._credential()
+        self.welcome = await self.request("runtime.hello", payload)
         return self.welcome
 
     async def _read_loop(self) -> None:

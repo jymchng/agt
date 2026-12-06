@@ -25,8 +25,25 @@ CONNECT_TIMEOUT = 3.0
 
 
 # --------------------------------------------------------------------------- helpers
+def _endpoint(config):
+    """The endpoint ``[runtime]`` describes, or ``None`` for a Unix socket.
+
+    ``None`` is not an error: it is the default transport, and keeping it
+    distinct means every existing Unix-socket path stays exactly as it was.
+    """
+    from agt.ipc.transport import endpoint_from_config
+
+    endpoint = endpoint_from_config(config.runtime)
+    return None if endpoint.kind == "unix" else endpoint
+
+
 def _client(config_path: str | None = None) -> RuntimeClient:
     config = load_config(config_path)
+    endpoint = _endpoint(config)
+    if endpoint is not None:
+        # TCP: the token file beside the database is the credential, and the
+        # address is the configured loopback port, not a socket path.
+        return RuntimeClient(endpoint.address, endpoint=endpoint)
     # A daemon whose socket directory was refused binds in the per-uid fallback
     # instead, so look there too rather than reporting "no runtime" while one
     # is running (ARCH-13).
@@ -40,9 +57,15 @@ async def _with_client(config_path, handler):
     except (ConnectionError, OSError) as exc:
         # Name every place that was tried: a daemon whose socket directory was
         # refused binds in the per-uid fallback under a hashed name, so the
-        # configured path alone would misreport where it looked.
+        # configured path alone would misreport where it looked. A TCP endpoint
+        # has exactly one address, and its credential is a file the user may
+        # need to be told about.
         config = load_config(config_path)
-        tried = ", ".join(str(path) for path in socket_candidates(config.runtime.socket_path))
+        endpoint = _endpoint(config)
+        if endpoint is not None:
+            tried = endpoint.describe()
+        else:
+            tried = ", ".join(str(path) for path in socket_candidates(config.runtime.socket_path))
         print(f"error: {exc}", file=sys.stderr)
         print(f"       tried: {tried}", file=sys.stderr)
         print("hint: start the runtime with 'agt daemon' or run 'agt'", file=sys.stderr)
@@ -71,7 +94,20 @@ def _print_json(data) -> None:
     print(json.dumps(data, indent=2, default=str))
 
 
-def _runtime_alive(socket_path: str) -> bool:
+def _endpoint_alive(endpoint) -> bool:
+    """Is something listening on a TCP endpoint? (Loopback probe, short timeout.)"""
+    import socket
+
+    try:
+        with socket.create_connection((endpoint.host, endpoint.port), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
+def _runtime_alive(socket_path: str, endpoint=None) -> bool:
+    if endpoint is not None:
+        return _endpoint_alive(endpoint)
     try:
         return Path(socket_path).exists()
     except OSError:
@@ -100,6 +136,20 @@ async def _wait_for_runtime(socket_path: str, timeout: float) -> bool:
             except Exception:
                 continue
         await asyncio.sleep(0.2)
+    return False
+
+
+async def _wait_for_endpoint(endpoint, timeout: float) -> bool:
+    """Wait for a TCP daemon, whose readiness is a completed hello, not a file."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        client = RuntimeClient(endpoint.address, endpoint=endpoint)
+        try:
+            await client.connect(client_kind="cli")
+            await client.close()
+            return True
+        except Exception:
+            await asyncio.sleep(0.2)
     return False
 
 
@@ -192,7 +242,7 @@ def cmd_stop(args) -> int:
 
 
 def _launch_tui(socket_path: str, config=None, *, motion: str | None = None,
-                glyphs_choice: str | None = None) -> int:
+                glyphs_choice: str | None = None, endpoint=None) -> int:
     """Start the TUI, passing the user's own display settings through.
 
     The TUI never reads configuration itself (the daemon owns state); the few
@@ -242,6 +292,7 @@ def _launch_tui(socket_path: str, config=None, *, motion: str | None = None,
         glyphs_setting = glyphs_choice
     return run_tui(
         socket_path,
+        endpoint=endpoint,
         theme_name=theme,
         progress=progress,
         motion=lowest_motion,
@@ -274,17 +325,24 @@ def cmd_prompt(args) -> int:
         return 2
 
     config = load_config(args.config)
+    endpoint = _endpoint(config)
     socket_path = str(resolve_socket_path(config.runtime.socket_path))
-    if not _runtime_alive(socket_path):
+    if not _runtime_alive(socket_path, endpoint):
         if args.no_start:
+            where = endpoint.describe() if endpoint is not None else socket_path
             print(
-                f"error: no runtime at {socket_path} and --no-start was given",
+                f"error: no runtime at {where} and --no-start was given",
                 file=sys.stderr,
             )
             return 1
         if _spawn_daemon(args.config) is None:
             return 1
-        if not asyncio.run(_wait_for_runtime(socket_path, 15.0)):
+        ready = (
+            asyncio.run(_wait_for_endpoint(endpoint, 15.0))
+            if endpoint is not None
+            else asyncio.run(_wait_for_runtime(socket_path, 15.0))
+        )
+        if not ready:
             print("error: the runtime did not start in time", file=sys.stderr)
             return 1
 
@@ -358,20 +416,37 @@ def cmd_attach(args) -> int:
     """Attach a TUI to an existing runtime (or the default command's flow)."""
     config = load_config(args.config)
     socket_path = str(config.runtime.socket_path)
+    endpoint = _endpoint(config)
+    where = endpoint.describe() if endpoint is not None else socket_path
 
     async def probe():
+        if endpoint is not None:
+            return await _wait_for_endpoint(endpoint, timeout=1.0)
         return await _wait_for_runtime(socket_path, timeout=1.0)
 
     alive = asyncio.run(probe())
     if not alive:
         if args.no_start:
-            print(f"no runtime at {socket_path}; start one with 'agt daemon'")
+            print(f"no runtime at {where}; start one with 'agt daemon'")
             return 1
-        print(f"starting runtime daemon at {socket_path} ...")
+        print(f"starting runtime daemon at {where} ...")
         _spawn_daemon(args.config)
-        if not asyncio.run(_wait_for_runtime(socket_path, config.runtime.attach_timeout)):
+        ready = (
+            asyncio.run(_wait_for_endpoint(endpoint, config.runtime.attach_timeout))
+            if endpoint is not None
+            else asyncio.run(_wait_for_runtime(socket_path, config.runtime.attach_timeout))
+        )
+        if not ready:
             print("runtime did not become ready in time; see ~/.local/share/agt/daemon.out")
             return 1
+    if endpoint is not None:
+        return _launch_tui(
+            endpoint.address,
+            config,
+            motion=_motion_from_args(args),
+            glyphs_choice=getattr(args, "glyphs", None),
+            endpoint=endpoint,
+        )
     socket_path = str(resolve_socket_path(socket_path))
     return _launch_tui(
         socket_path,

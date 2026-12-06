@@ -97,27 +97,34 @@ class GitAdapter:
         self.timeout = timeout
 
     async def run(self, *args: str, cwd: str | Path | None = None) -> tuple[int, str, str]:
+        from agt.processes.backend import spawn
+
         try:
-            process = await asyncio.create_subprocess_exec(
-                "git",
-                *args,
+            # Through the process backend: a WASIX host has no asyncio pipe
+            # transports, so git would otherwise be unable to run at all.
+            process = await spawn(
+                ["git", *args],
                 cwd=str(cwd) if cwd else None,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                stdin=asyncio.subprocess.DEVNULL,
+                new_session=False,
             )
         except (OSError, ValueError) as exc:
             raise GitError(f"cannot execute git: {exc}") from exc
+        assert process.stdout is not None and process.stderr is not None
         try:
-            stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=self.timeout)
+            _code, out_bytes, err_bytes = await asyncio.wait_for(
+                asyncio.gather(
+                    process.wait(), process.stdout.read(), process.stderr.read()
+                ),
+                timeout=self.timeout,
+            )
         except TimeoutError:
             process.kill()
             await process.wait()
             raise GitError(f"git {args[0] if args else ''} timed out after {self.timeout}s") from None
         return (
             process.returncode or 0,
-            stdout.decode(errors="replace"),
-            stderr.decode(errors="replace"),
+            out_bytes.decode(errors="replace"),
+            err_bytes.decode(errors="replace"),
         )
 
     async def check(self, *args: str, cwd: str | Path | None = None) -> str:
