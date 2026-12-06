@@ -213,6 +213,18 @@ class UiSection(BaseModel):
     #: derives it from ``TERM`` and the locale, so a ``dumb`` terminal or a
     #: non-UTF-8 locale gets the ASCII set without being told.
     glyphs: GlyphsChoice = GlyphsChoice.AUTO
+    #: Whether a finished turn wears its closing ``✻ Worked for 2s · done 4:18
+    #: PM`` line (REND-13). Claude Code's ``showTurnDuration``; on by default,
+    #: because the duration is the one thing that tells a reader how much work
+    #: an answer took. Turning it off drops the *whole* line, not just the
+    #: seconds: a row left with ``✻ · done 4:18 PM`` would be a fragment.
+    show_turn_duration: bool = True
+    #: Whether a fenced code block in an answer is coloured (REND-04). Claude
+    #: Code's own ``syntaxHighlighting``; on by default, because a keyword in
+    #: bold and a comment dimmer than its code is the difference between reading
+    #: a snippet and decoding grey text. Off for a screen reader or a terminal
+    #: whose palette makes the tokens indistinguishable.
+    syntax_highlighting: bool = True
 
 
 class NotificationsSection(BaseModel):

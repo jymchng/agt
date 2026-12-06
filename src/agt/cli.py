@@ -204,6 +204,8 @@ def _launch_tui(socket_path: str, config=None, *, motion: str | None = None,
     glyphs_setting = "auto"
     scroll_speed = DEFAULT_SPEED
     scroll_acceleration = True
+    show_turn_duration = True
+    syntax_highlighting = True
     if config is not None:
         ui = getattr(config, "ui", None)
         theme = getattr(ui, "theme", theme) or theme
@@ -212,6 +214,8 @@ def _launch_tui(socket_path: str, config=None, *, motion: str | None = None,
         glyphs_setting = str(getattr(ui, "glyphs", glyphs_setting) or glyphs_setting)
         scroll_speed = int(getattr(ui, "scroll_speed", scroll_speed) or scroll_speed)
         scroll_acceleration = bool(getattr(ui, "scroll_acceleration", scroll_acceleration))
+        show_turn_duration = bool(getattr(ui, "show_turn_duration", show_turn_duration))
+        syntax_highlighting = bool(getattr(ui, "syntax_highlighting", syntax_highlighting))
     if motion:
         lowest_motion = motion
     if glyphs_choice:
@@ -224,6 +228,8 @@ def _launch_tui(socket_path: str, config=None, *, motion: str | None = None,
         glyphs_setting=glyphs_setting,
         scroll_speed=scroll_speed,
         scroll_acceleration=scroll_acceleration,
+        show_turn_duration=show_turn_duration,
+        syntax_highlighting=syntax_highlighting,
     )
 
 

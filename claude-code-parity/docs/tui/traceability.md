@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 70 | 181 | 163 | 4 | 21 | 439 |
+| all | 72 | 182 | 160 | 4 | 21 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -160,7 +160,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | CMD-10 | `/plan` is not a command. Plan mode is entered with Shift+Tab (`AgtApp.cycle_permission_mode` ->… — There is no `/plan [description]` command, so a description cannot start a planning turn,… | partial |
 | CMD-11 | `/compact [keep]` is `CommandActions._do_compact`: with no argument it previews (message count and what would… — Compaction is truncation, not summarisation: there is no model-side summary, no focus… | partial |
 | CMD-12 | `/autocompact` (`CommandActions._do_autocompact`) reads or sets a session-scoped threshold through the… | done |
-| CMD-13 | There is no `/context` command. A daemon route exists: `session.context` -> `agt.turns.usage.context_report`,… — Nothing in the TUI renders a context report: no `Context usage` block, no 20×10 glyph… | gap |
+| CMD-13 | `/context` opens `agt.tui.components.context_dialog.ContextDialog` from `CommandActions._do_context`, on rows… | done |
 | CMD-14 | `/usage` (`CommandActions._do_usage`), `/stats` (`_do_stats`) and `/cost` (not registered) are separate… — There is no Usage/Stats settings dialog and no `/cost` alias: `/cost` is not in… | partial |
 | CMD-15 | There is no `/rewind`, `/checkpoint` or `/undo` *to a checkpoint*: `/undo` (`CommandActions._do_undo`) calls… — The rewind *menu* is absent: no `Rewind` list of earlier prompts with `No code changes`,… | gap |
 | CMD-16 | `/branch` is not a command. `/fork [name]` (`CommandActions._do_fork`) calls `session.fork`, which copies the… — There is no `/branch` name and no `Branched session "<name>". You're now in the new one… | partial |
@@ -233,7 +233,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | REND-01 | One bottom-anchored transcript column, no sidebar and no permanent panel: `agt.tui.pages.session.SessionPage`… — There is no dialogs-replace-the-composer mechanism (COMP-31): permission prompts are a… | partial |
 | REND-02 | `agt.tui.transcript.user_band` draws the user message inside the composer's heavy `┃` gutter with a blank bar… — The grammar is OpenCode's, not Claude Code's: the user message is a `┃` band with no `❯ `… | partial |
 | REND-03 | `agt.tui.markdown` renders the answer subset answers actually use: ATX headings (bold, dimmer with depth),… — No table renderer (it needs a column solver; misaligned output would be worse than… | partial |
-| REND-04 | No syntax highlighting: there is no lexer, no cache and no toggle. `Ctrl+T` is bound to the todo report… | gap |
+| REND-04 | `agt.tui.syntax` is the lexer and `agt.tui.markdown._code_row` is its one caller: a fenced block tagged with… | done |
 | REND-05 | Streaming reaches the TUI as `agt.events` envelopes. `SessionPage._absorb_stream` appends each `turn.delta`… | done |
 | REND-06 | `agt.tui.components.tool_execution` renders one row per tool event: `_tool_line` builds `<glyph> Name(args)`… — The glyphs and strings are OpenCode's, not Claude Code's: no `⎿` hanging result marker,… | partial |
 | REND-07 | `agt.tui.components.tool_execution._output_lines` caps a preview at six lines and `_detail_line` wraps the… — There is no `… +N lines (ctrl+o to expand)` string, no per-item Enter/click expansion, no… | partial |
@@ -242,10 +242,10 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | REND-10 | `agt.tui.live_tail` is the whole live tail: `live_rows()` draws the block from the buffered lines, the… | done |
 | REND-11 | `agt.tui.transcript.reasoning_rows(text, *, width)` draws the detailed view's reasoning row: one `∴… | done |
 | REND-12 | The thinking span is the daemon's measurement, not a row count. `agt.turns.engine` starts a monotonic timer… | done |
-| REND-13 | `agt.tui.transcript.turn_summary` builds Claude Code's closing line: `✻ <verb> for <elapsed> · done <clock>`,… — Shell and monitor counts are still inputs `turn_summary` accepts but the session page… | partial |
+| REND-13 | `agt.tui.transcript.turn_summary` builds Claude Code's closing line: `✻ <verb> for <elapsed> · done <clock>`,… — The shell/monitor counts are wired: `TurnEngine._finish_summary` writes… | partial |
 | REND-14 | The transcript's live row is `agt.tui.running`: while a turn runs the session page draws `✻ <Verb>ing… (Ns ·… — What the live row does *not* carry: Claude Code's hook progress `(<status>… n/m)`, its… | partial |
 | REND-15 | `AgtApp.detailed_transcript` (Ctrl+O) is passed to the pages, which ask for more rows from… — There is no dedicated detailed view: no right-aligned `HH:MM:SS <model>` stamp from… | partial |
-| REND-16 | None of these tool lines exist: no `● Skill(<name>)`/`⎿ Loaded skill` (skills unimplemented), no `● Calling… | gap |
+| REND-16 | The four rows exist in `agt.tui.transcript.tool_row` with `agt.tui.tool_result` owning the words. `●… — Missing: `● Calling <server>…` / `Called <server> N times` (no MCP client) and the cron… | partial |
 | REND-17 | Errors surface as `Notice` rows: `agt.tui.notice.Notice` carries severity and a `● ` marker,… — There is no distinction between provider errors, retries (attempt and delay),… | partial |
 | REND-18 | `agt.tui.animation` holds the primitives as pure functions, and every surface asks them:… | done |
 | REND-19 | `agt.config.models.UiSection` carries `show_timestamps`, `timestamp_format`, `tool_output_verbosity` and… — There is no show-turn-duration key, no 12/24 h choice (only a strftime pattern), no… | partial |

@@ -161,7 +161,9 @@ def _detail_line(text: str, *, ok: bool, width: int = _FALLBACK_WIDTH) -> Text:
     """A ``└ detail`` row: the elbow in ``muted``, the error itself in ``danger``."""
     g = glyphs()
     body = " ".join((text or "").split())
-    row = Text(f"{g.elbow} ", style=style("muted"))
+    from agt.tui.tool_result import RESULT_GAP, RESULT_INDENT
+
+    row = Text(f"{RESULT_INDENT}{g.elbow}{RESULT_GAP}", style=style("muted"))
     row.append(_cut(body, max(1, max(8, width) - 2)), style=style("muted" if ok else "danger"))
     return row
 
@@ -207,7 +209,9 @@ def _output_lines(output: str, *, ok: bool, width: int = _FALLBACK_WIDTH, limit:
     rows: list[Text] = []
     g = glyphs()
     for index, line in enumerate(shown):
-        gutter = f"{g.elbow} " if index == 0 else "  "
+        from agt.tui.tool_result import RESULT_BODY, RESULT_GAP, RESULT_INDENT
+
+        gutter = f"{RESULT_INDENT}{g.elbow}{RESULT_GAP}" if index == 0 else RESULT_BODY
         row = Text(gutter, style=style("muted"))
         row.append(_cut(" ".join(line.split()), max(1, max(8, width) - 2)), style=style("muted"))
         rows.append(row)

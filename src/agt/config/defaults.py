@@ -50,6 +50,11 @@ default_page = "home"
 show_timestamps = true
 tool_output_verbosity = "compact"
 progress = true
+# The closing `✻ Worked for 2s · done 4:18 PM` line under a finished answer
+# (Claude Code's `showTurnDuration`). Off hides the whole line.
+show_turn_duration = true
+# Colour keywords, strings, numbers and comments in a fenced code block.
+syntax_highlighting = true
 
 [notifications]
 agent_completed = true

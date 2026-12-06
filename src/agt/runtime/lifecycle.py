@@ -312,6 +312,41 @@ class Runtime:
             return None
         return self.ipc.connections.get(connection_id)
 
+    async def start_monitor(
+        self,
+        *,
+        session_id: str,
+        agent_id: str | None,
+        description: str,
+        command: str | None = None,
+        process_id: str | None = None,
+        deadline: float | None = None,
+        source: str = "process",
+    ) -> dict:
+        """Start a monitor for the model's ``Monitor`` tool (REND-16, MON-01).
+
+        The tool calls this through ``ToolContext.start_monitor``; before this
+        method existed the context field resolved to ``None`` and the handler
+        refused with "Monitor is unavailable without a process supervisor", so
+        the tool was declared and unusable.
+
+        A thin method rather than a direct ``self.monitors.start`` at the call
+        site: the manager is optional (a runtime built without monitoring has
+        ``monitors = None``), and a caller should get one clear refusal instead
+        of an ``AttributeError`` on ``None``.
+        """
+        if self.monitors is None:
+            raise RuntimeError("monitoring is disabled in this runtime")
+        return await self.monitors.start(
+            session_id=session_id,
+            agent_id=agent_id,
+            description=description,
+            command=command,
+            process_id=process_id,
+            deadline=deadline,
+            source=source,
+        )
+
     async def _resolve_session_workspace_id(self, session_id: str) -> str | None:
         """The ``workspace_id`` row a session belongs to (what the repos key on)."""
         if self.sessions is None:

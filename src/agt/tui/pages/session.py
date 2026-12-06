@@ -579,6 +579,19 @@ class SessionPage(PageBase):
         self._transcript.collapse_tools = not bool(
             getattr(self.agt_app, "detailed_transcript", False)
         )
+        # Claude Code's ``showTurnDuration`` (REND-13): a setting, so read it
+        # from the config on every repaint rather than caching a value a
+        # reload would leave stale.
+        self._transcript.show_turn_duration = bool(
+            getattr(self.agt_app, "show_turn_duration", True)
+        )
+        # The module-level switch, not a per-transcript flag: the markdown
+        # renderer is shared by every answer, the plan box and the capture
+        # template, and a block must not be coloured on one surface and plain on
+        # the next (REND-04).
+        from agt.tui.markdown import set_syntax_highlighting
+
+        set_syntax_highlighting(bool(getattr(self.agt_app, "syntax_highlighting", True)))
         # A running tool's marker advances with the app's one clock (REND-18),
         # so every surface shows the same phase and a late frame shows the later
         # one rather than making this row drift behind the others.

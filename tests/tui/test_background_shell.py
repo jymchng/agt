@@ -48,7 +48,7 @@ def test_the_tool_result_row_is_claude_code_s_line() -> None:
     look plausible and be wrong.
     """
     assert background_row() == "\u23bf Running in the background (\u2193 to manage)"
-    assert background_row() == f"{G.elbow} Running in the background ({G.down} to manage)"
+    assert background_row() == f"{G.elbow} {BACKGROUND_WORDS} ({G.down} to manage)"
 
 
 def test_the_tool_result_text_carries_no_marker_of_its_own() -> None:
@@ -186,9 +186,10 @@ def test_the_transcript_draws_the_row_under_the_tool_call() -> None:
     from agt.turns.tools import BACKGROUND_ROW
 
     rows = tool_row("Bash", "npm run dev", ok=True, width=100, output=BACKGROUND_ROW)
-    assert rows[0].plain == "\u25cf Bash npm run dev"
-    assert rows[1].plain == "\u23bf Running in the background (\u2193 to manage)"
-    assert rows[1].plain == background_row()
+    # Claude Code's grammar: the command is bracketed (REND-06).
+    assert rows[0].plain == "\u25cf Bash(npm run dev)"
+    # The row hangs two columns in with one space after the elbow (capture 16).
+    assert rows[1].plain == f"  \u23bf {BACKGROUND_WORDS} (\u2193 to manage)"
 
 
 def test_the_daemon_row_and_the_tui_row_agree() -> None:

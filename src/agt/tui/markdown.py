@@ -51,6 +51,25 @@ def set_hyperlinks(enabled: bool) -> bool:
     return previous
 
 
+#: Whether a fenced code block is coloured by :mod:`agt.tui.syntax` (REND-04).
+#: On by default; ``ui.syntax_highlighting = false`` turns it off, and a caller
+#: that wants plain code (a screen reader, a dumb terminal) can set it directly.
+_SYNTAX = True
+
+
+def set_syntax_highlighting(enabled: bool) -> bool:
+    """Turn code-block colouring on or off; return the previous setting."""
+    global _SYNTAX
+    previous = _SYNTAX
+    _SYNTAX = bool(enabled)
+    return previous
+
+
+def syntax_highlighting() -> bool:
+    """Whether a fenced block is currently coloured."""
+    return _SYNTAX
+
+
 _HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
 _BULLET = re.compile(r"^(\s*)[-*+]\s+(.*)$")
 _ORDERED = re.compile(r"^(\s*)(\d{1,9})[.)]\s+(.*)$")
@@ -247,6 +266,33 @@ def _list_rows(
     return rows
 
 
+def _language_of(tag: str) -> str:
+    """The lexer for a fence tag, or ``""`` when the tag names none."""
+    from agt.tui.syntax import language_of
+
+    return language_of(tag)
+
+
+def _code_row(row: str, code: str, language: str) -> Text:
+    """One line of a fenced block: coloured when *language* has a lexer.
+
+    The gutter is drawn as part of the first run so the row still reads exactly
+    as the source does; only the styling differs, which is what lets a test
+    compare ``.plain`` against the code it came from.
+    """
+    text = Text(row, style=style("muted"))
+    if not language or not code:
+        return text
+    from agt.tui.syntax import TOKEN_STYLES, highlight
+
+    indent_width = len(row) - len(code)
+    text = Text(row[:indent_width], style=style("muted"))
+    for piece, token in highlight(code, language):
+        token_name, bold = TOKEN_STYLES.get(token, ("muted", False))
+        text.append(piece, style=style(token_name, bold=bold))
+    return text
+
+
 def markdown_rows(text: str, width: int, *, indent: str = "") -> list[Text]:
     """Render *text* as Markdown rows of at most *width* cells.
 
@@ -269,16 +315,19 @@ def markdown_rows(text: str, width: int, *, indent: str = "") -> list[Text]:
     rows: list[Text] = []
     in_fence = False
     fence_indent = ""
+    language = ""
     for line in text.split("\n"):
         fence = _FENCE.match(line)
         if fence:
             in_fence = not in_fence
             if in_fence:
-                # The language tag is noise in a terminal with no highlighting.
+                # The tag selects the lexer; a language with no keyword list
+                # falls back to the plain muted row, never to borrowed colours.
+                language = _language_of(fence.group(2)) if _SYNTAX else ""
                 fence_indent = indent + "  "
             continue
         if in_fence:
-            rows.append(Text(fence_indent + line, style=style("muted")))
+            rows.append(_code_row(fence_indent + line, line, language))
             continue
         if not line.strip():
             if rows and rows[-1].plain.strip():

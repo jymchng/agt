@@ -241,7 +241,9 @@ def test_the_transcript_passes_its_frame_to_the_row() -> None:
     marks = set()
     for frame in range(10):
         transcript.frame = frame
-        marks.add(transcript.render(70)[-1].plain.split(" ")[0])
+        # Row 0 is the call itself; a running call now also wears its
+        # ``⎿ Running…`` row underneath (REND-06), which has no marker.
+        marks.add(transcript.render(70)[0].plain.split(" ")[0])
     assert len(marks) == 10, f"the frame never reached the marker: {marks}"
 
 
@@ -255,7 +257,9 @@ def test_a_replayed_transcript_draws_every_marker_still() -> None:
     marks = set()
     for frame in range(10):
         transcript.frame = frame
-        marks.add(transcript.render(70)[-1].plain.split(" ")[0])
+        # Row 0 is the call itself; a running call now also wears its
+        # ``⎿ Running…`` row underneath (REND-06), which has no marker.
+        marks.add(transcript.render(70)[0].plain.split(" ")[0])
     assert len(marks) == 1, f"a replayed transcript must not animate: {marks}"
 
 

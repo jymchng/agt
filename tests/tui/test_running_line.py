@@ -278,3 +278,13 @@ async def test_the_verb_is_stable_across_repaints(tui_app) -> None:
     page._redraw_transcript()
     await pilot.pause()
     assert page._turn_verb() == first
+
+
+async def test_the_toggle_reaches_the_page_from_the_app(tui_app) -> None:
+    """The page reads the app's flag, so the config key really lands (REND-13)."""
+    app, pilot = tui_app
+    page = await _session_page(app, pilot)
+    app.show_turn_duration = False
+    page._redraw_transcript()
+    await pilot.pause()
+    assert page._transcript.show_turn_duration is False

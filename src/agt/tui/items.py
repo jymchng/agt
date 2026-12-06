@@ -265,6 +265,15 @@ def _seq_key(value: object) -> int | float | None:
         return None
 
 
+def _seconds_or_none(value: object) -> float | None:
+    """A tool argument in seconds, or ``None`` when it is absent or unreadable."""
+    try:
+        seconds = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    return seconds if seconds > 0 else None
+
+
 def _summary_of(payload: dict) -> str:
     """The one word a tool row shows beside the tool's name.
 
@@ -345,8 +354,15 @@ def _add_tool_call(
     output = str(result.get("content") or "")
     agent_id = str(item.get("agent_id") or "")
     agent = known.get(agent_id) or {}
+    tool = str(payload.get("tool") or item.get("content") or "tool")
+    args = payload.get("input") or payload.get("args") or {}
+    if not isinstance(args, dict):
+        args = {}
+    data = result_payload.get("data") or {}
+    if not isinstance(data, dict):
+        data = {}
     transcript.add_tool(
-        str(payload.get("tool") or item.get("content") or "tool"),
+        tool,
         _summary_of(payload),
         ok=ok,
         duration_ms=result_payload.get("duration_ms"),
@@ -357,4 +373,16 @@ def _add_tool_call(
         # (REND-18): a ``tool_use`` with no result is just as likely to be an
         # interrupted call, and a spinner over one would never stop.
         running=use_id in (live or ()),
+        # The record's own text, split into the lead sentence the ``⎿`` row
+        # shows and the payload below it. A file tool's before/after is what
+        # draws the numbered diff (REND-06).
+        result="" if use_id in (live or ()) else str(data.get("summary") or ""),
+        before=str(data.get("before") or ""),
+        after=str(data.get("after") or data.get("content") or ""),
+        path=str(data.get("path") or args.get("file_path") or args.get("path") or ""),
+        timeout=_seconds_or_none(args.get("timeout")),
+        task_id=str(result_payload.get("data", {}).get("id") or "") if isinstance(result_payload.get("data"), dict) else "",
+        background=bool(args.get("run_in_background")),
+        rejected=bool(result_payload.get("rejected")),
+        rejected_reason=str(result_payload.get("rejection_reason") or ""),
     )

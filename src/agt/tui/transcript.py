@@ -137,8 +137,11 @@ _VERBS: dict[str, str] = {
     "read": "Read",
     "read_file": "Read",
     "view_file": "Read",
-    "edit": "Edit",
-    "edit_file": "Edit",
+    # Claude Code has no ``Edit`` row: an in-place change is ``● Update(<file>)``
+    # (capture 16), which is also the only word that distinguishes it from the
+    # whole-file ``● Write(<file>)`` beside it.
+    "edit": "Update",
+    "edit_file": "Update",
     "write_file": "Write",
     "apply_patch": "Patch",
     "exec": "Bash",
@@ -156,7 +159,32 @@ _VERBS: dict[str, str] = {
     "web_fetch": "Fetch",
     "web_search": "Search",
     "todo_write": "Plan",
+    # The tools that are Claude Code's own rather than a file or a shell. Their
+    # rows are the tool's name, bracketed around its argument (REND-16).
+    "monitor": "Monitor",
+    "skill": "Skill",
+    "croncreate": "CronCreate",
+    "cron_create": "CronCreate",
+    "cronlist": "CronList",
+    "cron_delete": "CronDelete",
+    "task": "Task",
+    "askuserquestion": "AskUserQuestion",
 }
+
+#: Which tools hang their argument in brackets, Claude Code style —
+#: ``● Bash(make test)``, ``● Update(calc.py)``, ``● Write(scratch.txt)`` — and
+#: which keep the plain ``● Read calc.py`` form. Claude Code brackets a *command*
+#: or a *path it will change*, because those are what the reader needs to judge;
+#: a read's path is already in the sentence.
+BRACKET_VERBS = frozenset(
+    {"Bash", "Update", "Write", "Monitor", "Skill", "CronCreate", "CronDelete", "Task"}
+)
+
+#: Tools whose file changes are worth a numbered diff under the call. Claude Code
+#: shows one for ``Update``/``Write`` (capture 16) and nothing for a read.
+DIFF_VERBS = frozenset({"Update", "Write"})
+#: Claude Code's diff context either side of a change.
+DIFF_CONTEXT = 3
 
 #: Which tool verbs count as reading and writing a file, so the collapsed run's
 #: summary can say ``read 3 files and wrote 1 file`` instead of only counting
@@ -176,7 +204,11 @@ def _verb(tool: str) -> str:
     name = (tool or "").strip()
     if not name:
         return "Tool"
-    known = _VERBS.get(name)
+    # Both vocabularies reach this table: the daemon's snake_case names
+    # (``edit_file``) and Claude Code's capitalised ones (``Edit``), which is what
+    # the tool loop actually calls them. One lookup, so ``Edit`` and ``edit_file``
+    # cannot end up as two different verbs in two rows of the same run.
+    known = _VERBS.get(name) or _VERBS.get(name.lower())
     if known:
         return known
     return name.replace("_", " ").replace("-", " ").capitalize()
@@ -505,6 +537,15 @@ def tool_row(
     replaying: bool = False,
     flash_since: int | None = None,
     running: bool | None = None,
+    result: str = "",
+    timeout: float | None = None,
+    background: bool = False,
+    rejected: bool = False,
+    rejection_reason: str = "",
+    before: str = "",
+    after: str = "",
+    path: str = "",
+    task_id: str = "",
 ) -> list[Text]:
     """One expanded tool row plus, when there is any, its result under ``└ ``.
 
@@ -569,10 +610,13 @@ def tool_row(
     if flash is not None:
         verb_token = flash
         row.stylize(style(flash))
-    row.append(_verb(tool), style=style(verb_token, bold=True))
+    verb = _verb(tool)
+    row.append(verb, style=style(verb_token, bold=True))
     room = width - row.cell_len - (len(duration) + 2 if duration else 0) - 1
     target = _target(args, room)
-    if target:
+    if target and verb in BRACKET_VERBS:
+        row.append(f"({_cut(target, max(1, room - 2))})", style=style("muted"))
+    elif target:
         row.append(" ")
         row.append(target, style=style("muted"))
     if duration:
@@ -581,22 +625,248 @@ def tool_row(
     if row.cell_len > width:
         row.truncate(width, overflow="ellipsis")
 
-    return [row, *_output_rows(output, width=width, ok=ok)]
+    return [
+        row,
+        *_result_rows(
+            tool,
+            width=width,
+            ok=ok,
+            result=result,
+            output=output,
+            running=bool(in_flight),
+            awaiting=awaiting,
+            background=background,
+            rejected=rejected,
+            rejection_reason=rejection_reason,
+            before=before,
+            after=after,
+            path=path,
+            task_id=task_id,
+            timeout=timeout,
+            seconds=(duration_ms / 1000.0) if duration_ms else None,
+        ),
+    ]
 
 
-def _output_rows(output: str, *, width: int, ok: bool) -> list[Text]:
-    """The ``└ `` rows under a tool call: at most :data:`OUTPUT_ROWS`, wrapped not cut."""
+def _result_rows(
+    tool: str,
+    *,
+    width: int,
+    ok: bool,
+    result: str = "",
+    output: str = "",
+    running: bool = False,
+    awaiting: bool = False,
+    background: bool = False,
+    rejected: bool = False,
+    rejection_reason: str = "",
+    before: str = "",
+    after: str = "",
+    path: str = "",
+    task_id: str = "",
+    timeout: float | None = None,
+    seconds: float | None = None,
+) -> list[Text]:
+    """The ``⎿`` block under a tool call, in Claude Code's vocabulary (REND-06).
+
+    One lead row states the call's outcome in words, then the payload: a numbered
+    diff for a file change, the command's own output for a shell call, nothing for
+    a call that has none (``● Read`` wears no ``⎿`` row in the reference). The
+    six states are distinct rows rather than one sentence with the state inferred:
+    a call waiting on an approval says ``Waiting…``, not ``Running…``, because the
+    two look identical on screen and mean opposite things.
+
+    A *rejected* call says ``Not run · rejected`` and nothing else; drawing the
+    output of a call that never ran would be the transcript inventing work.
+    """
+    from agt.tui.tool_result import (
+        background_line,
+        rejected_line,
+        running_line,
+        waiting_line,
+    )
+
+    if rejected:
+        return [_lead(rejected_line(rejection_reason), width=width, ok=False)]
+    if awaiting:
+        return [_lead(waiting_line(), width=width)]
+    if background:
+        return [_lead(background_line(), width=width)]
+    if running:
+        return [_lead(running_line(seconds=seconds, timeout=timeout), width=width)]
+    lead = result or _composed(
+        tool, ok=ok, output=output, before=before, after=after, path=path, task_id=task_id, timeout=timeout
+    )
+    # A call with nothing to report wears no ``⎿`` row at all: the reference's
+    # ``● Read`` is a line on its own, and a ``⎿ Done`` under it would be a row
+    # that says only "something happened". A monitor is the exception: its id
+    # *is* the report, and it exists in the payload rather than in the text.
+    if not output.strip() and not (after or before) and not result and not task_id:
+        return []
+    rows: list[Text] = []
+    if lead:
+        rows.append(_lead(lead, width=width, ok=ok))
+    if verb_is_diff(tool) and after:
+        rows.extend(_diff_rows(before, after, width=width))
+    elif tool in _SHELL_VERBS or not verb_is_diff(tool):
+        rows.extend(_output_rows(output, width=width, ok=ok, skip_first=lead == first_of(output)))
+    return rows
+
+
+def _composed(
+    tool: str,
+    *,
+    ok: bool,
+    output: str,
+    before: str,
+    after: str,
+    path: str,
+    task_id: str = "",
+    timeout: float | None = None,
+) -> str:
+    """Ask :mod:`agt.tui.tool_result` for the words; it owns the vocabulary."""
+    from agt.tui.tool_result import result_summary
+
+    return result_summary(
+        _verb(tool),
+        ok=ok,
+        output=output,
+        before=before,
+        after=after,
+        path=path,
+        task_id=task_id,
+        timeout=timeout,
+    )
+
+
+def verb_is_diff(tool: str) -> bool:
+    """Whether *tool*'s change is drawn as a numbered diff (``Update``/``Write``)."""
+    return _verb(tool) in DIFF_VERBS
+
+
+_SHELL_VERBS = frozenset({"Bash"})
+
+
+def first_of(text: str) -> str:
+    """The first non-empty line of *text*, squeezed — what a lead row repeats."""
+    for line in str(text or "").splitlines():
+        squeezed = " ".join(line.split())
+        if squeezed:
+            return squeezed
+    return ""
+
+
+def _lead(text: str, *, width: int, ok: bool = True) -> Text:
+    """``⎿  Added 4 lines``: the elbow, two spaces, then the words."""
+    from agt.tui.tool_result import RESULT_GAP, RESULT_INDENT, first_line_cut
+
+    g = glyphs()
+    row = Text(f"{RESULT_INDENT}{g.elbow}{RESULT_GAP}", style=style("muted"))
+    body = first_line_cut(text, max(8, width - row.cell_len))
+    row.append(body, style=style("text" if ok else "danger"))
+    if row.cell_len > width:
+        row.truncate(width, overflow="ellipsis")
+    return row
+
+
+def _diff_rows(before: str, after: str, *, width: int) -> list[Text]:
+    """The numbered diff under an ``Update``/``Write`` (capture 16).
+
+    Claude Code's shape exactly: ``16 +def mod(a, b):`` — the line number, a
+    space, the marker (``+`` added, ``-`` removed, a space for context), then the
+    text — with three lines of context either side and an elision between hunks.
+    Rows are capped at :data:`OUTPUT_ROWS` so one edit cannot fill the screen.
+    """
+    from agt.tui.tool_result import DIFF_CONTEXT, RESULT_BODY
+
+    gutter_width = len(RESULT_BODY)
+    rows: list[Text] = []
+    old = before.splitlines()
+    new = after.splitlines()
+    # A whole-file write has no "before"; its diff is every line added, which is
+    # what Claude Code draws for ``Write`` (``1 Placeholder line one.``).
+    if not old:
+        for index, line in enumerate(new[:OUTPUT_ROWS], start=1):
+            rows.append(_diff_line(gutter_width, index, " ", line, width=width))
+        if len(new) > OUTPUT_ROWS:
+            rows.append(_elision(gutter_width, len(new) - OUTPUT_ROWS))
+        return rows
+    from agt.tui.tool_result import changed_spans
+
+    changes = changed_spans(before, after)
+    if not changes:
+        return rows
+    shown = 0
+    last_shown = -1
+    for start, end in changes:
+        low = max(0, start - DIFF_CONTEXT)
+        high = min(len(new), end + DIFF_CONTEXT)
+        if last_shown >= 0 and low > last_shown + 1:
+            rows.append(_elision(gutter_width, low - last_shown - 1))
+        for index in range(low, high):
+            if shown >= OUTPUT_ROWS:
+                rows.append(_elision(gutter_width, len(new) - index))
+                return rows
+            marker = "+" if start <= index < end else " "
+            rows.append(_diff_line(gutter_width, index + 1, marker, new[index], width=width))
+            shown += 1
+        last_shown = high - 1
+    return rows
+
+
+def _diff_line(gutter: int, number: int, marker: str, text: str, *, width: int) -> Text:
+    """``16 +def mod(a, b):`` with the marker in the change's colour."""
+    body = str(text).rstrip()
+    room = max(1, width - gutter - 6)
+    if len(body) > room:
+        body = body[: max(1, room - 1)] + "…"
+    row = Text(" " * gutter)
+    row.append(f"{number:>4} ", style=style("muted"))
+    row.append(marker if marker != " " else " ", style=style("success" if marker == "+" else "muted"))
+    row.append(body, style=style("text" if marker == "+" else "muted"))
+    return row
+
+
+def _elision(gutter: int, count: int) -> Text:
+    """``  ⋯ 12 more lines`` between hunks, so a reader knows what is missing."""
+    g = glyphs()
+    row = Text(" " * gutter)
+    row.append(f"{g.ellipsis} ", style=style("subtle"))
+    row.append(f"{count} more {'line' if count == 1 else 'lines'}", style=style("subtle"))
+    return row
+
+
+def _output_rows(output: str, *, width: int, ok: bool, skip_first: bool = False) -> list[Text]:
+    """The ``⎿ `` rows under a tool call: at most :data:`OUTPUT_ROWS`, wrapped not cut.
+
+    *skip_first* drops the first line when the lead row already quotes it, which
+    is what Claude Code does for a shell call: ``⎿  python3 calc.py`` is the
+    command's first output line, and repeating it a line later would read as two
+    identical rows.
+    """
     if not output or not output.strip():
         return []
     g = glyphs()
     lines = output.strip().splitlines()
+    if skip_first:
+        lines = lines[1:]
+        if not lines:
+            return []
     shown = lines[:OUTPUT_ROWS] if ok else lines[-OUTPUT_ROWS:]
     pieces = [row for line in shown for row in _wrap_plain(line, width - 2)]
     if not pieces:
         return []
+    from agt.tui.tool_result import RESULT_BODY, RESULT_GAP, RESULT_INDENT
+
     rows: list[Text] = []
     for index, piece in enumerate(pieces):
-        gutter = f"{g.elbow} " if index == 0 else "  "
+        # The elbow belongs to the block's first row; when the lead row already
+        # carried it, every output row is plain body indent.
+        gutter = (
+            f"{RESULT_INDENT}{g.elbow}{RESULT_GAP}"
+            if index == 0 and not skip_first
+            else RESULT_BODY
+        )
         row = Text(gutter, style=style("muted"))
         row.append(piece.plain, style=style("muted"))
         if not ok and index == len(pieces) - 1:
@@ -634,6 +904,27 @@ class TranscriptEntry:
     duration_ms: float | None = None
     #: A tool's result — or, on a notice, its body.
     output: str = ""
+    #: On a tool: the words its ``⎿`` row leads with, already composed by
+    #: :func:`agt.tui.tool_result.result_summary` (``Added 4 lines``). Empty
+    #: means "unknown", and the row then quotes the output's first line.
+    result: str = ""
+    #: A shell command's deadline in seconds, so a running row can say
+    #: ``Running… (9s · timeout 30s)`` the way Claude Code does.
+    timeout: float | None = None
+    #: On a tool: the call was moved to the background (``Running in the
+    #: background (↓ to manage)``), and ``rejected``: the user declined it, with
+    #: the daemon's reason when it gave one.
+    background: bool = False
+    rejected: bool = False
+    rejection_reason: str = ""
+    #: On a file tool: the text either side of the change, for the numbered
+    #: diff under the call. Empty when the daemon recorded no such detail.
+    before: str = ""
+    after: str = ""
+    #: On a tool: the file the call touched, which is what the diff labels.
+    path: str = ""
+    #: On a monitor: the task id the daemon returned, for the ``⎿`` row.
+    task_id: str = ""
     timestamp: float = 0.0
     severity: str = "info"
     #: On an answer: how long the turn took, and what it generated (0 = unknown).
@@ -727,6 +1018,10 @@ class Transcript:
         #: tool rows and the collapsed runs between them. A render-time filter, so
         #: turning it off restores every row from the same entries.
         self.focus_view = False
+        #: Whether a finished answer wears its closing summary line — Claude
+        #: Code's ``showTurnDuration`` (REND-13). On by default; off drops the
+        #: whole row, because ``✻ · done 4:18 PM`` would be a fragment.
+        self.show_turn_duration = True
         #: The app's single animation frame (REND-18), so a running tool's marker
         #: advances with every other surface rather than on a clock of its own.
         self.frame = 0
@@ -812,6 +1107,15 @@ class Transcript:
         execution_id: str = "",
         running: bool = False,
         awaiting: bool = False,
+        result: str = "",
+        timeout: float | None = None,
+        background: bool = False,
+        rejected: bool = False,
+        rejection_reason: str = "",
+        before: str = "",
+        after: str = "",
+        path: str = "",
+        task_id: str = "",
     ) -> TranscriptEntry:
         """Append one tool call: a row of its own, or part of a collapsed run.
 
@@ -832,6 +1136,15 @@ class Transcript:
                 execution_id=execution_id,
                 running=running,
                 awaiting=awaiting,
+                result=result,
+                timeout=timeout,
+                background=background,
+                rejected=rejected,
+                rejection_reason=rejection_reason,
+                before=before,
+                after=after,
+                path=path,
+                task_id=task_id,
             )
         )
 
@@ -1101,7 +1414,10 @@ class Transcript:
         rows = _answer_rows(entry.text, width)
         # The turn summary is Claude Code's closing line; the older metadata row
         # stays available but only prints when there is no duration to report,
-        # so a turn never wears two footers.
+        # so a turn never wears two footers. ``ui.show_turn_duration = false``
+        # drops it entirely (REND-13, Claude Code's own ``showTurnDuration``).
+        if not self.show_turn_duration:
+            return rows
         footer = turn_summary(
             seconds=entry.seconds,
             seed=f"{entry.text[:64]}{entry.timestamp}",

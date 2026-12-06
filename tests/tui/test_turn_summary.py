@@ -196,3 +196,47 @@ def test_links_can_be_turned_off() -> None:
 def test_turning_links_off_reports_the_previous_setting() -> None:
     assert set_hyperlinks(False) is True
     assert set_hyperlinks(True) is False
+
+
+# ── `ui.show_turn_duration` (REND-13) ────────────────────────────────────────
+
+
+def test_the_summary_is_drawn_by_default() -> None:
+    """Claude Code's default is on: the duration is what an answer cost."""
+    transcript = Transcript()
+    transcript.add_user("hi")
+    transcript.add_agent("Hello.", seconds=2.0, tokens_out=13)
+    painted = "\n".join(row.plain for row in transcript.render(80))
+    assert "for 2s" in painted
+
+
+def test_show_turn_duration_false_drops_the_whole_line() -> None:
+    """Not just the seconds: ``✻ · done 4:18 PM`` would be a fragment."""
+    transcript = Transcript()
+    transcript.show_turn_duration = False
+    transcript.add_user("hi")
+    transcript.add_agent("Hello.", seconds=2.0, tokens_out=13)
+    painted = "\n".join(row.plain for row in transcript.render(80))
+    assert "Hello." in painted
+    assert "for 2s" not in painted
+    assert "done" not in painted
+
+
+def test_turning_the_line_off_leaves_the_answer_intact() -> None:
+    """The switch hides a footer; it must never touch the prose above it."""
+    transcript = Transcript()
+    transcript.add_user("a prompt")
+    transcript.add_agent("line one\nline two", seconds=3.0)
+    before = "\n".join(row.plain for row in transcript.render(80))
+    transcript.show_turn_duration = False
+    after = "\n".join(row.plain for row in transcript.render(80))
+    assert "line one" in after and "line two" in after
+    assert len(after.split("\n")) < len(before.split("\n"))
+
+
+def test_the_config_key_defaults_to_on() -> None:
+    """``ui.show_turn_duration`` exists in the file format and defaults to true."""
+    from agt.config.models import UiSection
+
+    assert UiSection().show_turn_duration is True
+    assert UiSection(show_turn_duration=False).show_turn_duration is False

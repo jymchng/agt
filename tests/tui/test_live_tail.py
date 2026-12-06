@@ -28,10 +28,12 @@ from agt.tui.live_tail import (
 from agt.tui.theme import glyphs
 
 ELBOW = glyphs().elbow
-#: The reference indents the *block* two columns under the ``●`` tool row, then
-#: hangs the output three more under the ``⎿`` marker.
+#: The reference's gutter, read off capture 16: the ``⎿`` sits two columns in
+#: with one space after it, and every further output row is indented six (so a
+#: two-space ``INDENT`` plus the four the lead row occupies).
 INDENT = 2
-HANG = " " * (INDENT + len(ELBOW) + 2)
+LEAD = " " * (INDENT + 2) + ELBOW + " "
+HANG = " " * (INDENT + 6)
 
 
 def text_of(rows) -> list[str]:
@@ -123,7 +125,7 @@ def test_live_window_reproduces_the_reference_block() -> None:
     lines = [f"tick {n}" for n in range(1, 12)]
     rows = text_of(live_rows(lines, elapsed=1, timeout=600, width=60, indent=INDENT))
     assert rows == [
-        f"  {ELBOW}  tick 10",
+        f"{LEAD}tick 10",
         f"{HANG}tick 11",
         f"{HANG}… +9 lines (1s · timeout 10m)",
     ]
@@ -142,12 +144,12 @@ def test_tail_shows_exactly_TAIL_LINES_rows_whatever_arrives() -> None:
 def test_a_single_line_has_no_summary_row() -> None:
     """Nothing is hidden, so nothing claims to be."""
     rows = text_of(live_rows(["hello"], elapsed=2, timeout=10, width=40, indent=INDENT))
-    assert rows == [f"  {ELBOW}  hello"]
+    assert rows == [f"{LEAD}hello"]
 
 
 def test_no_output_yet_reads_running() -> None:
     rows = text_of(live_rows([], elapsed=9, timeout=30, width=60, indent=INDENT))
-    assert rows == [f"  {ELBOW}  Running… (9s · timeout 30s)"]
+    assert rows == [f"{LEAD}Running… (9s · timeout 30s)"]
 
 
 def test_elapsed_is_the_input_so_the_tick_changes_the_text() -> None:
@@ -173,7 +175,7 @@ def test_hint_is_indented_under_the_row_and_after_the_summary() -> None:
     """``21-queued-input.txt`` puts the hint last, indented two columns."""
     rows = text_of(live_rows([], elapsed=20, timeout=30, width=70, indent=INDENT))
     assert rows == [
-        f"  {ELBOW}  Running… (20s · timeout 30s)",
+        f"{LEAD}Running… (20s · timeout 30s)",
         f"{HANG}(ctrl+b ctrl+b (twice) to run in background)",
     ]
 
@@ -242,8 +244,8 @@ def test_registry_starts_feeds_renders_and_forgets() -> None:
     assert tails.feed("ex1", "tick 2") is True
     rows = text_of(tails.render(60, now=tails.get("ex1").started + 8, indent=INDENT))
     # The block is the tool header, then the window under it.
-    assert rows[0].startswith("● Bash make slow")
-    assert rows[1] == f"  {ELBOW}  tick 1"
+    assert rows[0].startswith("● Bash(make slow)")
+    assert rows[1] == f"{LEAD}tick 1"
     assert rows[2] == f"{HANG}tick 2"
     tails.finish("ex1")
     assert len(tails) == 0
@@ -271,7 +273,7 @@ def test_registry_renders_calls_in_start_order() -> None:
     tails.start("b", timeout=10).feed("second")
     rows = text_of(tails.render(40, now=tails.get("a").started, indent=INDENT, header=False))
     # One blank row keeps two concurrent tails from reading as one list.
-    assert rows == [f"  {ELBOW}  first", "", f"  {ELBOW}  second"]
+    assert rows == [f"{LEAD}first", "", f"{LEAD}second"]
 
 
 def test_registry_clear_forgets_everything() -> None:
@@ -423,29 +425,29 @@ def test_render_puts_the_tool_header_above_the_window() -> None:
     )
     tails.feed("ex1", "tick 1")
     rows = text_of(tails.render(60, indent=INDENT, now=tails.get("ex1").started + 8))
-    assert rows[0].startswith(f"{glyphs().bullet} Bash make slow")
-    assert rows[1] == f"  {ELBOW}  tick 1"
+    assert rows[0].startswith(f"{glyphs().bullet} Bash(make slow)")
+    assert rows[1] == f"{LEAD}tick 1"
 
 
 def test_render_of_two_calls_separates_the_blocks_with_one_blank_row() -> None:
     tails = LiveTails()
     tails.absorb(_envelope("tool.execution.started", execution_id="a", tool="Bash", args={"command": "one"}))
     tails.absorb(_envelope("tool.execution.started", execution_id="b", tool="Bash", args={"command": "two"}))
-    rows = text_of(tails.render(40, now=tails.get("a").started))
+    rows = text_of(tails.render(40, now=tails.get("a").started, indent=INDENT))
     assert rows == [
-        f"{glyphs().bullet} Bash one",
-        f"{ELBOW}  Running… (0s · timeout 2m)",
+        f"{glyphs().bullet} Bash(one)",
+        f"{LEAD}Running… (0s · timeout 2m)",
         "",
-        f"{glyphs().bullet} Bash two",
-        f"{ELBOW}  Running… (0s · timeout 2m)",
+        f"{glyphs().bullet} Bash(two)",
+        f"{LEAD}Running… (0s · timeout 2m)",
     ]
 
 
 def test_render_without_a_tool_name_has_no_header() -> None:
     tails = LiveTails()
     tails.start("ex1", timeout=10)
-    rows = text_of(tails.render(40, now=tails.get("ex1").started))
-    assert rows == [f"{ELBOW}  Running… (0s · timeout 10s)"]
+    rows = text_of(tails.render(40, now=tails.get("ex1").started, indent=INDENT))
+    assert rows == [f"{LEAD}Running… (0s · timeout 10s)"]
 
 
 def test_on_completion_the_only_thing_left_is_the_three_line_preview() -> None:
@@ -474,8 +476,11 @@ def test_on_completion_the_only_thing_left_is_the_three_line_preview() -> None:
     transcript.add_tool("Bash", "make slow", output="tick 3\ntick 4\ntick 5")
     rows = [row.plain for row in transcript.render(60)]
     assert len(rows) == 4  # one header + three output rows
-    assert rows[0].startswith("● Bash make slow")
+    assert rows[0].startswith("● Bash(make slow)")
     # The preview hangs the three lines under the elbow marker REND-07 draws.
-    assert rows[1] == f"{glyphs().elbow} tick 3"
+    # Capture 16's gutter exactly: two columns, the elbow, a space; the rest of
+    # the block indented six.
+    assert rows[1] == f"  {glyphs().elbow} tick 3"
     assert [row.strip() for row in rows[2:]] == ["tick 4", "tick 5"]
+    assert rows[2].startswith("      ")
     assert tails.render(60) == []

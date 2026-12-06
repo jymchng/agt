@@ -59,7 +59,6 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
-from rich.cells import cell_len
 from rich.text import Text
 
 from agt.events.models import TOOL_COMPLETED, TOOL_FAILED, TOOL_OUTPUT, TOOL_STARTED
@@ -272,7 +271,10 @@ def live_rows(
     # so the output reads as one block attached to the command
     # (``20-bash-long-running.txt``, ``21-queued-input.txt``).
     pad = " " * max(0, int(indent))
-    hang = pad + " " * (cell_len(g.elbow) + 2)
+    # Capture 16's gutter exactly: two columns in, the elbow, one space. Every
+    # hanging row after it is indented six, so the elbow keeps its own margin.
+    lead = pad + "  " + g.elbow + " "
+    hang = pad + " " * 6
     # Sanitised here as well as in :meth:`LiveTail.feed`: this function is
     # public and may be called with daemon text straight from an event, and the
     # sanitiser is idempotent (TERM-25).
@@ -283,7 +285,7 @@ def live_rows(
     rows: list[Text] = []
     if shown:
         for index, line in enumerate(shown):
-            gutter = f"{pad}{g.elbow}  " if index == 0 else hang
+            gutter = lead if index == 0 else hang
             row = Text(gutter, style=style("muted"))
             row.append(line, style=style("muted"))
             rows.append(_fit(row, width))
@@ -292,7 +294,7 @@ def live_rows(
             row.append(summary_line(hidden, elapsed, timeout), style=style("muted"))
             rows.append(_fit(row, width))
     else:
-        row = Text(f"{pad}{g.elbow}  ", style=style("muted"))
+        row = Text(lead, style=style("muted"))
         row.append(running_line(elapsed, timeout), style=style("muted"))
         rows.append(_fit(row, width))
 

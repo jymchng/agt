@@ -180,6 +180,14 @@ class AgtApp(App):
         self.start_session = start_session
         self.state = UIState()
         self.version = version
+        #: Claude Code's ``showTurnDuration`` (REND-13): whether a finished
+        #: answer wears its ``✻ Worked for 2s`` closing line. The launcher sets
+        #: it from ``ui.show_turn_duration``; the default here matches the
+        #: config's, so an app built in a test behaves like an app from a shell.
+        self.show_turn_duration = True
+        #: Claude Code's ``syntaxHighlighting`` (REND-04): whether a fenced code
+        #: block is coloured. Set from ``ui.syntax_highlighting`` by the launcher.
+        self.syntax_highlighting = True
         self.runtime: TuiRuntimeClient | None = None
         self.navigator: PageNavigator | None = None
         self.page_registry = PageRegistry()
@@ -1441,6 +1449,8 @@ def run_tui(
     glyphs_setting: str = "auto",
     scroll_speed: int = DEFAULT_SPEED,
     scroll_acceleration: bool = True,
+    show_turn_duration: bool = True,
+    syntax_highlighting: bool = True,
 ) -> int:
     """Blocking entry point for the TUI (used by ``agt attach`` and default ``agt``)."""
     app = AgtApp(
@@ -1456,5 +1466,10 @@ def run_tui(
     # ``ui.progress = false`` turns the tab's OSC 9;4 indicator off (TERM-15);
     # it is read here so the setting is honoured without the app reading config.
     app.show_progress = progress
+    # ``ui.show_turn_duration`` is Claude Code's ``showTurnDuration`` (REND-13):
+    # the closing ``✻ Worked for 2s`` line. Same rule — the app never reads a
+    # config file, the launcher hands it what the file said.
+    app.show_turn_duration = show_turn_duration
+    app.syntax_highlighting = syntax_highlighting
     app.run()
     return 0

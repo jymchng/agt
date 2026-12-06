@@ -38,4 +38,5 @@ def test_a_failed_tool_row_never_spins() -> None:
     from agt.tui.transcript import tool_row
 
     row = tool_row("bash", "pytest -q", ok=False, frame=4, width=70)[0].plain
-    assert row.startswith("\u2717 Bash pytest -q")
+    # Claude Code brackets a command: ``✗ Bash(pytest -q)``.
+    assert row.startswith("\u2717 Bash(pytest -q)")
