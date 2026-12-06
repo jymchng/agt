@@ -445,6 +445,10 @@ class _PlanApp:
     def set_session_title(self, _title: str) -> None:
         return None
 
+    def set_goal(self, _goal) -> None:
+        """The footer's goal segment (BG-26); this harness draws no footer."""
+        return None
+
     def push_screen(self, screen) -> None:
         self.pushed.append(screen)
 

@@ -291,6 +291,10 @@ class _FakeApp:
     def set_session_title(self, _title: str) -> None:
         return None
 
+    def set_goal(self, _goal) -> None:
+        """The footer's goal segment (BG-26); this harness draws no footer."""
+        return None
+
 
 def test_a_request_event_puts_the_prompt_in_the_composer_place():
     """The page swaps the composer for the prompt on ``permission.requested``."""
