@@ -81,3 +81,20 @@ def test_ensure_directories(tmp_path):
     ensure_directories(config)
     assert (tmp_path / "a").is_dir()
     assert (tmp_path / "c").is_dir()
+
+
+def test_a_fake_base_url_is_accepted_for_the_scripted_provider():
+    """``fake://<script>`` is how a real daemon is pointed at a fake model.
+
+    It is not a URL, so the ``http(s)`` rule used to reject it — which made the
+    documented way of scripting a pty or tmux run impossible to configure.
+    """
+    config = AgtConfig(model={"base_url": "fake:///tmp/script.json", "protocol": "fake"})
+    assert config.model.base_url == "fake:///tmp/script.json"
+
+
+def test_an_ordinary_base_url_must_still_be_http():
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        AgtConfig(model={"base_url": "localhost:4000"})

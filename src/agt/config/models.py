@@ -156,8 +156,17 @@ class ModelSection(BaseModel):
     @classmethod
     def _valid_base_url(cls, value: str) -> str:
         url = value.strip().rstrip("/")
+        # ``fake://<script.json>`` is the scripted provider's address
+        # (:mod:`agt.providers.fake`): it is a real configuration value, not a
+        # URL, and it is how a pty or tmux run points a real daemon at a
+        # deterministic model.
+        if url.startswith("fake://"):
+            return url
         if not url.startswith(("http://", "https://")):
-            raise ValueError(f"base_url must start with http:// or https://, got {value!r}")
+            raise ValueError(
+                "base_url must start with http://, https:// or fake://, "
+                f"got {value!r}"
+            )
         return url
 
     @field_validator("name")
