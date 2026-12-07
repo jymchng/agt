@@ -12,7 +12,7 @@ coverage is in [traceability.md](traceability.md).
 ## Install and run
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/jymchng/agt/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/example/agt/main/install.sh | sh
 ```
 
 installs `agt` and `agt-daemon` into (the root

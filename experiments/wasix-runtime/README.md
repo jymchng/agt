@@ -99,7 +99,7 @@ Measured 2026-12-06 (plan `plus`, credential at
 
 ```
 config        base_url=https://chatgpt.com/backend-api/codex protocol=chatgpt
-account       jymchng@gmail.com plan=plus
+account       <user>@example.com plan=plus
 catalogue     readable=true count=8 effective=gpt-6-luna
 turn_done     stop_reason=end_turn input_tokens=31 output_tokens=9
 answer        LIVE-HOST-OK

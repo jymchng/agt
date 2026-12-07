@@ -2,7 +2,7 @@
 
 ## 1. Mission
 
-Transform the existing `agt-tui` crate in the `jymchng/agt` repository into a polished, production-grade terminal user interface for agt.
+Transform the existing `agt-tui` crate in the `example/agt` repository into a polished, production-grade terminal user interface for agt.
 
 The desired experience should be strongly inspired by Claude Code's terminal interface, interaction patterns, keyboard ergonomics, conversation presentation, tool execution display, permission prompts, and overall usability.
 
