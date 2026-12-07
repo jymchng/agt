@@ -40,7 +40,7 @@ from agt.tui.components.command_palette import CommandPalette
 from agt.tui.components.help_dialog import HelpDialog
 from agt.tui.components.status_bar import StatusBar
 from agt.tui.items import stamp
-from agt.tui.motion import level_from_config, set_motion, ticks
+from agt.tui.motion import level_from_config, pulses, set_motion, ticks
 from agt.tui.navigation.navigator import PageNavigator
 from agt.tui.pages.activity import ActivityPage
 from agt.tui.pages.agent import AgentPage
@@ -60,7 +60,12 @@ from agt.tui.restore import SignalRestorer, restore_sequences
 from agt.tui.runtime_client import TuiRuntimeClient
 from agt.tui.scroll_speed import DEFAULT_SPEED, ScrollSpeed, clamp_speed, rows_for_notch, streak_after
 from agt.tui.state.store import Notice, UIState
-from agt.tui.statusline import StatusState
+from agt.tui.statusline import (
+    GOAL_BREATH_COARSE_FRAMES,
+    GOAL_BREATH_FRAMES,
+    StatusState,
+    goal_breath_step,
+)
 from agt.tui.terminal import (
     FORCE_REDRAW,
     SYNC_ON,
@@ -77,6 +82,7 @@ from agt.tui.theme import (
     load_theme,
     on_theme_change,
     resolve_theme,
+    terminal_has_truecolor,
     textual_theme_colors,
     use_theme,
 )
@@ -271,6 +277,9 @@ class AgtApp(App):
         #: When the goal's counter was last repainted, so it ages once a second
         #: rather than once a tick.
         self._goal_painted_at: float = 0.0
+        #: The step of the goal mark's breathing cycle last painted (BG-26), so
+        #: the tick repaints only when the shade actually changes.
+        self._goal_breath_painted: int = -1
         #: The wheel multiplier and its acceleration (CMD-42), from the
         #: configuration, so the choice a user saved with ``/scroll-speed`` is in
         #: force from the first notch rather than after the dialog is reopened.
@@ -473,6 +482,21 @@ class AgtApp(App):
         """The status line's state (public: every page's dock draws it)."""
         return self._status()
 
+    def truecolor(self) -> bool:
+        """Whether the terminal shows 24-bit colour, asked of Textual's console.
+
+        The goal mark's breath (BG-26) is an 18 % brightness fade, and on a
+        16-colour terminal that fade quantises away: the mark would look frozen
+        while the app repainted it twelve times a second. Textual's console has
+        already agreed a colour system with the real output stream, so it is a
+        better witness than ``TERM``. ``full`` is Rich's name for 24-bit.
+        """
+        try:
+            # Rich names the 24-bit system ``truecolor`` (``ColorSystem``).
+            return str(self.console.color_system or "").casefold() == "truecolor"
+        except Exception:  # the console is not built until the app is running
+            return terminal_has_truecolor()
+
     def _status(self) -> StatusState:
         """The footer's state, folded from the store and the connection."""
         status = self.state.runtime_status or {}
@@ -504,6 +528,11 @@ class AgtApp(App):
             # unless the daemon said there is one.
             goal_state=str(self.session_goal.get("state") or ""),
             goal_since=stamp(self.session_goal.get("created_at")),
+            # Which step of the mark's breathing cycle to draw (BG-26). The app
+            # owns the clock — see `_goal_breath_step` — so the footer stays a
+            # pure function of its state and a repaint only happens when the
+            # shade really changes.
+            goal_breath=self._goal_breath_step(),
             transcript=self.detailed_transcript,
             flash=self.state.notice.message if (self.state.notice and self.state.notice.severity == "info") else "",
             # A toast is the composer's own line and outranks a notice flash:
@@ -592,12 +621,41 @@ class AgtApp(App):
             if now - self._goal_painted_at >= 1.0:
                 self._goal_painted_at = now
                 changed = True
+            # The mark itself breathes by brightness (BG-26), which changes far
+            # more often than the counter: one repaint per breath step, and
+            # *only* when the step actually changes, so a still goal costs
+            # nothing and an idle app still schedules no paints.
+            step = self._goal_breath_step()
+            if step != self._goal_breath_painted:
+                self._goal_breath_painted = step
+                changed = True
         if changed:
             self._redraw_status()
 
     def show_notice(self, severity: str, message: str) -> None:
         """Show *message* under the status row (pages call this for their own actions)."""
         self._notify(severity, message)
+
+    def _goal_breath_step(self) -> int:
+        """Which step of the goal mark's breath it is on, or ``-1`` for none.
+
+        The step, not the shade: it is an integer that only changes when the mark
+        would actually look different, so the tick can compare it and repaint
+        nothing on the twelve frames in between. ``-1`` means the mark is not
+        breathing at all — no goal, a goal that is not active, no recorded start
+        to measure from, a terminal without true colour, a blurred window, or
+        `motion: off` — and the caller then draws the static permission colour
+        (``requirements.md`` BG-26).
+        """
+        if str(self.session_goal.get("state") or "") != "active":
+            return -1
+        if self.animations_stopped or not ticks() or not self.truecolor():
+            return -1
+        since = stamp(self.session_goal.get("created_at"))
+        if since <= 0:
+            return -1
+        frames = GOAL_BREATH_FRAMES if pulses() else GOAL_BREATH_COARSE_FRAMES
+        return goal_breath_step(time.time() - since, frames=frames)
 
     def redraw_status(self) -> None:
         """Public: repaint every visible status dock."""

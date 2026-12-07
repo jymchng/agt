@@ -33,6 +33,7 @@ from agt.events.models import (
     TOOL_STARTED,
 )
 from agt.exceptions import PermissionDeniedError, ProtocolError
+from agt.hooks import payload_for, run_event
 from agt.providers.base import (
     ContentBlock,
     ModelConfig,
@@ -245,6 +246,7 @@ class TurnEngine:
             agent = await self._agent_for(session_id, turn.get("agent_id"))
             if turn["source"] == "user":
                 await self._append_user_item(session_id, turn, agent["id"])
+                await self._fire_hooks(session_id, "UserPromptSubmit", prompt=turn.get("prompt") or "")
             await self._checkpoint(session_id, turn)
             stop_reason = await self._loop(session_id, turn, agent, usage, cancel, state)
             model_used = state.get("model") or turn.get("model") or agent.get("model")
@@ -252,6 +254,7 @@ class TurnEngine:
             await self._finish_summary(
                 session_id, turn, agent, usage, stop_reason, started, state=state
             )
+            await self._fire_hooks(session_id, "Stop", stop_hook_active=False)
             cost = self._cost(model_used, usage)
             await self.runtime.turn_store.finish(
                 turn_id,
@@ -505,6 +508,27 @@ class TurnEngine:
         duration_ms = 0
         started_at = 0.0
         try:
+            # A PreToolUse hook runs *before* the permission gate, which is the
+            # measured order: a hook that exits 2 denies the call outright and no
+            # permission prompt is ever shown for it (the capture reads
+            # ``● Blocked: commands containing forbidden-word are blocked.`` with
+            # no dialog). The hook's reason goes to the model as the result.
+            blocked = await self._fire_hooks(
+                session_id, "PreToolUse", tool_name=call.name, tool_input=call.input
+            )
+            if blocked:
+                await self.runtime.dispatcher.emit(
+                    TOOL_FAILED,
+                    session_id=session_id,
+                    agent_id=agent["id"],
+                    execution_id=execution_id,
+                    tool_use_id=call.id,
+                    tool=call.name,
+                    error=blocked,
+                    blocked=True,
+                    duration_ms=0,
+                )
+                return ToolResult(content=f"Blocked: {blocked}", is_error=True)
             await self._authorize(session_id, agent, tool, call.input, mode)
             await self._snapshot_files(session_id, turn, tool, call.input)
             ctx = ToolContext(
@@ -545,6 +569,17 @@ class TurnEngine:
                 thoughts=0,
             )
             result.duration_ms = duration_ms
+            # PostToolUse sees the tool's own output, so a hook can format a
+            # file it just wrote or add a note to what the model is about to
+            # read. A non-zero exit here is reported and ignored (it must not
+            # undo a call that already ran), so the outcome is not returned.
+            await self._fire_hooks(
+                session_id,
+                "PostToolUse",
+                tool_name=call.name,
+                tool_input=call.input,
+                tool_result=result.content,
+            )
             return result
         except PermissionDeniedError as exc:
             # ``⎿ Not run · rejected`` is Claude Code's result line for a call
@@ -577,6 +612,83 @@ class TurnEngine:
                 duration_ms=duration_ms,
             )
             return ToolResult(content=f"Error: {exc}", is_error=True, duration_ms=duration_ms)
+
+    async def _fire_hooks(
+        self,
+        session_id: str,
+        event: str,
+        *,
+        tool_name: str = "",
+        tool_input: dict | None = None,
+        tool_result: str = "",
+        prompt: str = "",
+        stop_hook_active: bool = False,
+    ) -> str:
+        """Run this workspace's hooks for *event*; the blocking reason, or ``""``.
+
+        A ``PreToolUse`` hook that exits ``2`` blocks, and its message is what
+        the caller returns as the tool's result. For every other event the
+        outcome is recorded as a notice and the turn carries on: a ``Stop`` hook
+        that fails must not turn a finished answer into an error.
+
+        A hook that succeeds and writes to stdout contributes *added context*,
+        which is appended to the turn's conversation as a system note rather than
+        injected into the answer — the model reads it, the transcript shows it as
+        a notice, and nothing is attributed to the assistant that it did not say.
+        """
+        hooks_for = getattr(self.runtime, "hooks_for", None)
+        if hooks_for is None:
+            return ""
+        workspace = await self.runtime._resolve_session_workspace(session_id)
+        registry = hooks_for(workspace)
+        if registry.load_error:
+            await self.runtime.items.append(
+                session_id,
+                "notice",
+                content=registry.load_error,
+                payload={"severity": "warning", "hooks": True},
+            )
+        subject = tool_name if event in {"PreToolUse", "PostToolUse"} else ""
+        data = payload_for(
+            event,
+            session_id=session_id,
+            cwd=str(workspace or ""),
+            tool_name=tool_name,
+            tool_input=tool_input,
+            tool_result=tool_result,
+            prompt=prompt,
+            **({"stop_hook_active": stop_hook_active} if event == "Stop" else {}),
+        )
+        outcomes = await run_event(
+            registry, event, data, workspace=workspace, subject=subject
+        )
+        if not outcomes:
+            return ""
+        for outcome in outcomes:
+            if outcome.blocked:
+                reason = outcome.message or f"blocked by a {event} hook"
+                await self.runtime.items.append(
+                    session_id,
+                    "notice",
+                    content=f"Blocked: {reason}",
+                    payload={"severity": "warning", "hook_event": event},
+                )
+                return reason
+            if outcome.failed or outcome.timed_out:
+                await self.runtime.items.append(
+                    session_id,
+                    "notice",
+                    content=outcome.describe(),
+                    payload={"severity": "warning", "hook_event": event},
+                )
+            elif outcome.context:
+                await self.runtime.items.append(
+                    session_id,
+                    "notice",
+                    content=outcome.context[:2000],
+                    payload={"severity": "info", "hook_event": event, "added_context": True},
+                )
+        return ""
 
     async def _authorize(self, session_id: str, agent: dict, tool, args: dict, mode: str) -> None:
         """Enforce the permission mode, then grants, then ask a human."""

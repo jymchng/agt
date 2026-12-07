@@ -238,11 +238,11 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | REND-06 | `agt.tui.components.tool_execution` renders one row per tool event: `_tool_line` builds `<glyph> Name(args)`… — The glyphs and strings are OpenCode's, not Claude Code's: no `⎿` hanging result marker,… | partial |
 | REND-07 | `agt.tui.components.tool_execution._output_lines` caps a preview at six lines and `_detail_line` wraps the… — There is no `… +N lines (ctrl+o to expand)` string, no per-item Enter/click expansion, no… | partial |
 | REND-08 | `agt.tui.diff` is the one diff renderer: `render_diff(text, width) -> list[Text]` parses unified diff text… | done |
-| REND-09 | `agt.tui.transcript.summary_row(commands, thoughts, *, reads, writes, seconds, width)` collapses a run of tool calls int… — The settled line is done and verified live in tmux 2026-12-07 (`● Ran 1 shell command`, `● Thought for 7s, ran 1 shell c… | partial |
+| REND-09 | `agt.tui.transcript.summary_row(commands, thoughts, *, reads, writes, seconds, width)` collapses a run of… — The settled line is done and verified live in tmux 2026-12-07 (`● Ran 1 shell command`,… | partial |
 | REND-10 | `agt.tui.live_tail` is the whole live tail: `live_rows()` draws the block from the buffered lines, the… | done |
 | REND-11 | `agt.tui.transcript.reasoning_rows(text, *, width)` draws the detailed view's reasoning row: one `∴… | done |
 | REND-12 | The thinking span is the daemon's measurement, not a row count. `agt.turns.engine` starts a monotonic timer… | done |
-| REND-13 | `agt.tui.transcript.turn_summary` builds Claude Code's closing line: `✻ <verb> for <elapsed> · done <clock>`, plus `· N… — The shell/monitor counts are wired: `TurnEngine._finish_summary` writes `shells_still_running`/`monitors_still_running`… | partial |
+| REND-13 | `agt.tui.transcript.turn_summary` builds Claude Code's closing line: `✻ <verb> for <elapsed> · done <clock>`,… — The shell/monitor counts are wired: `TurnEngine._finish_summary` writes… | partial |
 | REND-14 | The transcript's live row is `agt.tui.running`: while a turn runs the session page draws `✻ <Verb>ing… (Ns ·… — The slot is a widget, not a transcript tail: appending the line to the scrollback put it… | partial |
 | REND-15 | `AgtApp.detailed_transcript` (Ctrl+O) is passed to the pages, which ask for more rows from… — There is no dedicated detailed view: no right-aligned `HH:MM:SS <model>` stamp from… | partial |
 | REND-16 | The four rows exist in `agt.tui.transcript.tool_row` with `agt.tui.tool_result` owning the words. `●… — Missing: `● Calling <server>…` / `Called <server> N times` (no MCP client) and the cron… | partial |

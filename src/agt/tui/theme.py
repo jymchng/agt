@@ -34,6 +34,7 @@ __all__ = [
     "Theme",
     "ThemeError",
     "available_themes",
+    "blend_toward_black",
     "contrast_ratio",
     "current_theme",
     "glyphs",
@@ -44,6 +45,7 @@ __all__ = [
     "resolve_theme",
     "rich_style",
     "style",
+    "terminal_has_truecolor",
     "textual_theme_colors",
     "use_theme",
 ]
@@ -475,8 +477,24 @@ _TOKEN_FALLBACKS = {
 
 
 def _concrete(token: str) -> str:
-    """The token's colour as Rich can parse it (a CSS variable cannot be parsed)."""
-    value = _current.palette.get(token)
+    """The token's colour as Rich can parse it (a CSS variable cannot be parsed).
+
+    A name that is not a palette token but *is* a colour is used as it stands, so
+    a renderer can pass a colour computed for this frame where it would pass a
+    token — the goal mark's breathing blend is the first caller
+    (:func:`blend_toward_black`). Anything else still raises, because a mistyped
+    token must not silently become the terminal's default colour.
+    """
+    try:
+        value = _current.palette.get(token)
+    except KeyError:
+        try:
+            Color.parse(token)
+        except ColorParseError:
+            # Not a token and not a colour: still a caller's bug, and still the
+            # same error a mistyped token has always raised.
+            raise KeyError(f"unknown theme token {token!r}") from None
+        return token
     try:
         Color.parse(value)
         return value
@@ -484,6 +502,32 @@ def _concrete(token: str) -> str:
         pass
     fallbacks = _TOKEN_FALLBACKS.get("light" if _current.light else "dark", {})
     return fallbacks.get(token, "default")
+
+
+def blend_toward_black(token: str, factor: float) -> str:
+    """*token*'s colour scaled toward black by *factor* (``1.0`` unchanged).
+
+    The goal mark's breath (BG-26): Claude Code fades the ``◎`` toward the
+    background and back, which is a *brightness* change and so cannot be done by
+    swapping between palette tokens — no theme has 20 shades of its permission
+    colour.
+
+    A token with no RGB is returned unchanged: a named ANSI colour (``magenta``)
+    has no triplet without the terminal's own palette, and ``none``
+    (``NO_COLOR``) has no colour at all. The caller draws the result either way,
+    so those terminals get the static mark they would have got before.
+    """
+    weight = min(1.0, max(0.0, float(factor)))
+    try:
+        color = Color.parse(_concrete(token))
+    except (ColorParseError, KeyError):
+        return token
+    if color.triplet is None:
+        # A named ANSI colour has no triplet of its own: its value is whatever
+        # the terminal's palette says, so there is nothing to scale.
+        return token
+    red, green, blue = color.get_truecolor()
+    return f"#{int(red * weight):02x}{int(green * weight):02x}{int(blue * weight):02x}"
 
 
 def style(
@@ -648,6 +692,35 @@ def terminal_is_unicode(env: Mapping[str, str] | None = None) -> bool:
         # The first set variable is the one the C library honours.
         return "utf-8" in value or "utf8" in value
     return True
+
+
+#: Environment keys that promise a 24-bit colour terminal.
+_TRUECOLOR_TERMS = ("truecolor", "direct", "24bit")
+_TRUECOLOR_COLORTERMS = ("truecolor", "24bit")
+
+
+def terminal_has_truecolor(env: Mapping[str, str] | None = None) -> bool:
+    """Whether the terminal is known to draw 24-bit colour, from the environment.
+
+    Used where no Textual app is at hand — a command that renders a row to
+    stdout, a test, a one-off script. The running app asks Textual's own console
+    instead (:attr:`agt.tui.state.store.UIState.truecolor`), because Textual has
+    already done this detection against the real output stream.
+
+    Absent evidence, this says *yes*: the TUI's default themes are 24-bit RGB
+    for every token, so a terminal that does not understand them is already
+    degrading on its own, and falsely claiming true colour only costs a fade
+    that cannot be seen.
+    """
+    import os
+
+    environ = os.environ if env is None else env
+    if "NO_COLOR" in environ:
+        return False
+    if str(environ.get("COLORTERM", "")).strip().casefold() in _TRUECOLOR_COLORTERMS:
+        return True
+    term = str(environ.get("TERM", "")).strip().casefold()
+    return any(word in term for word in _TRUECOLOR_TERMS)
 
 
 def _hex_or(token: str, fallback: str, theme: Theme | None = None) -> str:

@@ -24,17 +24,28 @@ neither, so both are optional and appear only when the runtime knows them.
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 
 from rich.cells import cell_len
 from rich.text import Text
 
+from agt.tui import motion
 from agt.tui.background_shell import FOCUSED_WORDS, manage_hint
 from agt.tui.formatters import context_percent, short_model
 from agt.tui.sanitize import sanitize
-from agt.tui.theme import glyphs, style
+from agt.tui.theme import blend_toward_black, glyphs, style
 
-__all__ = ["StatusLine", "StatusState", "mode_segment", "status_sentence"]
+__all__ = [
+    "GOAL_BREATH_DEPTH",
+    "GOAL_BREATH_FRAMES",
+    "GOAL_BREATH_SECONDS",
+    "StatusLine",
+    "StatusState",
+    "goal_breath",
+    "mode_segment",
+    "status_sentence",
+]
 
 #: The states that mean "a turn is running" (the footer then offers the stop key).
 _RUNNING = frozenset({"working", "thinking", "recovering"})
@@ -92,6 +103,13 @@ class StatusState:
     #: When the goal was set (epoch seconds). The footer counts from it, so the
     #: elapsed time is the goal's age rather than the turn's.
     goal_since: float = 0.0
+    #: Which step of the mark's breathing cycle to draw (BG-26), or ``-1`` for
+    #: the static colour. The *app* owns the clock and hands the step here, so
+    #: the footer stays a pure function of its state: a renderer that read the
+    #: clock itself would draw a different shade for the same screen on every
+    #: call, and the diffing that decides whether to repaint would see a change
+    #: every frame.
+    goal_breath: int = -1
     #: Whether Down has moved focus into the background pill. The hint changes
     #: with it (``↓ to manage`` -> ``enter to view tasks``), because the reader
     #: who got here by pressing the arrow needs the next key, not the last one.
@@ -125,12 +143,10 @@ def goal_elapsed(since: float, *, now: float | None = None) -> str:
     Empty under a second, and empty for a goal with no recorded start: a
     counter that begins at an invented zero would claim time that did not pass.
     """
-    import time as _time
-
     started = float(since or 0.0)
     if started <= 0:
         return ""
-    seconds = int(max(0.0, (_time.time() if now is None else now) - started))
+    seconds = int(max(0.0, (time.time() if now is None else now) - started))
     if seconds < 1:
         return ""
     if seconds < 60:
@@ -142,8 +158,60 @@ def goal_elapsed(since: float, *, now: float | None = None) -> str:
     return f"{seconds // 86400}d"
 
 
+#: One full breath of the goal mark: in to the dimmest shade and back out.
+#: ``requirements.md`` BG-26 gives Claude Code's clock (20 frames over 4 s); the
+#: *duration* is what a reader perceives, so the breath is measured in seconds
+#: rather than in frames. The app's tick rate has changed once already (0.2 s to
+#: 0.12 s), and a breath tied to it would have sped up with it.
+GOAL_BREATH_SECONDS = 4.0
+
+#: How far the mark may dim: Claude Code never takes more than 18 % of the
+#: colour away, so the mark stays unmistakably the permission colour. A mark
+#: faded toward black reads as a *missing* goal on its darkest frames.
+GOAL_BREATH_DEPTH = 0.18
+
+#: How many shades one breath passes through at full motion — the reference's
+#: own "20 frames over 4 s". The phase is quantised, not the shade, so the mark
+#: changes exactly this many times per breath whatever the tick rate.
+GOAL_BREATH_FRAMES = 20
+
+#: How many shades reduced motion uses: coarser, so the goal still reads as live
+#: without a smoothly moving colour, which is the motion the setting stops.
+GOAL_BREATH_COARSE_FRAMES = 4
+
+
+def goal_breath_step(elapsed: float, *, frames: int = GOAL_BREATH_FRAMES) -> int:
+    """Which of the *frames* steps of the breath the mark is on, ``0``-based.
+
+    An integer, so the app can compare it between ticks and repaint only when the
+    mark would actually look different (BG-26): the breath is four seconds long
+    and twenty steps deep, while the tick is 0.12 s.
+    """
+    if frames <= 0 or GOAL_BREATH_SECONDS <= 0:
+        return 0
+    phase = (max(0.0, float(elapsed)) % GOAL_BREATH_SECONDS) / GOAL_BREATH_SECONDS
+    return int(phase * frames + 0.5) % frames
+
+
+def goal_breath(step: int, *, frames: int = GOAL_BREATH_FRAMES) -> float:
+    """The mark's brightness on breath *step*: ``1.0`` full, ``1 - DEPTH`` dimmest.
+
+    A triangular wave — full at both ends of the cycle and dimmest in the middle
+    — because the value is fed to :func:`agt.tui.theme.blend_toward_black`, and a
+    linear ramp is what makes that blend read as steady breathing rather than a
+    flicker. Step ``0`` and the last step are both full, so the cycle has no
+    visible seam where it wraps.
+    """
+    if frames <= 1:
+        return 1.0
+    phase = (max(0, int(step)) % frames) / frames
+    triangle = 1.0 - abs(2.0 * phase - 1.0)
+    return min(1.0, max(0.0, 1.0 - GOAL_BREATH_DEPTH * triangle))
+
+
 def mode_segment(mode: str) -> tuple[str, str]:
     """``("⏵⏵ accept edits on", "agent")``: the pill's text and its colour token."""
+
     mark, words, token = MODE_PILLS.get(mode, ("", "", "muted"))
     if not mark:
         return "", "muted"
@@ -190,7 +258,7 @@ class StatusLine:
             parts.append((TRANSCRIPT_HINT, "subtle", "sep"))
         goal = self._goal_words()
         if goal:
-            parts.append((goal, "agent", "sep"))
+            parts.append((goal, self._goal_colour(), "sep"))
         if state.agents > 0:
             agents = "1 agent" if state.agents == 1 else f"{state.agents} agents"
             parts.append((f"{glyphs().left} {agents}", "subtle", "sep"))
@@ -232,6 +300,31 @@ class StatusLine:
             return f"{mark} /goal {word}"
         elapsed = goal_elapsed(state.goal_since)
         return f"{mark} /goal active{' (' + elapsed + ')' if elapsed else ''}"
+
+    def _goal_colour(self) -> str:
+        """The colour the goal segment is drawn in: ``agent``, or its breath.
+
+        Claude Code fades the mark toward black while a goal is active
+        (``requirements.md`` BG-26: 20 steps over 4 s, never more than 18 %), and
+        the fade is a *brightness* change, so no palette token can carry it — the
+        footer is handed a colour computed for this step.
+
+        It stays the plain token wherever the motion is not wanted or cannot be
+        seen: a paused goal, `motion: off`, and a terminal without true colour
+        all draw the static ``◎`` BG-26 asks for in those cases. The app decides
+        all three and passes ``-1``; this only blends.
+        """
+        state = self.state
+        if str(state.goal_state or "").strip().casefold() != "active":
+            return "agent"
+        step = int(state.goal_breath)
+        if step < 0:
+            return "agent"
+        frames = GOAL_BREATH_FRAMES if motion.pulses() else GOAL_BREATH_COARSE_FRAMES
+        factor = goal_breath(step, frames=frames)
+        if factor >= 1.0:
+            return "agent"
+        return blend_toward_black("agent", factor)
 
     def _task_words(self) -> str:
         """``1 shell``, ``2 monitors`` or ``1 shell, 1 monitor`` — the pill's count."""

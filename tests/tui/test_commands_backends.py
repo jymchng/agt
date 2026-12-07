@@ -288,7 +288,18 @@ async def test_goal_is_set_read_and_cleared_through_the_daemon(tui_app, runtime)
     The goal is not a TUI note: ``goal.set``/``goal.get``/``goal.clear`` are
     runtime routes and the engine evaluates the condition after every turn, so
     the test reads the row back from the daemon.
+
+    ``/goal <condition>`` also *starts* the turn that works on it (that is what
+    the reference command does), so the provider is scripted: with the default
+    unreachable provider that turn sits in the permission gate asking to run a
+    ``Bash`` command, and its ``approval requested`` notice — which outranks a
+    success — lands on top of the one under test.
     """
+    from agt.providers.fake import ScriptStep, scripted_provider
+
+    runtime.turn_engine.provider_factory = lambda _config: scripted_provider(
+        [[ScriptStep("text", text="working on it")]]
+    )
     app, pilot = tui_app
     session_id = await _session(runtime, "tui-goal")
     await _open(app, pilot, session_id)

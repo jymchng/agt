@@ -95,10 +95,13 @@ def test_the_collapsed_run_reports_the_reasoning_span() -> None:
     transcript.add_reasoning("worked it out", seconds=8.0)
     transcript.add_tool("read_file", "a.py")
     body = "\n".join(row.plain for row in transcript.render(80))
-    # The order is the counts first, then the thought span: REND-12 groups a
-    # read with the run it belongs to, and ``summary_row`` writes the duration
-    # last so a long span does not push the counts off a narrow line.
-    assert "read 1 file, Thought for 8s" in body
+    # The thought span comes *first*, then the counts: every reference capture
+    # that shows both reads in that order (``Thought for 8s, read 1 file`` —
+    # ``captures/tui/09-auto-mode-classifier-unavailable.txt``,
+    # ``captures/tui/36-subagent-transcript-view.txt``, …). The 2026-12-07
+    # side-by-side against Claude Code corrected an older agt ordering that put
+    # the counts first.
+    assert "Thought for 8s, read 1 file" in body
     assert "∴" not in body, "the detailed rows stay out of the collapsed view"
 
 
