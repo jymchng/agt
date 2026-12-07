@@ -412,7 +412,7 @@ def summary_row(
     seconds: float | None = None,
     width: int = 0,
 ) -> Text:
-    """``● Ran 1 shell command``: collapsed activity, in Claude Code's words.
+    """``  Ran 1 shell command``: collapsed activity, in Claude Code's words.
 
     The clauses follow the reference's own order and vocabulary
     (``research/tool-groups.md`` §5: reasoning, then edits, searches, reads,
@@ -427,8 +427,16 @@ def summary_row(
     is. No closing period: every reference capture of this row ends without one.
     Zero counts are omitted, so nothing is invented; *width* is ignored because
     the row is flush-left.
+
+    **No glyph.** A *running* group carries the tool bullet (``●``, blinking);
+    a finished one drops it for a two-column blank — ``e(g,{minWidth:2})``,
+    tool-groups.md §5, "Done: no glyph, a 2-column blank". Live capture
+    agrees: ``  Read 1 file`` and ``  Ran 1 shell command`` are flush with two
+    leading spaces, which is what makes the settled row read as a *summary of
+    work already done* rather than as one more call. agt drew ``● `` here,
+    which put a finished row in the same visual class as a live tool call.
     """
-    g = glyphs()
+    g = glyphs()  # noqa: F841 — kept for the running-group glyph (see below)
     clauses: list[str] = []
     if seconds is not None and seconds > 0:
         clauses.append(f"Thought for {max(1, round(seconds))}s")
@@ -445,12 +453,14 @@ def summary_row(
         clauses.append(f"ran {commands} {noun}")
     row = Text()
     # The activity summary is a flush-left transcript block, unlike the indented
-    # assistant prose: ``● Ran 3 shell commands, read 1 file, wrote 2 files``.
+    # assistant prose: ``  Ran 3 shell commands, read 1 file, wrote 2 files``.
     del width  # retained for call-site symmetry; this row starts in column zero
     body = ", ".join(clauses)
     if body:
         body = body[0].upper() + body[1:]
-    row.append(f"{g.bullet} ", style=style("muted"))
+    # The glyph is a two-column *blank*, not nothing: the row has to line up
+    # under the tool rows above it, which start with ``● ``.
+    row.append("  ", style=style("muted"))
     row.append(body, style=style("muted"))
     return row
 

@@ -1,0 +1,8 @@
+{
+    "session_id": "d528683f-4ed7-4b41-a6e4-77e9c841d8df",
+    "transcript_path": "/home/ai-slave3/.claude/projects/-tmp-cc-capture/d528683f-4ed7-4b41-a6e4-77e9c841d8df.jsonl",
+    "cwd": "/tmp/cc-capture",
+    "hook_event_name": "SessionStart",
+    "source": "startup",
+    "model": "gpt-6-luna"
+}

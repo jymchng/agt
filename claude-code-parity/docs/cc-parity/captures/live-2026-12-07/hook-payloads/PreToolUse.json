@@ -1,0 +1,16 @@
+{
+    "session_id": "d528683f-4ed7-4b41-a6e4-77e9c841d8df",
+    "transcript_path": "/home/ai-slave3/.claude/projects/-tmp-cc-capture/d528683f-4ed7-4b41-a6e4-77e9c841d8df.jsonl",
+    "cwd": "/tmp/cc-capture",
+    "prompt_id": "07055f6f-4380-4e38-9873-e9a63afc1b06",
+    "permission_mode": "auto",
+    "effort": {
+        "level": "high"
+    },
+    "hook_event_name": "PreToolUse",
+    "tool_name": "Read",
+    "tool_input": {
+        "file_path": "/tmp/cc-capture/notes.txt"
+    },
+    "tool_use_id": "call_704e2722ce974a6ca70cd5d07bb35751"
+}

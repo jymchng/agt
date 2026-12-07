@@ -18,6 +18,8 @@ f-string prefix that no helper test would have noticed).
 
 from __future__ import annotations
 
+import time
+
 from rich.text import Text
 from textual.containers import Vertical
 
@@ -71,6 +73,27 @@ def test_no_token_count_is_omitted_rather_than_drawn_as_zero() -> None:
     assert "tokens" not in plain
     assert glyphs().down not in plain
     assert "(5s)" in plain
+
+
+def test_the_first_two_seconds_draw_no_parenthetical_at_all() -> None:
+    """``✻ Mustering…``, not ``✻ Mustering… (0s)`` and not ``(1s)``.
+
+    Claude Code adds the counters at the two-second mark: the live 2026-12-07
+    capture (100x32) read ``· Ionizing…`` at 2.51 s and ``· Ionizing… (3s · ↓ 1
+    tokens)`` at 3.91 s, with no parentheses in the 0.5-2.5 s frames. Drawing
+    ``(0s)`` said a turn that had just begun had been sitting there.
+    """
+    for seconds in (0.0, 0.4, 1.0, 1.9):
+        plain = running_line(seconds, verb="Ionizing", frame=0).plain
+        assert "(" not in plain, plain
+        assert plain.endswith("Ionizing…"), plain
+    assert running_line(2.0, verb="Ionizing", frame=0).plain.endswith("(2s)")
+
+
+def test_the_state_is_withheld_with_the_counters_rather_than_shown_alone() -> None:
+    """``(thinking)`` with no elapsed time was never a Claude Code shape."""
+    assert "thinking" not in running_line(1.0, tokens_out=4, state="thinking").plain
+    assert "thinking" in running_line(2.5, tokens_out=4, state="thinking").plain
 
 
 def test_a_token_count_is_compacted_the_way_the_reference_writes_it() -> None:
@@ -292,6 +315,11 @@ async def test_the_live_line_counts_the_tokens_that_stream(tui_app) -> None:
                 "payload": {"kind": "text", "text": "one two three"},
             }
         )
+    # The counters appear at the two-second mark, so a test that asserted them
+    # on a turn started microseconds ago was asserting against a rule Claude
+    # Code does not have (live 2026-12-07: ``✻ Mustering…`` first, then
+    # ``(2s · ↓ N tokens)``). Wind the clock past the mark instead.
+    page._turn_started = time.monotonic() - 3.0
     page._redraw_transcript()
     await pilot.pause()
     assert page._turn_tokens == 15

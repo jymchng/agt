@@ -43,6 +43,7 @@ from agt.tui.sanitize import sanitize
 from agt.tui.theme import glyphs, style
 
 __all__ = [
+    "COUNTERS_AFTER_SECONDS",
     "RUNNING_MARKS",
     "RUNNING_TIPS",
     "TIPS",
@@ -59,6 +60,13 @@ __all__ = [
 #: three are narrow; that is how the reference draws them, and swapping in a
 #: wider glyph would make the line's mark jitter in column 0.
 RUNNING_MARKS: tuple[str, ...] = ("✢", "✶", "✻", "*", "·", "✽")
+
+#: How long a turn runs before its parenthetical appears. Claude Code draws the
+#: bare ``✻ Mustering…`` first and adds ``(2s · ↓ N tokens)`` at the two-second
+#: mark (measured live 2026-12-07; ``tool-groups.md`` §5 states the same for a
+#: group's elapsed, "shown once it reaches 2 s"). ``(1s)`` on a turn that has
+#: barely started is a counter with nothing to count yet.
+COUNTERS_AFTER_SECONDS = 2.0
 
 #: How long a turn runs before the tip appears under its line. The reference's
 #: captures with a tip are all long turns (26s, 5m 13s); on a 2-second answer the
@@ -133,10 +141,19 @@ def running_line(
     """``✢ Flibbertigibbeting… (26s · ↓ 460 tokens · thinking)``.
 
     The verb arrives already in its participle form (the page picks one per turn
-    so it does not change mid-turn), the duration is always drawn — a turn that
-    has started has a duration — and the token count only when the daemon has
-    reported any: ``↓ 0 tokens`` would be a claim that the model has written
-    nothing, which is not the same as not knowing yet.
+    so it does not change mid-turn), the token count only when the daemon has
+    reported any (``↓ 0 tokens`` would be a claim that the model has written
+    nothing, which is not the same as not knowing yet), and the whole
+    parenthetical only once there is something in it.
+
+    **The first two seconds carry no counters at all.** Claude Code draws the
+    bare ``✻ Mustering…`` until the turn has run 2 s and then adds
+    ``(2s · ↓ N tokens)`` — measured live on 2026-12-07, where the line read
+    ``· Ionizing…`` at 2.51 s and ``· Ionizing… (3s · ↓ 1 tokens)`` at 3.91 s
+    while the 0.5–2.5 s frames had no parentheses. ``tool-groups.md`` §5 states
+    the same rule for the group's elapsed time: "shown once it reaches 2 s".
+    Drawing ``(0s)`` in between made a turn that had just started look like it
+    had been sitting there, and it is noise the reader has to skip past.
 
     *frame* advances the mark, not the word: Claude Code cycles the glyph
     ``✢ ✶ ✻ * · ✽`` about every 120 ms while the turn runs, and keeps the verb
@@ -163,12 +180,13 @@ def running_line(
     row = Text(no_wrap=True, overflow="crop")
     row.append(f"{mark} ", style=style("accent"))
     row.append(f"{verb}…", style=style("accent"))
-    details = [_elapsed(seconds)]
-    if tokens_out > 0:
-        details.append(f"{g.down} {_compact(tokens_out)} tokens")
-    if state:
-        details.append(sanitize(state))
-    row.append(" (" + f" {g.sep} ".join(details) + ")", style=style("subtle"))
+    if seconds >= COUNTERS_AFTER_SECONDS:
+        details = [_elapsed(seconds)]
+        if tokens_out > 0:
+            details.append(f"{g.down} {_compact(tokens_out)} tokens")
+        if state:
+            details.append(sanitize(state))
+        row.append(" (" + f" {g.sep} ".join(details) + ")", style=style("subtle"))
     return row
 
 

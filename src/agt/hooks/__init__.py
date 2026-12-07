@@ -54,9 +54,34 @@ __all__ = [
     "command_argv",
     "load_registry",
     "payload_for",
+    "permission_mode_for_hooks",
     "run_event",
     "run_hook",
 ]
+
+#: agt's stored permission mode -> the word Claude Code puts in a hook payload.
+#: CC reports the *session* mode as one of ``default``/``auto``/``acceptEdits``/
+#: ``plan``/``bypassPermissions``/``dontAsk``; agt's internal keys differ only in
+#: spelling ``default`` as the manual mode, so this is a translation of the two
+#: agt-only names rather than a second vocabulary.
+_HOOK_PERMISSION_MODE: dict[str, str] = {
+    "auto": "auto",
+    "acceptEdits": "acceptEdits",
+    "plan": "plan",
+    "bypassPermissions": "bypassPermissions",
+    "dontAsk": "dontAsk",
+}
+
+
+def permission_mode_for_hooks(mode: str) -> str:
+    """The word a hook payload calls agt's permission *mode*.
+
+    ``auto`` is agt's own extra mode, so it passes through; anything unknown is
+    reported as ``default``, which is the mode CC itself calls "manual" and is
+    the honest answer for a mode a hook has no name for (ARCH-04: a wrong name
+    would make a policy hook branch on a lie).
+    """
+    return _HOOK_PERMISSION_MODE.get(str(mode or "").strip(), "default")
 
 #: The events this runtime fires, with the wording the claude-code browser uses
 #: for them, so ``/hooks`` can describe a row without a second table.
@@ -287,31 +312,80 @@ def payload_for(
     cwd: str = "",
     tool_name: str = "",
     tool_input: dict | None = None,
-    tool_result: str = "",
+    tool_result: str | dict = "",
     prompt: str = "",
+    permission_mode: str = "",
+    prompt_id: str = "",
+    tool_use_id: str = "",
+    duration_ms: int | None = None,
+    effort: str = "",
+    model: str = "",
+    source: str = "",
+    stop_hook_active: bool | None = None,
+    last_assistant_message: str = "",
     **extra: Any,
 ) -> dict[str, Any]:
-    """The JSON a hook receives on stdin, in Claude Code's shape.
+    """The JSON a hook receives on stdin, in Claude Code v2.1.337's exact shape.
 
-    The keys are the ones the measured helper logged: ``hook_event_name`` and
-    ``tool_name`` always, ``tool_input`` for a tool event, and ``session_id``,
-    ``cwd`` and ``transcript_path`` because a hook that wants to inspect more
-    needs to know where it is. ``extra`` carries event-specific keys without a
-    second signature for each event.
+    Measured 2026-12-07 against a live session (``/tmp/cc-hooks/out``, recorded
+    with a ``command`` hook on every event); the fields below are the ones that
+    capture wrote, in its order, and each is emitted only when it applies —
+    Claude Code omits a key rather than sending an empty one, and a hook that
+    saw ``permission_mode: ""`` would have to guess whether that meant "manual"
+    or "unknown".
+
+    Common to every event: ``session_id``, ``transcript_path``, ``cwd`` and
+    ``hook_event_name``. ``prompt_id`` is present from the turn's
+    ``UserPromptSubmit`` onward, ``permission_mode`` likewise (CC's value is the
+    *session mode*, e.g. ``auto`` — not agt's internal mode key, see
+    :func:`permission_mode_for_hooks`). Tool events add ``tool_name``,
+    ``tool_input``, ``tool_use_id`` and — on ``PostToolUse`` — ``tool_response``
+    and ``duration_ms``; ``effort`` rides along in the same block. ``Stop``
+    carries ``stop_hook_active``, ``last_assistant_message``,
+    ``background_tasks`` and ``session_crons``. ``SessionStart`` carries
+    ``source`` and ``model``.
+
+    ``tool_response`` is a **structured** value in CC (``{"type": "text",
+    "file": {...}}`` for a ``Read``), so a dict is passed through untouched and
+    a string is wrapped as ``{"type": "text", "content": …}`` — which at least
+    keeps the key's type stable for a hook that parses it.
     """
     data: dict[str, Any] = {
-        "hook_event_name": event,
         "session_id": session_id,
+        "transcript_path": (
+            str(Path(cwd) / ".agt" / f"{session_id}.jsonl") if cwd and session_id else ""
+        ),
         "cwd": cwd,
-        "transcript_path": str(Path(cwd) / ".agt" / f"{session_id}.jsonl") if cwd and session_id else "",
+        "hook_event_name": event,
     }
+    if prompt_id:
+        data["prompt_id"] = prompt_id
+    if permission_mode:
+        data["permission_mode"] = permission_mode
+    if effort:
+        data["effort"] = {"level": effort}
     if tool_name:
         data["tool_name"] = tool_name
         data["tool_input"] = tool_input or {}
+        if tool_use_id:
+            data["tool_use_id"] = tool_use_id
     if tool_result:
-        data["tool_response"] = tool_result
+        if isinstance(tool_result, dict):
+            data["tool_response"] = tool_result
+        else:
+            data["tool_response"] = {"type": "text", "content": str(tool_result)}
+        if duration_ms is not None:
+            data["duration_ms"] = int(duration_ms)
     if prompt:
         data["prompt"] = prompt
+    if stop_hook_active is not None:
+        data["stop_hook_active"] = bool(stop_hook_active)
+    if last_assistant_message:
+        data["last_assistant_message"] = last_assistant_message
+    if source:
+        data["source"] = source
+    if model:
+        data["model"] = model
     data.update(extra)
     return data
 

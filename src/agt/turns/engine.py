@@ -33,7 +33,7 @@ from agt.events.models import (
     TOOL_STARTED,
 )
 from agt.exceptions import PermissionDeniedError, ProtocolError
-from agt.hooks import payload_for, run_event
+from agt.hooks import payload_for, permission_mode_for_hooks, run_event
 from agt.providers.base import (
     ContentBlock,
     ModelConfig,
@@ -244,9 +244,16 @@ class TurnEngine:
         started = asyncio.get_running_loop().time()
         try:
             agent = await self._agent_for(session_id, turn.get("agent_id"))
+            mode = await self.runtime.modes.get(session_id)
             if turn["source"] == "user":
                 await self._append_user_item(session_id, turn, agent["id"])
-                await self._fire_hooks(session_id, "UserPromptSubmit", prompt=turn.get("prompt") or "")
+                await self._fire_hooks(
+                    session_id,
+                    "UserPromptSubmit",
+                    prompt=turn.get("prompt") or "",
+                    prompt_id=turn["id"],
+                    mode=mode,
+                )
             await self._checkpoint(session_id, turn)
             stop_reason = await self._loop(session_id, turn, agent, usage, cancel, state)
             model_used = state.get("model") or turn.get("model") or agent.get("model")
@@ -254,7 +261,14 @@ class TurnEngine:
             await self._finish_summary(
                 session_id, turn, agent, usage, stop_reason, started, state=state
             )
-            await self._fire_hooks(session_id, "Stop", stop_hook_active=False)
+            await self._fire_hooks(
+                session_id,
+                "Stop",
+                prompt_id=turn["id"],
+                mode=mode,
+                stop_hook_active=False,
+                last_assistant_message=str(state.get("answer") or ""),
+            )
             cost = self._cost(model_used, usage)
             await self.runtime.turn_store.finish(
                 turn_id,
@@ -514,7 +528,13 @@ class TurnEngine:
             # ``● Blocked: commands containing forbidden-word are blocked.`` with
             # no dialog). The hook's reason goes to the model as the result.
             blocked = await self._fire_hooks(
-                session_id, "PreToolUse", tool_name=call.name, tool_input=call.input
+                session_id,
+                "PreToolUse",
+                tool_name=call.name,
+                tool_input=call.input,
+                tool_use_id=call.id,
+                prompt_id=turn["id"],
+                mode=mode,
             )
             if blocked:
                 await self.runtime.dispatcher.emit(
@@ -579,6 +599,10 @@ class TurnEngine:
                 tool_name=call.name,
                 tool_input=call.input,
                 tool_result=result.content,
+                tool_use_id=call.id,
+                duration_ms=duration_ms,
+                prompt_id=turn["id"],
+                mode=mode,
             )
             return result
         except PermissionDeniedError as exc:
@@ -620,9 +644,14 @@ class TurnEngine:
         *,
         tool_name: str = "",
         tool_input: dict | None = None,
-        tool_result: str = "",
+        tool_result: str | dict = "",
         prompt: str = "",
+        prompt_id: str = "",
+        tool_use_id: str = "",
+        duration_ms: int | None = None,
+        mode: str = "",
         stop_hook_active: bool = False,
+        last_assistant_message: str = "",
     ) -> str:
         """Run this workspace's hooks for *event*; the blocking reason, or ``""``.
 
@@ -635,6 +664,13 @@ class TurnEngine:
         which is appended to the turn's conversation as a system note rather than
         injected into the answer — the model reads it, the transcript shows it as
         a notice, and nothing is attributed to the assistant that it did not say.
+
+        The payload is built to Claude Code v2.1.337's measured shape
+        (:func:`agt.hooks.payload_for`), so a hook written against Claude Code's
+        documentation reads the fields it expects: the mode is translated
+        (:func:`agt.hooks.permission_mode_for_hooks`), the turn's id becomes
+        ``prompt_id``, and ``PostToolUse`` gets the call's own ``tool_use_id``
+        and ``duration_ms``.
         """
         hooks_for = getattr(self.runtime, "hooks_for", None)
         if hooks_for is None:
@@ -657,7 +693,15 @@ class TurnEngine:
             tool_input=tool_input,
             tool_result=tool_result,
             prompt=prompt,
-            **({"stop_hook_active": stop_hook_active} if event == "Stop" else {}),
+            permission_mode=permission_mode_for_hooks(mode),
+            prompt_id=prompt_id,
+            tool_use_id=tool_use_id,
+            duration_ms=duration_ms,
+            effort=str(self.runtime.config.model.effort or "") or "",
+            model=str(self.runtime.config.model.name or ""),
+            source="startup",
+            stop_hook_active=stop_hook_active if event == "Stop" else None,
+            last_assistant_message=last_assistant_message,
         )
         outcomes = await run_event(
             registry, event, data, workspace=workspace, subject=subject
