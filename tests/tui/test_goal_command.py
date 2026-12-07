@@ -42,6 +42,51 @@ class _App:
         self.screen = _Screen()
 
 
+class _Transcript:
+    """Just enough of the real transcript to see what the echo added."""
+
+    def __init__(self) -> None:
+        self.users: list[str] = []
+
+    def add_user(self, text: str) -> None:
+        self.users.append(text)
+
+
+class _Page(_Screen):
+    """The session page as ``CommandActions`` reaches it: delivery plus echo."""
+
+    def __init__(self, client) -> None:
+        self.client = client
+        self._transcript = _Transcript()
+        self.delivered: list[tuple[str, str]] = []
+        self.started: list[str] = []
+        self.redraws = 0
+
+    async def _deliver(self, agent_id: str, content: str, files=None) -> None:
+        # The real page starts the live line and submits; the echo is what this
+        # test is about, so the two side effects are recorded and nothing else.
+        self.delivered.append((agent_id, content))
+        self.started.append(content)
+        await self.client.request(
+            "turn.submit",
+            {
+                "session_id": self.session_id,
+                "prompt": content,
+                "agent_id": agent_id,
+                "source": "user",
+            },
+        )
+
+    def _redraw_transcript(self) -> None:
+        self.redraws += 1
+
+
+class _AppWithPage(_App):
+    def __init__(self, client, page) -> None:
+        super().__init__(client)
+        self.screen = page
+
+
 def _actions(app) -> CommandActions:
     actions = CommandActions(app)
     actions._say = lambda message, severity="info": app.said.append((message, severity))
@@ -83,3 +128,59 @@ async def test_a_session_with_no_root_agent_says_so_rather_than_going_silent():
     await _actions(app)._do_goal("ship the tests")
     assert not any(kind == "turn.submit" for kind, _ in client.requests)
     assert any("no root agent" in message for message, _ in app.said), app.said
+
+
+async def test_the_goal_prompt_is_echoed_into_the_transcript():
+    """CMD-27: ``/goal`` must show the user's request, not only start the turn.
+
+    A turn that runs with nothing in the transcript reads as the command having
+    done nothing — the failure the owner hit live. The echo is the page's own
+    entry, so it is on screen the moment the key is pressed.
+    """
+    client = _Client()
+    page = _Page(client)
+    app = _AppWithPage(client, page)
+
+    await _actions(app)._do_goal("ship the tests")
+
+    assert page._transcript.users, "no user entry was added to the transcript"
+    echoed = page._transcript.users[0]
+    assert "ship the tests" in echoed
+    assert page.redraws >= 1, "the transcript was changed but never redrawn"
+
+
+async def test_the_goal_goes_through_the_page_that_can_show_it():
+    """The submission is the page's ``_deliver``: it starts the live line too."""
+    client = _Client()
+    page = _Page(client)
+    app = _AppWithPage(client, page)
+
+    await _actions(app)._do_goal("ship the tests")
+
+    assert page.delivered, "the page never delivered the goal"
+    agent_id, prompt = page.delivered[0]
+    assert agent_id == "agent_root"
+    assert "ship the tests" in prompt
+    assert page.started == [prompt], "the live line did not start with the prompt"
+    submit = next(payload for kind, payload in client.requests if kind == "turn.submit")
+    assert submit["prompt"] == prompt
+    assert submit["source"] == "user"
+
+
+async def test_a_goal_for_another_session_is_not_echoed_on_this_page():
+    """The page shows one session; a goal for another must not appear in it.
+
+    ``_do_goal`` derives its session from the visible page, so the two only
+    differ when the helper is called for a session that page is not showing.
+    """
+    client = _Client()
+    page = _Page(client)
+    page.session_id = "other"
+    app = _AppWithPage(client, page)
+
+    await _actions(app)._start_on_goal("s1", "ship the tests")
+
+    assert not page._transcript.users
+    assert not page.delivered
+    submit = next(payload for kind, payload in client.requests if kind == "turn.submit")
+    assert submit["session_id"] == "s1"

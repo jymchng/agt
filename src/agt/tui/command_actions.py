@@ -792,27 +792,60 @@ class CommandActions:
     async def _start_on_goal(self, session_id: str, condition: str) -> None:
         """Submit *condition* as a turn, the same way a typed prompt is sent.
 
-        A failure here is reported rather than swallowed: a goal that is
-        recorded but never worked on is exactly the confusion this command
-        exists to avoid.
+        The prompt is the goal, so the turn reads as work on it rather than as a
+        system notice; the engine's own condition check closes the loop
+        afterwards. The submission goes through the session page's ``_deliver``
+        when that page is the one on screen, because the page is what makes a
+        prompt *visible*: ``_deliver`` echoes the words into the transcript and
+        starts the live line before the round trip. Submitting from here alone
+        left the transcript without the user's request until some unrelated
+        event happened to refetch the session — the goal ran while the screen
+        said nothing had been asked (CMD-27).
+
+        A failure is reported rather than swallowed: a goal that is recorded but
+        never worked on is exactly the confusion this command exists to avoid.
         """
-        try:
-            session = await self.client.request("session.get", {"session_id": session_id})
-            agent_id = (session.get("session") or {}).get("root_agent_id")
-            if not agent_id:
-                self._say("goal recorded, but this session has no root agent to run it", "warning")
+        prompt = f"Work toward this goal and stop when it is met: {condition}"
+        page = self.app.screen
+        deliver = getattr(page, "_deliver", None)
+        echo = getattr(page, "_transcript", None)
+        if deliver is not None and getattr(page, "session_id", "") == session_id:
+            try:
+                await deliver(await self._goal_agent_id(session_id), prompt)
+            except Exception as exc:
+                self._say(f"goal recorded, but the turn could not start: {exc}", "error")
                 return
+            # ``_deliver`` starts the live line but leaves the echo to the
+            # composer path, which knows about ``@`` mentions and file
+            # references. A slash command has neither, so the echo is here.
+            if echo is not None:
+                echo.add_user(prompt)
+                redraw = getattr(page, "_redraw_transcript", None)
+                if redraw is not None:
+                    redraw()
+            return
+        # No session page on screen (a command run from another page): submit
+        # directly, which is what the daemon needs and all that can be done.
+        try:
             await self.client.request(
                 "turn.submit",
                 {
                     "session_id": session_id,
-                    "prompt": f"Work toward this goal and stop when it is met: {condition}",
-                    "agent_id": agent_id,
+                    "prompt": prompt,
+                    "agent_id": await self._goal_agent_id(session_id),
                     "source": "user",
                 },
             )
         except Exception as exc:
             self._say(f"goal recorded, but the turn could not start: {exc}", "error")
+
+    async def _goal_agent_id(self, session_id: str) -> str:
+        """The session's root agent, or a refusal that names why there is none."""
+        session = await self.client.request("session.get", {"session_id": session_id})
+        agent_id = (session.get("session") or {}).get("root_agent_id")
+        if not agent_id:
+            raise RuntimeError("this session has no root agent to run it")
+        return str(agent_id)
 
     # ── working directory, diff, review ──────────────────────────────────────
 

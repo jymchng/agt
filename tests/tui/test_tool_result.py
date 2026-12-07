@@ -18,7 +18,6 @@ from __future__ import annotations
 import pytest
 
 from agt.tui.tool_result import (
-    RESULT_BODY,
     RESULT_GAP,
     RESULT_INDENT,
     background_line,
