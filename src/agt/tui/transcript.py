@@ -1337,6 +1337,8 @@ class Transcript:
         ok: bool = True,
         duration_ms: float | None = None,
         output: str = "",
+        before: str = "",
+        after: str = "",
         frame: int = 0,
     ) -> TranscriptEntry | None:
         """Fill in the result of a call :meth:`add_tool` drew while it ran.
@@ -1346,6 +1348,11 @@ class Transcript:
         show the work twice. Returns ``None`` when no row carries that id (a
         page that mounted mid-turn, so it never saw the start), and the caller
         then appends the finished row instead.
+
+        *before*/*after* are the text either side of a file change. The event
+        carries them so a settled row draws the same numbered preview a row
+        rebuilt from the item log does; without them the preview only appeared
+        after a refetch.
         """
         if not execution_id:
             return None
@@ -1356,6 +1363,8 @@ class Transcript:
                 entry.ok = ok
                 entry.duration_ms = duration_ms
                 entry.output = sanitize(output)
+                entry.before = sanitize(before) if before else ""
+                entry.after = sanitize(after) if after else ""
                 # The flash is the completion being noticed (REND-18).
                 entry.flash_since = frame
                 return entry
