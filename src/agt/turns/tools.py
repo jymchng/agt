@@ -51,6 +51,13 @@ __all__ = [
 MAX_OUTPUT = 64 * 1024
 MAX_TIMEOUT = 600.0
 
+#: How much of a written file travels on ``tool.execution.completed`` so the
+#: transcript can draw the numbered preview under the row. Claude Code shows
+#: the file's lines for a ``Write``; the TUI caps what it draws at
+#: :data:`agt.tui.transcript.OUTPUT_ROWS` anyway, so this only has to be large
+#: enough to fill that, with room for a long line.
+PREVIEW_MAX_CHARS = 8192
+
 #: The result line Claude Code draws under a backgrounded shell call (BG-01).
 #: It is the *first* line of the tool result, which is what makes the existing
 #: transcript drawing put it under the ``⎿`` result marker: the TUI renders a
@@ -485,9 +492,24 @@ async def _write(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     path.write_text(content)
     count = content.count("\n") + (1 if content and not content.endswith("\n") else 0)
     verb = "Updated" if existed else "Wrote"
+    data: dict[str, Any] = {
+        "path": str(path),
+        "lines": count,
+        "created": not existed,
+        "content": content,
+    }
+    # Small files carry their content to the transcript so a finished row draws
+    # the numbered preview Claude Code shows (``⎿  Wrote 2 lines to demo.py``
+    # then ``  1 def hello():``). It is the write's own input — the daemon
+    # already had it, so nothing is read back off disk, which also means the
+    # preview is what the model *sent* even if a later edit changed the file.
+    # Bounded because a whole-file write of a large file would put megabytes on
+    # the event stream and fill the screen with lines nobody can scan.
+    if len(content) <= PREVIEW_MAX_CHARS:
+        data["preview"] = {"after": content}
     return ToolResult(
         content=f"{verb} {count} lines to {path.name}",
-        data={"path": str(path), "lines": count, "created": not existed, "content": content},
+        data=data,
     )
 
 

@@ -81,6 +81,18 @@ USER_BAND_LINES = 12
 _USER_KEEP_LINES = 4
 #: The most result rows one tool call expands to.
 OUTPUT_ROWS = 6
+
+#: How many lines of a file's own content a finished change draws before the
+#: ``     … +N lines`` row. Ten, from the live 2026-12-07 ``Write`` of a 15-line
+#: file, which showed lines 1-10 and then ``     … +5 lines``; the stored
+#: captures agree on the wording (``     … +6 lines`` in
+#: ``tui/20-bash-long-running.txt``). The other payload rows keep
+#: :data:`OUTPUT_ROWS`.
+DIFF_ROWS = 10
+
+#: The left margin of a diff row: Claude Code draws its lines at five columns
+#: (``'      1 def hello():'``), which is one past the ``⎿`` row's four.
+DIFF_GUTTER = 5
 #: The columns between a heavy bar and the text it fences.
 BAR_GAP = 2
 #: How far an answer's *content* sits from the pane's left edge, and how far
@@ -245,7 +257,12 @@ DIFF_CONTEXT = 3
 #: Which tool verbs count as reading and writing a file, so the collapsed run's
 #: summary can say ``read 3 files and wrote 1 file`` instead of only counting
 #: calls (Claude Code describes what a turn did, not how often it called out).
-_READ_VERBS = frozenset({"Read", "Search", "Find", "List", "Fetch"})
+_READ_VERBS = frozenset({"Read", "Search", "Find", "Fetch"})
+#: A listing is its own clause in Claude Code: ``  Listed 1 directory`` is what
+#: a run of ``ls``/``find``-a-directory calls collapses to, measured live
+#: 2026-12-07. agt counted it as a read, so the row said ``read 1 file`` about a
+#: call that read nothing.
+_LIST_VERBS = frozenset({"List"})
 #: What the focus view keeps: the user's prompts, the agent's answers and the
 #: divider headers that say which agent spoke (TERM-10).
 _FOCUS_KINDS = frozenset({"user", "agent", "header"})
@@ -408,6 +425,7 @@ def summary_row(
     thoughts: int = 0,
     *,
     reads: int = 0,
+    listings: int = 0,
     writes: int = 0,
     seconds: float | None = None,
     width: int = 0,
@@ -443,6 +461,12 @@ def summary_row(
     if reads:
         noun = "file" if reads == 1 else "files"
         clauses.append(f"read {reads} {noun}")
+    if listings:
+        # ``  Listed 1 directory`` -- the reference's own clause, in its own
+        # order (after reads). A directory listing is not a read: saying
+        # ``read 1 file`` about an ``ls`` was wrong about what happened.
+        noun = "directory" if listings == 1 else "directories"
+        clauses.append(f"listed {listings} {noun}")
     if writes:
         noun = "file" if writes == 1 else "files"
         clauses.append(f"wrote {writes} {noun}")
@@ -853,19 +877,24 @@ def _diff_rows(before: str, after: str, *, width: int) -> list[Text]:
     text — with three lines of context either side and an elision between hunks.
     Rows are capped at :data:`OUTPUT_ROWS` so one edit cannot fill the screen.
     """
-    from agt.tui.tool_result import DIFF_CONTEXT, RESULT_BODY
+    from agt.tui.tool_result import DIFF_CONTEXT
 
-    gutter_width = len(RESULT_BODY)
+    gutter_width = DIFF_GUTTER
     rows: list[Text] = []
     old = before.splitlines()
     new = after.splitlines()
     # A whole-file write has no "before"; its diff is every line added, which is
     # what Claude Code draws for ``Write`` (``1 Placeholder line one.``).
+    #
+    # Ten lines, not six: the live 2026-12-07 run of a 15-line ``Write`` showed
+    # lines 1-10 and then ``     … +5 lines``. The other payload rows (a shell
+    # command's output) keep the tighter cap; a written file's own preview is
+    # what a reader asked to see.
     if not old:
-        for index, line in enumerate(new[:OUTPUT_ROWS], start=1):
+        for index, line in enumerate(new[:DIFF_ROWS], start=1):
             rows.append(_diff_line(gutter_width, index, " ", line, width=width))
-        if len(new) > OUTPUT_ROWS:
-            rows.append(_elision(gutter_width, len(new) - OUTPUT_ROWS))
+        if len(new) > DIFF_ROWS:
+            rows.append(_elision(gutter_width, len(new) - DIFF_ROWS))
         return rows
     from agt.tui.tool_result import changed_spans
 
@@ -880,7 +909,7 @@ def _diff_rows(before: str, after: str, *, width: int) -> list[Text]:
         if last_shown >= 0 and low > last_shown + 1:
             rows.append(_elision(gutter_width, low - last_shown - 1))
         for index in range(low, high):
-            if shown >= OUTPUT_ROWS:
+            if shown >= DIFF_ROWS:
                 rows.append(_elision(gutter_width, len(new) - index))
                 return rows
             marker = "+" if start <= index < end else " "
@@ -891,24 +920,67 @@ def _diff_rows(before: str, after: str, *, width: int) -> list[Text]:
 
 
 def _diff_line(gutter: int, number: int, marker: str, text: str, *, width: int) -> Text:
-    """``16 +def mod(a, b):`` with the marker in the change's colour."""
+    """``16 +def mod(a, b):`` with the marker in the change's colour.
+
+    The alignment is Claude Code's, measured on 2026-12-07 from a 15-line
+    ``Write``::
+
+        '       1 def numbers():'
+        '      10         8,'
+
+    Line 1 puts its digit in column 7 and line 10 puts its second digit in
+    column 8 — so the number field is **right-aligned in 8 columns** (a digit of
+    each number lands on column 8 in both) and the text starts at column 9,
+    with no marker column after the number for an unmarked line. agt drew a
+    right-aligned ``:>4`` field plus a marker cell, which put the number three
+    columns to the left and pushed the text one column right.
+    """
     body = str(text).rstrip()
-    room = max(1, width - gutter - 6)
+    field = _diff_number_width(number)
+    # The five leading blanks are the row's own indent, then the number field,
+    # then the text: ``      10         8,`` is five, then ``:>8``, then text.
+    room = max(1, width - 5 - field)
     if len(body) > room:
         body = body[: max(1, room - 1)] + "…"
     row = Text(" " * gutter)
-    row.append(f"{number:>4} ", style=style("muted"))
-    row.append(marker if marker != " " else " ", style=style("success" if marker == "+" else "muted"))
+    row.append(f"{number:>{field}}", style=style("muted"))
+    row.append(" ", style=style("muted"))
+    if marker != " ":
+        # A marker cell exists only on a line that *changed*. Claude Code's
+        # whole-file ``Write`` preview draws bare numbered lines with no ``+``
+        # column at all (live 2026-12-07: ``'       1 def numbers():'``), so
+        # reserving the cell for every row pushed the text one column right.
+        row.append(marker, style=style("success"))
     row.append(body, style=style("text" if marker == "+" else "muted"))
     return row
 
 
+#: Claude Code's diff gutter is eight columns wide, whatever the file's length:
+#: the shortest line and the longest one both end their number at column 8.
+DIFF_NUMBER_WIDTH = 3
+
+
+def _diff_number_width(number: int) -> int:
+    """How wide this row's number field is — ``3`` for ``1``, ``3`` for ``10``.
+
+    A fixed field, not a per-row one: a column that shifted as the numbers grew
+    would make the text of a 9-line and a 10-line row start in different places.
+    """
+    return max(DIFF_NUMBER_WIDTH, len(str(abs(number))))
+
+
 def _elision(gutter: int, count: int) -> Text:
-    """``  ⋯ 12 more lines`` between hunks, so a reader knows what is missing."""
+    """``     … +12 lines`` between hunks, so a reader knows what is missing.
+
+    Claude Code's exact wording and shape, from the live 2026-12-07 capture of a
+    15-line ``Write`` (``'     … +5 lines'``) and ``tui/20-bash-long-running.txt``
+    (``'     … +6 lines (ctrl+o to expand)'``). The ``+`` matters: without it a
+    reader cannot tell whether the number counts what is left or what was shown.
+    agt drew ``⋯ 12 more lines`` in its own words.
+    """
     g = glyphs()
     row = Text(" " * gutter)
-    row.append(f"{g.ellipsis} ", style=style("subtle"))
-    row.append(f"{count} more {'line' if count == 1 else 'lines'}", style=style("subtle"))
+    row.append(f"{g.ellipsis} +{count} {'line' if count == 1 else 'lines'}", style=style("subtle"))
     return row
 
 
@@ -1065,6 +1137,20 @@ class TranscriptEntry:
             flash_since=self.flash_since,
             shells_running=self.shells_running,
             monitors_running=self.monitors_running,
+            # The payload rows below were *all* dropped here, not just left
+            # unsanitised: a ``Write`` row lost its content and so drew no
+            # numbered preview, a rejected call lost its reason, and a
+            # background row lost the flag. They are copied through, sanitised
+            # for the two that reach the terminal as text.
+            result=sanitize(self.result),
+            timeout=self.timeout,
+            background=self.background,
+            rejected=self.rejected,
+            rejection_reason=sanitize(self.rejection_reason),
+            before=sanitize(self.before),
+            after=sanitize(self.after),
+            path=sanitize(self.path),
+            task_id=sanitize(self.task_id),
         )
 
 
@@ -1360,13 +1446,14 @@ class Transcript:
         commands = 0
         thoughts = 0
         reads = 0
+        listings = 0
         writes = 0
         thoughts_seconds: float | None = None
         last_prompt: tuple[int, str] | None = None
 
         def flush_tools() -> None:
-            nonlocal commands, thoughts, reads, writes, thoughts_seconds
-            if commands or thoughts or reads or writes:
+            nonlocal commands, thoughts, reads, listings, writes, thoughts_seconds
+            if commands or thoughts or reads or listings or writes:
                 if rows and _needs_gap(previous_kind, "summary"):
                     rows.append(Text(""))
                 rows.append(
@@ -1374,6 +1461,7 @@ class Transcript:
                         commands,
                         thoughts,
                         reads=reads,
+                        listings=listings,
                         writes=writes,
                         seconds=thoughts_seconds,
                         width=width,
@@ -1382,6 +1470,7 @@ class Transcript:
             commands = 0
             thoughts = 0
             reads = 0
+            listings = 0
             writes = 0
             thoughts_seconds = None
 
@@ -1408,11 +1497,13 @@ class Transcript:
                 # while ``● Bash(sleep 8 && echo ok)`` was still on screen.
                 if entry.running:
                     continue
-                # The three verbs are separate counters: a turn that read two
-                # files did not "run 2 commands", and saying so would misreport
-                # the one thing a user checks a collapsed run for.
+                # The verbs are separate counters: a turn that read two files
+                # did not "run 2 commands", and saying so would misreport the
+                # one thing a user checks a collapsed run for.
                 if verb in _READ_VERBS:
                     reads += 1
+                elif verb in _LIST_VERBS:
+                    listings += 1
                 elif verb in _WRITE_VERBS:
                     writes += 1
                 else:
@@ -1463,6 +1554,19 @@ class Transcript:
                 duration_ms=entry.duration_ms,
                 width=width,
                 output=entry.output,
+                # The ``⎿`` block's own inputs. ``sanitized()`` used to drop
+                # them and this call used to omit them, so a ``Write`` row drew
+                # its result line but never the numbered preview Claude Code
+                # puts under it, and a rejected call lost its reason.
+                result=entry.result,
+                before=entry.before,
+                after=entry.after,
+                path=entry.path,
+                task_id=entry.task_id,
+                timeout=entry.timeout,
+                background=entry.background,
+                rejected=entry.rejected,
+                rejection_reason=entry.rejection_reason,
                 # The marker spins only while the call really is in flight
                 # (REND-18) — a row rebuilt from the item log has no duration
                 # *and* is not running, and a spinner there would never stop.

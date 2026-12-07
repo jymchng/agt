@@ -1517,11 +1517,19 @@ class SessionPage(PageBase):
             rows = payload.get("output_lines")
             if isinstance(rows, list):
                 output = "\n".join(str(r) for r in rows[:4])
+        # A file tool reports the content it wrote or changed, which is what
+        # lets the row draw Claude Code's numbered preview under the result
+        # line. Absent for a shell command, so the argument stays empty rather
+        # than becoming an empty diff.
+        after = str(payload.get("after") or "")
+        before = str(payload.get("before") or "")
         settled = self._transcript.settle_tool(
             execution_id,
             ok=ok,
             duration_ms=payload.get("duration_ms"),
             output=output,
+            before=before,
+            after=after,
             frame=int(getattr(self.agt_app.state, "frame", 0) or 0),
         )
         if execution_id:
@@ -1536,6 +1544,8 @@ class SessionPage(PageBase):
                 ok=ok,
                 duration_ms=payload.get("duration_ms"),
                 output=output,
+                before=before,
+                after=after,
                 thoughts=int(payload.get("thoughts") or 0),
                 execution_id=execution_id,
             )

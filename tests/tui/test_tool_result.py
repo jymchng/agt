@@ -152,13 +152,16 @@ def test_an_update_draws_a_numbered_diff_with_three_lines_of_context() -> None:
     assert rows[1] == f"{RESULT_INDENT}⎿ Added 2 lines"
     diff = rows[2:]
     # Three lines of context before the change, the change itself, then context.
-    assert diff[0].endswith("1  line 1")
-    assert diff[1].endswith("2  line 2")
-    assert diff[2].endswith("3  line 3")
+    # Claude Code's columns, measured 2026-12-07: the number is right-aligned in
+    # its field, then one space, then the text (an unmarked line has no marker
+    # cell, so nothing sits between the space and the text).
+    assert diff[0] == "       1 line 1"
+    assert diff[1].endswith("2 line 2")
+    assert diff[2].endswith("3 line 3")
     assert diff[3].endswith("4 +added one")
     assert diff[4].endswith("5 +added two")
-    assert diff[5].endswith("6  line 4")
-    assert all(row.startswith(RESULT_BODY) for row in diff)
+    assert diff[5].endswith("6 line 4")
+    assert all(row.startswith(" " * 5) for row in diff)
 
 
 def test_a_write_with_no_before_draws_every_line_it_wrote() -> None:
@@ -167,16 +170,20 @@ def test_a_write_with_no_before_draws_every_line_it_wrote() -> None:
         for row in tool_row("Write", "scratch.txt", after="a\nb\n", output="Wrote 2 lines", width=70)
     ]
     assert rows[1] == f"{RESULT_INDENT}⎿ Wrote 2 lines"
-    assert rows[2].endswith("1  a")
-    assert rows[3].endswith("2  b")
+    # ``'       1 a'``: five columns of gutter, the number in its field, a
+    # space, then the line -- the live 2026-12-07 ``Write`` capture.
+    assert rows[2] == "       1 a"
+    assert rows[3] == "       2 b"
 
 
 def test_a_long_diff_is_cut_with_an_elision() -> None:
     """One edit must not fill the screen: the cap says how much is left."""
     after = "\n".join(f"line {n}" for n in range(1, 30)) + "\n"
     rows = [row.plain for row in tool_row("Write", "big.txt", after=after, width=70)]
-    assert any("more lines" in row for row in rows)
-    assert len(rows) <= 2 + 6 + 1
+    assert any(row.endswith("… +19 lines") for row in rows), rows
+    # Ten lines of content, then the elision: the live capture of a 15-line
+    # Write showed ten and ``     … +5 lines``.
+    assert len(rows) <= 2 + 10 + 1
 
 
 def test_running_row_carries_the_clock_and_the_timeout() -> None:

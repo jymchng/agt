@@ -586,6 +586,12 @@ class TurnEngine:
                 # it. It was hardcoded 0, so every tool row claimed "0 ms".
                 duration_ms=duration_ms,
                 output_lines=_head_lines(result.content),
+                # A file tool's before/after content, so the transcript can draw
+                # the numbered preview Claude Code shows under ``● Write(…)``:
+                # ``⎿  Wrote 2 lines to demo.py`` then ``  1 def hello():``. Only
+                # a file tool sets it — a shell command's output is unbounded,
+                # and this rides the event rather than being read back.
+                **(result.data.get("preview") or {}),
                 thoughts=0,
             )
             result.duration_ms = duration_ms
