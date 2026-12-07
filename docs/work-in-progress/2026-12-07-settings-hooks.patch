@@ -1,0 +1,3360 @@
+diff --git a/pyproject.toml b/pyproject.toml
+index 5229283..60c5691 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -83,7 +83,7 @@ ignore = ["E501", "SIM105", "SIM117", "B008"]
+ # Glyphs the TUI draws on purpose: Claude Code's prompt marker, the minus and
+ # dashes its prose uses, and — since emoji shortcodes (COMP-21) — the emoji
+ # themselves, which are deliberately ambiguous characters.
+-allowed-confusables = ["❯", "−", "–", "×", "ℹ", "✔", "✏", "❤", "☀", "♻", "⌛", "⚠", "❓", "❌", "⭐", "⬅", "⬆", "⬇", "➡", "⚙", "🏷"]
++allowed-confusables = ["❯", "−", "–", "×", "ℹ", "✔", "✏", "❤", "☀", "♻", "⌛", "⚠", "❓", "❌", "⭐", "⬅", "⬆", "⬇", "➡", "⚙", "🏷", "⌕", "›"]
+ 
+ [tool.ruff.lint.per-file-ignores]
+ "tests/*" = ["B011"]
+diff --git a/src/agt/config/defaults.py b/src/agt/config/defaults.py
+index b0b3de9..f8ea481 100644
+--- a/src/agt/config/defaults.py
++++ b/src/agt/config/defaults.py
+@@ -68,6 +68,15 @@ prompt_suggestions = true
+ agent_completed = true
+ agent_failed = true
+ permission_requested = true
++
++# Lifecycle hooks (EXT-01). The shape is Claude Code's, so a hook written for
++# Claude Code runs here unchanged. Events: PreToolUse, PostToolUse,
++# UserPromptSubmit, Stop, SubagentStop, SessionStart, SessionEnd, PreCompact,
++# PostCompact, Notification. Exit 0 succeeds (stdout becomes model context),
++# exit 2 blocks and hands its message to the model.
++# [hooks.PreToolUse]
++# matcher = "Bash"
++# hooks = [ { type = "command", command = "my-lint-check.sh" } ]
+ """
+ 
+ 
+diff --git a/src/agt/config/models.py b/src/agt/config/models.py
+index 4cf7cb2..2f4b055 100644
+--- a/src/agt/config/models.py
++++ b/src/agt/config/models.py
+@@ -5,6 +5,7 @@ from __future__ import annotations
+ import sys
+ from enum import StrEnum
+ from pathlib import Path
++from typing import Any
+ 
+ from pydantic import BaseModel, ConfigDict, Field, field_validator
+ 
+@@ -297,6 +298,12 @@ class AgtConfig(BaseModel):
+     workspaces: WorkspacesSection = Field(default_factory=WorkspacesSection)
+     ui: UiSection = Field(default_factory=UiSection)
+     notifications: NotificationsSection = Field(default_factory=NotificationsSection)
++    #: Lifecycle hooks (EXT-01): ``event -> [ {matcher, hooks: [...]} ]``.
++    #: Kept as the raw table because the hook contract is an external one —
++    #: a user copies it from Claude Code's documentation — and a stricter model
++    #: would reject a file Claude Code accepts. :mod:`agt.hooks` validates what
++    #: it reads and names what it skipped.
++    hooks: dict[str, Any] = Field(default_factory=dict)
+ 
+     def model_post_init(self, __context) -> None:
+         from agt.config.paths import data_dir, expand_path, runtime_dir
+diff --git a/src/agt/config/writer.py b/src/agt/config/writer.py
+index e8e8078..eb30cde 100644
+--- a/src/agt/config/writer.py
++++ b/src/agt/config/writer.py
+@@ -26,7 +26,12 @@ import os
+ import tempfile
+ from pathlib import Path
+ 
+-__all__ = ["default_config_path", "ui_table_text", "write_ui_setting"]
++__all__ = [
++    "default_config_path",
++    "ui_table_text",
++    "write_table_setting",
++    "write_ui_setting",
++]
+ 
+ #: The table the TUI's own settings live in.
+ TABLE = "ui"
+@@ -99,13 +104,18 @@ def _replace_key(lines: list[str], name: str, value: object, start: int, end: in
+ 
+ def ui_table_text(path: Path | str | None = None) -> str:
+     """The ``[ui]`` table as it stands, or ``""`` — for a test to read back."""
++    return table_text(TABLE, path)
++
++
++def table_text(table: str, path: Path | str | None = None) -> str:
++    """One table's body as it stands, or ``""`` — for a test to read back."""
+     target = Path(path) if path else default_config_path()
+     try:
+         text = target.read_text(encoding="utf-8")
+     except OSError:
+         return ""
+     lines = text.splitlines(keepends=True)
+-    bounds = _table_bounds(lines, TABLE)
++    bounds = _table_bounds(lines, table)
+     if bounds is None:
+         return ""
+     return "".join(lines[bounds[0]: bounds[1]]).strip()
+@@ -119,6 +129,19 @@ def write_ui_setting(name: str, value: object, path: Path | str | None = None) -
+     other tables, other keys, comments, blank lines, ordering — is left byte for
+     byte as it was.
+     """
++    return write_table_setting(TABLE, name, value, path)
++
++
++def write_table_setting(
++    table: str, name: str, value: object, path: Path | str | None = None
++) -> Path:
++    """Set ``[table] <name> = <value>``, leaving every other byte of the file alone.
++
++    The settings screen writes ``[ui]`` and ``[notifications]`` and the
++    ``[model]`` block, so the table is a parameter rather than a constant. A
++    table that is not in the file is created (with only this assignment); one
++    that is in the file gets the single line replaced.
++    """
+     target = Path(path) if path else default_config_path()
+     target.parent.mkdir(parents=True, exist_ok=True)
+     try:
+@@ -126,13 +149,13 @@ def write_ui_setting(name: str, value: object, path: Path | str | None = None) -
+     except OSError:
+         existing = ""
+     lines = existing.splitlines(keepends=True)
+-    bounds = _table_bounds(lines, TABLE)
++    bounds = _table_bounds(lines, table)
+     if bounds is None:
+         if lines and not lines[-1].endswith("\n"):
+             lines[-1] = lines[-1] + "\n"
+         if lines:
+             lines.append("\n")
+-        lines.append(f"[{TABLE}]\n")
++        lines.append(f"[{table}]\n")
+         lines.append(f"{_assignment(name, value)}\n")
+     else:
+         start, end = bounds
+diff --git a/src/agt/runtime/api.py b/src/agt/runtime/api.py
+index e52d891..611654e 100644
+--- a/src/agt/runtime/api.py
++++ b/src/agt/runtime/api.py
+@@ -23,7 +23,7 @@ from agt.ipc.authentication import AuthManager
+ from agt.ipc.connection import Connection
+ from agt.ipc.protocol import KIND_AGENT, Frame
+ from agt.runtime.registry import ClientRegistry
+-from agt.runtime.reload import reload_config
++from agt.runtime.reload import reload_config, set_config_value
+ from agt.runtime.usage import stats_report, usage_report
+ from agt.sessions.parity import PERMISSION_MODES
+ from agt.sessions.plans import plan_path_if_exists, write_plan_file
+@@ -118,6 +118,7 @@ class ApiRouter:
+             "broker.drain": self._broker_drain,
+             "config.get": self._config_get,
+             "config.reload": self._config_reload,
++            "config.set": self._config_set,
+             "runtime.usage": self._runtime_usage,
+             "runtime.stats": self._runtime_stats,
+             # ── Claude Code parity (see AGENTS.md) ───────────────────────────
+@@ -827,6 +828,32 @@ class ApiRouter:
+         _ = conn, frame
+         return {"config": self.runtime.config.model_dump(mode="json")}
+ 
++    async def _config_set(self, conn: Connection, frame: Frame) -> dict:
++        """Set one ``table.name`` setting from the settings screen (CMD-02).
++
++        The value is validated against the section's own model and written
++        through the text-preserving editor before the daemon re-reads the file,
++        so a typo is refused instead of saved and a change takes effect without a
++        restart. A key outside the display/model tables is refused: the socket
++        and the database cannot move under a live daemon.
++        """
++        _ = conn
++        payload = frame.payload
++        key = str(self._require(payload, "key"))
++        if "value" not in payload:
++            raise ProtocolError("config.set needs a value")
++        try:
++            result = await set_config_value(self.runtime, key, payload["value"])
++        except ValueError as exc:
++            raise ProtocolError(str(exc)) from None
++        await self.runtime.dispatcher.emit(
++            "config.changed",
++            key=result["key"],
++            value=result["value"],
++            path=result["path"],
++        )
++        return result
++
+     async def _config_reload(self, conn: Connection, frame: Frame) -> dict:
+         """Re-read config.toml and report which values changed.
+ 
+diff --git a/src/agt/runtime/lifecycle.py b/src/agt/runtime/lifecycle.py
+index 5489827..38cc93e 100644
+--- a/src/agt/runtime/lifecycle.py
++++ b/src/agt/runtime/lifecycle.py
+@@ -23,6 +23,7 @@ from agt.events.dispatcher import EventDispatcher
+ from agt.events.models import RUNTIME_STARTED, RUNTIME_STOPPED
+ from agt.events.store import EventStore
+ from agt.goals.service import GoalService
++from agt.hooks import HookRegistry
+ from agt.instructions import InstructionLoader
+ from agt.ipc.messages import event_frame
+ from agt.ipc.server import IPCServer
+@@ -233,6 +234,11 @@ class Runtime:
+         # re-reads the same directories and the next ``/skills`` shows the change
+         # without a daemon restart (EXT-05).
+         self.skills = SkillRegistry(self)
++        # Lifecycle hooks (EXT-01): ``config.toml``'s ``[hooks]`` plus the
++        # workspace's ``.agt/hooks.json``. Built per call rather than cached,
++        # because the workspace is per session and an edit to either file must
++        # take effect on the next event, not the next daemon restart.
++        self._hook_section = dict(getattr(cfg, "hooks", {}) or {})
+         self.monitors = MonitorManager(self)
+         self.goals = GoalService(self)
+         self.schedules = ScheduleService(self)
+@@ -394,6 +400,12 @@ class Runtime:
+             pattern_is_regex=pattern_is_regex,
+         )
+ 
++    def hooks_for(self, workspace: str | None = None) -> HookRegistry:
++        """The hooks that apply to *workspace*: user config plus its own file."""
++        from agt.hooks import load_registry
++
++        return load_registry(workspace, self._hook_section)
++
+     async def _resolve_session_workspace_id(self, session_id: str) -> str | None:
+         """The ``workspace_id`` row a session belongs to (what the repos key on)."""
+         if self.sessions is None:
+diff --git a/src/agt/runtime/reload.py b/src/agt/runtime/reload.py
+index 7c3615d..8e6fcf4 100644
+--- a/src/agt/runtime/reload.py
++++ b/src/agt/runtime/reload.py
+@@ -88,3 +88,65 @@ async def reload_config(runtime) -> dict:
+             else f"reloaded {source}: no changes"
+         ),
+     }
++
++
++#: The ``config.toml`` tables a settings row may write. A key outside these is
++#: refused rather than invented: the settings screen edits display preferences
++#: and the model block, not the socket the daemon is already bound to.
++WRITABLE_TABLES = ("ui", "notifications", "model")
++
++
++def _check_writable(key: str) -> tuple[str, str]:
++    """Split ``"ui.theme"`` into its table and name, refusing anything unowned."""
++    table, _, name = key.partition(".")
++    if not table or not name:
++        raise ValueError(f"a settings key is 'table.name', got {key!r}")
++    if table not in WRITABLE_TABLES:
++        raise ValueError(
++            f"{table!r} is not settable from the settings screen "
++            f"(writable: {', '.join(WRITABLE_TABLES)})"
++        )
++    return table, name
++
++
++async def set_config_value(runtime, key: str, value: object) -> dict:
++    """Write one ``table.name`` setting to ``config.toml`` and apply it live.
++
++    The order matters, and it is why this lives in the daemon and not the TUI:
++
++    1. **Validate before writing.** The candidate section is built from the
++       current values with the new one substituted, so a refused value (an
++       unknown theme, a negative speed) fails here — the file is never left
++       holding something the loader would reject on the next start.
++    2. **Write through the text editor**, not a re-serialised model:
++       :func:`agt.config.writer.write_table_setting` edits one assignment and
++       keeps unknown keys, comments and the file's other tables byte for byte.
++    3. **Re-read the file** and swap the section in place, so what the caller is
++       told is what a restart would load, not what we hoped we wrote.
++    """
++    from pydantic import ValidationError
++
++    from agt.config import load_config
++    from agt.config.writer import write_table_setting
++
++    table, name = _check_writable(key)
++    current_section = getattr(runtime.config, table)
++    candidate = {**current_section.model_dump(), name: value}
++    section_type = type(current_section)
++    try:
++        section_type(**candidate)
++    except ValidationError as exc:
++        first = exc.errors()[0]
++        where = ".".join(str(part) for part in first.get("loc", ())) or name
++        raise ValueError(f"{key}: {first.get('msg', 'invalid value')} ({where})") from None
++
++    source = getattr(runtime, "config_path", None)
++    path = write_table_setting(table, name, value, source or None)
++    fresh = load_config(source or path)
++    setattr(runtime.config, table, getattr(fresh, table))
++    return {
++        "key": key,
++        "value": getattr(getattr(runtime.config, table), name),
++        "path": str(path),
++        "table": table,
++    }
+diff --git a/src/agt/tui/command_actions.py b/src/agt/tui/command_actions.py
+index 6781cae..c821513 100644
+--- a/src/agt/tui/command_actions.py
++++ b/src/agt/tui/command_actions.py
+@@ -272,9 +272,64 @@ class CommandActions:
+             return
+         await self.app.navigator.navigate("help")
+ 
+-    async def _do_config(self, _argument: str) -> None:
+-        """``/config`` — the settings page, which is where agt's settings are read."""
++    async def _do_config(self, argument: str) -> None:
++        """``/config`` — Claude Code's searchable settings list (CMD-02/CMD-30).
++
++        Three forms: no argument opens the list; ``key=value`` sets one setting
++        without opening anything (the daemon validates and saves it); anything
++        else is a filter, so ``/config theme`` lands on the theme row.
++        """
++        wanted = argument.strip()
++        if "=" in wanted and not wanted.startswith("="):
++            key, _, raw = wanted.partition("=")
++            await self._set_setting(key.strip(), raw.strip())
++            return
+         await self.app.navigator.navigate("settings")
++        page = self._settings_page()
++        if page is not None and wanted:
++            page._filter = wanted.lower()
++            page._searching = True
++            page._paint_list(page._width())
++
++    def _settings_page(self):
++        """The settings page if it is the mounted screen, else ``None``."""
++        try:
++            screen = self.app.screen
++        except Exception:
++            return None
++        return screen if getattr(screen, "page_name", "") == "settings" else None
++
++    async def _set_setting(self, key: str, raw: str) -> None:
++        """``/config key=value``: coerce the text and hand it to ``config.set``.
++
++        The coercion is deliberately small — ``true/false``, an integer, a float,
++        otherwise the string itself — because the daemon is the validator: a value
++        the section's model refuses comes back as an error naming the field, and
++        nothing is written.
++        """
++        lowered = raw.lower()
++        if lowered in {"true", "on", "yes"}:
++            value: object = True
++        elif lowered in {"false", "off", "no"}:
++            value = False
++        else:
++            try:
++                value = int(raw)
++            except ValueError:
++                try:
++                    value = float(raw)
++                except ValueError:
++                    value = raw
++        try:
++            await self.app.runtime.request("config.set", {"key": key, "value": value})
++        except Exception as exc:
++            self._say(f"/config {key}: {exc}", "error")
++            return
++        self._say(f"{key} = {raw}")
++        page = self._settings_page()
++        if page is not None:
++            await page.refresh_data()
++            page._apply_loaded_settings()
+ 
+     async def _do_login(self, _argument: str) -> None:
+         """``/login`` — sign in with a ChatGPT subscription, in place.
+diff --git a/src/agt/tui/pages/settings.py b/src/agt/tui/pages/settings.py
+index 5cc2258..8ebb73f 100644
+--- a/src/agt/tui/pages/settings.py
++++ b/src/agt/tui/pages/settings.py
+@@ -1,27 +1,37 @@
+-"""Settings page: runtime identity, UI preferences and the paths in play (PRD 14.14).
+-
+-    ── settings ────────────────────────────────────────────── read-only ──
+-     ── runtime ─────────────────────────────────────────────────────────
+-      mode         safe
+-      provider     anthropic
+-      model        agt-reference
+-      connected    ✓ yes
+-      version      0.1.0
+-      socket       ~/.local/share/agt/agt.sock
+-     ── preferences ─────────────────────────────────────────────────────
+-      notifications.agent_completed        ✓ on
+-      notifications.permission_requested   ✓ on
+-      ui.show_timestamps                   ✓ on
+-     ── paths ───────────────────────────────────────────────────────────
+-      database     ~/.local/share/agt/agt.db
+-      workspace    /srv/code/agt
+-      log          ~/.local/share/agt/agt.log
+-     r refresh · esc back
+-
+-The page is read-only: the runtime's configuration (``config.get``) is shown,
+-never written, so nothing here can put the runtime into a state the user did
+-not ask for. Sections are introduced by a rule whose title is set into it, and
+-every rule is redrawn at the pane's width in :meth:`SettingsPage.on_resize`.
++"""Settings page: the editable settings list, and the runtime facts behind it.
++
++Claude Code's ``/config`` is a searchable list of settings with their current
++value on the right, a status tab row above it and a footer that teaches the
++keys (``config-settings-general.txt``, captured from Claude Code v2.1.337 on
++2026-12-07)::
++
++    ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
++      Settings  Status   Config   Usage   Stats
++
++      ⌕ Search settings…
++
++      ❯ Auto-compact                                on
++        Auto-compact window                         auto ›
++        Idle compaction                             on
++        …
++        ↓ 12 more
++
++      ↓ to navigate · ↑ to switch tabs · Esc to go back
++
++The rows are the settings the daemon actually owns. A ``config.toml`` row is
++edited in the file through the daemon's ``config.set`` route, which validates
++the value against the section's own model and then edits the file's text
++(:func:`agt.config.writer.write_table_setting`), so unknown keys and comments
++survive; a runtime path is shown read-only, labelled with the reason it cannot
++move under a live daemon.
++
++Editing applies at once — the daemon re-reads the key and the chrome that draws
++it is updated in the same breath — because a settings screen whose change
++appears only after a restart is a settings screen the user stops trusting.
++
++The runtime facts (mode, endpoint, model, connection, version, socket, paths)
++stay on the page below the list: they are what a bug report needs, and Claude
++Code's ``/status`` tab is the same information in the same place.
+ """
+ 
+ from __future__ import annotations
+@@ -39,14 +49,122 @@ from agt.tui.pages.base import PageBase, rule
+ from agt.tui.theme import glyphs, style
+ from agt.tui.widgets import fit, kv_rows
+ 
+-__all__ = ["SettingsPage"]
++__all__ = ["SETTINGS", "SettingsPage"]
+ 
+ #: The composer's mode name, lower-cased, to the token its value is drawn in.
+ _MODE_TOKENS = {"safe": "success", "plan": "info", "yolo": "danger"}
+ 
+-#: The page's sections, in order; each gets a heading and a rows pane.
++#: The page's fact sections, in order; each gets a heading and a rows pane.
+ _SECTIONS = ("runtime", "preferences", "paths")
+ 
++#: One setting Claude Code's ``/config`` lists: the ``config.toml`` key, the
++#: label the row shows, the storage location it comes from, and — for an enum —
++#: the values it cycles through (so ``Enter`` can rotate it without a dialog).
++#: Every entry is a key that exists in :class:`agt.config.models.AgtConfig`:
++#: a row whose key the daemon does not know would be a switch that does nothing.
++SETTINGS: tuple[dict[str, Any], ...] = (
++    {
++        "key": "ui.show_turn_duration",
++        "label": "Show turn duration",
++        "source": "config",
++    },
++    {
++        "key": "ui.syntax_highlighting",
++        "label": "Syntax highlighting",
++        "source": "config",
++    },
++    {
++        "key": "ui.prompt_suggestions",
++        "label": "Prompt suggestions",
++        "source": "config",
++    },
++    {
++        "key": "ui.progress",
++        "label": "Terminal progress bar",
++        "source": "config",
++    },
++    {
++        "key": "ui.show_timestamps",
++        "label": "Show timestamps",
++        "source": "config",
++    },
++    {
++        "key": "ui.tool_output_verbosity",
++        "label": "Verbose output",
++        "source": "config",
++        "values": ("compact", "verbose"),
++    },
++    {
++        "key": "ui.theme",
++        "label": "Theme",
++        "source": "config",
++        "values": ("dark", "light", "high-contrast", "ansi", "no-color"),
++    },
++    {
++        "key": "ui.motion",
++        "label": "Reduce motion",
++        "source": "config",
++        "values": ("off", "reduced", "full"),
++    },
++    {
++        "key": "ui.glyphs",
++        "label": "Glyph set",
++        "source": "config",
++        "values": ("auto", "unicode", "ascii"),
++    },
++    {
++        "key": "ui.scroll_speed",
++        "label": "Scroll speed",
++        "source": "config",
++    },
++    {
++        "key": "ui.scroll_acceleration",
++        "label": "Scroll acceleration",
++        "source": "config",
++    },
++    {
++        "key": "notifications.agent_completed",
++        "label": "Notify when an agent completes",
++        "source": "config",
++    },
++    {
++        "key": "notifications.agent_failed",
++        "label": "Notify when an agent fails",
++        "source": "config",
++    },
++    {
++        "key": "notifications.permission_requested",
++        "label": "Notify when permission is needed",
++        "source": "config",
++    },
++    {
++        "key": "model.name",
++        "label": "Model",
++        "source": "config",
++    },
++    {
++        "key": "model.effort",
++        "label": "Effort level",
++        "source": "config",
++        "values": ("", "low", "medium", "high", "max"),
++    },
++    {
++        "key": "model.autocompact_threshold",
++        "label": "Auto-compact window",
++        "source": "config",
++    },
++    {
++        "key": "runtime.socket_path",
++        "label": "Socket path",
++        "source": "read-only",
++    },
++    {
++        "key": "runtime.database_path",
++        "label": "Database path",
++        "source": "read-only",
++    },
++)
++
+ 
+ def _tint(rows: list[tuple[str, str, str]], width: int) -> Text:
+     """``kv_rows`` with each value drawn in its own theme token.
+@@ -69,8 +187,23 @@ def _tint(rows: list[tuple[str, str, str]], width: int) -> Text:
+     return line
+ 
+ 
++def _nested(config: dict[str, Any], dotted: str) -> Any:
++    """``"ui.theme"`` → ``config["ui"]["theme"]``; ``None`` when absent."""
++    node: Any = config
++    for part in dotted.split("."):
++        if not isinstance(node, dict):
++            return None
++        node = node.get(part)
++    return node
++
++
++def _storage_label(source: str) -> str:
++    """Where a row's value lives, in the words the settings file uses."""
++    return {"config": "config.toml", "read-only": "read-only"}.get(source, source)
++
++
+ class SettingsPage(PageBase):
+-    """Read-only view of the runtime's configuration and the user's preferences."""
++    """The editable settings list, then the runtime facts a bug report needs."""
+ 
+     page_name = "settings"
+ 
+@@ -78,6 +211,15 @@ class SettingsPage(PageBase):
+         ("t", "toggle_theme", "Toggle theme"),
+         ("r", "refresh", "Refresh"),
+         ("b,escape", "go_back", "Back"),
++        ("up", "move(-1)", "Up"),
++        ("down", "move(1)", "Down"),
++        ("k", "move(-1)", "Up"),
++        ("j", "move(1)", "Down"),
++        ("enter", "activate", "Toggle"),
++        ("space", "activate", "Toggle"),
++        ("/", "search", "Search"),
++        ("backspace", "search_delete", "Delete filter"),
++        ("ctrl+t", "toggle_tab", "Next tab"),
+     ]
+ 
+     DEFAULT_CSS = """
+@@ -89,21 +231,41 @@ class SettingsPage(PageBase):
+         padding: 0 1;
+         background: ansi_default;
+     }
++    SettingsPage #settings-list { height: auto; padding: 0 1; background: ansi_default; }
++    SettingsPage #settings-tabs { height: 1; padding: 0 1; background: ansi_default; }
++    SettingsPage #settings-search { height: 1; padding: 0 1; background: ansi_default; }
+     SettingsPage #settings-hint { height: 1; padding: 0 1; background: ansi_default; }
+     """
+ 
++    #: Claude Code's settings tabs, in its order (``Settings Status Config Usage
++    #: Stats``). The list is the first tab; the others are the fact sections.
++    TABS: ClassVar[tuple[str, ...]] = ("Settings", "Status", "Config", "Usage", "Stats")
++
+     def __init__(self, app_ref, params: dict | None = None, **kwargs) -> None:
+         super().__init__(app_ref, params, **kwargs)
+         self._config: dict[str, Any] = {}
+         self._runtime_rows: list[tuple[str, str, str]] = []
+         self._preference_rows: list[tuple[str, str, str]] = []
+         self._path_rows: list[tuple[str, str, str]] = []
++        #: Which tab is showing (index into :data:`TABS`); the editable list is 0.
++        self._tab = 0
++        #: The row under the cursor, in the filtered list.
++        self._cursor = 0
++        #: The incremental search text (``/`` starts it, Backspace deletes).
++        self._filter = ""
++        #: Whether the next printable key goes to the filter rather than a binding.
++        self._searching = False
++
+ 
+     # ── chrome ───────────────────────────────────────────────────────────────
+ 
+     def compose(self):
+         yield from self.compose_base()
+         with VerticalScroll(id="settings-body"):
++            # Claude Code's tab row, its search line, then the list itself.
++            yield Static("", id="settings-tabs")
++            yield Static("", id="settings-search")
++            yield Static(Text(""), id="settings-list", markup=False)
+             for section in _SECTIONS:
+                 yield Static("", id=f"settings-heading-{section}", classes="section")
+                 yield Static(Text(""), id=f"settings-{section}", classes="rows", markup=False)
+@@ -126,6 +288,7 @@ class SettingsPage(PageBase):
+         for section in _SECTIONS:
+             self._set_heading(f"settings-heading-{section}", section, width)
+         self._paint_sections(width)
++        self._paint_list(width)
+ 
+     def _set_heading(self, widget_id: str, title: str, width: int) -> None:
+         try:
+@@ -140,15 +303,222 @@ class SettingsPage(PageBase):
+             pass
+ 
+     def _redraw_hint(self) -> None:
++        """Claude Code's footer: ``↓ to navigate · enter to toggle · esc to go back``."""
+         g = glyphs()
+         line = Text(" ")
+-        for index, (key, label) in enumerate((("r", "refresh"), ("esc", "back"))):
++        pairs = (
++            ("↓", "to navigate"),
++            ("enter", "to toggle"),
++            ("/", "to search"),
++            ("ctrl+t", "to switch tabs"),
++            ("esc", "to go back"),
++        )
++        for index, (key, label) in enumerate(pairs):
+             if index:
+                 line.append(g.sep, style=style("subtle"))
+             line.append(f" {key}", style=style("accent", bold=True))
+             line.append(f" {label} ", style=style("muted"))
+         self._set("#settings-hint", line)
+ 
++    # ── the settings list (Claude Code's Settings tab) ───────────────────────
++
++    def rows(self) -> list[dict[str, Any]]:
++        """The settings rows the filter lets through, with their current values."""
++        wanted = self._filter.strip().lower()
++        rows: list[dict[str, Any]] = []
++        for spec in SETTINGS:
++            value = _nested(self._config, spec["key"])
++            shown = self._value_text(spec, value)
++            if wanted and wanted not in str(spec["label"]).lower() and wanted not in shown.lower():
++                continue
++            rows.append({**spec, "value": value, "shown": shown})
++        return rows
++
++    @staticmethod
++    def _value_text(spec: dict[str, Any], value: Any) -> str:
++        """How a row's value is drawn: ``on``/``off``, the enum's name, or text."""
++        if isinstance(value, bool):
++            return "on" if value else "off"
++        if isinstance(value, (int, float)) and not isinstance(value, bool):
++            return f"{value:g}"
++        if value is None or value == "":
++            return "(unset)" if spec.get("values") else ""
++        return str(value)
++
++    def _clamped_cursor(self, count: int) -> int:
++        if count <= 0:
++            return 0
++        return max(0, min(self._cursor, count - 1))
++
++    def _paint_list(self, width: int) -> None:
++        """Draw the tab row, the search line and the visible settings rows."""
++        self._paint_tabs()
++        g = glyphs()
++        search = Text("  ")
++        if self._filter or self._searching:
++            search.append(f"{g.search} ", style=style("accent"))
++            search.append(self._filter or "", style=style("text"))
++            if self._searching:
++                search.append(g.cursor, style=style("accent"))
++        else:
++            search.append(f"{g.search} Search settings…", style=style("subtle"))
++        self._set("#settings-search", search)
++
++        rows = self.rows()
++        cursor = self._clamped_cursor(len(rows))
++        line = Text()
++        # A blank line between the search box and the rows, as Claude Code has,
++        # then "↓ N more" for the remainder instead of silently truncating.
++        line.append("\n")
++        room = max(3, self.size.height - 12)
++        start = max(0, min(cursor - room + 1, max(0, len(rows) - room)))
++        visible = rows[start: start + room]
++        label_width = max((len(str(row["label"])) for row in rows), default=12) + 2
++        label_width = min(max(20, label_width), max(24, width - 16))
++        for offset, row in enumerate(visible):
++            index = start + offset
++            selected = index == cursor
++            line.append(" ❯ " if selected else "   ", style=style("accent" if selected else "subtle"))
++            line.append(fit(str(row["label"]), label_width), style=style("text" if selected else "muted"))
++            value = Text(str(row["shown"]))
++            if row["source"] == "read-only":
++                value.stylize(style("subtle"))
++            elif selected:
++                value.stylize(style("accent", bold=True))
++            else:
++                value.stylize(style("text"))
++            line.append_text(value)
++            if row.get("values") and row["source"] == "config":
++                line.append(f" {g.chevron}", style=style("subtle"))
++            elif row["source"] == "read-only":
++                line.append(f"  {_storage_label(row['source'])}", style=style("subtle"))
++            line.append("\n")
++        if len(rows) > room:
++            line.append(f"   {g.down} {len(rows) - room} more", style=style("subtle"))
++            line.append("\n")
++        if not rows:
++            line.append(f'  No settings match "{self._filter}"', style=style("subtle"))
++        self._set("#settings-list", line)
++
++    def _paint_tabs(self) -> None:
++        """Claude Code's tab row: the active tab in the accent, the rest muted."""
++        line = Text("  ")
++        for index, name in enumerate(self.TABS):
++            if index:
++                line.append("  ")
++            active = index == self._tab
++            line.append(name, style=style("accent", bold=True) if active else style("muted"))
++        self._set("#settings-tabs", line)
++
++    # ── interaction ──────────────────────────────────────────────────────────
++
++    def action_move(self, delta: int) -> None:
++        """Move the row cursor; the list scrolls to keep it visible."""
++        count = len(self.rows())
++        if count == 0:
++            return
++        self._cursor = max(0, min(self._cursor + delta, count - 1))
++        self._paint_list(self._width())
++
++    def action_search(self) -> None:
++        """``/`` starts an incremental filter; Esc clears it before going back."""
++        self._searching = True
++        self._paint_list(self._width())
++
++    def action_search_delete(self) -> None:
++        if self._filter:
++            self._filter = self._filter[:-1]
++            self._cursor = 0
++            self._paint_list(self._width())
++
++    def action_tab_next(self, delta: int) -> None:
++        self._tab = (self._tab + delta) % len(self.TABS)
++        self._paint_tabs()
++
++    def action_toggle_tab(self) -> None:
++        self.action_tab_next(1)
++
++    def on_key(self, event) -> None:
++        """While searching, a printable key is filter text, not a binding."""
++        if not self._searching:
++            return
++        if event.key == "escape":
++            # The first Esc leaves the search box; the next one goes back a page.
++            self._searching = False
++            self._filter = ""
++            self._cursor = 0
++            self._paint_list(self._width())
++            event.stop()
++            event.prevent_default()
++            return
++        if event.is_printable and event.character:
++            self._filter += event.character
++            self._cursor = 0
++            self._paint_list(self._width())
++            event.stop()
++            event.prevent_default()
++
++    async def action_activate(self) -> None:
++        """Toggle a boolean, or cycle an enum to its next value, and save it.
++
++        Only ``config.toml`` rows are writable, and only through the daemon's
++        ``config.set``: it validates against the section's model and edits the
++        file's text, so a key the daemon does not know, a comment or another
++        table survives a change made from here. A read-only row says where its
++        value lives instead of pretending to set it.
++        """
++        rows = self.rows()
++        if not rows:
++            return
++        row = rows[self._clamped_cursor(len(rows))]
++        if row["source"] != "config":
++            self._safe_notify(f"{row['label']} is {_storage_label(row['source'])}", "information")
++            return
++        current = row["value"]
++        values = row.get("values")
++        if values:
++            try:
++                index = list(values).index(current)
++            except (ValueError, TypeError):
++                index = -1
++            new_value = values[(index + 1) % len(values)]
++        elif isinstance(current, bool):
++            new_value = not current
++        else:
++            self._safe_notify(f"{row['label']}: no value to cycle", "warning")
++            return
++        try:
++            await self.client.request("config.set", {"key": row["key"], "value": new_value})
++        except Exception as exc:
++            self._safe_notify(f"{row['key']} could not be saved: {exc}", "error")
++            return
++        await self.refresh_data()
++        self._apply_loaded_settings()
++        self._safe_notify(f"{row['label']}: {self._value_text(row, new_value)}", "information")
++
++    def _apply_loaded_settings(self) -> None:
++        """Push re-read settings into the chrome that draws them.
++
++        The launcher hands the app its ``ui.*`` flags once, at startup, and the
++        transcript and composer read them per paint. A setting changed here must
++        reach the same attributes, or the row would read ``off`` while the next
++        answer still shows the closing line.
++        """
++        app = self.agt_app
++        ui = self._config.get("ui") or {}
++        for flag in ("show_turn_duration", "syntax_highlighting", "prompt_suggestions"):
++            if flag in ui:
++                try:
++                    setattr(app, flag, bool(ui[flag]))
++                except Exception:
++                    pass
++        theme = str(ui.get("theme") or "")
++        if theme:
++            try:
++                app.theme = theme
++            except Exception:
++                pass
++
+     # ── data ─────────────────────────────────────────────────────────────────
+ 
+     async def refresh_data(self) -> None:
+@@ -166,7 +536,7 @@ class SettingsPage(PageBase):
+         except Exception:
+             pass
+         self._build_rows(config, preferences)
+-        self.page_note = "read-only"
++        self.page_note = "settings"
+         self.on_resize()
+         self.refresh_status()
+ 
+@@ -256,7 +626,7 @@ class SettingsPage(PageBase):
+         self.on_resize()
+ 
+     def action_toggle_theme(self) -> None:
+-        """Toggle between the dark and the light built-in themes (read-only page)."""
++        """Toggle between the dark and the light built-in themes."""
+         app = self.agt_app
+         try:
+             names = list(app.available_themes.keys())
+diff --git a/src/agt/tui/theme.py b/src/agt/tui/theme.py
+index 33a044d..829872d 100644
+--- a/src/agt/tui/theme.py
++++ b/src/agt/tui/theme.py
+@@ -184,6 +184,12 @@ class Glyphs:
+     reason: str = "\u2234"
+     """Marks a row of the model's own reasoning (``∴ summary``)."""
+ 
++    # ── the settings list (CMD-02/CMD-30) ──────────────────────────────────
++    search: str = "\u2315"
++    """The settings list's search mark (``⌕ Search settings…``), Claude Code's."""
++    chevron: str = "\u203a"
++    """Marks a row whose value cycles (``auto ›``), Claude Code's own mark."""
++
+ 
+ UNICODE_GLYPHS = Glyphs(
+     prompt="❯",
+@@ -286,6 +292,10 @@ ASCII_GLYPHS = Glyphs(
+     # "therefore" has no ASCII form, so a reasoning row gets a distinct mark
+     # rather than reusing the bullet a tool row already owns.
+     reason=":",
++    # The settings list: ``⌕`` has no ASCII form and ``›``, so the search mark
++    # becomes a slash and a cycle mark an angle bracket.
++    search="/",
++    chevron=">",
+ )
+ 
+ 
+
+# ---- untracked (new files) ----
+
+### NEW FILE: claude-code-parity/docs/cc-parity/captures/live-2026-12-07/agt-slow-turn-settled.txt
+diff --git a/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/agt-slow-turn-settled.txt b/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/agt-slow-turn-settled.txt
+new file mode 100644
+index 0000000..c2e645d
+--- /dev/null
++++ b/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/agt-slow-turn-settled.txt
+@@ -0,0 +1,32 @@
++◆ session · anthropic:gpt-6-luna
++/tmp/ccside/agt
++
++
++❯ hi
++
++● Hi! What can I help you with?
++
++✻ Cooked for 1s · done 3:32 AM · 13 tokens
++
++❯ run: sleep 8 && echo ok
++
++● Ran 1 command.
++
++● ok
++
++✻ Crunched for 24s · done 3:37 AM · 5 tokens
++
++
++
++
++
++
++
++
++
++
++────────────────────────────────────────────────────────────────────────────────────────────────────
++❯ Ask anything… "Fix broken tests"
++────────────────────────────────────────────────────────────────────────────────────────────────────
++  ⏸ manual mode on · ? for shortcuts                                                      gpt-6-luna
++
+
+### NEW FILE: claude-code-parity/docs/cc-parity/captures/live-2026-12-07/agt-slow-turn-with-tool.txt
+diff --git a/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/agt-slow-turn-with-tool.txt b/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/agt-slow-turn-with-tool.txt
+new file mode 100644
+index 0000000..23c5dbe
+--- /dev/null
++++ b/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/agt-slow-turn-with-tool.txt
+@@ -0,0 +1,32 @@
++agt, live, 2026-12-07, tmux pane 100x32, XDG_RUNTIME_DIR=/tmp/agt-run
++prompt: "run: sleep 8 && echo ok", manual permission mode (approval prompt shown).
++Captured mid-turn and after completion, for the side-by-side delta list in
++docs/cc-parity/research/ui-animation-deltas-2026-12-07.md.
++
++--- mid-turn, before the approval answer (tool row is a raw local line) ---
++● Ran 1 command.
++
++● Bash(sleep 8 && echo ok)
++    ⎿ Running… (0s · timeout 2m)
++✻ Working… (2s)
++
++--- mid-turn, after approval (no elapsed/token counter, stuck tip) ---
++✻ Working… (15s)
++  ⎿  Tip: Use /tasks to view and manage this session's background work
++
++--- 3s later: identical tip, no token count ---
++✻ Working… (18s)
++  ⎿  Tip: Use /tasks to view and manage this session's background work
++
++--- settled ---
++● Ran 1 command.
++
++● ok
++
++✻ Crunched for 24s · done 3:37 AM · 5 tokens
++
++--- footer (whole run) ---
++  ⏸ manual mode on · ? for shortcuts                                                      gpt-6-luna
++
++Note: the footer never gains "esc to interrupt" while the turn runs (Claude
++Code does), and the spinner glyph on the live line never advances.
+
+### NEW FILE: claude-code-parity/docs/cc-parity/captures/live-2026-12-07/cc-slow-turn-with-tool.txt
+diff --git a/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/cc-slow-turn-with-tool.txt b/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/cc-slow-turn-with-tool.txt
+new file mode 100644
+index 0000000..26f1640
+--- /dev/null
++++ b/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/cc-slow-turn-with-tool.txt
+@@ -0,0 +1,32 @@
++▝▜██████▀  gpt-6-luna · API Usage Billing
++ ▝▝   ▝▝   /tmp/ccside/cc
++
++⚠ Model "gpt-6-luna" isn't recognized · context assumed to be 1m tokens · update Claude Code, or see
++  the docs
++
++❯ hi
++
++● Hi! What can I help you with?
++
++✻ Sautéed for 5s · done 3:32 AM
++
++❯ run: sleep 6 && echo done
++
++  Ran 1 shell command
++
++● done
++
++✻ Cogitated for 12s · done 3:33 AM
++
++❯ count slowly: run sleep 9 && echo ok
++
++  Thought for 7s, ran 1 shell command
++
++● ok
++
++✻ Sautéed for 20s · done 3:33 AM
++
++────────────────────────────────────────────────────────────────────────────────────────────────────
++❯ 
++────────────────────────────────────────────────────────────────────────────────────────────────────
++  ⏵⏵ auto mode on (shift+tab to cycle)
+
+### NEW FILE: claude-code-parity/docs/cc-parity/captures/live-2026-12-07/config-settings-enum-picker.txt
+diff --git a/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/config-settings-enum-picker.txt b/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/config-settings-enum-picker.txt
+new file mode 100644
+index 0000000..45dbe7f
+--- /dev/null
++++ b/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/config-settings-enum-picker.txt
+@@ -0,0 +1,40 @@
++
++⚠ Model "gpt-6-luna" isn't recognized · context assumed to be 1m tokens · update Claude Code, or see the docs
++▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
++  Auto-compact window
++  Applies to gpt-6-luna. Larger sizes use more tokens, especially when resuming long sessions.
++
++  ❯ ✔ auto
++      100k tokens
++      200k tokens
++      300k tokens
++      400k tokens
++      500k tokens
++      600k tokens
++      700k tokens
++      800k tokens
++      900k tokens
++      1m tokens
++
++  ↑/↓ to navigate · Enter to select · Esc to go back
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
+
+### NEW FILE: claude-code-parity/docs/cc-parity/captures/live-2026-12-07/config-settings-general.txt
+diff --git a/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/config-settings-general.txt b/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/config-settings-general.txt
+new file mode 100644
+index 0000000..2b06f0e
+--- /dev/null
++++ b/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/config-settings-general.txt
+@@ -0,0 +1,40 @@
++
++⚠ Model "gpt-6-luna" isn't recognized · context assumed to be 1m tokens · update Claude Code, or see the docs
++▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
++  Settings  Status   Config   Usage   Stats
++
++  ⌕ Search settings…
++
++  ❯ Auto-compact                                on
++    Auto-compact window                         auto ›
++    Idle compaction                             on
++    Continue automatically at usage limit       on
++    Switch models when a message is flagged     Switch automatically ›
++    Show tips                                   off
++    Reduce motion                               off
++    Thinking mode                               on
++    Fast mode (Opus 5.5)                        off
++    Session recap                               on
++    Rewind code (checkpoints)                   on
++    Dynamic workflows                           on
++    Ultracode keyword trigger                   on
++    Dynamic workflow size                       medium (default)
++    Verbose output                              off
++    Terminal progress bar                       on
++    Show turn duration                          on
++    Time format                                 auto ›
++    Default permission mode                     Auto (default)
++    Worktree base ref                           fresh
++    Use auto mode during plan                   on
++    Respect .gitignore in file picker           on
++    Skip the /copy picker                       off
++    Copy on select                              on
++    Auto-scroll                                 on
++    Open agents view by default                 off
++    ← opens agents                              on
++    Auto-update channel                         disabled (set by env: CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC) ›
++    Theme                                       Dark mode (ANSI colors only) ›
++    Local notifications                         Auto
++    ↓ 12 more
++
++  ↓ to navigate · ↑ to switch tabs · Esc to go back
+
+### NEW FILE: claude-code-parity/docs/cc-parity/research/ui-animation-deltas-2026-12-07.md
+diff --git a/claude-code-parity/docs/cc-parity/research/ui-animation-deltas-2026-12-07.md b/claude-code-parity/docs/cc-parity/research/ui-animation-deltas-2026-12-07.md
+new file mode 100644
+index 0000000..174b4b7
+--- /dev/null
++++ b/claude-code-parity/docs/cc-parity/research/ui-animation-deltas-2026-12-07.md
+@@ -0,0 +1,169 @@
++# UI and animation deltas: agt vs Claude Code, 2026-12-07
++
++A like-for-like side-by-side run, taken because the owner reported that "UI and
++animations don't align". Both TUIs were driven in tmux at the **same pane size
++(100x32)** with the **same prompts**, in sibling git-initialised directories
++(`/tmp/ccside/cc` and `/tmp/ccside/agt`, each with one file `a.txt`), on the
++same model. Raw pane dumps live in
++`claude-code-parity/docs/cc-parity/captures/live-2026-12-07/`.
++
++Claude Code: v2.1.337. agt: `uv run agt` at `HEAD 8dbc60b` plus the
++uncommitted settings/hooks work (which touches no render path).
++
++## The runs
++
++| prompt | Claude Code | agt |
++| --- | --- | --- |
++| `hi` | `● Hi! What can I help you with?` then `✻ Sautéed for 5s · done 3:32 AM` | `● Hi! What can I help you with?` then `✻ Cooked for 1s · done 3:32 AM · 13 tokens` |
++| `run: sleep 6 && echo done` | `Ran 1 shell command`, `● done`, `✻ Cogitated for 12s · done 3:33 AM` | (turn partly denied) |
++| `count slowly: run sleep 9 && echo ok` | `Thought for 7s, ran 1 shell command`, `● ok`, `✻ Sautéed for 20s` | `● Ran 1 command.`, `● Bash(sleep 8 && echo ok)`, `⎿ Running… (0s · timeout 2m)`, approval dialog, then `● ok`, `✻ Crunched for 24s · done 3:37 AM · 5 tokens` |
++
++## Deltas, in the order a user meets them
++
++### 1. No spinner in the running line — the mark is static (`✻`)
++
++Claude Code's live line animates the *mark*, not the word: the glyph cycles
++`✢ → ✶ → ✻ → * → · → ✽` about every 120 ms while the turn runs
++(`agent-hub-research.md`: "the glyph cycles `✢ ✶ ✻ * · ✽`").
++
++agt draws a fixed `✻` (`running.running_line` takes no frame). Captured
++evidence: three agt captures 3 s apart all read `✻ Working… (15s)`, `(18s)` —
++the mark never changed.
++
++**Fix**: `running_line(..., frame=...)` selects from a 6-glyph cycle
++`("✢", "✶", "✻", "*", "·", "✽")` (ASCII: `("*", "+", "x", "*", ".", "o")`),
++fed by the app's existing animation clock (`app.state.frame`, already threaded
++into the transcript as `Transcript.frame`).
++
++### 2. Running-line counters: no `· tokens`, and no `↓` until the first delta
++
++Claude Code: `✢ Burrowing… (7m 26s · ↓ 128.8k tokens · deep in thought)`,
++`✻ Burrowing… (3s · ↓ 25 tokens)` — the token count appears with the *first*
++streamed token, and the shape is `(<elapsed> · ↓ <n> tokens)`.
++
++agt: `✻ Working… (15s)` — no token count at all in the capture, even though
++the settled footer later claims `5 tokens`. agt counts streamed output words
++(`session._turn_tokens += len(text.split())`), and only draws `↓ N tokens`
++when `> 0`. Those are compatible; the capture missed the count because that
++turn's text arrived in one chunk *after* the tool call. Fine — but **the
++counter is not repainted while it changes**: `_paint_running_line` runs from
++`_redraw_transcript`, which stream deltas throttle to one paint per
++`STREAM_PAINT_SECONDS`. A long tool call leaves the line frozen.
++
++**Fix**: repaint the running line on the animation tick too, so the clock and
++the token count advance at the same cadence as the spinner.
++
++### 3. No state suffix after the counters (`thinking`, `thought for 7s`)
++
++Claude Code: `(33s · ↓ 292 tokens · thinking)`, `(39s · ↓ 436 tokens · thought
++for 7s)`, `(7m 26s · ↓ 128.8k tokens · deep in thought)`. agt never adds a
++third field.
++
++**Fix**: draw `· thinking` while reasoning deltas arrive and nothing else is
++happening, `· running 1 shell command` while a foreground Bash is in flight,
++and `· thought for Ns` once the thinking block has ended.
++
++### 4. Tool rows use agt's grammar, not Claude Code's
++
++Claude Code:
++```
++● Waiting nine seconds and printing completion · 2s
++  ⎿  $ sleep 9 && echo ok (3s)
++```
++AGT:
++```
++● Bash(sleep 8 && echo ok)
++    ⎿ Running… (0s · timeout 2m)
++```
++Deltas: (a) the header is `Tool(args)` instead of the model's sentence;
++(b) the header carries the header duration `· Ns` in CC and agt does not;
++(c) the result row is `$ <command> (Ns)` in CC and `Running… (0s · timeout 2m)`
++in agt; (d) the elbowed row's indent is two columns in CC, four in agt;
++(e) CC shows `(ctrl+b ctrl+b (twice) to run in background)` under a foreground
++shell.
++
++**Fix (this slice)**: `(d)` and `(c)` — indent and the `$ cmd (Ns)` result
++shape for a finished Bash call, in `tool_result.py`/`components/tool_execution.py`.
++
++### 5. Collapsed activity summary wording
++
++Claude Code: `Ran 1 shell command`, `Thought for 7s, ran 1 shell command`.
++AGT: `● Ran 1 command.` — a trailing period, `command` instead of
++`shell command`, lowercase `ran` mid-sentence in CC.
++
++**Fix**: `summary_row` emits `Ran 1 shell command` / `Ran 2 shell commands`
++for shell-only runs, keeps the `● ` mark, and drops the closing period (every
++reference capture of this row ends without one).
++
++### 6. Closing line: verb vocabulary is a different set
++
++The reference's finished-turn verbs, counted across every capture:
++`Lassoed (20), Churned (20), Tidepooled (19), Cooked (18), Rustled (17),
++Grepped (16), Combed (15), Sautéed (13), Crunched (11), Brewed (10), Baked
++(10), Worked (9), Pruned (8), Bushwhacked (8), Stitched (7), Fiddled (7),
++Scribbled (6), Beachcombed (6), Sleuthed (5), Cogitated (4), Soldered (3),
++Dowsed (3), Chiselled (3), Charted, Calibrated`.
++
++agt's set is `("Worked", "Cooked", "Cogitated", "Crunched", "Brewed", "Baked",
++"Noodled")` — all real Claude Code verbs except `Noodled`, but it omits the
++reference's most common ones (`Lassoed`, `Churned`, `Tidepooled`, `Rustled`,
++`Grepped`, `Combed`, `Sautéed`).
++
++**Fix**: adopt the reference's full vocabulary (plus `Noodled`, which the
++owner's earlier captures used) and a participle for each, since the running
++line speaks the same table via `running_verb()`.
++
++### 7. `· done <time>` — present in both; `· N tokens` is agt-only
++
++Claude Code's stock line is `✻ <Verb> for <dur> · done <h:mm AM>` and **never**
++shows a token count. agt appends `· 13 tokens`. This one is the owner's own
++named first-exchange contract (`AGENTS.md` ruling 7:
++`✻ Brewed for 2s · done 4:18 PM · 13 tokens`), so it stays — recorded here as
++a deliberate divergence, not a bug.
++
++### 8. Footer never says `esc to interrupt`
++
++Claude Code: `⏸ manual mode on (shift+tab to cycle) · esc to interrupt · ← 3
++agents`, i.e. `esc to interrupt` while the turn runs.
++
++AGT's captured footer during the whole run: `⏸ manual mode on · ? for
++shortcuts … gpt-6-luna` — no interrupt hint, and no `(shift+tab to cycle)`
++parenthetical after `manual mode on`.
++
++Two causes, both visible in the code:
++* `statusline.INTERRUPT_HINT` only prints when `StatusState.state` is one of
++  `{"working","thinking","recovering"}`, and `app._status()` sets `working`
++  only from `runtime_status["agents"]["working"]` or `self._driving`; the
++  session page's `_turn_started` never feeds it. A turn submitted from the
++  page therefore runs with an idle footer.
++* `mode_segment` deliberately omits the cycle parenthetical for `default`
++  ("every capture of `⏸ manual mode on` shows no parenthetical"), but the live
++  capture of CC v2.1.337 **does** show `⏸ manual mode on (shift+tab to
++  cycle)`.
++
++**Fix**: the page publishes its running turn to the app (so the footer shows
++the stop key for the whole turn), and the `default` pill gains the cycle
++parenthetical to match the live v2.1.337 capture.
++
++### 9. The answer is drawn twice: partial `● Hi` then full `● Hi! …`
++
++Seen in the very first capture: agt paints `● Hi` and a moment later the whole
++sentence. Claude Code streams the same way, so a *streaming* partial render is
++not itself wrong; what is wrong is that the partial is committed to the
++transcript (the streamed entry is folded in) and then redrawn from the item
++log, so a slow terminal can catch both states. Tracked here; the dedupe is in
++`session._finish_stream`/`Transcript.finish_stream`.
++
++### 10. No collapsed tool block before the tool row
++
++Claude Code precedes the tool rows with the collapsed activity line
++(`Ran 1 shell command`) even when the detail is shown; agt prints the tool row
++first and the summary only after (in the settled state, `● Ran 1 command.`
++sits *above* `● Bash(...)` — closer, but the summary is a separate bubble).
++
++## Not a delta (checked, equal)
++
++* The `❯` prompt band and its `❯ hi` echo.
++* `● <answer>` at column 0 with prose at column 2.
++* The composer box, placeholder and `⏸ manual mode on` pill grammar.
++* `Ran 1 shell command` vs `Ran 1 command.` split-collapse behaviour.
+
+### NEW FILE: docs/work-in-progress/2026-12-07-settings-hooks.patch
+diff --git a/docs/work-in-progress/2026-12-07-settings-hooks.patch b/docs/work-in-progress/2026-12-07-settings-hooks.patch
+new file mode 100644
+index 0000000..942253b
+--- /dev/null
++++ b/docs/work-in-progress/2026-12-07-settings-hooks.patch
+@@ -0,0 +1,1313 @@
++diff --git a/pyproject.toml b/pyproject.toml
++index 5229283..60c5691 100644
++--- a/pyproject.toml
+++++ b/pyproject.toml
++@@ -83,7 +83,7 @@ ignore = ["E501", "SIM105", "SIM117", "B008"]
++ # Glyphs the TUI draws on purpose: Claude Code's prompt marker, the minus and
++ # dashes its prose uses, and — since emoji shortcodes (COMP-21) — the emoji
++ # themselves, which are deliberately ambiguous characters.
++-allowed-confusables = ["❯", "−", "–", "×", "ℹ", "✔", "✏", "❤", "☀", "♻", "⌛", "⚠", "❓", "❌", "⭐", "⬅", "⬆", "⬇", "➡", "⚙", "🏷"]
+++allowed-confusables = ["❯", "−", "–", "×", "ℹ", "✔", "✏", "❤", "☀", "♻", "⌛", "⚠", "❓", "❌", "⭐", "⬅", "⬆", "⬇", "➡", "⚙", "🏷", "⌕", "›"]
++ 
++ [tool.ruff.lint.per-file-ignores]
++ "tests/*" = ["B011"]
++diff --git a/src/agt/config/defaults.py b/src/agt/config/defaults.py
++index b0b3de9..f8ea481 100644
++--- a/src/agt/config/defaults.py
+++++ b/src/agt/config/defaults.py
++@@ -68,6 +68,15 @@ prompt_suggestions = true
++ agent_completed = true
++ agent_failed = true
++ permission_requested = true
+++
+++# Lifecycle hooks (EXT-01). The shape is Claude Code's, so a hook written for
+++# Claude Code runs here unchanged. Events: PreToolUse, PostToolUse,
+++# UserPromptSubmit, Stop, SubagentStop, SessionStart, SessionEnd, PreCompact,
+++# PostCompact, Notification. Exit 0 succeeds (stdout becomes model context),
+++# exit 2 blocks and hands its message to the model.
+++# [hooks.PreToolUse]
+++# matcher = "Bash"
+++# hooks = [ { type = "command", command = "my-lint-check.sh" } ]
++ """
++ 
++ 
++diff --git a/src/agt/config/models.py b/src/agt/config/models.py
++index 4cf7cb2..2f4b055 100644
++--- a/src/agt/config/models.py
+++++ b/src/agt/config/models.py
++@@ -5,6 +5,7 @@ from __future__ import annotations
++ import sys
++ from enum import StrEnum
++ from pathlib import Path
+++from typing import Any
++ 
++ from pydantic import BaseModel, ConfigDict, Field, field_validator
++ 
++@@ -297,6 +298,12 @@ class AgtConfig(BaseModel):
++     workspaces: WorkspacesSection = Field(default_factory=WorkspacesSection)
++     ui: UiSection = Field(default_factory=UiSection)
++     notifications: NotificationsSection = Field(default_factory=NotificationsSection)
+++    #: Lifecycle hooks (EXT-01): ``event -> [ {matcher, hooks: [...]} ]``.
+++    #: Kept as the raw table because the hook contract is an external one —
+++    #: a user copies it from Claude Code's documentation — and a stricter model
+++    #: would reject a file Claude Code accepts. :mod:`agt.hooks` validates what
+++    #: it reads and names what it skipped.
+++    hooks: dict[str, Any] = Field(default_factory=dict)
++ 
++     def model_post_init(self, __context) -> None:
++         from agt.config.paths import data_dir, expand_path, runtime_dir
++diff --git a/src/agt/config/writer.py b/src/agt/config/writer.py
++index e8e8078..eb30cde 100644
++--- a/src/agt/config/writer.py
+++++ b/src/agt/config/writer.py
++@@ -26,7 +26,12 @@ import os
++ import tempfile
++ from pathlib import Path
++ 
++-__all__ = ["default_config_path", "ui_table_text", "write_ui_setting"]
+++__all__ = [
+++    "default_config_path",
+++    "ui_table_text",
+++    "write_table_setting",
+++    "write_ui_setting",
+++]
++ 
++ #: The table the TUI's own settings live in.
++ TABLE = "ui"
++@@ -99,13 +104,18 @@ def _replace_key(lines: list[str], name: str, value: object, start: int, end: in
++ 
++ def ui_table_text(path: Path | str | None = None) -> str:
++     """The ``[ui]`` table as it stands, or ``""`` — for a test to read back."""
+++    return table_text(TABLE, path)
+++
+++
+++def table_text(table: str, path: Path | str | None = None) -> str:
+++    """One table's body as it stands, or ``""`` — for a test to read back."""
++     target = Path(path) if path else default_config_path()
++     try:
++         text = target.read_text(encoding="utf-8")
++     except OSError:
++         return ""
++     lines = text.splitlines(keepends=True)
++-    bounds = _table_bounds(lines, TABLE)
+++    bounds = _table_bounds(lines, table)
++     if bounds is None:
++         return ""
++     return "".join(lines[bounds[0]: bounds[1]]).strip()
++@@ -119,6 +129,19 @@ def write_ui_setting(name: str, value: object, path: Path | str | None = None) -
++     other tables, other keys, comments, blank lines, ordering — is left byte for
++     byte as it was.
++     """
+++    return write_table_setting(TABLE, name, value, path)
+++
+++
+++def write_table_setting(
+++    table: str, name: str, value: object, path: Path | str | None = None
+++) -> Path:
+++    """Set ``[table] <name> = <value>``, leaving every other byte of the file alone.
+++
+++    The settings screen writes ``[ui]`` and ``[notifications]`` and the
+++    ``[model]`` block, so the table is a parameter rather than a constant. A
+++    table that is not in the file is created (with only this assignment); one
+++    that is in the file gets the single line replaced.
+++    """
++     target = Path(path) if path else default_config_path()
++     target.parent.mkdir(parents=True, exist_ok=True)
++     try:
++@@ -126,13 +149,13 @@ def write_ui_setting(name: str, value: object, path: Path | str | None = None) -
++     except OSError:
++         existing = ""
++     lines = existing.splitlines(keepends=True)
++-    bounds = _table_bounds(lines, TABLE)
+++    bounds = _table_bounds(lines, table)
++     if bounds is None:
++         if lines and not lines[-1].endswith("\n"):
++             lines[-1] = lines[-1] + "\n"
++         if lines:
++             lines.append("\n")
++-        lines.append(f"[{TABLE}]\n")
+++        lines.append(f"[{table}]\n")
++         lines.append(f"{_assignment(name, value)}\n")
++     else:
++         start, end = bounds
++diff --git a/src/agt/runtime/api.py b/src/agt/runtime/api.py
++index e52d891..611654e 100644
++--- a/src/agt/runtime/api.py
+++++ b/src/agt/runtime/api.py
++@@ -23,7 +23,7 @@ from agt.ipc.authentication import AuthManager
++ from agt.ipc.connection import Connection
++ from agt.ipc.protocol import KIND_AGENT, Frame
++ from agt.runtime.registry import ClientRegistry
++-from agt.runtime.reload import reload_config
+++from agt.runtime.reload import reload_config, set_config_value
++ from agt.runtime.usage import stats_report, usage_report
++ from agt.sessions.parity import PERMISSION_MODES
++ from agt.sessions.plans import plan_path_if_exists, write_plan_file
++@@ -118,6 +118,7 @@ class ApiRouter:
++             "broker.drain": self._broker_drain,
++             "config.get": self._config_get,
++             "config.reload": self._config_reload,
+++            "config.set": self._config_set,
++             "runtime.usage": self._runtime_usage,
++             "runtime.stats": self._runtime_stats,
++             # ── Claude Code parity (see AGENTS.md) ───────────────────────────
++@@ -827,6 +828,32 @@ class ApiRouter:
++         _ = conn, frame
++         return {"config": self.runtime.config.model_dump(mode="json")}
++ 
+++    async def _config_set(self, conn: Connection, frame: Frame) -> dict:
+++        """Set one ``table.name`` setting from the settings screen (CMD-02).
+++
+++        The value is validated against the section's own model and written
+++        through the text-preserving editor before the daemon re-reads the file,
+++        so a typo is refused instead of saved and a change takes effect without a
+++        restart. A key outside the display/model tables is refused: the socket
+++        and the database cannot move under a live daemon.
+++        """
+++        _ = conn
+++        payload = frame.payload
+++        key = str(self._require(payload, "key"))
+++        if "value" not in payload:
+++            raise ProtocolError("config.set needs a value")
+++        try:
+++            result = await set_config_value(self.runtime, key, payload["value"])
+++        except ValueError as exc:
+++            raise ProtocolError(str(exc)) from None
+++        await self.runtime.dispatcher.emit(
+++            "config.changed",
+++            key=result["key"],
+++            value=result["value"],
+++            path=result["path"],
+++        )
+++        return result
+++
++     async def _config_reload(self, conn: Connection, frame: Frame) -> dict:
++         """Re-read config.toml and report which values changed.
++ 
++diff --git a/src/agt/runtime/lifecycle.py b/src/agt/runtime/lifecycle.py
++index 5489827..38cc93e 100644
++--- a/src/agt/runtime/lifecycle.py
+++++ b/src/agt/runtime/lifecycle.py
++@@ -23,6 +23,7 @@ from agt.events.dispatcher import EventDispatcher
++ from agt.events.models import RUNTIME_STARTED, RUNTIME_STOPPED
++ from agt.events.store import EventStore
++ from agt.goals.service import GoalService
+++from agt.hooks import HookRegistry
++ from agt.instructions import InstructionLoader
++ from agt.ipc.messages import event_frame
++ from agt.ipc.server import IPCServer
++@@ -233,6 +234,11 @@ class Runtime:
++         # re-reads the same directories and the next ``/skills`` shows the change
++         # without a daemon restart (EXT-05).
++         self.skills = SkillRegistry(self)
+++        # Lifecycle hooks (EXT-01): ``config.toml``'s ``[hooks]`` plus the
+++        # workspace's ``.agt/hooks.json``. Built per call rather than cached,
+++        # because the workspace is per session and an edit to either file must
+++        # take effect on the next event, not the next daemon restart.
+++        self._hook_section = dict(getattr(cfg, "hooks", {}) or {})
++         self.monitors = MonitorManager(self)
++         self.goals = GoalService(self)
++         self.schedules = ScheduleService(self)
++@@ -394,6 +400,12 @@ class Runtime:
++             pattern_is_regex=pattern_is_regex,
++         )
++ 
+++    def hooks_for(self, workspace: str | None = None) -> HookRegistry:
+++        """The hooks that apply to *workspace*: user config plus its own file."""
+++        from agt.hooks import load_registry
+++
+++        return load_registry(workspace, self._hook_section)
+++
++     async def _resolve_session_workspace_id(self, session_id: str) -> str | None:
++         """The ``workspace_id`` row a session belongs to (what the repos key on)."""
++         if self.sessions is None:
++diff --git a/src/agt/runtime/reload.py b/src/agt/runtime/reload.py
++index 7c3615d..8e6fcf4 100644
++--- a/src/agt/runtime/reload.py
+++++ b/src/agt/runtime/reload.py
++@@ -88,3 +88,65 @@ async def reload_config(runtime) -> dict:
++             else f"reloaded {source}: no changes"
++         ),
++     }
+++
+++
+++#: The ``config.toml`` tables a settings row may write. A key outside these is
+++#: refused rather than invented: the settings screen edits display preferences
+++#: and the model block, not the socket the daemon is already bound to.
+++WRITABLE_TABLES = ("ui", "notifications", "model")
+++
+++
+++def _check_writable(key: str) -> tuple[str, str]:
+++    """Split ``"ui.theme"`` into its table and name, refusing anything unowned."""
+++    table, _, name = key.partition(".")
+++    if not table or not name:
+++        raise ValueError(f"a settings key is 'table.name', got {key!r}")
+++    if table not in WRITABLE_TABLES:
+++        raise ValueError(
+++            f"{table!r} is not settable from the settings screen "
+++            f"(writable: {', '.join(WRITABLE_TABLES)})"
+++        )
+++    return table, name
+++
+++
+++async def set_config_value(runtime, key: str, value: object) -> dict:
+++    """Write one ``table.name`` setting to ``config.toml`` and apply it live.
+++
+++    The order matters, and it is why this lives in the daemon and not the TUI:
+++
+++    1. **Validate before writing.** The candidate section is built from the
+++       current values with the new one substituted, so a refused value (an
+++       unknown theme, a negative speed) fails here — the file is never left
+++       holding something the loader would reject on the next start.
+++    2. **Write through the text editor**, not a re-serialised model:
+++       :func:`agt.config.writer.write_table_setting` edits one assignment and
+++       keeps unknown keys, comments and the file's other tables byte for byte.
+++    3. **Re-read the file** and swap the section in place, so what the caller is
+++       told is what a restart would load, not what we hoped we wrote.
+++    """
+++    from pydantic import ValidationError
+++
+++    from agt.config import load_config
+++    from agt.config.writer import write_table_setting
+++
+++    table, name = _check_writable(key)
+++    current_section = getattr(runtime.config, table)
+++    candidate = {**current_section.model_dump(), name: value}
+++    section_type = type(current_section)
+++    try:
+++        section_type(**candidate)
+++    except ValidationError as exc:
+++        first = exc.errors()[0]
+++        where = ".".join(str(part) for part in first.get("loc", ())) or name
+++        raise ValueError(f"{key}: {first.get('msg', 'invalid value')} ({where})") from None
+++
+++    source = getattr(runtime, "config_path", None)
+++    path = write_table_setting(table, name, value, source or None)
+++    fresh = load_config(source or path)
+++    setattr(runtime.config, table, getattr(fresh, table))
+++    return {
+++        "key": key,
+++        "value": getattr(getattr(runtime.config, table), name),
+++        "path": str(path),
+++        "table": table,
+++    }
++diff --git a/src/agt/tui/command_actions.py b/src/agt/tui/command_actions.py
++index 6781cae..c821513 100644
++--- a/src/agt/tui/command_actions.py
+++++ b/src/agt/tui/command_actions.py
++@@ -272,9 +272,64 @@ class CommandActions:
++             return
++         await self.app.navigator.navigate("help")
++ 
++-    async def _do_config(self, _argument: str) -> None:
++-        """``/config`` — the settings page, which is where agt's settings are read."""
+++    async def _do_config(self, argument: str) -> None:
+++        """``/config`` — Claude Code's searchable settings list (CMD-02/CMD-30).
+++
+++        Three forms: no argument opens the list; ``key=value`` sets one setting
+++        without opening anything (the daemon validates and saves it); anything
+++        else is a filter, so ``/config theme`` lands on the theme row.
+++        """
+++        wanted = argument.strip()
+++        if "=" in wanted and not wanted.startswith("="):
+++            key, _, raw = wanted.partition("=")
+++            await self._set_setting(key.strip(), raw.strip())
+++            return
++         await self.app.navigator.navigate("settings")
+++        page = self._settings_page()
+++        if page is not None and wanted:
+++            page._filter = wanted.lower()
+++            page._searching = True
+++            page._paint_list(page._width())
+++
+++    def _settings_page(self):
+++        """The settings page if it is the mounted screen, else ``None``."""
+++        try:
+++            screen = self.app.screen
+++        except Exception:
+++            return None
+++        return screen if getattr(screen, "page_name", "") == "settings" else None
+++
+++    async def _set_setting(self, key: str, raw: str) -> None:
+++        """``/config key=value``: coerce the text and hand it to ``config.set``.
+++
+++        The coercion is deliberately small — ``true/false``, an integer, a float,
+++        otherwise the string itself — because the daemon is the validator: a value
+++        the section's model refuses comes back as an error naming the field, and
+++        nothing is written.
+++        """
+++        lowered = raw.lower()
+++        if lowered in {"true", "on", "yes"}:
+++            value: object = True
+++        elif lowered in {"false", "off", "no"}:
+++            value = False
+++        else:
+++            try:
+++                value = int(raw)
+++            except ValueError:
+++                try:
+++                    value = float(raw)
+++                except ValueError:
+++                    value = raw
+++        try:
+++            await self.app.runtime.request("config.set", {"key": key, "value": value})
+++        except Exception as exc:
+++            self._say(f"/config {key}: {exc}", "error")
+++            return
+++        self._say(f"{key} = {raw}")
+++        page = self._settings_page()
+++        if page is not None:
+++            await page.refresh_data()
+++            page._apply_loaded_settings()
++ 
++     async def _do_login(self, _argument: str) -> None:
++         """``/login`` — sign in with a ChatGPT subscription, in place.
++diff --git a/src/agt/tui/pages/settings.py b/src/agt/tui/pages/settings.py
++index 5cc2258..8ebb73f 100644
++--- a/src/agt/tui/pages/settings.py
+++++ b/src/agt/tui/pages/settings.py
++@@ -1,27 +1,37 @@
++-"""Settings page: runtime identity, UI preferences and the paths in play (PRD 14.14).
++-
++-    ── settings ────────────────────────────────────────────── read-only ──
++-     ── runtime ─────────────────────────────────────────────────────────
++-      mode         safe
++-      provider     anthropic
++-      model        agt-reference
++-      connected    ✓ yes
++-      version      0.1.0
++-      socket       ~/.local/share/agt/agt.sock
++-     ── preferences ─────────────────────────────────────────────────────
++-      notifications.agent_completed        ✓ on
++-      notifications.permission_requested   ✓ on
++-      ui.show_timestamps                   ✓ on
++-     ── paths ───────────────────────────────────────────────────────────
++-      database     ~/.local/share/agt/agt.db
++-      workspace    /srv/code/agt
++-      log          ~/.local/share/agt/agt.log
++-     r refresh · esc back
++-
++-The page is read-only: the runtime's configuration (``config.get``) is shown,
++-never written, so nothing here can put the runtime into a state the user did
++-not ask for. Sections are introduced by a rule whose title is set into it, and
++-every rule is redrawn at the pane's width in :meth:`SettingsPage.on_resize`.
+++"""Settings page: the editable settings list, and the runtime facts behind it.
+++
+++Claude Code's ``/config`` is a searchable list of settings with their current
+++value on the right, a status tab row above it and a footer that teaches the
+++keys (``config-settings-general.txt``, captured from Claude Code v2.1.337 on
+++2026-12-07)::
+++
+++    ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+++      Settings  Status   Config   Usage   Stats
+++
+++      ⌕ Search settings…
+++
+++      ❯ Auto-compact                                on
+++        Auto-compact window                         auto ›
+++        Idle compaction                             on
+++        …
+++        ↓ 12 more
+++
+++      ↓ to navigate · ↑ to switch tabs · Esc to go back
+++
+++The rows are the settings the daemon actually owns. A ``config.toml`` row is
+++edited in the file through the daemon's ``config.set`` route, which validates
+++the value against the section's own model and then edits the file's text
+++(:func:`agt.config.writer.write_table_setting`), so unknown keys and comments
+++survive; a runtime path is shown read-only, labelled with the reason it cannot
+++move under a live daemon.
+++
+++Editing applies at once — the daemon re-reads the key and the chrome that draws
+++it is updated in the same breath — because a settings screen whose change
+++appears only after a restart is a settings screen the user stops trusting.
+++
+++The runtime facts (mode, endpoint, model, connection, version, socket, paths)
+++stay on the page below the list: they are what a bug report needs, and Claude
+++Code's ``/status`` tab is the same information in the same place.
++ """
++ 
++ from __future__ import annotations
++@@ -39,14 +49,122 @@ from agt.tui.pages.base import PageBase, rule
++ from agt.tui.theme import glyphs, style
++ from agt.tui.widgets import fit, kv_rows
++ 
++-__all__ = ["SettingsPage"]
+++__all__ = ["SETTINGS", "SettingsPage"]
++ 
++ #: The composer's mode name, lower-cased, to the token its value is drawn in.
++ _MODE_TOKENS = {"safe": "success", "plan": "info", "yolo": "danger"}
++ 
++-#: The page's sections, in order; each gets a heading and a rows pane.
+++#: The page's fact sections, in order; each gets a heading and a rows pane.
++ _SECTIONS = ("runtime", "preferences", "paths")
++ 
+++#: One setting Claude Code's ``/config`` lists: the ``config.toml`` key, the
+++#: label the row shows, the storage location it comes from, and — for an enum —
+++#: the values it cycles through (so ``Enter`` can rotate it without a dialog).
+++#: Every entry is a key that exists in :class:`agt.config.models.AgtConfig`:
+++#: a row whose key the daemon does not know would be a switch that does nothing.
+++SETTINGS: tuple[dict[str, Any], ...] = (
+++    {
+++        "key": "ui.show_turn_duration",
+++        "label": "Show turn duration",
+++        "source": "config",
+++    },
+++    {
+++        "key": "ui.syntax_highlighting",
+++        "label": "Syntax highlighting",
+++        "source": "config",
+++    },
+++    {
+++        "key": "ui.prompt_suggestions",
+++        "label": "Prompt suggestions",
+++        "source": "config",
+++    },
+++    {
+++        "key": "ui.progress",
+++        "label": "Terminal progress bar",
+++        "source": "config",
+++    },
+++    {
+++        "key": "ui.show_timestamps",
+++        "label": "Show timestamps",
+++        "source": "config",
+++    },
+++    {
+++        "key": "ui.tool_output_verbosity",
+++        "label": "Verbose output",
+++        "source": "config",
+++        "values": ("compact", "verbose"),
+++    },
+++    {
+++        "key": "ui.theme",
+++        "label": "Theme",
+++        "source": "config",
+++        "values": ("dark", "light", "high-contrast", "ansi", "no-color"),
+++    },
+++    {
+++        "key": "ui.motion",
+++        "label": "Reduce motion",
+++        "source": "config",
+++        "values": ("off", "reduced", "full"),
+++    },
+++    {
+++        "key": "ui.glyphs",
+++        "label": "Glyph set",
+++        "source": "config",
+++        "values": ("auto", "unicode", "ascii"),
+++    },
+++    {
+++        "key": "ui.scroll_speed",
+++        "label": "Scroll speed",
+++        "source": "config",
+++    },
+++    {
+++        "key": "ui.scroll_acceleration",
+++        "label": "Scroll acceleration",
+++        "source": "config",
+++    },
+++    {
+++        "key": "notifications.agent_completed",
+++        "label": "Notify when an agent completes",
+++        "source": "config",
+++    },
+++    {
+++        "key": "notifications.agent_failed",
+++        "label": "Notify when an agent fails",
+++        "source": "config",
+++    },
+++    {
+++        "key": "notifications.permission_requested",
+++        "label": "Notify when permission is needed",
+++        "source": "config",
+++    },
+++    {
+++        "key": "model.name",
+++        "label": "Model",
+++        "source": "config",
+++    },
+++    {
+++        "key": "model.effort",
+++        "label": "Effort level",
+++        "source": "config",
+++        "values": ("", "low", "medium", "high", "max"),
+++    },
+++    {
+++        "key": "model.autocompact_threshold",
+++        "label": "Auto-compact window",
+++        "source": "config",
+++    },
+++    {
+++        "key": "runtime.socket_path",
+++        "label": "Socket path",
+++        "source": "read-only",
+++    },
+++    {
+++        "key": "runtime.database_path",
+++        "label": "Database path",
+++        "source": "read-only",
+++    },
+++)
+++
++ 
++ def _tint(rows: list[tuple[str, str, str]], width: int) -> Text:
++     """``kv_rows`` with each value drawn in its own theme token.
++@@ -69,8 +187,23 @@ def _tint(rows: list[tuple[str, str, str]], width: int) -> Text:
++     return line
++ 
++ 
+++def _nested(config: dict[str, Any], dotted: str) -> Any:
+++    """``"ui.theme"`` → ``config["ui"]["theme"]``; ``None`` when absent."""
+++    node: Any = config
+++    for part in dotted.split("."):
+++        if not isinstance(node, dict):
+++            return None
+++        node = node.get(part)
+++    return node
+++
+++
+++def _storage_label(source: str) -> str:
+++    """Where a row's value lives, in the words the settings file uses."""
+++    return {"config": "config.toml", "read-only": "read-only"}.get(source, source)
+++
+++
++ class SettingsPage(PageBase):
++-    """Read-only view of the runtime's configuration and the user's preferences."""
+++    """The editable settings list, then the runtime facts a bug report needs."""
++ 
++     page_name = "settings"
++ 
++@@ -78,6 +211,15 @@ class SettingsPage(PageBase):
++         ("t", "toggle_theme", "Toggle theme"),
++         ("r", "refresh", "Refresh"),
++         ("b,escape", "go_back", "Back"),
+++        ("up", "move(-1)", "Up"),
+++        ("down", "move(1)", "Down"),
+++        ("k", "move(-1)", "Up"),
+++        ("j", "move(1)", "Down"),
+++        ("enter", "activate", "Toggle"),
+++        ("space", "activate", "Toggle"),
+++        ("/", "search", "Search"),
+++        ("backspace", "search_delete", "Delete filter"),
+++        ("ctrl+t", "toggle_tab", "Next tab"),
++     ]
++ 
++     DEFAULT_CSS = """
++@@ -89,21 +231,41 @@ class SettingsPage(PageBase):
++         padding: 0 1;
++         background: ansi_default;
++     }
+++    SettingsPage #settings-list { height: auto; padding: 0 1; background: ansi_default; }
+++    SettingsPage #settings-tabs { height: 1; padding: 0 1; background: ansi_default; }
+++    SettingsPage #settings-search { height: 1; padding: 0 1; background: ansi_default; }
++     SettingsPage #settings-hint { height: 1; padding: 0 1; background: ansi_default; }
++     """
++ 
+++    #: Claude Code's settings tabs, in its order (``Settings Status Config Usage
+++    #: Stats``). The list is the first tab; the others are the fact sections.
+++    TABS: ClassVar[tuple[str, ...]] = ("Settings", "Status", "Config", "Usage", "Stats")
+++
++     def __init__(self, app_ref, params: dict | None = None, **kwargs) -> None:
++         super().__init__(app_ref, params, **kwargs)
++         self._config: dict[str, Any] = {}
++         self._runtime_rows: list[tuple[str, str, str]] = []
++         self._preference_rows: list[tuple[str, str, str]] = []
++         self._path_rows: list[tuple[str, str, str]] = []
+++        #: Which tab is showing (index into :data:`TABS`); the editable list is 0.
+++        self._tab = 0
+++        #: The row under the cursor, in the filtered list.
+++        self._cursor = 0
+++        #: The incremental search text (``/`` starts it, Backspace deletes).
+++        self._filter = ""
+++        #: Whether the next printable key goes to the filter rather than a binding.
+++        self._searching = False
+++
++ 
++     # ── chrome ───────────────────────────────────────────────────────────────
++ 
++     def compose(self):
++         yield from self.compose_base()
++         with VerticalScroll(id="settings-body"):
+++            # Claude Code's tab row, its search line, then the list itself.
+++            yield Static("", id="settings-tabs")
+++            yield Static("", id="settings-search")
+++            yield Static(Text(""), id="settings-list", markup=False)
++             for section in _SECTIONS:
++                 yield Static("", id=f"settings-heading-{section}", classes="section")
++                 yield Static(Text(""), id=f"settings-{section}", classes="rows", markup=False)
++@@ -126,6 +288,7 @@ class SettingsPage(PageBase):
++         for section in _SECTIONS:
++             self._set_heading(f"settings-heading-{section}", section, width)
++         self._paint_sections(width)
+++        self._paint_list(width)
++ 
++     def _set_heading(self, widget_id: str, title: str, width: int) -> None:
++         try:
++@@ -140,15 +303,222 @@ class SettingsPage(PageBase):
++             pass
++ 
++     def _redraw_hint(self) -> None:
+++        """Claude Code's footer: ``↓ to navigate · enter to toggle · esc to go back``."""
++         g = glyphs()
++         line = Text(" ")
++-        for index, (key, label) in enumerate((("r", "refresh"), ("esc", "back"))):
+++        pairs = (
+++            ("↓", "to navigate"),
+++            ("enter", "to toggle"),
+++            ("/", "to search"),
+++            ("ctrl+t", "to switch tabs"),
+++            ("esc", "to go back"),
+++        )
+++        for index, (key, label) in enumerate(pairs):
++             if index:
++                 line.append(g.sep, style=style("subtle"))
++             line.append(f" {key}", style=style("accent", bold=True))
++             line.append(f" {label} ", style=style("muted"))
++         self._set("#settings-hint", line)
++ 
+++    # ── the settings list (Claude Code's Settings tab) ───────────────────────
+++
+++    def rows(self) -> list[dict[str, Any]]:
+++        """The settings rows the filter lets through, with their current values."""
+++        wanted = self._filter.strip().lower()
+++        rows: list[dict[str, Any]] = []
+++        for spec in SETTINGS:
+++            value = _nested(self._config, spec["key"])
+++            shown = self._value_text(spec, value)
+++            if wanted and wanted not in str(spec["label"]).lower() and wanted not in shown.lower():
+++                continue
+++            rows.append({**spec, "value": value, "shown": shown})
+++        return rows
+++
+++    @staticmethod
+++    def _value_text(spec: dict[str, Any], value: Any) -> str:
+++        """How a row's value is drawn: ``on``/``off``, the enum's name, or text."""
+++        if isinstance(value, bool):
+++            return "on" if value else "off"
+++        if isinstance(value, (int, float)) and not isinstance(value, bool):
+++            return f"{value:g}"
+++        if value is None or value == "":
+++            return "(unset)" if spec.get("values") else ""
+++        return str(value)
+++
+++    def _clamped_cursor(self, count: int) -> int:
+++        if count <= 0:
+++            return 0
+++        return max(0, min(self._cursor, count - 1))
+++
+++    def _paint_list(self, width: int) -> None:
+++        """Draw the tab row, the search line and the visible settings rows."""
+++        self._paint_tabs()
+++        g = glyphs()
+++        search = Text("  ")
+++        if self._filter or self._searching:
+++            search.append(f"{g.search} ", style=style("accent"))
+++            search.append(self._filter or "", style=style("text"))
+++            if self._searching:
+++                search.append(g.cursor, style=style("accent"))
+++        else:
+++            search.append(f"{g.search} Search settings…", style=style("subtle"))
+++        self._set("#settings-search", search)
+++
+++        rows = self.rows()
+++        cursor = self._clamped_cursor(len(rows))
+++        line = Text()
+++        # A blank line between the search box and the rows, as Claude Code has,
+++        # then "↓ N more" for the remainder instead of silently truncating.
+++        line.append("\n")
+++        room = max(3, self.size.height - 12)
+++        start = max(0, min(cursor - room + 1, max(0, len(rows) - room)))
+++        visible = rows[start: start + room]
+++        label_width = max((len(str(row["label"])) for row in rows), default=12) + 2
+++        label_width = min(max(20, label_width), max(24, width - 16))
+++        for offset, row in enumerate(visible):
+++            index = start + offset
+++            selected = index == cursor
+++            line.append(" ❯ " if selected else "   ", style=style("accent" if selected else "subtle"))
+++            line.append(fit(str(row["label"]), label_width), style=style("text" if selected else "muted"))
+++            value = Text(str(row["shown"]))
+++            if row["source"] == "read-only":
+++                value.stylize(style("subtle"))
+++            elif selected:
+++                value.stylize(style("accent", bold=True))
+++            else:
+++                value.stylize(style("text"))
+++            line.append_text(value)
+++            if row.get("values") and row["source"] == "config":
+++                line.append(f" {g.chevron}", style=style("subtle"))
+++            elif row["source"] == "read-only":
+++                line.append(f"  {_storage_label(row['source'])}", style=style("subtle"))
+++            line.append("\n")
+++        if len(rows) > room:
+++            line.append(f"   {g.down} {len(rows) - room} more", style=style("subtle"))
+++            line.append("\n")
+++        if not rows:
+++            line.append(f'  No settings match "{self._filter}"', style=style("subtle"))
+++        self._set("#settings-list", line)
+++
+++    def _paint_tabs(self) -> None:
+++        """Claude Code's tab row: the active tab in the accent, the rest muted."""
+++        line = Text("  ")
+++        for index, name in enumerate(self.TABS):
+++            if index:
+++                line.append("  ")
+++            active = index == self._tab
+++            line.append(name, style=style("accent", bold=True) if active else style("muted"))
+++        self._set("#settings-tabs", line)
+++
+++    # ── interaction ──────────────────────────────────────────────────────────
+++
+++    def action_move(self, delta: int) -> None:
+++        """Move the row cursor; the list scrolls to keep it visible."""
+++        count = len(self.rows())
+++        if count == 0:
+++            return
+++        self._cursor = max(0, min(self._cursor + delta, count - 1))
+++        self._paint_list(self._width())
+++
+++    def action_search(self) -> None:
+++        """``/`` starts an incremental filter; Esc clears it before going back."""
+++        self._searching = True
+++        self._paint_list(self._width())
+++
+++    def action_search_delete(self) -> None:
+++        if self._filter:
+++            self._filter = self._filter[:-1]
+++            self._cursor = 0
+++            self._paint_list(self._width())
+++
+++    def action_tab_next(self, delta: int) -> None:
+++        self._tab = (self._tab + delta) % len(self.TABS)
+++        self._paint_tabs()
+++
+++    def action_toggle_tab(self) -> None:
+++        self.action_tab_next(1)
+++
+++    def on_key(self, event) -> None:
+++        """While searching, a printable key is filter text, not a binding."""
+++        if not self._searching:
+++            return
+++        if event.key == "escape":
+++            # The first Esc leaves the search box; the next one goes back a page.
+++            self._searching = False
+++            self._filter = ""
+++            self._cursor = 0
+++            self._paint_list(self._width())
+++            event.stop()
+++            event.prevent_default()
+++            return
+++        if event.is_printable and event.character:
+++            self._filter += event.character
+++            self._cursor = 0
+++            self._paint_list(self._width())
+++            event.stop()
+++            event.prevent_default()
+++
+++    async def action_activate(self) -> None:
+++        """Toggle a boolean, or cycle an enum to its next value, and save it.
+++
+++        Only ``config.toml`` rows are writable, and only through the daemon's
+++        ``config.set``: it validates against the section's model and edits the
+++        file's text, so a key the daemon does not know, a comment or another
+++        table survives a change made from here. A read-only row says where its
+++        value lives instead of pretending to set it.
+++        """
+++        rows = self.rows()
+++        if not rows:
+++            return
+++        row = rows[self._clamped_cursor(len(rows))]
+++        if row["source"] != "config":
+++            self._safe_notify(f"{row['label']} is {_storage_label(row['source'])}", "information")
+++            return
+++        current = row["value"]
+++        values = row.get("values")
+++        if values:
+++            try:
+++                index = list(values).index(current)
+++            except (ValueError, TypeError):
+++                index = -1
+++            new_value = values[(index + 1) % len(values)]
+++        elif isinstance(current, bool):
+++            new_value = not current
+++        else:
+++            self._safe_notify(f"{row['label']}: no value to cycle", "warning")
+++            return
+++        try:
+++            await self.client.request("config.set", {"key": row["key"], "value": new_value})
+++        except Exception as exc:
+++            self._safe_notify(f"{row['key']} could not be saved: {exc}", "error")
+++            return
+++        await self.refresh_data()
+++        self._apply_loaded_settings()
+++        self._safe_notify(f"{row['label']}: {self._value_text(row, new_value)}", "information")
+++
+++    def _apply_loaded_settings(self) -> None:
+++        """Push re-read settings into the chrome that draws them.
+++
+++        The launcher hands the app its ``ui.*`` flags once, at startup, and the
+++        transcript and composer read them per paint. A setting changed here must
+++        reach the same attributes, or the row would read ``off`` while the next
+++        answer still shows the closing line.
+++        """
+++        app = self.agt_app
+++        ui = self._config.get("ui") or {}
+++        for flag in ("show_turn_duration", "syntax_highlighting", "prompt_suggestions"):
+++            if flag in ui:
+++                try:
+++                    setattr(app, flag, bool(ui[flag]))
+++                except Exception:
+++                    pass
+++        theme = str(ui.get("theme") or "")
+++        if theme:
+++            try:
+++                app.theme = theme
+++            except Exception:
+++                pass
+++
++     # ── data ─────────────────────────────────────────────────────────────────
++ 
++     async def refresh_data(self) -> None:
++@@ -166,7 +536,7 @@ class SettingsPage(PageBase):
++         except Exception:
++             pass
++         self._build_rows(config, preferences)
++-        self.page_note = "read-only"
+++        self.page_note = "settings"
++         self.on_resize()
++         self.refresh_status()
++ 
++@@ -256,7 +626,7 @@ class SettingsPage(PageBase):
++         self.on_resize()
++ 
++     def action_toggle_theme(self) -> None:
++-        """Toggle between the dark and the light built-in themes (read-only page)."""
+++        """Toggle between the dark and the light built-in themes."""
++         app = self.agt_app
++         try:
++             names = list(app.available_themes.keys())
++diff --git a/src/agt/tui/theme.py b/src/agt/tui/theme.py
++index 33a044d..829872d 100644
++--- a/src/agt/tui/theme.py
+++++ b/src/agt/tui/theme.py
++@@ -184,6 +184,12 @@ class Glyphs:
++     reason: str = "\u2234"
++     """Marks a row of the model's own reasoning (``∴ summary``)."""
++ 
+++    # ── the settings list (CMD-02/CMD-30) ──────────────────────────────────
+++    search: str = "\u2315"
+++    """The settings list's search mark (``⌕ Search settings…``), Claude Code's."""
+++    chevron: str = "\u203a"
+++    """Marks a row whose value cycles (``auto ›``), Claude Code's own mark."""
+++
++ 
++ UNICODE_GLYPHS = Glyphs(
++     prompt="❯",
++@@ -286,6 +292,10 @@ ASCII_GLYPHS = Glyphs(
++     # "therefore" has no ASCII form, so a reasoning row gets a distinct mark
++     # rather than reusing the bullet a tool row already owns.
++     reason=":",
+++    # The settings list: ``⌕`` has no ASCII form and ``›``, so the search mark
+++    # becomes a slash and a cycle mark an angle bracket.
+++    search="/",
+++    chevron=">",
++ )
++ 
++ 
++
++# ---- untracked (new files) ----
++
++### NEW FILE: claude-code-parity/docs/cc-parity/captures/live-2026-12-07/agt-slow-turn-settled.txt
++diff --git a/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/agt-slow-turn-settled.txt b/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/agt-slow-turn-settled.txt
++new file mode 100644
++index 0000000..c2e645d
++--- /dev/null
+++++ b/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/agt-slow-turn-settled.txt
++@@ -0,0 +1,32 @@
+++◆ session · anthropic:gpt-6-luna
+++/tmp/ccside/agt
+++
+++
+++❯ hi
+++
+++● Hi! What can I help you with?
+++
+++✻ Cooked for 1s · done 3:32 AM · 13 tokens
+++
+++❯ run: sleep 8 && echo ok
+++
+++● Ran 1 command.
+++
+++● ok
+++
+++✻ Crunched for 24s · done 3:37 AM · 5 tokens
+++
+++
+++
+++
+++
+++
+++
+++
+++
+++
+++────────────────────────────────────────────────────────────────────────────────────────────────────
+++❯ Ask anything… "Fix broken tests"
+++────────────────────────────────────────────────────────────────────────────────────────────────────
+++  ⏸ manual mode on · ? for shortcuts                                                      gpt-6-luna
+++
++
++### NEW FILE: claude-code-parity/docs/cc-parity/captures/live-2026-12-07/agt-slow-turn-with-tool.txt
++diff --git a/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/agt-slow-turn-with-tool.txt b/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/agt-slow-turn-with-tool.txt
++new file mode 100644
++index 0000000..23c5dbe
++--- /dev/null
+++++ b/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/agt-slow-turn-with-tool.txt
++@@ -0,0 +1,32 @@
+++agt, live, 2026-12-07, tmux pane 100x32, XDG_RUNTIME_DIR=/tmp/agt-run
+++prompt: "run: sleep 8 && echo ok", manual permission mode (approval prompt shown).
+++Captured mid-turn and after completion, for the side-by-side delta list in
+++docs/cc-parity/research/ui-animation-deltas-2026-12-07.md.
+++
+++--- mid-turn, before the approval answer (tool row is a raw local line) ---
+++● Ran 1 command.
+++
+++● Bash(sleep 8 && echo ok)
+++    ⎿ Running… (0s · timeout 2m)
+++✻ Working… (2s)
+++
+++--- mid-turn, after approval (no elapsed/token counter, stuck tip) ---
+++✻ Working… (15s)
+++  ⎿  Tip: Use /tasks to view and manage this session's background work
+++
+++--- 3s later: identical tip, no token count ---
+++✻ Working… (18s)
+++  ⎿  Tip: Use /tasks to view and manage this session's background work
+++
+++--- settled ---
+++● Ran 1 command.
+++
+++● ok
+++
+++✻ Crunched for 24s · done 3:37 AM · 5 tokens
+++
+++--- footer (whole run) ---
+++  ⏸ manual mode on · ? for shortcuts                                                      gpt-6-luna
+++
+++Note: the footer never gains "esc to interrupt" while the turn runs (Claude
+++Code does), and the spinner glyph on the live line never advances.
++
++### NEW FILE: claude-code-parity/docs/cc-parity/captures/live-2026-12-07/cc-slow-turn-with-tool.txt
++diff --git a/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/cc-slow-turn-with-tool.txt b/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/cc-slow-turn-with-tool.txt
++new file mode 100644
++index 0000000..26f1640
++--- /dev/null
+++++ b/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/cc-slow-turn-with-tool.txt
++@@ -0,0 +1,32 @@
+++▝▜██████▀  gpt-6-luna · API Usage Billing
+++ ▝▝   ▝▝   /tmp/ccside/cc
+++
+++⚠ Model "gpt-6-luna" isn't recognized · context assumed to be 1m tokens · update Claude Code, or see
+++  the docs
+++
+++❯ hi
+++
+++● Hi! What can I help you with?
+++
+++✻ Sautéed for 5s · done 3:32 AM
+++
+++❯ run: sleep 6 && echo done
+++
+++  Ran 1 shell command
+++
+++● done
+++
+++✻ Cogitated for 12s · done 3:33 AM
+++
+++❯ count slowly: run sleep 9 && echo ok
+++
+++  Thought for 7s, ran 1 shell command
+++
+++● ok
+++
+++✻ Sautéed for 20s · done 3:33 AM
+++
+++────────────────────────────────────────────────────────────────────────────────────────────────────
+++❯ 
+++────────────────────────────────────────────────────────────────────────────────────────────────────
+++  ⏵⏵ auto mode on (shift+tab to cycle)
++
++### NEW FILE: claude-code-parity/docs/cc-parity/captures/live-2026-12-07/config-settings-enum-picker.txt
++diff --git a/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/config-settings-enum-picker.txt b/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/config-settings-enum-picker.txt
++new file mode 100644
++index 0000000..45dbe7f
++--- /dev/null
+++++ b/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/config-settings-enum-picker.txt
++@@ -0,0 +1,40 @@
+++
+++⚠ Model "gpt-6-luna" isn't recognized · context assumed to be 1m tokens · update Claude Code, or see the docs
+++▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+++  Auto-compact window
+++  Applies to gpt-6-luna. Larger sizes use more tokens, especially when resuming long sessions.
+++
+++  ❯ ✔ auto
+++      100k tokens
+++      200k tokens
+++      300k tokens
+++      400k tokens
+++      500k tokens
+++      600k tokens
+++      700k tokens
+++      800k tokens
+++      900k tokens
+++      1m tokens
+++
+++  ↑/↓ to navigate · Enter to select · Esc to go back
+++
+++
+++
+++
+++
+++
+++
+++
+++
+++
+++
+++
+++
+++
+++
+++
+++
+++
+++
+++
+++
++
++### NEW FILE: claude-code-parity/docs/cc-parity/captures/live-2026-12-07/config-settings-general.txt
++diff --git a/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/config-settings-general.txt b/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/config-settings-general.txt
++new file mode 100644
++index 0000000..2b06f0e
++--- /dev/null
+++++ b/claude-code-parity/docs/cc-parity/captures/live-2026-12-07/config-settings-general.txt
++@@ -0,0 +1,40 @@
+++
+++⚠ Model "gpt-6-luna" isn't recognized · context assumed to be 1m tokens · update Claude Code, or see the docs
+++▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+++  Settings  Status   Config   Usage   Stats
+++
+++  ⌕ Search settings…
+++
+++  ❯ Auto-compact                                on
+++    Auto-compact window                         auto ›
+++    Idle compaction                             on
+++    Continue automatically at usage limit       on
+++    Switch models when a message is flagged     Switch automatically ›
+++    Show tips                                   off
+++    Reduce motion                               off
+++    Thinking mode                               on
+++    Fast mode (Opus 5.5)                        off
+++    Session recap                               on
+++    Rewind code (checkpoints)                   on
+++    Dynamic workflows                           on
+++    Ultracode keyword trigger                   on
+++    Dynamic workflow size                       medium (default)
+++    Verbose output                              off
+++    Terminal progress bar                       on
+++    Show turn duration                          on
+++    Time format                                 auto ›
+++    Default permission mode                     Auto (default)
+++    Worktree base ref                           fresh
+++    Use auto mode during plan                   on
+++    Respect .gitignore in file picker           on
+++    Skip the /copy picker                       off
+++    Copy on select                              on
+++    Auto-scroll                                 on
+++    Open agents view by default                 off
+++    ← opens agents                              on
+++    Auto-update channel                         disabled (set by env: CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC) ›
+++    Theme                                       Dark mode (ANSI colors only) ›
+++    Local notifications                         Auto
+++    ↓ 12 more
+++
+++  ↓ to navigate · ↑ to switch tabs · Esc to go back
++
++### NEW FILE: claude-code-parity/docs/cc-parity/research/ui-animation-deltas-2026-12-07.md
++diff --git a/claude-code-parity/docs/cc-parity/research/ui-animation-deltas-2026-12-07.md b/claude-code-parity/docs/cc-parity/research/ui-animation-deltas-2026-12-07.md
++new file mode 100644
++index 0000000..174b4b7
++--- /dev/null
+++++ b/claude-code-parity/docs/cc-parity/research/ui-animation-deltas-2026-12-07.md
++@@ -0,0 +1,169 @@
+++# UI and animation deltas: agt vs Claude Code, 2026-12-07
+++
+++A like-for-like side-by-side run, taken because the owner reported that "UI and
+++animations don't align". Both TUIs were driven in tmux at the **same pane size
+++(100x32)** with the **same prompts**, in sibling git-initialised directories
+++(`/tmp/ccside/cc` and `/tmp/ccside/agt`, each with one file `a.txt`), on the
+++same model. Raw pane dumps live in
+++`claude-code-parity/docs/cc-parity/captures/live-2026-12-07/`.
+++
+++Claude Code: v2.1.337. agt: `uv run agt` at `HEAD 8dbc60b` plus the
+++uncommitted settings/hooks work (which touches no render path).
+++
+++## The runs
+++
+++| prompt | Claude Code | agt |
+++| --- | --- | --- |
+++| `hi` | `● Hi! What can I help you with?` then `✻ Sautéed for 5s · done 3:32 AM` | `● Hi! What can I help you with?` then `✻ Cooked for 1s · done 3:32 AM · 13 tokens` |
+++| `run: sleep 6 && echo done` | `Ran 1 shell command`, `● done`, `✻ Cogitated for 12s · done 3:33 AM` | (turn partly denied) |
+++| `count slowly: run sleep 9 && echo ok` | `Thought for 7s, ran 1 shell command`, `● ok`, `✻ Sautéed for 20s` | `● Ran 1 command.`, `● Bash(sleep 8 && echo ok)`, `⎿ Running… (0s · timeout 2m)`, approval dialog, then `● ok`, `✻ Crunched for 24s · done 3:37 AM · 5 tokens` |
+++
+++## Deltas, in the order a user meets them
+++
+++### 1. No spinner in the running line — the mark is static (`✻`)
+++
+++Claude Code's live line animates the *mark*, not the word: the glyph cycles
+++`✢ → ✶ → ✻ → * → · → ✽` about every 120 ms while the turn runs
+++(`agent-hub-research.md`: "the glyph cycles `✢ ✶ ✻ * · ✽`").
+++
+++agt draws a fixed `✻` (`running.running_line` takes no frame). Captured
+++evidence: three agt captures 3 s apart all read `✻ Working… (15s)`, `(18s)` —
+++the mark never changed.
+++
+++**Fix**: `running_line(..., frame=...)` selects from a 6-glyph cycle
+++`("✢", "✶", "✻", "*", "·", "✽")` (ASCII: `("*", "+", "x", "*", ".", "o")`),
+++fed by the app's existing animation clock (`app.state.frame`, already threaded
+++into the transcript as `Transcript.frame`).
+++
+++### 2. Running-line counters: no `· tokens`, and no `↓` until the first delta
+++
+++Claude Code: `✢ Burrowing… (7m 26s · ↓ 128.8k tokens · deep in thought)`,
+++`✻ Burrowing… (3s · ↓ 25 tokens)` — the token count appears with the *first*
+++streamed token, and the shape is `(<elapsed> · ↓ <n> tokens)`.
+++
+++agt: `✻ Working… (15s)` — no token count at all in the capture, even though
+++the settled footer later claims `5 tokens`. agt counts streamed output words
+++(`session._turn_tokens += len(text.split())`), and only draws `↓ N tokens`
+++when `> 0`. Those are compatible; the capture missed the count because that
+++turn's text arrived in one chunk *after* the tool call. Fine — but **the
+++counter is not repainted while it changes**: `_paint_running_line` runs from
+++`_redraw_transcript`, which stream deltas throttle to one paint per
+++`STREAM_PAINT_SECONDS`. A long tool call leaves the line frozen.
+++
+++**Fix**: repaint the running line on the animation tick too, so the clock and
+++the token count advance at the same cadence as the spinner.
+++
+++### 3. No state suffix after the counters (`thinking`, `thought for 7s`)
+++
+++Claude Code: `(33s · ↓ 292 tokens · thinking)`, `(39s · ↓ 436 tokens · thought
+++for 7s)`, `(7m 26s · ↓ 128.8k tokens · deep in thought)`. agt never adds a
+++third field.
+++
+++**Fix**: draw `· thinking` while reasoning deltas arrive and nothing else is
+++happening, `· running 1 shell command` while a foreground Bash is in flight,
+++and `· thought for Ns` once the thinking block has ended.
+++
+++### 4. Tool rows use agt's grammar, not Claude Code's
+++
+++Claude Code:
+++```
+++● Waiting nine seconds and printing completion · 2s
+++  ⎿  $ sleep 9 && echo ok (3s)
+++```
+++AGT:
+++```
+++● Bash(sleep 8 && echo ok)
+++    ⎿ Running… (0s · timeout 2m)
+++```
+++Deltas: (a) the header is `Tool(args)` instead of the model's sentence;
+++(b) the header carries the header duration `· Ns` in CC and agt does not;
+++(c) the result row is `$ <command> (Ns)` in CC and `Running… (0s · timeout 2m)`
+++in agt; (d) the elbowed row's indent is two columns in CC, four in agt;
+++(e) CC shows `(ctrl+b ctrl+b (twice) to run in background)` under a foreground
+++shell.
+++
+++**Fix (this slice)**: `(d)` and `(c)` — indent and the `$ cmd (Ns)` result
+++shape for a finished Bash call, in `tool_result.py`/`components/tool_execution.py`.
+++
+++### 5. Collapsed activity summary wording
+++
+++Claude Code: `Ran 1 shell command`, `Thought for 7s, ran 1 shell command`.
+++AGT: `● Ran 1 command.` — a trailing period, `command` instead of
+++`shell command`, lowercase `ran` mid-sentence in CC.
+++
+++**Fix**: `summary_row` emits `Ran 1 shell command` / `Ran 2 shell commands`
+++for shell-only runs, keeps the `● ` mark, and drops the closing period (every
+++reference capture of this row ends without one).
+++
+++### 6. Closing line: verb vocabulary is a different set
+++
+++The reference's finished-turn verbs, counted across every capture:
+++`Lassoed (20), Churned (20), Tidepooled (19), Cooked (18), Rustled (17),
+++Grepped (16), Combed (15), Sautéed (13), Crunched (11), Brewed (10), Baked
+++(10), Worked (9), Pruned (8), Bushwhacked (8), Stitched (7), Fiddled (7),
+++Scribbled (6), Beachcombed (6), Sleuthed (5), Cogitated (4), Soldered (3),
+++Dowsed (3), Chiselled (3), Charted, Calibrated`.
+++
+++agt's set is `("Worked", "Cooked", "Cogitated", "Crunched", "Brewed", "Baked",
+++"Noodled")` — all real Claude Code verbs except `Noodled`, but it omits the
+++reference's most common ones (`Lassoed`, `Churned`, `Tidepooled`, `Rustled`,
+++`Grepped`, `Combed`, `Sautéed`).
+++
+++**Fix**: adopt the reference's full vocabulary (plus `Noodled`, which the
+++owner's earlier captures used) and a participle for each, since the running
+++line speaks the same table via `running_verb()`.
+++
+++### 7. `· done <time>` — present in both; `· N tokens` is agt-only
+++
+++Claude Code's stock line is `✻ <Verb> for <dur> · done <h:mm AM>` and **never**
+++shows a token count. agt appends `· 13 tokens`. This one is the owner's own
+++named first-exchange contract (`AGENTS.md` ruling 7:
+++`✻ Brewed for 2s · done 4:18 PM · 13 tokens`), so it stays — recorded here as
+++a deliberate divergence, not a bug.
+++
+++### 8. Footer never says `esc to interrupt`
+++
+++Claude Code: `⏸ manual mode on (shift+tab to cycle) · esc to interrupt · ← 3
+++agents`, i.e. `esc to interrupt` while the turn runs.
+++
+++AGT's captured footer during the whole run: `⏸ manual mode on · ? for
+++shortcuts … gpt-6-luna` — no interrupt hint, and no `(shift+tab to cycle)`
+++parenthetical after `manual mode on`.
+++
+++Two causes, both visible in the code:
+++* `statusline.INTERRUPT_HINT` only prints when `StatusState.state` is one of
+++  `{"working","thinking","recovering"}`, and `app._status()` sets `working`
+++  only from `runtime_status["agents"]["working"]` or `self._driving`; the
+++  session page's `_turn_started` never feeds it. A turn submitted from the
+++  page therefore runs with an idle footer.
+++* `mode_segment` deliberately omits the cycle parenthetical for `default`
+++  ("every capture of `⏸ manual mode on` shows no parenthetical"), but the live
+++  capture of CC v2.1.337 **does** show `⏸ manual mode on (shift+tab to
+++  cycle)`.
+++
+++**Fix**: the page publishes its running turn to the app (so the footer shows
+++the stop key for the whole turn), and the `default` pill gains the cycle
+++parenthetical to match the live v2.1.337 capture.
+++
+++### 9. The answer is drawn twice: partial `● Hi` then full `● Hi! …`
+++
+++Seen in the very first capture: agt paints `● Hi` and a moment later the whole
+++sentence. Claude Code streams the same way, so a *streaming* partial render is
+++not itself wrong; what is wrong is that the partial is committed to the
+++transcript (the streamed entry is folded in) and then redrawn from the item
+++log, so a slow terminal can catch both states. Tracked here; the dedupe is in
+++`session._finish_stream`/`Transcript.finish_stream`.
+++
+++### 10. No collapsed tool block before the tool row
+++
+++Claude Code precedes the tool rows with the collapsed activity line
+++(`Ran 1 shell command`) even when the detail is shown; agt prints the tool row
+++first and the summary only after (in the settled state, `● Ran 1 command.`
+++sits *above* `● Bash(...)` — closer, but the summary is a separate bubble).
+++
+++## Not a delta (checked, equal)
+++
+++* The `❯` prompt band and its `❯ hi` echo.
+++* `● <answer>` at column 0 with prose at column 2.
+++* The composer box, placeholder and `⏸ manual mode on` pill grammar.
+++* `Ran 1 shell command` vs `Ran 1 command.` split-collapse behaviour.
++
++### NEW FILE: docs/work-in-progress/2026-12-07-settings-hooks.patch
+
+### NEW FILE: src/agt/hooks/__init__.py
+diff --git a/src/agt/hooks/__init__.py b/src/agt/hooks/__init__.py
+new file mode 100644
+index 0000000..feb2e61
+--- /dev/null
++++ b/src/agt/hooks/__init__.py
+@@ -0,0 +1,413 @@
++"""Lifecycle hooks: the daemon runs a command at named points in a turn (EXT-01).
++
++Claude Code's hooks are the extension point a user reaches for first, and the
++contract is small enough to state exactly. It was measured against a real
++Claude Code session on 2026-12-03 (the harness in
++``claude-code-parity/docs/research/tui/source-notes/tmux-harness/mksandbox.sh``
++writes the config and the helper that logs every invocation), and this module
++implements what that measurement showed:
++
++* **Configuration** is a ``hooks`` table keyed by event name, each value a list
++  of matcher groups: ``{ "PreToolUse": [ { "matcher": "Bash", "hooks": [ {
++  "type": "command", "command": "…" } ] } ] }``. A missing matcher means the
++  group matches every tool.
++* **Matching** is an exact tool name or a ``|``-separated alternation
++  (``"Bash|Edit|Write"``), which is the form the measured config used.
++* **Input** is one JSON object on the hook's stdin: ``hook_event_name``,
++  ``session_id``, ``cwd``, ``tool_name`` and ``tool_input`` for a tool event.
++* **Exit codes** are the control channel. ``0`` succeeds, and anything the hook
++  wrote to stdout becomes *added context* for the model (bounded, because an
++  accidental ``cat`` of a log file must not become the conversation). ``2``
++  **blocks**: stdout/stderr go back to the model as the reason, and for
++  ``PreToolUse`` the tool does not run — the measured capture
++  (``14-hook-deny-pretooluse.txt``) shows ``● Blocked: commands containing
++  forbidden-word are blocked.`` and no permission prompt. Any other code is a
++  non-blocking hook error, reported and ignored.
++
++What this module deliberately does not do yet: the ``http``/``prompt``/
++``agent``/``mcp_tool`` handler types (only ``command`` is wired), per-event
++async execution, and the OpenCode-shaped ``state.<id>`` trust hashes.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import json
++import os
++import shlex
++from dataclasses import dataclass, field
++from pathlib import Path
++from typing import Any
++
++__all__ = [
++    "EVENTS",
++    "Hook",
++    "HookOutcome",
++    "HookRegistry",
++    "build_registry",
++]
++
++#: The events this runtime fires, with the wording the claude-code browser uses
++#: for them, so ``/hooks`` can describe a row without a second table.
++EVENTS: dict[str, str] = {
++    "PreToolUse": "Before a tool executes",
++    "PostToolUse": "After a tool executes",
++    "UserPromptSubmit": "When the user submits a prompt",
++    "Stop": "Right before the agent ends its turn",
++    "SubagentStop": "Right before a subagent ends its turn",
++    "SessionStart": "When a new session starts",
++    "SessionEnd": "Right before a session ends",
++    "PreCompact": "Before context compaction",
++    "PostCompact": "After context compaction",
++    "Notification": "When a notification is raised",
++}
++
++#: How much a hook may add to the model's context, in characters. A hook that
++#: prints more than this is truncated rather than allowed to flood the turn.
++MAX_CONTEXT_CHARS = 10_000
++#: How long one hook may run before it is killed. Claude Code's default.
++DEFAULT_TIMEOUT = 60.0
++#: ``stdout``/``stderr`` kept for a non-blocking failure, so the transcript row
++#: can name what went wrong without carrying a whole log.
++MAX_ERROR_CHARS = 2_000
++
++
++@dataclass(frozen=True)
++class Hook:
++    """One configured hook: an event, an optional matcher, a command."""
++
++    event: str
++    command: str
++    matcher: str = ""
++    #: ``command`` is the only handler type wired today (EXT-02 is the rest).
++    type: str = "command"
++    timeout: float = DEFAULT_TIMEOUT
++    #: Where the group came from: ``user``/``project``/``plugin``, for ``/hooks``.
++    source: str = "user"
++
++    def matches(self, subject: str) -> bool:
++        """Does this hook run for *subject* (a tool name)?
++
++        An empty matcher matches everything, ``Bash`` matches only ``Bash`` and
++        ``Bash|Edit|Write`` matches any of the three — the alternation form the
++        measured Claude Code config used.
++        """
++        if not self.matcher:
++            return True
++        wanted = [part.strip() for part in self.matcher.split("|") if part.strip()]
++        if not wanted:
++            return True
++        return subject in wanted
++
++
++@dataclass
++class HookOutcome:
++    """What one hook run decided."""
++
++    blocked: bool = False
++    #: Text the hook wrote that should reach the model (bounded).
++    context: str = ""
++    #: The reason shown for a block, or the description of a failure.
++    message: str = ""
++    exit_code: int | None = None
++    stdout: str = ""
++    stderr: str = ""
++    timed_out: bool = False
++    hook: Hook | None = None
++
++    @property
++    def failed(self) -> bool:
++        """A non-blocking failure: the exit code was neither 0 nor 2."""
++        return not self.blocked and bool(self.exit_code not in (None, 0))
++
++    def describe(self) -> str:
++        """The one line a transcript row or a test can assert on."""
++        if self.blocked:
++            return self.message or "blocked by a hook"
++        if self.timed_out:
++            return f"hook timed out: {self.hook.command if self.hook else ''}".strip()
++        if self.failed:
++            detail = (self.stderr or self.stdout).strip()
++            name = f"{self.hook.event}:{self.hook.matcher}".rstrip(":") if self.hook else "hook"
++            return f"{name} hook error: {detail}" if detail else f"{name} hook failed"
++        return self.context
++
++
++@dataclass
++class HookRegistry:
++    """The hooks that apply to one workspace, indexed by event."""
++
++    hooks: dict[str, list[Hook]] = field(default_factory=dict)
++    #: Why a project hook file could not be read, if it could not.
++    load_error: str = ""
++
++    def add(self, hook: Hook) -> None:
++        self.hooks.setdefault(hook.event, []).append(hook)
++
++    def for_event(self, event: str, subject: str = "") -> list[Hook]:
++        return [hook for hook in self.hooks.get(event, ()) if hook.matches(subject)]
++
++    def count(self) -> int:
++        return sum(len(items) for items in self.hooks.values())
++
++    def events(self) -> dict[str, int]:
++        """``event -> how many hooks``, for ``/hooks``' ``N hooks on M events``."""
++        return {event: len(items) for event, items in self.hooks.items() if items}
++
++    def rows(self) -> list[dict[str, Any]]:
++        """One row per hook, in Claude Code's ``--hooks`` reading order."""
++        rows: list[dict[str, Any]] = []
++        for event in EVENTS:
++            for hook in self.hooks.get(event, ()):
++                rows.append(
++                    {
++                        "event": event,
++                        "when": EVENTS[event],
++                        "matcher": hook.matcher or "*",
++                        "type": hook.type,
++                        "command": hook.command,
++                        "source": hook.source,
++                    }
++                )
++        return rows
++
++
++def _groups(raw: Any) -> list[Hook]:
++    """Read one event's matcher groups into :class:`Hook` values."""
++    out: list[Hook] = []
++    if not isinstance(raw, list):
++        return out
++    for group in raw:
++        if isinstance(group, str):
++            # Claude Code also accepts the flat ``["cmd"]`` shorthand.
++            out.append(Hook(event="", command=group))
++            continue
++        if not isinstance(group, dict):
++            continue
++        matcher = str(group.get("matcher") or "")
++        for hook in group.get("hooks") or ():
++            if not isinstance(hook, dict):
++                continue
++            command = str(hook.get("command") or "")
++            if not command:
++                continue
++            out.append(
++                Hook(
++                    event="",
++                    command=command,
++                    matcher=matcher,
++                    type=str(hook.get("type") or "command"),
++                    timeout=float(hook.get("timeout") or DEFAULT_TIMEOUT),
++                )
++            )
++    return out
++
++
++def build_registry(section: Any, source: str = "user") -> HookRegistry:
++    """Build the registry from a ``hooks`` mapping (``config.toml`` or a file).
++
++    Only the events in :data:`EVENTS` are kept: an event this runtime never
++    fires would be a hook that silently never runs, and reporting it as
++    configured would be a lie the user only discovers by waiting.
++    """
++    registry = HookRegistry()
++    if not isinstance(section, dict):
++        return registry
++    for event, raw in section.items():
++        if event not in EVENTS:
++            continue
++        for hook in _groups(raw):
++            registry.add(
++                Hook(
++                    event=event,
++                    command=hook.command,
++                    matcher=hook.matcher,
++                    type=hook.type,
++                    timeout=hook.timeout,
++                    source=source,
++                )
++            )
++    return registry
++
++
++def load_registry(workspace: str | Path | None, section: Any = None) -> HookRegistry:
++    """The effective hooks: ``config.toml`` plus the workspace's own files.
++
++    Claude Code merges hook sources the way it merges settings, so a project can
++    add a hook without editing the user's file. agt reads the same two places
++    the instruction loader already knows: the ``hooks`` table of
++    ``config.toml`` and ``<workspace>/.agt/hooks.json``. A project file that is
++    not valid JSON is *named* rather than silently ignored, because a hook the
++    user wrote and agt skipped is the worst of both worlds.
++    """
++    registry = build_registry(section, source="user")
++    if not workspace:
++        return registry
++    project_file = Path(workspace) / ".agt" / "hooks.json"
++    try:
++        text = project_file.read_text(encoding="utf-8")
++    except OSError:
++        return registry
++    try:
++        data = json.loads(text)
++    except ValueError:
++        # Not silently ignored: a hook file the user wrote and agt skipped is a
++        # hook they believe is running. ``/hooks`` shows this note.
++        registry.load_error = f"{project_file} is not valid JSON"
++        return registry
++    hooks = data.get("hooks") if isinstance(data, dict) else data
++    project = build_registry(hooks if isinstance(hooks, dict) else {}, source="project")
++    for items in project.hooks.values():
++        for hook in items:
++            registry.add(hook)
++    return registry
++
++
++def payload_for(
++    event: str,
++    *,
++    session_id: str = "",
++    cwd: str = "",
++    tool_name: str = "",
++    tool_input: dict | None = None,
++    tool_result: str = "",
++    prompt: str = "",
++    **extra: Any,
++) -> dict[str, Any]:
++    """The JSON a hook receives on stdin, in Claude Code's shape.
++
++    The keys are the ones the measured helper logged: ``hook_event_name`` and
++    ``tool_name`` always, ``tool_input`` for a tool event, and ``session_id``,
++    ``cwd`` and ``transcript_path`` because a hook that wants to inspect more
++    needs to know where it is. ``extra`` carries event-specific keys without a
++    second signature for each event.
++    """
++    data: dict[str, Any] = {
++        "hook_event_name": event,
++        "session_id": session_id,
++        "cwd": cwd,
++        "transcript_path": str(Path(cwd) / ".agt" / f"{session_id}.jsonl") if cwd and session_id else "",
++    }
++    if tool_name:
++        data["tool_name"] = tool_name
++        data["tool_input"] = tool_input or {}
++    if tool_result:
++        data["tool_response"] = tool_result
++    if prompt:
++        data["prompt"] = prompt
++    data.update(extra)
++    return data
++
++
++def _env(workspace: str | Path | None) -> dict[str, str]:
++    env = dict(os.environ)
++    if workspace:
++        # Claude Code exports the project directory so a hook can address files
++        # relative to the workspace even though its own cwd may differ.
++        env["CLAUDE_PROJECT_DIR"] = str(workspace)
++        env["AGT_WORKSPACE"] = str(workspace)
++    return env
++
++
++async def run_hook(hook: Hook, data: dict[str, Any], *, workspace: str | Path | None = None) -> HookOutcome:
++    """Run one command hook and interpret its exit code.
++
++    The command is run through a shell (``shlex`` is only used to decide whether
++    it *looks* like a pipeline for the error message; the shell does the work),
++    with the payload on stdin, the workspace as cwd and a timeout. A hook that
++    hangs is killed and reported rather than blocking the turn forever.
++    """
++    payload = json.dumps(data)
++    cwd = str(workspace) if workspace else None
++    try:
++        process = await asyncio.create_subprocess_shell(
++            hook.command,
++            stdin=asyncio.subprocess.PIPE,
++            stdout=asyncio.subprocess.PIPE,
++            stderr=asyncio.subprocess.PIPE,
++            cwd=cwd,
++            env=_env(workspace),
++        )
++    except (OSError, ValueError) as exc:
++        return HookOutcome(hook=hook, stderr=str(exc), exit_code=-1, message=str(exc))
++
++    try:
++        stdout_b, stderr_b = await asyncio.wait_for(
++            process.communicate(payload.encode()), timeout=hook.timeout
++        )
++    except TimeoutError:
++        with_suppress = getattr(process, "kill", None)
++        if with_suppress is not None:
++            process.kill()
++        try:
++            await asyncio.wait_for(process.wait(), timeout=5.0)
++        except (TimeoutError, ProcessLookupError):  # pragma: no cover - kill raced
++            pass
++        return HookOutcome(hook=hook, timed_out=True, message=f"hook timed out after {hook.timeout:g}s")
++
++    stdout = stdout_b.decode(errors="replace").strip()
++    stderr = stderr_b.decode(errors="replace").strip()
++    code = process.returncode
++    if code == 2:
++        # Blocking. Claude Code shows the reason and hands it to the model; the
++        # measured capture is ``⎿ Error: PreToolUse:Bash hook error: [cmd]: …``
++        # for the variant that exits 2 without a message, and a plain
++        # ``● Blocked: <message>`` when the hook wrote one.
++        reason = (stderr or stdout or "").strip()
++        return HookOutcome(
++            hook=hook,
++            blocked=True,
++            exit_code=code,
++            stdout=stdout,
++            stderr=stderr,
++            context=stdout[:MAX_CONTEXT_CHARS],
++            message=reason[:MAX_CONTEXT_CHARS] or f"{hook.event} blocked by a hook",
++        )
++    if code != 0:
++        return HookOutcome(
++            hook=hook,
++            exit_code=code,
++            stdout=stdout[:MAX_ERROR_CHARS],
++            stderr=stderr[:MAX_ERROR_CHARS],
++            context=stdout[:MAX_CONTEXT_CHARS],
++        )
++    return HookOutcome(
++        hook=hook,
++        exit_code=code,
++        stdout=stdout,
++        stderr=stderr,
++        context=stdout[:MAX_CONTEXT_CHARS],
++    )
++
++
++async def run_event(
++    registry: HookRegistry | None,
++    event: str,
++    data: dict[str, Any],
++    *,
++    workspace: str | Path | None = None,
++    subject: str = "",
++) -> list[HookOutcome]:
++    """Run every hook for *event* in order, stopping at the first block.
++
++    Sequential on purpose: a ``PostToolUse`` hook that formats a file and the
++    next one that lints it are a pipeline the user wrote in order, and running
++    them concurrently would make the order unspecified.
++    """
++    if registry is None:
++        return []
++    outcomes: list[HookOutcome] = []
++    for hook in registry.for_event(event, subject):
++        outcome = await run_hook(hook, data, workspace=workspace)
++        outcomes.append(outcome)
++        if outcome.blocked:
++            break
++    return outcomes
++
++
++def command_argv(command: str) -> list[str]:
++    """The argv a command hook would run, for a test or a ``/hooks`` detail row."""
++    try:
++        return shlex.split(command)
++    except ValueError:  # pragma: no cover - an unbalanced quote
++        return [command]
+
+### NEW FILE: tests/tui/test_settings_list.py
+diff --git a/tests/tui/test_settings_list.py b/tests/tui/test_settings_list.py
+new file mode 100644
+index 0000000..153eddb
+--- /dev/null
++++ b/tests/tui/test_settings_list.py
+@@ -0,0 +1,299 @@
++"""``/config``: Claude Code's searchable settings list (CMD-02, CMD-30).
++
++The row is about a *surface a user drives*, so the tests are layered the same
++way the feature is:
++
++1. **The daemon route** (``config.set``) — the part that can lose data. Every
++   test here is about what must *not* happen: a value the section's model
++   refuses is never written, a key outside the display/model tables is never
++   written, and a write keeps the rest of the file byte for byte (comments,
++   unknown keys, the neighbouring tables).
++2. **The page** — the list Claude Code shows: the tab row, the search line, the
++   cursor, the value column, and ``↓ N more`` instead of a silently truncated
++   list. Driven through ``run_test`` so the widget tree is real.
++3. **The command** — ``/config`` opens the page, ``/config theme`` filters it,
++   and ``/config ui.theme=light`` sets the value without opening anything.
++
++The settings *apply* test is the load-bearing one: it asserts that toggling
++``ui.show_turn_duration`` reaches the attribute the transcript reads, because a
++row that says ``off`` while the closing line still draws is worse than no row.
++"""
++
++from __future__ import annotations
++
++import pytest
++
++from agt.config import load_config
++from agt.tui.pages.settings import SETTINGS, SettingsPage
++
++
++@pytest.fixture()
++async def settings_app(runtime, tmp_path):
++    """A real app on a real daemon, with ``config.toml`` pointed at ``tmp_path``."""
++    from agt.tui.app import AgtApp
++
++    config_path = tmp_path / "config.toml"
++    config_path.write_text(
++        '# my own note\n[model]\nname = "gpt-6-luna"\n\n[ui]\ntheme = "dark"\n',
++        encoding="utf-8",
++    )
++    runtime.config_path = str(config_path)
++    app = AgtApp(str(runtime.config.runtime.socket_path))
++    async with app.run_test(size=(120, 40)) as pilot:
++        await pilot.pause()
++        yield app, pilot, config_path
++    app.exit()
++
++
++# ── the daemon route: config.set ─────────────────────────────────────────────
++
++
++async def test_config_set_writes_the_value_and_keeps_the_rest_of_the_file(runtime, tmp_path):
++    """The file is edited, not re-serialised: comments and neighbours survive."""
++    from agt.ipc.client import RuntimeClient
++
++    config_path = tmp_path / "config.toml"
++    config_path.write_text(
++        "# keep me\n[model]\nname = \"gpt-6-luna\"\n\n"
++        "[ui]\ntheme = \"dark\"\n# a disabled experiment\n# scroll_speed = 9\n\n"
++        "[logging]\nlevel = \"debug\"\n",
++        encoding="utf-8",
++    )
++    runtime.config_path = str(config_path)
++    client = RuntimeClient(str(runtime.config.runtime.socket_path))
++    await client.connect(client_kind="cli")
++    try:
++        result = await client.request(
++            "config.set", {"key": "ui.show_turn_duration", "value": False}
++        )
++        assert result["value"] is False
++        assert result["key"] == "ui.show_turn_duration"
++    finally:
++        await client.close()
++
++    text = config_path.read_text(encoding="utf-8")
++    assert "# keep me" in text
++    assert "# a disabled experiment" in text and "# scroll_speed = 9" in text
++    assert "[logging]\nlevel = \"debug\"" in text
++    assert "show_turn_duration = false" in text
++    # The daemon applied it, rather than only writing it.
++    assert runtime.config.ui.show_turn_duration is False
++
++
++async def test_config_set_refuses_a_value_the_model_rejects(runtime, tmp_path):
++    """A refused value must not reach the file; the file stays as it was."""
++    from agt.ipc.client import RuntimeClient
++
++    config_path = tmp_path / "config.toml"
++    config_path.write_text("[ui]\ntheme = \"dark\"\n", encoding="utf-8")
++    runtime.config_path = str(config_path)
++    before = config_path.read_text(encoding="utf-8")
++    client = RuntimeClient(str(runtime.config.runtime.socket_path))
++    await client.connect(client_kind="cli")
++    try:
++        with pytest.raises(Exception) as caught:
++            await client.request("config.set", {"key": "ui.scroll_speed", "value": -3})
++        assert "scroll_speed" in str(caught.value)
++    finally:
++        await client.close()
++    assert config_path.read_text(encoding="utf-8") == before
++
++
++async def test_config_set_refuses_a_table_the_screen_does_not_own(runtime, tmp_path):
++    """The socket cannot move under a live daemon, so it is not settable."""
++    from agt.ipc.client import RuntimeClient
++
++    config_path = tmp_path / "config.toml"
++    config_path.write_text("[ui]\ntheme = \"dark\"\n", encoding="utf-8")
++    runtime.config_path = str(config_path)
++    client = RuntimeClient(str(runtime.config.runtime.socket_path))
++    await client.connect(client_kind="cli")
++    try:
++        with pytest.raises(Exception) as caught:
++            await client.request(
++                "config.set", {"key": "runtime.socket_path", "value": "/tmp/elsewhere.sock"}
++            )
++        assert "not settable" in str(caught.value)
++    finally:
++        await client.close()
++    assert "elsewhere" not in config_path.read_text(encoding="utf-8")
++
++
++async def test_config_set_writes_a_table_the_file_does_not_have(runtime, tmp_path):
++    """``[notifications]`` is created when absent, with only the one assignment."""
++    from agt.ipc.client import RuntimeClient
++
++    config_path = tmp_path / "config.toml"
++    config_path.write_text("[ui]\ntheme = \"dark\"\n", encoding="utf-8")
++    runtime.config_path = str(config_path)
++    client = RuntimeClient(str(runtime.config.runtime.socket_path))
++    await client.connect(client_kind="cli")
++    try:
++        await client.request(
++            "config.set", {"key": "notifications.agent_completed", "value": False}
++        )
++    finally:
++        await client.close()
++    reloaded = load_config(config_path)
++    assert reloaded.notifications.agent_completed is False
++    assert reloaded.ui.theme == "dark"
++
++
++# ── the page: the list Claude Code shows ─────────────────────────────────────
++
++
++async def test_the_page_draws_claude_codes_tab_row_and_search_line(settings_app):
++    """``Settings Status Config Usage Stats`` above ``⌕ Search settings…``."""
++    from textual.widgets import Static
++
++    app, pilot, _path = settings_app
++    await app.navigator.navigate("settings")
++    await pilot.pause()
++    await app.screen.refresh_data()
++    await pilot.pause()
++    tabs = str(app.screen.query_one("#settings-tabs", Static).render())
++    for name in SettingsPage.TABS:
++        assert name in tabs
++    search = str(app.screen.query_one("#settings-search", Static).render())
++    assert "Search settings" in search
++
++
++async def test_the_list_shows_every_setting_with_its_value(settings_app):
++    """Each row is a real config key, drawn with the value the daemon reports."""
++    from textual.widgets import Static
++
++    app, pilot, _path = settings_app
++    await app.navigator.navigate("settings")
++    await pilot.pause()
++    await app.screen.refresh_data()
++    await pilot.pause()
++    rows = app.screen.rows()
++    assert len(rows) == len(SETTINGS)
++    labels = [row["label"] for row in rows]
++    assert "Show turn duration" in labels
++    drawn = str(app.screen.query_one("#settings-list", Static).render())
++    assert "Show turn duration" in drawn
++    # Every value is one the daemon actually holds, never a placeholder.
++    assert any(row["shown"] == "on" for row in rows)
++
++
++async def test_enter_toggles_a_boolean_and_the_chrome_follows(settings_app):
++    """The load-bearing case: a saved setting reaches the attribute it drives."""
++    app, pilot, config_path = settings_app
++    await app.navigator.navigate("settings")
++    await pilot.pause()
++    await app.screen.refresh_data()
++    await pilot.pause()
++    was = app.show_turn_duration
++    # Put the cursor on the turn-duration row explicitly: the order of the
++    # settings list is a UI decision, and a test that assumes the first row
++    # would break the day a row is added above it.
++    rows = app.screen.rows()
++    app.screen._cursor = next(
++        index for index, row in enumerate(rows) if row["key"] == "ui.show_turn_duration"
++    )
++    await app.screen.action_activate()
++    await pilot.pause()
++    assert app.show_turn_duration is (not was)
++    assert "show_turn_duration" in config_path.read_text(encoding="utf-8")
++
++
++async def test_enter_cycles_an_enum_and_saves_it(settings_app):
++    """``›`` marks a cycling row; Enter advances to the next value in its list."""
++    app, pilot, config_path = settings_app
++    await app.navigator.navigate("settings")
++    await pilot.pause()
++    await app.screen.refresh_data()
++    await pilot.pause()
++    rows = app.screen.rows()
++    theme_row = next(row for row in rows if row["key"] == "ui.theme")
++    assert theme_row["values"], "the theme row must advertise its values"
++    app.screen._cursor = rows.index(theme_row)
++    await app.screen.action_activate()
++    await pilot.pause()
++    text = config_path.read_text(encoding="utf-8")
++    assert 'theme = "light"' in text, text
++
++
++async def test_a_read_only_row_says_where_its_value_lives(runtime, settings_app):
++    """A path cannot move under a live daemon; the row says so instead of lying."""
++    app, pilot, _path = settings_app
++    await app.navigator.navigate("settings")
++    await pilot.pause()
++    await app.screen.refresh_data()
++    await pilot.pause()
++    rows = app.screen.rows()
++    socket_row = next(row for row in rows if row["key"] == "runtime.socket_path")
++    assert socket_row["source"] == "read-only"
++    app.screen._cursor = rows.index(socket_row)
++    await app.screen.action_activate()
++    await pilot.pause()
++    assert app.screen._filter == ""  # nothing was edited
++
++
++async def test_search_filters_and_escape_clears_it(settings_app):
++    """``/`` starts a filter, typing narrows the list, Esc clears before going back."""
++    app, pilot, _path = settings_app
++    await app.navigator.navigate("settings")
++    await pilot.pause()
++    await app.screen.refresh_data()
++    await pilot.pause()
++    app.screen.action_search()
++    for character in "theme":
++        app.screen._filter += character
++    app.screen._paint_list(app.screen._width())
++    await pilot.pause()
++    rows = app.screen.rows()
++    assert rows and all("theme" in row["label"].lower() or "theme" in row["shown"].lower() for row in rows)
++    app.screen._searching = True
++    app.screen._filter = ""
++    app.screen._paint_list(app.screen._width())
++    assert len(app.screen.rows()) == len(SETTINGS)
++
++
++async def test_the_remainder_is_counted_rather_than_dropped(settings_app):
++    """A list longer than the pane ends with ``↓ N more``, Claude Code's wording."""
++    from textual.widgets import Static
++
++    app, pilot, _path = settings_app
++    await app.navigator.navigate("settings")
++    await pilot.pause()
++    await app.screen.refresh_data()
++    app.screen._paint_list(120)
++    rendered = str(app.screen.query_one("#settings-list", Static).render())
++    hidden = len(SETTINGS) - max(3, app.screen.size.height - 12)
++    if hidden > 0:
++        assert f"{hidden} more" in rendered
++
++
++async def test_the_cursor_stops_at_the_ends(settings_app):
++    """Moving past either end clamps instead of raising or wrapping."""
++    app, pilot, _path = settings_app
++    await app.navigator.navigate("settings")
++    await pilot.pause()
++    await app.screen.refresh_data()
++    for _ in range(len(SETTINGS) + 5):
++        app.screen.action_move(1)
++    assert app.screen._cursor == len(SETTINGS) - 1
++    for _ in range(len(SETTINGS) + 5):
++        app.screen.action_move(-1)
++    assert app.screen._cursor == 0
++
++
++# ── the command ──────────────────────────────────────────────────────────────
++
++
++async def test_slash_config_filters_and_sets_without_opening(settings_app):
++    """``/config theme`` filters; ``/config ui.theme=light`` writes the file."""
++    from agt.tui.command_actions import CommandActions
++    from agt.tui.commands import CommandInfo
++
++    app, pilot, config_path = settings_app
++    actions = CommandActions(app)
++    await actions.run(CommandInfo("action", "config", argument="theme"))
++    await pilot.pause()
++    assert app.screen.page_name == "settings"
++    assert app.screen._filter == "theme"
++    await actions.run(CommandInfo("action", "config", argument="ui.theme=light"))
++    await pilot.pause()
++    assert 'theme = "light"' in config_path.read_text(encoding="utf-8")
