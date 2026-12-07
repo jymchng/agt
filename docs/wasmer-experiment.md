@@ -19,9 +19,9 @@ combining coding-agent command-line dependencies.
 
 ## Resources
 
-Wasmer namespace `bnbchad90-experiments` has the display name `Experiments`;
+Wasmer namespace `example-experiments` has the display name `Experiments`;
 the globally unique name `experiments` was unavailable. The
-[`agt-experiment` app](https://wasmer.io/apps/bnbchad90-experiments/agt-experiment)
+[`agt-experiment` app](https://wasmer.io/apps/<namespace>/agt-experiment)
 uses `wasmer/hello` as a placeholder, not agt. It has a `workspace` volume
 mounted at `/data`, with S3 access enabled, and a managed PostgreSQL database.
 The resources remain provisioned. Credentials are available through Wasmer's

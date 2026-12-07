@@ -46,7 +46,7 @@ sandbox root resolves, so it proves the workspace registration, the session's
 
 ### 1b. Deployed Edge app (`agt-wasix-probe`)
 
-The app in the `bnbchad90-experiments` namespace runs the real runtime from
+The app in the `example-experiments` namespace runs the real runtime from
 `src/agt` with a temporary SQLite database, in a child process started by agt's
 own process backend. Its one request reported:
 

@@ -68,7 +68,7 @@ function dm(){let e=s.CLAUDE_CODE_TMPDIR;if(e)return e;return m()} // m = os.tmp
   `^\/private\/tmp\/cc-socks(?:-(0|[1-9]\d*))?$`,
   `^\/run\/user\/(0|[1-9]\d*)\/cc-socks$`.
 - LS: (root), (root, the refused one),
-   (ai-slave2), all `drwx------`.
+   (<user>), all `drwx------`.
 
 ### 2.2 Where the daemon's sockets go (question 1)
 
@@ -89,7 +89,7 @@ function qIe(){return r(TVe(),"spare")} // <id>.pty.sock, <id>.claim.sock
   then one folder per config directory (8 hex digits of its SHA-256), so two
   config directories of one user never share a control socket.
 - LS: `,pty/,rv/,spare/}`, every
-  directory `drwx------ ai-slave`. The socket files themselves are
+  directory `drwx------ <user>`. The socket files themselves are
   `srwxrwxr-x`: the daemon relies on the 0700 directories, not on socket
   modes.
 - On Windows the same role is a named pipe `\\.\pipe\cc-daemon-<nonce>-<name>`
@@ -309,7 +309,7 @@ They agree with §2.1–2.4 and add three facts (AGT = that folder):
 
 No disagreement was found between the captures and the binary reading. After
 the captures, the owner gave to uid 1000 (LS at 08:40:
-`drwx------ ai-slave ai-slave`); `/run/user/0` is still root's.
+`drwx------ <user> <user>`); `/run/user/0` is still root's.
 
 ## 3. Claude Code → agt
 

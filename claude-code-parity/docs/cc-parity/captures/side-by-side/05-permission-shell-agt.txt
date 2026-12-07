@@ -144,8 +144,8 @@
 
 ● Bash(ls -la && ( [ -f package.json ] && cat package.json | | true ) && ( [ -f Makefile ] && cat Makefile | | true ))
   ⎿ total 24
-     drwxrwxr-x 4 ai-slave ai-slave 4096 Dec 3 06:08.
-     drwxrwxr-x 7 ai-slave ai-slave 4096 Dec 3 06:16..
+     drwxrwxr-x 4 <user> <user> 4096 Dec 3 06:08.
+     drwxrwxr-x 7 <user> <user> 4096 Dec 3 06:16..
      … +4 lines (ctrl+o to expand)
 
 ● Bash(python -m pytest -q)
@@ -184,8 +184,8 @@
 
 ● Bash(ls -la && ( [ -f package.json ] && cat package.json | | true ) && ( [ -f Makefile ] && cat Makefile | | true ))
   ⎿ total 24
-     drwxrwxr-x 4 ai-slave ai-slave 4096 Dec 3 06:08.
-     drwxrwxr-x 7 ai-slave ai-slave 4096 Dec 3 06:16..
+     drwxrwxr-x 4 <user> <user> 4096 Dec 3 06:08.
+     drwxrwxr-x 7 <user> <user> 4096 Dec 3 06:16..
      … +4 lines (ctrl+o to expand)
 
 ● Bash(python -m pytest -q)
