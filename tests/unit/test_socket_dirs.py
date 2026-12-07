@@ -209,10 +209,10 @@ async def test_the_server_vets_its_directory(monkeypatch, tmp_path):
     from agt.ipc.server import IPCServer
 
     fallback = tmp_path / "fallback"
-    fallback.mkdir()
+    fallback.mkdir(mode=PRIVATE_DIR_MODE)
     monkeypatch.setattr("agt.ipc.sockets.fallback_dir", lambda uid=None: fallback)
     wanted = tmp_path / "wanted"
-    wanted.mkdir()
+    wanted.mkdir(mode=PRIVATE_DIR_MODE)
     link = tmp_path / "link"
     link.symlink_to(wanted)
 
@@ -247,9 +247,12 @@ async def test_a_fallback_bind_uses_the_hashed_name(tmp_path, monkeypatch):
     from agt.ipc.sockets import fallback_dir
 
     monkeypatch.setattr("agt.ipc.sockets.tempfile.gettempdir", lambda: str(tmp_path / "tmp"))
-    (tmp_path / "tmp").mkdir()
+    # Create it the way the vetting requires (0700) rather than inheriting the
+    # developer's umask: with umask 0002 an inherited mode is 0775, which the
+    # ancestor rule rightly refuses, and the test would be testing the umask.
+    (tmp_path / "tmp").mkdir(mode=PRIVATE_DIR_MODE)
     wanted = tmp_path / "wanted"
-    wanted.mkdir()
+    wanted.mkdir(mode=PRIVATE_DIR_MODE)
     link = tmp_path / "link"
     link.symlink_to(wanted)
 
@@ -265,3 +268,44 @@ async def test_a_fallback_bind_uses_the_hashed_name(tmp_path, monkeypatch):
         assert (fallback_dir() / server.socket_path.name).exists()
     finally:
         await server.stop()
+
+
+# ── the fallback must reach the children, not only the daemon ────────────────
+
+
+async def test_a_spawned_agent_is_told_the_socket_the_daemon_bound(
+    runtime_config, monkeypatch, tmp_path
+):
+    """A relocated socket must reach every child, or no agent can register.
+
+    Measured on 2026-12-07: ``XDG_RUNTIME_DIR`` was a group-writable directory,
+    so the daemon rightly fell back to ``/tmp/agt-socks-<uid>`` — and then told
+    each spawned agent the *configured* path. Every agent died on ``connect``
+    with ``FileNotFoundError`` before registering, so ``session.create`` failed
+    with "process exited before registering" and the TUI had no session to type
+    into. The orchestrator builds the child environment, so the invariant is
+    that its ``socket_path`` is the bound one after ``start()``.
+    """
+    from agt.runtime.lifecycle import Runtime
+
+    fallback = tmp_path / "fallback"
+    fallback.mkdir(mode=PRIVATE_DIR_MODE)
+    monkeypatch.setattr("agt.ipc.sockets.fallback_dir", lambda uid=None: fallback)
+    wanted = tmp_path / "wanted"
+    wanted.mkdir(mode=PRIVATE_DIR_MODE)
+    link = tmp_path / "link"
+    link.symlink_to(wanted)
+    runtime_config.runtime.socket_path = str(link / "agt.sock")
+
+    runtime = Runtime(runtime_config, monitor_enabled=False)
+    await runtime.start()
+    try:
+        bound = str(runtime.ipc.socket_path)
+        assert bound != runtime_config.runtime.socket_path, "the fixture must force a fallback"
+        assert runtime.orchestrator.socket_path == bound, (
+            "a spawned agent would be sent to the configured path, which does not exist"
+        )
+        assert (await runtime.status())["socket_path"] == bound
+    finally:
+        await runtime.shutdown(grace=1.0)
+

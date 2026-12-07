@@ -264,6 +264,14 @@ class Runtime:
         await self.broker.start()
         await self.supervisor.start()
         await self.ipc.start()
+        # The socket the daemon *actually* bound, which is not always the one
+        # configured: a refused directory relocates it to the per-uid fallback
+        # under a hashed name (`agt.ipc.sockets`). A child told only the
+        # configured path would knock on a door that does not exist and die
+        # before registering, so the orchestrator (which builds every agent's
+        # environment) is handed the live path, not the requested one.
+        if self.orchestrator is not None:
+            self.orchestrator.socket_path = str(self.ipc.socket_path)
         self._event_pump = asyncio.get_running_loop().create_task(self._pump_events_to_clients())
         self.scheduler.start()
 
@@ -518,7 +526,11 @@ class Runtime:
                 "shells": len(shells),
                 "monitors": int((monitors or {}).get("n") or 0),
             },
-            "socket_path": str(self.config.runtime.socket_path),
+            # The socket the daemon really listens on. A refused directory
+            # relocates it to the per-uid fallback (`agt.ipc.sockets`), so the
+            # configured path alone would send a client to a door that does not
+            # exist; the bound path is what a status reader must see.
+            "socket_path": str(getattr(self.ipc, "socket_path", "") or self.config.runtime.socket_path),
             # The endpoint the daemon really listens on: a TCP runtime has no
             # socket file, and a client that only knew ``socket_path`` would look
             # for one that does not exist.
