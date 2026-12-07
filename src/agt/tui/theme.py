@@ -184,6 +184,12 @@ class Glyphs:
     reason: str = "\u2234"
     """Marks a row of the model's own reasoning (``∴ summary``)."""
 
+    # ── the settings list (CMD-02/CMD-30) ──────────────────────────────────
+    search: str = "\u2315"
+    """The settings list's search mark (``⌕ Search settings…``), Claude Code's."""
+    chevron: str = "\u203a"
+    """Marks a row whose value cycles (``auto ›``), Claude Code's own mark."""
+
 
 UNICODE_GLYPHS = Glyphs(
     prompt="❯",
@@ -286,6 +292,10 @@ ASCII_GLYPHS = Glyphs(
     # "therefore" has no ASCII form, so a reasoning row gets a distinct mark
     # rather than reusing the bullet a tool row already owns.
     reason=":",
+    # The settings list: ``⌕`` has no ASCII form and ``›``, so the search mark
+    # becomes a slash and a cycle mark an angle bracket.
+    search="/",
+    chevron=">",
 )
 
 

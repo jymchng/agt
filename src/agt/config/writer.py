@@ -26,7 +26,12 @@ import os
 import tempfile
 from pathlib import Path
 
-__all__ = ["default_config_path", "ui_table_text", "write_ui_setting"]
+__all__ = [
+    "default_config_path",
+    "ui_table_text",
+    "write_table_setting",
+    "write_ui_setting",
+]
 
 #: The table the TUI's own settings live in.
 TABLE = "ui"
@@ -99,13 +104,18 @@ def _replace_key(lines: list[str], name: str, value: object, start: int, end: in
 
 def ui_table_text(path: Path | str | None = None) -> str:
     """The ``[ui]`` table as it stands, or ``""`` — for a test to read back."""
+    return table_text(TABLE, path)
+
+
+def table_text(table: str, path: Path | str | None = None) -> str:
+    """One table's body as it stands, or ``""`` — for a test to read back."""
     target = Path(path) if path else default_config_path()
     try:
         text = target.read_text(encoding="utf-8")
     except OSError:
         return ""
     lines = text.splitlines(keepends=True)
-    bounds = _table_bounds(lines, TABLE)
+    bounds = _table_bounds(lines, table)
     if bounds is None:
         return ""
     return "".join(lines[bounds[0]: bounds[1]]).strip()
@@ -119,6 +129,19 @@ def write_ui_setting(name: str, value: object, path: Path | str | None = None) -
     other tables, other keys, comments, blank lines, ordering — is left byte for
     byte as it was.
     """
+    return write_table_setting(TABLE, name, value, path)
+
+
+def write_table_setting(
+    table: str, name: str, value: object, path: Path | str | None = None
+) -> Path:
+    """Set ``[table] <name> = <value>``, leaving every other byte of the file alone.
+
+    The settings screen writes ``[ui]`` and ``[notifications]`` and the
+    ``[model]`` block, so the table is a parameter rather than a constant. A
+    table that is not in the file is created (with only this assignment); one
+    that is in the file gets the single line replaced.
+    """
     target = Path(path) if path else default_config_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -126,13 +149,13 @@ def write_ui_setting(name: str, value: object, path: Path | str | None = None) -
     except OSError:
         existing = ""
     lines = existing.splitlines(keepends=True)
-    bounds = _table_bounds(lines, TABLE)
+    bounds = _table_bounds(lines, table)
     if bounds is None:
         if lines and not lines[-1].endswith("\n"):
             lines[-1] = lines[-1] + "\n"
         if lines:
             lines.append("\n")
-        lines.append(f"[{TABLE}]\n")
+        lines.append(f"[{table}]\n")
         lines.append(f"{_assignment(name, value)}\n")
     else:
         start, end = bounds

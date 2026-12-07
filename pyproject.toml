@@ -83,7 +83,7 @@ ignore = ["E501", "SIM105", "SIM117", "B008"]
 # Glyphs the TUI draws on purpose: Claude Code's prompt marker, the minus and
 # dashes its prose uses, and — since emoji shortcodes (COMP-21) — the emoji
 # themselves, which are deliberately ambiguous characters.
-allowed-confusables = ["❯", "−", "–", "×", "ℹ", "✔", "✏", "❤", "☀", "♻", "⌛", "⚠", "❓", "❌", "⭐", "⬅", "⬆", "⬇", "➡", "⚙", "🏷"]
+allowed-confusables = ["❯", "−", "–", "×", "ℹ", "✔", "✏", "❤", "☀", "♻", "⌛", "⚠", "❓", "❌", "⭐", "⬅", "⬆", "⬇", "➡", "⚙", "🏷", "⌕", "›"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["B011"]

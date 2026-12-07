@@ -88,3 +88,65 @@ async def reload_config(runtime) -> dict:
             else f"reloaded {source}: no changes"
         ),
     }
+
+
+#: The ``config.toml`` tables a settings row may write. A key outside these is
+#: refused rather than invented: the settings screen edits display preferences
+#: and the model block, not the socket the daemon is already bound to.
+WRITABLE_TABLES = ("ui", "notifications", "model")
+
+
+def _check_writable(key: str) -> tuple[str, str]:
+    """Split ``"ui.theme"`` into its table and name, refusing anything unowned."""
+    table, _, name = key.partition(".")
+    if not table or not name:
+        raise ValueError(f"a settings key is 'table.name', got {key!r}")
+    if table not in WRITABLE_TABLES:
+        raise ValueError(
+            f"{table!r} is not settable from the settings screen "
+            f"(writable: {', '.join(WRITABLE_TABLES)})"
+        )
+    return table, name
+
+
+async def set_config_value(runtime, key: str, value: object) -> dict:
+    """Write one ``table.name`` setting to ``config.toml`` and apply it live.
+
+    The order matters, and it is why this lives in the daemon and not the TUI:
+
+    1. **Validate before writing.** The candidate section is built from the
+       current values with the new one substituted, so a refused value (an
+       unknown theme, a negative speed) fails here — the file is never left
+       holding something the loader would reject on the next start.
+    2. **Write through the text editor**, not a re-serialised model:
+       :func:`agt.config.writer.write_table_setting` edits one assignment and
+       keeps unknown keys, comments and the file's other tables byte for byte.
+    3. **Re-read the file** and swap the section in place, so what the caller is
+       told is what a restart would load, not what we hoped we wrote.
+    """
+    from pydantic import ValidationError
+
+    from agt.config import load_config
+    from agt.config.writer import write_table_setting
+
+    table, name = _check_writable(key)
+    current_section = getattr(runtime.config, table)
+    candidate = {**current_section.model_dump(), name: value}
+    section_type = type(current_section)
+    try:
+        section_type(**candidate)
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        where = ".".join(str(part) for part in first.get("loc", ())) or name
+        raise ValueError(f"{key}: {first.get('msg', 'invalid value')} ({where})") from None
+
+    source = getattr(runtime, "config_path", None)
+    path = write_table_setting(table, name, value, source or None)
+    fresh = load_config(source or path)
+    setattr(runtime.config, table, getattr(fresh, table))
+    return {
+        "key": key,
+        "value": getattr(getattr(runtime.config, table), name),
+        "path": str(path),
+        "table": table,
+    }

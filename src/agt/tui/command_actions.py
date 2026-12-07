@@ -272,9 +272,64 @@ class CommandActions:
             return
         await self.app.navigator.navigate("help")
 
-    async def _do_config(self, _argument: str) -> None:
-        """``/config`` — the settings page, which is where agt's settings are read."""
+    async def _do_config(self, argument: str) -> None:
+        """``/config`` — Claude Code's searchable settings list (CMD-02/CMD-30).
+
+        Three forms: no argument opens the list; ``key=value`` sets one setting
+        without opening anything (the daemon validates and saves it); anything
+        else is a filter, so ``/config theme`` lands on the theme row.
+        """
+        wanted = argument.strip()
+        if "=" in wanted and not wanted.startswith("="):
+            key, _, raw = wanted.partition("=")
+            await self._set_setting(key.strip(), raw.strip())
+            return
         await self.app.navigator.navigate("settings")
+        page = self._settings_page()
+        if page is not None and wanted:
+            page._filter = wanted.lower()
+            page._searching = True
+            page._paint_list(page._width())
+
+    def _settings_page(self):
+        """The settings page if it is the mounted screen, else ``None``."""
+        try:
+            screen = self.app.screen
+        except Exception:
+            return None
+        return screen if getattr(screen, "page_name", "") == "settings" else None
+
+    async def _set_setting(self, key: str, raw: str) -> None:
+        """``/config key=value``: coerce the text and hand it to ``config.set``.
+
+        The coercion is deliberately small — ``true/false``, an integer, a float,
+        otherwise the string itself — because the daemon is the validator: a value
+        the section's model refuses comes back as an error naming the field, and
+        nothing is written.
+        """
+        lowered = raw.lower()
+        if lowered in {"true", "on", "yes"}:
+            value: object = True
+        elif lowered in {"false", "off", "no"}:
+            value = False
+        else:
+            try:
+                value = int(raw)
+            except ValueError:
+                try:
+                    value = float(raw)
+                except ValueError:
+                    value = raw
+        try:
+            await self.app.runtime.request("config.set", {"key": key, "value": value})
+        except Exception as exc:
+            self._say(f"/config {key}: {exc}", "error")
+            return
+        self._say(f"{key} = {raw}")
+        page = self._settings_page()
+        if page is not None:
+            await page.refresh_data()
+            page._apply_loaded_settings()
 
     async def _do_login(self, _argument: str) -> None:
         """``/login`` — sign in with a ChatGPT subscription, in place.

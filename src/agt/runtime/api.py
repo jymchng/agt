@@ -23,7 +23,7 @@ from agt.ipc.authentication import AuthManager
 from agt.ipc.connection import Connection
 from agt.ipc.protocol import KIND_AGENT, Frame
 from agt.runtime.registry import ClientRegistry
-from agt.runtime.reload import reload_config
+from agt.runtime.reload import reload_config, set_config_value
 from agt.runtime.usage import stats_report, usage_report
 from agt.sessions.parity import PERMISSION_MODES
 from agt.sessions.plans import plan_path_if_exists, write_plan_file
@@ -118,6 +118,7 @@ class ApiRouter:
             "broker.drain": self._broker_drain,
             "config.get": self._config_get,
             "config.reload": self._config_reload,
+            "config.set": self._config_set,
             "runtime.usage": self._runtime_usage,
             "runtime.stats": self._runtime_stats,
             # ── Claude Code parity (see AGENTS.md) ───────────────────────────
@@ -826,6 +827,32 @@ class ApiRouter:
     async def _config_get(self, conn: Connection, frame: Frame) -> dict:
         _ = conn, frame
         return {"config": self.runtime.config.model_dump(mode="json")}
+
+    async def _config_set(self, conn: Connection, frame: Frame) -> dict:
+        """Set one ``table.name`` setting from the settings screen (CMD-02).
+
+        The value is validated against the section's own model and written
+        through the text-preserving editor before the daemon re-reads the file,
+        so a typo is refused instead of saved and a change takes effect without a
+        restart. A key outside the display/model tables is refused: the socket
+        and the database cannot move under a live daemon.
+        """
+        _ = conn
+        payload = frame.payload
+        key = str(self._require(payload, "key"))
+        if "value" not in payload:
+            raise ProtocolError("config.set needs a value")
+        try:
+            result = await set_config_value(self.runtime, key, payload["value"])
+        except ValueError as exc:
+            raise ProtocolError(str(exc)) from None
+        await self.runtime.dispatcher.emit(
+            "config.changed",
+            key=result["key"],
+            value=result["value"],
+            path=result["path"],
+        )
+        return result
 
     async def _config_reload(self, conn: Connection, frame: Frame) -> dict:
         """Re-read config.toml and report which values changed.
