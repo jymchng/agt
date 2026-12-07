@@ -40,7 +40,7 @@ async def test_refresh_transcript_exists_and_expands() -> None:
     """The app calls this by name; a missing method was the whole bug."""
     page = await _page()
     assert hasattr(page, "refresh_transcript")
-    assert "Ran 1 command." in _drawn(page)
+    assert "Ran 1 shell command" in _drawn(page)
 
     page.agt_app.detailed_transcript = True
     page.refresh_transcript()
@@ -54,7 +54,7 @@ async def test_toggling_back_collapses_again() -> None:
 
     page.agt_app.detailed_transcript = False
     page.refresh_transcript()
-    assert "Ran 1 command." in _drawn(page)
+    assert "Ran 1 shell command" in _drawn(page)
 
 
 async def test_a_plain_redraw_honours_the_apps_level() -> None:

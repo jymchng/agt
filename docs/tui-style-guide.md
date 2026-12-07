@@ -235,11 +235,18 @@ answered).
 
 **Collapsed view:** reasoning is folded into the run's grouped line, not drawn
 as a row — `Transcript.render` counts reasoning entries into the same counter a
-collapsed tool run uses, so a turn reads `+ Thought for 8s, ran 1 command,
-read 1 file`. That is Claude Code's own split: its detailed capture
+collapsed tool run uses, so a turn reads `● Thought for 8s, read 1 file, ran 1
+shell command`. That is Claude Code's own split: its detailed capture
 (`12-transcript-view-ctrl-o.txt`) shows `∴ Reading project files` with no
 duration, and its collapsed captures show `Thought for 8s, read 1 file` with no
 `∴` row. Drawing both would put the same fact on screen twice.
+
+The wording and the clause order are the reference's
+(`claude-code-parity/docs/cc-parity/research/tool-groups.md` §5): a shell call
+is a *shell command*, the reasoning span leads, then reads, writes and shell,
+parts joined with `", "`, only the first capitalised, and no closing period. A
+call still in flight is not counted — the line is past tense and the live tail
+below it already shows the running call.
 
 The duration is the daemon's measurement of the reasoning span, carried on the
 `thinking` item's `payload.duration_ms`; consecutive reasoning spans before a

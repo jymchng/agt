@@ -528,6 +528,17 @@ class AgtApp(App):
             state.detail = str(status.get("working_detail") or "")
         if self._driving and state.state in ("idle", "working"):
             state.state = "working"
+        # A turn the open page is running is a turn the user can stop, whatever
+        # the daemon's agent rows say (REND-05). Without this the footer offered
+        # no ``esc to interrupt`` for the whole of a session turn — the live
+        # 2026-12-07 capture read ``⏸ manual mode on · ? for shortcuts`` while a
+        # ``sleep`` was running.
+        if self.state.turn_running:
+            state.state = "working"
+            # The animation clock advances only while something drives it, and
+            # the session page's own turn is a thing that drives: without this
+            # the live line's mark froze on its first frame (REND-18).
+            self._driving = True
         return state
 
     def _tick(self) -> None:
@@ -546,6 +557,11 @@ class AgtApp(App):
         counters move only when another change repaints the row.
         """
         changed = False
+        # A turn the page is running is work the app's clock must drive, whether
+        # or not a daemon agent row says so: the live line's mark, its elapsed
+        # clock and its token count all advance on this clock (REND-05/REND-18).
+        if self.state.turn_running:
+            self._driving = True
         if self.state.notice is not None and (
             self._notice_deadline and time.monotonic() >= self._notice_deadline
         ):

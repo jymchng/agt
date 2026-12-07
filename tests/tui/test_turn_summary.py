@@ -36,7 +36,10 @@ def _hyperlinks_on():
 
 
 def test_the_finished_turn_line_is_claude_codes() -> None:
-    assert turn_summary(seconds=10, done_at="12:58 PM").plain == f"{glyphs().flower} Crunched for 10s · done 12:58 PM"
+    """The shape is the contract; the verb is per-turn (``Rustled``, ``Baked`` …)."""
+    row = turn_summary(seconds=10, done_at="12:58 PM").plain
+    assert row == f"{glyphs().flower} {turn_verb(10)} for 10s · done 12:58 PM"
+    assert row.split(" ")[1] in TURN_VERBS
 
 
 def test_the_mark_is_the_claude_code_flower() -> None:
@@ -57,6 +60,19 @@ def test_the_verb_is_stable_for_the_same_turn() -> None:
 def test_a_sub_second_turn_reports_the_plainest_verb() -> None:
     """`Cogitated for 0s` is a claim the turn did not earn."""
     assert turn_verb(0.4) == "Worked"
+
+
+def test_the_vocabulary_is_the_reference_captures_own() -> None:
+    """Every verb here appears as ``✻ <Verb> for <dur>`` in a stored capture.
+
+    The old table was seven words of agt's own choosing; the reference's most
+    common verbs (``Lassoed``, ``Churned``, ``Tidepooled``) were missing, so a
+    session that ran beside Claude Code never read alike.
+    """
+    for verb in ("Lassoed", "Churned", "Tidepooled", "Rustled", "Grepped", "Combed", "Sautéed"):
+        assert verb in TURN_VERBS, verb
+    assert "Noodled" in TURN_VERBS  # the owner's first-exchange contract
+    assert len(TURN_VERBS) >= 20
 
 
 def test_elapsed_time_reads_in_minutes_past_a_minute() -> None:

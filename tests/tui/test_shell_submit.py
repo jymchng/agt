@@ -59,7 +59,7 @@ async def test_the_prompt_and_the_result_both_reach_the_transcript() -> None:
     assert "!ls" in text, "the user's command is echoed"
     # One call collapses into the run line by default (REND-09); the detail
     # view (Ctrl+O) is where the individual output is drawn.
-    assert "Ran 1 command." in text
+    assert "Ran 1 shell command" in text
     page._transcript.collapse_tools = False
     detailed = "\n".join(row.plain for row in page._transcript.render(80))
     assert "total 0" in detailed, "the output is on the expanded row"

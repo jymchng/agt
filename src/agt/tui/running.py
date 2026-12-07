@@ -37,18 +37,28 @@ from __future__ import annotations
 
 from rich.text import Text
 
+from agt.tui import motion
+from agt.tui.animation import spinner_frame
 from agt.tui.sanitize import sanitize
 from agt.tui.theme import glyphs, style
 
 __all__ = [
+    "RUNNING_MARKS",
     "RUNNING_TIPS",
     "TIPS",
     "TIP_SECONDS",
+    "elapsed_words",
     "running_line",
     "running_row",
     "tip_for",
     "tip_row",
 ]
+
+#: The glyphs Claude Code's live line cycles, in its own order
+#: (``agent-hub-research.md``: "the glyph cycles ``✢ ✶ ✻ * · ✽``"). The last
+#: three are narrow; that is how the reference draws them, and swapping in a
+#: wider glyph would make the line's mark jitter in column 0.
+RUNNING_MARKS: tuple[str, ...] = ("✢", "✶", "✻", "*", "·", "✽")
 
 #: How long a turn runs before the tip appears under its line. The reference's
 #: captures with a tip are all long turns (26s, 5m 13s); on a 2-second answer the
@@ -106,27 +116,58 @@ def _elapsed(seconds: float) -> str:
     return f"{minutes}m {rest}s"
 
 
+#: The same shape under the name the page calls it by; kept as one function so
+#: the live line, its ``thinking`` counter and the ``thought for Ns`` clause can
+#: never disagree about how a span is written.
+elapsed_words = _elapsed
+
+
 def running_line(
     seconds: float,
     *,
     verb: str = "Working",
     tokens_out: int = 0,
+    frame: int = 0,
+    state: str = "",
 ) -> Text:
-    """``✻ Flibbertigibbeting… (26s · ↓ 460 tokens)``.
+    """``✢ Flibbertigibbeting… (26s · ↓ 460 tokens · thinking)``.
 
     The verb arrives already in its participle form (the page picks one per turn
     so it does not change mid-turn), the duration is always drawn — a turn that
     has started has a duration — and the token count only when the daemon has
     reported any: ``↓ 0 tokens`` would be a claim that the model has written
     nothing, which is not the same as not knowing yet.
+
+    *frame* advances the mark, not the word: Claude Code cycles the glyph
+    ``✢ ✶ ✻ * · ✽`` about every 120 ms while the turn runs, and keeps the verb
+    fixed, so a reader sees the line is alive without it appearing to change its
+    mind about what it is doing (``agent-hub-research.md``, "the glyph cycles
+    ``✢ ✶ ✻ * · ✽``"; the live 2026-12-07 capture reads ``✢ Burrowing…`` and
+    ``✽ Burrowing…`` for the same turn).
+
+    *state* is the third field inside the parentheses, drawn only when the turn
+    really is in that state — ``thinking`` while reasoning arrives, ``running 1
+    shell command`` while a foreground ``Bash`` is in flight, ``thought for 7s``
+    once the thinking block has ended (``captures/tui/messaging/
+    25-notification-not-read-during-long-reasoning.txt``,
+    ``agent-hub-research.md``). An empty *state* draws nothing rather than a
+    placeholder.
     """
     g = glyphs()
+    mark = spinner_frame(frame, RUNNING_MARKS) or g.flower
+    if motion.still_marks():
+        # Reduced motion freezes the cycle on its most recognisable glyph rather
+        # than on whatever frame the clock reached (A11Y-01): a stopped spinner
+        # caught mid-blink reads as a bug, a deliberate ``✻`` reads as a state.
+        mark = g.flower
     row = Text(no_wrap=True, overflow="crop")
-    row.append(f"{g.flower} ", style=style("accent"))
+    row.append(f"{mark} ", style=style("accent"))
     row.append(f"{verb}…", style=style("accent"))
     details = [_elapsed(seconds)]
     if tokens_out > 0:
         details.append(f"{g.down} {_compact(tokens_out)} tokens")
+    if state:
+        details.append(sanitize(state))
     row.append(" (" + f" {g.sep} ".join(details) + ")", style=style("subtle"))
     return row
 
@@ -173,6 +214,8 @@ def running_row(
     tokens_out: int = 0,
     turn_seed: str = "",
     width: int = 0,
+    frame: int = 0,
+    state: str = "",
 ) -> list[Text]:
     """The whole running block: the line, then a tip once the turn is long.
 
@@ -180,7 +223,7 @@ def running_row(
     and a block is easier to place than two separate calls that must agree on
     whether the second exists.
     """
-    rows = [running_line(seconds, verb=verb, tokens_out=tokens_out)]
+    rows = [running_line(seconds, verb=verb, tokens_out=tokens_out, frame=frame, state=state)]
     tip = tip_for(seconds, turn_seed=turn_seed)
     if tip:
         rows.append(tip_row(tip, width=width))

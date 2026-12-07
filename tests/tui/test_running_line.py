@@ -22,6 +22,7 @@ from rich.text import Text
 from textual.containers import Vertical
 
 from agt.tui.running import (
+    RUNNING_MARKS,
     RUNNING_TIPS,
     TIP_SECONDS,
     TIPS,
@@ -35,8 +36,8 @@ from agt.tui.theme import glyphs
 # ── the line ─────────────────────────────────────────────────────────────────
 
 
-def test_the_line_is_the_flower_a_verb_and_the_elapsed_time() -> None:
-    plain = running_line(26, verb="Flibbertigibbeting", tokens_out=460).plain
+def test_the_line_is_the_mark_a_verb_and_the_elapsed_time() -> None:
+    plain = running_line(26, verb="Flibbertigibbeting", tokens_out=460, frame=2).plain
     assert plain.startswith(f"{glyphs().flower} Flibbertigibbeting")
     assert "(26s" in plain
     assert "460 tokens" in plain
@@ -47,10 +48,11 @@ def test_the_whole_line_reads_as_the_reference_draws_it() -> None:
 
     A paren lost to an f-string prefix (``✻ Working…0s)``) is not a subtle
     difference to a reader — it looked like a broken frame in tmux — so the row
-    is compared whole rather than by substring.
+    is compared whole rather than by substring. Frame 2 is ``✻``, the mark the
+    reference shows most often.
     """
     g = glyphs()
-    plain = running_line(26, verb="Flibbertigibbeting", tokens_out=460).plain
+    plain = running_line(26, verb="Flibbertigibbeting", tokens_out=460, frame=2).plain
     assert plain == f"{g.flower} Flibbertigibbeting… (26s {g.sep} {g.down} 460 tokens)"
 
 
@@ -86,6 +88,62 @@ def test_the_line_is_one_row_even_at_a_short_width() -> None:
     """The popup above it must not be pushed off by a wrapping live line."""
     row = running_line(60, verb="Flibbertigibbeting", tokens_out=123456)
     assert "\n" not in row.plain
+
+
+# ── the animated mark ────────────────────────────────────────────────────────
+
+
+def test_the_mark_cycles_the_reference_glyphs() -> None:
+    """``✢ ✶ ✻ * · ✽``, in the reference's own order.
+
+    The live 2026-12-07 capture read ``✢ Burrowing…`` and, seconds later,
+    ``✽ Burrowing…`` for the same turn, so the glyph moves while the verb does
+    not. Three captures of agt 3s apart all read a fixed ``✻``.
+    """
+    marks = [running_line(5, frame=frame).plain[0] for frame in range(len(RUNNING_MARKS))]
+    assert "".join(marks) == "".join(RUNNING_MARKS)
+    assert marks[0] != marks[1]
+
+
+def test_the_mark_wraps_rather_than_running_out() -> None:
+    assert running_line(5, frame=0).plain[0] == running_line(5, frame=len(RUNNING_MARKS)).plain[0]
+
+
+def test_the_verb_does_not_change_as_the_mark_turns() -> None:
+    """A word that changed each frame would read as a malfunction."""
+    words = {running_line(5, verb="Burrowing", frame=frame).plain.split("…")[0].split(" ", 1)[1]
+             for frame in range(12)}
+    assert words == {"Burrowing"}
+
+
+def test_reduced_motion_freezes_the_mark_on_the_flower(monkeypatch) -> None:
+    """A spinner stopped mid-blink reads as a bug; ``✻`` reads as a state."""
+    from agt.tui import motion
+
+    monkeypatch.setattr(motion, "still_marks", lambda: True)
+    plain = running_line(5, frame=1).plain
+    assert plain.startswith(f"{glyphs().flower} ")
+    assert plain[0] != RUNNING_MARKS[1]
+
+
+# ── the third field ──────────────────────────────────────────────────────────
+
+
+def test_the_state_is_drawn_after_the_counters() -> None:
+    """``✢ Burrowing… (39s · ↓ 436 tokens · thought for 7s)``, verbatim."""
+    g = glyphs()
+    plain = running_line(39, verb="Burrowing", tokens_out=436, frame=0, state="thought for 7s").plain
+    assert plain == f"{RUNNING_MARKS[0]} Burrowing… (39s {g.sep} {g.down} 436 tokens {g.sep} thought for 7s)"
+
+
+def test_no_state_draws_no_placeholder() -> None:
+    plain = running_line(5, tokens_out=10).plain
+    assert plain.endswith(")")
+
+
+def test_a_state_is_sanitised_like_every_other_string_from_the_daemon() -> None:
+    plain = running_line(5, state="thinking \x1b[31mred\x1b[0m").plain
+    assert "\x1b" not in plain
 
 
 # ── the tip ──────────────────────────────────────────────────────────────────
@@ -216,7 +274,9 @@ async def test_a_running_turn_puts_the_live_line_on_screen(tui_app) -> None:
     page._redraw_transcript()
     await pilot.pause()
     painted = _painted(page)
-    assert glyphs().flower in painted
+    # Any frame of the reference's cycle is a correct mark; the flower is the
+    # glyph the cycle passes through and the one reduced motion freezes on.
+    assert any(mark in painted for mark in RUNNING_MARKS)
     assert "Working…" in painted or "…" in painted
 
 
@@ -334,7 +394,7 @@ async def test_a_running_turn_paints_the_slot_even_with_a_long_answer(tui_app) -
     page._start_turn(seed="hi")
     page._paint_running_line(80)
     await pilot.pause()
-    assert glyphs().flower in _slot(page)
+    assert any(mark in _slot(page) for mark in RUNNING_MARKS)
 
 
 def _slot(page) -> str:

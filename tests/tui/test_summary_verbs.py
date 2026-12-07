@@ -5,6 +5,12 @@ collapse line the reference shows for a run is a description of the work. The
 old line was a bare count (``+ 1 command``), which told a user nothing about
 whether the agent read, wrote or ran anything — the three things that differ in
 consequence.
+
+The vocabulary and order are the reference's own
+(``claude-code-parity/docs/cc-parity/research/tool-groups.md`` §5): a shell call
+is a *shell command*, the reasoning span leads, the parts are joined with
+``", "``, only the first part is capitalised, and the row has no closing period
+(no stored capture of this row ends with one).
 """
 
 from __future__ import annotations
@@ -25,10 +31,18 @@ def test_a_run_names_what_it_did_in_words():
     lines = [line for line in _rows(transcript) if line.startswith("● ")]
     assert lines, _rows(transcript)
     summary = lines[0]
-    assert summary.startswith("● Ran 1 command")
-    assert summary.endswith(".")
-    assert "read 2 files" in summary
+    # The reference's order puts the shell clause last, so it is the one that
+    # reads lowercase when there is anything before it.
+    assert summary.startswith("● Read 2 files")
+    assert not summary.endswith(".")
     assert "wrote 1 file" in summary
+    assert "ran 1 shell command" in summary
+
+
+def test_a_shell_call_is_named_a_shell_command():
+    """``Ran 1 command`` claimed a generic command where the reference names it."""
+    assert summary_row(commands=1).plain == "● Ran 1 shell command"
+    assert summary_row(commands=6).plain == "● Ran 6 shell commands"
 
 
 def test_each_part_is_pluralised_on_its_own():
@@ -39,21 +53,27 @@ def test_each_part_is_pluralised_on_its_own():
     transcript.add_tool("edit_file", "two.py")
     transcript.add_tool("edit_file", "three.py")
     summary = next(line for line in _rows(transcript) if line.startswith("● "))
-    assert summary.startswith("● Ran 2 commands") and summary.endswith(".")
-    assert "read 1 file" in summary
+    assert summary.startswith("● Read 1 file")
+    assert not summary.endswith(".")
     assert "wrote 2 files" in summary
+    assert "ran 2 shell commands" in summary
 
 
 def test_a_duration_leads_the_line_the_way_the_reference_writes_it():
+    """``Thought for 7s, ran 1 shell command`` — the reference's own example."""
+    row = summary_row(commands=1, seconds=7).plain
+    assert row == "● Thought for 7s, ran 1 shell command"
+
+
+def test_the_shell_clause_is_last_and_the_first_clause_is_capitalised():
+    """Order and case from the research table, not from the call order."""
     row = summary_row(commands=2, reads=3, writes=1, seconds=8).plain
-    assert row.startswith("● Ran 2 commands") and row.endswith(".")
-    assert row.index("Ran 2 commands") < row.index("Thought for 8s")
-    assert "read 3 files" in row and "wrote 1 file" in row
+    assert row == "● Thought for 8s, read 3 files, wrote 1 file, ran 2 shell commands"
 
 
 def test_a_zero_count_is_dropped_rather_than_printed():
     row = summary_row(commands=1).plain
-    assert row == "● Ran 1 command."
+    assert row == "● Ran 1 shell command"
 
 
 def test_a_thoughts_count_does_not_repeat_the_duration():
@@ -61,3 +81,26 @@ def test_a_thoughts_count_does_not_repeat_the_duration():
     row = summary_row(commands=1, thoughts=8, seconds=8).plain
     assert "Thought for 8s" in row
     assert "thoughts" not in row
+
+
+def test_a_call_still_running_is_not_counted_as_done():
+    """The row is past tense; a call in flight is the live tail's business.
+
+    The live 2026-12-07 run drew ``● Ran 1 shell command`` above
+    ``● Bash(sleep 8 && echo ok)`` with the command still running, which said
+    the work was over while it was not.
+    """
+    transcript = Transcript()
+    transcript.add_tool("bash", "sleep 8 && echo ok", running=True)
+    rows = [row.plain for row in transcript.render(100)]
+    assert not any("Ran 1 shell command" in row for row in rows), rows
+
+
+def test_the_call_is_counted_once_it_finishes():
+    transcript = Transcript()
+    transcript.add_tool("bash", "sleep 8 && echo ok", running=True)
+    entry = transcript.entries[-1]
+    entry.running = False
+    entry.duration_ms = 8000
+    rows = [row.plain for row in transcript.render(100)]
+    assert any("Ran 1 shell command" in row for row in rows), rows

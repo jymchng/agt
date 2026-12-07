@@ -97,16 +97,53 @@ BAR_GAP = 2
 #: closing line.
 INDENT = 2
 
-#: Claude Code's rotating verbs for a finished turn ("Cogitated", "Cooked" …).
+#: Claude Code's rotating verbs for a finished turn, taken from the reference
+#: captures rather than invented: every word here appears as
+#: ``✻ <Verb> for <duration>`` at least once in
+#: ``claude-code-parity/docs/cc-parity/captures/`` (``Lassoed`` and ``Churned``
+#: are the most common, ``Cooked`` and ``Cogitated`` the most quoted). ``Noodled``
+#: is the owner's own addition from the first-exchange contract.
+#:
 #: The choice is stable per turn rather than random per frame, so a redraw does
 #: not make the same turn claim it did something different.
-TURN_VERBS = ("Worked", "Cooked", "Cogitated", "Crunched", "Brewed", "Baked", "Noodled")
+TURN_VERBS: tuple[str, ...] = (
+    "Worked",
+    "Cooked",
+    "Cogitated",
+    "Crunched",
+    "Brewed",
+    "Baked",
+    "Noodled",
+    "Lassoed",
+    "Churned",
+    "Tidepooled",
+    "Rustled",
+    "Grepped",
+    "Combed",
+    "Sautéed",
+    "Pruned",
+    "Bushwhacked",
+    "Stitched",
+    "Fiddled",
+    "Scribbled",
+    "Beachcombed",
+    "Sleuthed",
+    "Soldered",
+    "Dowsed",
+    "Chiselled",
+    "Charted",
+    "Calibrated",
+)
 
 #: The same verbs as a *running* line shows them: the present participle, so the
 #: row reads as work in progress (``Brewing…``) while the closing summary uses
 #: the past (``Brewed for 2s``). Both come from one list so the two can never
 #: name different work. ``Worked`` has no useful participle (``Working…`` is
-#: already the plain one), which is why it is spelled out here.
+#: already the plain one), which is why it is spelled out here. The present-tense
+#: forms are the reference's own: ``Burrowing``, ``Zesting``, ``Mulling``,
+#: ``Blanching`` and the rest appear in the captures, and where agt's closing
+#: verb has no attested participle (``Sautéed`` → ``Sautéing``) the regular form
+#: is used rather than a guess at whimsy.
 RUNNING_VERBS: dict[str, str] = {
     "Worked": "Working",
     "Cooked": "Cooking",
@@ -115,6 +152,25 @@ RUNNING_VERBS: dict[str, str] = {
     "Brewed": "Brewing",
     "Baked": "Baking",
     "Noodled": "Noodling",
+    "Lassoed": "Lassoing",
+    "Churned": "Churning",
+    "Tidepooled": "Tidepooling",
+    "Rustled": "Rustling",
+    "Grepped": "Grepping",
+    "Combed": "Combing",
+    "Sautéed": "Sautéing",
+    "Pruned": "Pruning",
+    "Bushwhacked": "Bushwhacking",
+    "Stitched": "Stitching",
+    "Fiddled": "Fiddling",
+    "Scribbled": "Scribbling",
+    "Beachcombed": "Beachcombing",
+    "Sleuthed": "Sleuthing",
+    "Soldered": "Soldering",
+    "Dowsed": "Dowsing",
+    "Chiselled": "Chiselling",
+    "Charted": "Charting",
+    "Calibrated": "Calibrating",
 }
 
 
@@ -356,32 +412,46 @@ def summary_row(
     seconds: float | None = None,
     width: int = 0,
 ) -> Text:
-    """``● Ran 2 commands, read 3 files and wrote 1 file.``: collapsed activity.
+    """``● Ran 1 shell command``: collapsed activity, in Claude Code's words.
 
-    Clauses follow the Claude Code capture order (commands, reads, writes,
-    then thought duration). Zero counts are omitted; *width* is ignored so this
-    activity marker stays flush-left.
+    The clauses follow the reference's own order and vocabulary
+    (``research/tool-groups.md`` §5: reasoning, then edits, searches, reads,
+    listings, MCP, agents, other, and shell last, joined with ``", "`` and the
+    first part capitalised)::
+
+        Thought for 7s, ran 1 shell command
+        Ran 6 shell commands
+
+    A shell-only run therefore reads ``Ran 1 shell command`` rather than agt's
+    old ``Ran 1 command.`` — ``shell`` is the truth about what a ``Bash`` call
+    is. No closing period: every reference capture of this row ends without one.
+    Zero counts are omitted, so nothing is invented; *width* is ignored because
+    the row is flush-left.
     """
     g = glyphs()
-    parts: list[str] = []
-    if commands:
-        parts.append(f"Ran {commands} command" + ("" if commands == 1 else "s"))
-    if reads:
-        parts.append(f"read {reads} file" + ("" if reads == 1 else "s"))
-    if writes:
-        parts.append(f"wrote {writes} file" + ("" if writes == 1 else "s"))
+    clauses: list[str] = []
     if seconds is not None and seconds > 0:
-        parts.append(f"Thought for {max(1, round(seconds))}s")
+        clauses.append(f"Thought for {max(1, round(seconds))}s")
+    if reads:
+        noun = "file" if reads == 1 else "files"
+        clauses.append(f"read {reads} {noun}")
+    if writes:
+        noun = "file" if writes == 1 else "files"
+        clauses.append(f"wrote {writes} {noun}")
     if thoughts and seconds is None:
-        parts.append(f"{thoughts} thought" + ("" if thoughts == 1 else "s"))
+        clauses.append(f"{thoughts} thought" + ("" if thoughts == 1 else "s"))
+    if commands:
+        noun = "shell command" if commands == 1 else "shell commands"
+        clauses.append(f"ran {commands} {noun}")
     row = Text()
     # The activity summary is a flush-left transcript block, unlike the indented
-    # assistant prose: ``● Ran 3 commands, read 1 file, wrote 2 files.``
+    # assistant prose: ``● Ran 3 shell commands, read 1 file, wrote 2 files``.
     del width  # retained for call-site symmetry; this row starts in column zero
+    body = ", ".join(clauses)
+    if body:
+        body = body[0].upper() + body[1:]
     row.append(f"{g.bullet} ", style=style("muted"))
-    row.append(", ".join(parts), style=style("muted"))
-    row.append(".", style=style("muted"))
-    return row
+    row.append(body, style=style("muted"))
     return row
 
 
@@ -1322,6 +1392,12 @@ class Transcript:
             if entry.kind == "tool" and self.collapse_tools:
                 verb = _verb(entry.tool)
                 thoughts += entry.thoughts
+                # A call still in flight is not counted: the line is past tense
+                # (``Ran 1 shell command``), and the live tail below it already
+                # shows the running call. Counting it said the work was over
+                # while ``● Bash(sleep 8 && echo ok)`` was still on screen.
+                if entry.running:
+                    continue
                 # The three verbs are separate counters: a turn that read two
                 # files did not "run 2 commands", and saying so would misreport
                 # the one thing a user checks a collapsed run for.

@@ -49,7 +49,7 @@ from agt.tui.pages.base import PageBase
 from agt.tui.permission_actions import Decision, prompt_for
 from agt.tui.permission_prompt_widget import PermissionPrompt
 from agt.tui.plan_prompt import PlanState, editor_name, planning_header, planning_state
-from agt.tui.running import running_row
+from agt.tui.running import elapsed_words, running_row
 from agt.tui.scroll_view import ConversationScroll
 from agt.tui.state.store import changes_the_session
 from agt.tui.theme import glyphs, style
@@ -181,6 +181,13 @@ class SessionPage(PageBase):
         self._turn_tokens: int = 0
         #: The turn's seed, so its verb and its tips do not change mid-turn.
         self._turn_seed: str = ""
+        #: Whether the model is currently reasoning, and how long it reasoned for
+        #: once it stopped: the live line's third field, ``· thinking`` while it
+        #: thinks and ``· thought for 7s`` after (live 2026-12-07 capture:
+        #: ``✢ Burrowing… (39s · ↓ 436 tokens · thought for 7s)``).
+        self._turn_thinking: bool = False
+        self._turn_thought_seconds: float = 0.0
+        self._turn_thinking_since: float | None = None
         #: The 1 s cadence that makes the live line's clock advance (REND-05).
         self._turn_ticker: LiveTailTicker | None = None
 
@@ -590,8 +597,14 @@ class SessionPage(PageBase):
         work is a re-render, not a timer of its own — the page owns no clock, and
         at ``reduced``/``off`` the renderers freeze the marks themselves
         (:mod:`agt.tui.motion`), so this stays a no-op in effect.
+
+        The live line is repainted here too, not only from the transcript's
+        redraw: its mark spins and its counters tick, and a long tool call leaves
+        the transcript untouched for seconds at a time, which froze the line on
+        the last frame it happened to be drawn on.
         """
         self._redraw_transcript()
+        self._paint_running_line(max(20, self.size.width or 0))
 
     def _redraw_transcript(self) -> None:
         # The *level* is a property of the widget, so it is applied before the
@@ -664,12 +677,20 @@ class SessionPage(PageBase):
         if self._turn_started is None:
             self._turn_started = time.monotonic()
             self._turn_seed = seed or f"{self.session_id}{self._turn_started}"
+            # The footer offers ``esc to interrupt`` for exactly as long as a
+            # turn runs (REND-05), so the app is told here rather than left to
+            # infer it from the daemon's agent rows — those read idle for a
+            # session's root-agent turn.
+            self.agt_app.state.turn_running = True
 
     def _end_turn(self) -> None:
         """The turn is over: the live line goes with it (a summary replaces it)."""
         self._turn_started = None
         self._turn_tokens = 0
         self._turn_seed = ""
+        self._turn_thinking = False
+        self._turn_thought_seconds = 0.0
+        self.agt_app.state.turn_running = False
 
     def _paint_running_line(self, width: int) -> None:
         """Draw the live line and its tip into the slot above the composer.
@@ -712,7 +733,33 @@ class SessionPage(PageBase):
             tokens_out=self._turn_tokens,
             turn_seed=self._turn_seed,
             width=width,
+            frame=int(getattr(self.agt_app.state, "frame", 0) or 0),
+            state=self._turn_state(),
         )
+
+    def _turn_state(self) -> str:
+        """The live line's third field: what the turn is doing right now.
+
+        Claude Code puts a short phrase after the counters — ``thinking`` while
+        reasoning streams, ``running 1 shell command`` while a foreground command
+        is in flight, ``thought for 7s`` once the reasoning block has closed
+        (``captures/tui/messaging/25-notification-not-read-during-long-reasoning.txt``,
+        ``agent-hub-research.md``). Only one fact is reported at a time, in that
+        order: the most recent thing the turn did is the most useful thing to
+        say, and three clauses at once collapse into noise at 80 columns.
+        """
+        if self._turn_thinking:
+            if self._turn_thinking_since is not None:
+                span = time.monotonic() - self._turn_thinking_since
+                return f"thinking {elapsed_words(span)}"
+            return "thinking"
+        if self._live_calls:
+            count = len(self._live_calls)
+            noun = "shell command" if count == 1 else "shell commands"
+            return f"running {count} {noun}"
+        if self._turn_thought_seconds >= 1.0:
+            return f"thought for {elapsed_words(self._turn_thought_seconds)}"
+        return ""
 
     def _turn_verb(self) -> str:
         """The participle this turn's line shows, fixed for the turn.
@@ -1090,6 +1137,22 @@ class SessionPage(PageBase):
         touched = self.store.apply_event(envelope)
         if envelope.get("session_id") != self.session_id:
             return
+        payload = envelope.get("payload") or {}
+        kind = str(payload.get("kind") or "")
+        if kind == "thinking" and payload.get("text"):
+            # Reasoning is streaming: the live line says ``· thinking`` (and how
+            # long) until the first visible text arrives.
+            if not self._turn_thinking:
+                self._turn_thinking = True
+                self._turn_thinking_since = time.monotonic()
+            return
+        if kind == "text" and payload.get("text") and self._turn_thinking:
+            # The reasoning block closed and the answer began: the line switches
+            # to ``· thought for Ns``, which is the reference's own sequence.
+            self._turn_thinking = False
+            if self._turn_thinking_since is not None:
+                self._turn_thought_seconds = time.monotonic() - self._turn_thinking_since
+            self._turn_thinking_since = None
         # The live line is a claim about a *turn*, so it starts and ends on the
         # daemon's own turn events rather than on the page's guesses (REND-05).
         if envelope.get("event_type") == "turn.started":

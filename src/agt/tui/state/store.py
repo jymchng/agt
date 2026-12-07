@@ -39,6 +39,12 @@ class UIState:
     connected: bool = False
     #: The active mode's name (``Safe``); the composer's badge shows it.
     mode: str = "Safe"
+    #: Whether the page on screen is running a turn. The footer's ``esc to
+    #: interrupt`` reads this: ``runtime_status`` reports *agents* that are
+    #: working, and a session page's turn can run while every agent row still
+    #: reads idle, which left the footer offering no stop key for a turn the user
+    #: was watching (REND-05, live 2026-12-07 capture).
+    turn_running: bool = False
     #: The spinner frame the status line draws while work runs.
     frame: int = 0
     #: The transient notice under the status row, if any.
