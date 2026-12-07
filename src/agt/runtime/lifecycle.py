@@ -23,6 +23,7 @@ from agt.events.dispatcher import EventDispatcher
 from agt.events.models import RUNTIME_STARTED, RUNTIME_STOPPED
 from agt.events.store import EventStore
 from agt.goals.service import GoalService
+from agt.hooks import HookRegistry
 from agt.instructions import InstructionLoader
 from agt.ipc.messages import event_frame
 from agt.ipc.server import IPCServer
@@ -233,6 +234,11 @@ class Runtime:
         # re-reads the same directories and the next ``/skills`` shows the change
         # without a daemon restart (EXT-05).
         self.skills = SkillRegistry(self)
+        # Lifecycle hooks (EXT-01): ``config.toml``'s ``[hooks]`` plus the
+        # workspace's ``.agt/hooks.json``. Built per call rather than cached,
+        # because the workspace is per session and an edit to either file must
+        # take effect on the next event, not the next daemon restart.
+        self._hook_section = dict(getattr(cfg, "hooks", {}) or {})
         self.monitors = MonitorManager(self)
         self.goals = GoalService(self)
         self.schedules = ScheduleService(self)
@@ -393,6 +399,12 @@ class Runtime:
             pattern=pattern,
             pattern_is_regex=pattern_is_regex,
         )
+
+    def hooks_for(self, workspace: str | None = None) -> HookRegistry:
+        """The hooks that apply to *workspace*: user config plus its own file."""
+        from agt.hooks import load_registry
+
+        return load_registry(workspace, self._hook_section)
 
     async def _resolve_session_workspace_id(self, session_id: str) -> str | None:
         """The ``workspace_id`` row a session belongs to (what the repos key on)."""

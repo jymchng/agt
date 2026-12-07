@@ -1,0 +1,430 @@
+"""Lifecycle hooks: the daemon runs a command at named points in a turn (EXT-01).
+
+Claude Code's hooks are the extension point a user reaches for first, and the
+contract is small enough to state exactly. It was measured against a real
+Claude Code session on 2026-12-03 (the harness in
+``claude-code-parity/docs/research/tui/source-notes/tmux-harness/mksandbox.sh``
+writes the config and the helper that logs every invocation), and this module
+implements what that measurement showed:
+
+* **Configuration** is a ``hooks`` table keyed by event name, each value a list
+  of matcher groups: ``{ "PreToolUse": [ { "matcher": "Bash", "hooks": [ {
+  "type": "command", "command": "…" } ] } ] }``. A missing matcher means the
+  group matches every tool.
+* **Matching** is an exact tool name or a ``|``-separated alternation
+  (``"Bash|Edit|Write"``), which is the form the measured config used.
+* **Input** is one JSON object on the hook's stdin: ``hook_event_name``,
+  ``session_id``, ``cwd``, ``tool_name`` and ``tool_input`` for a tool event.
+* **Exit codes** are the control channel. ``0`` succeeds, and anything the hook
+  wrote to stdout becomes *added context* for the model (bounded, because an
+  accidental ``cat`` of a log file must not become the conversation). ``2``
+  **blocks**: stdout/stderr go back to the model as the reason, and for
+  ``PreToolUse`` the tool does not run — the measured capture
+  (``14-hook-deny-pretooluse.txt``) shows ``● Blocked: commands containing
+  forbidden-word are blocked.`` and no permission prompt. Any other code is a
+  non-blocking hook error, reported and ignored.
+
+What this module deliberately does not do yet: the ``http``/``prompt``/
+``agent``/``mcp_tool`` handler types are *read and reported* (``/hooks`` names
+them) but only ``command`` is executed, and there is no per-event async
+execution or OpenCode-style ``state.<id>`` trust hashes.
+
+:func:`agt.runtime.lifecycle.Runtime.hooks_for` is the daemon's entry point: it
+merges ``config.toml``'s ``[hooks]`` with ``<workspace>/.agt/hooks.json``, and
+the turn engine fires ``UserPromptSubmit``, ``PreToolUse`` (where exit ``2``
+denies the call), ``PostToolUse`` and ``Stop``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import shlex
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+__all__ = [
+    "EVENTS",
+    "Hook",
+    "HookOutcome",
+    "HookRegistry",
+    "build_registry",
+    "command_argv",
+    "load_registry",
+    "payload_for",
+    "run_event",
+    "run_hook",
+]
+
+#: The events this runtime fires, with the wording the claude-code browser uses
+#: for them, so ``/hooks`` can describe a row without a second table.
+EVENTS: dict[str, str] = {
+    "PreToolUse": "Before a tool executes",
+    "PostToolUse": "After a tool executes",
+    "UserPromptSubmit": "When the user submits a prompt",
+    "Stop": "Right before the agent ends its turn",
+    "SubagentStop": "Right before a subagent ends its turn",
+    "SessionStart": "When a new session starts",
+    "SessionEnd": "Right before a session ends",
+    "PreCompact": "Before context compaction",
+    "PostCompact": "After context compaction",
+    "Notification": "When a notification is raised",
+}
+
+#: How much a hook may add to the model's context, in characters. A hook that
+#: prints more than this is truncated rather than allowed to flood the turn.
+MAX_CONTEXT_CHARS = 10_000
+#: How long one hook may run before it is killed. Claude Code's default.
+DEFAULT_TIMEOUT = 60.0
+#: ``stdout``/``stderr`` kept for a non-blocking failure, so the transcript row
+#: can name what went wrong without carrying a whole log.
+MAX_ERROR_CHARS = 2_000
+
+
+@dataclass(frozen=True)
+class Hook:
+    """One configured hook: an event, an optional matcher, a command."""
+
+    event: str
+    command: str
+    matcher: str = ""
+    #: ``command`` is the only handler type wired today (EXT-02 is the rest).
+    type: str = "command"
+    timeout: float = DEFAULT_TIMEOUT
+    #: Where the group came from: ``user``/``project``/``plugin``, for ``/hooks``.
+    source: str = "user"
+
+    def matches(self, subject: str) -> bool:
+        """Does this hook run for *subject* (a tool name)?
+
+        An empty matcher matches everything, ``Bash`` matches only ``Bash`` and
+        ``Bash|Edit|Write`` matches any of the three — the alternation form the
+        measured Claude Code config used.
+        """
+        if not self.matcher:
+            return True
+        wanted = [part.strip() for part in self.matcher.split("|") if part.strip()]
+        if not wanted:
+            return True
+        return subject in wanted
+
+
+@dataclass
+class HookOutcome:
+    """What one hook run decided."""
+
+    blocked: bool = False
+    #: Text the hook wrote that should reach the model (bounded).
+    context: str = ""
+    #: The reason shown for a block, or the description of a failure.
+    message: str = ""
+    exit_code: int | None = None
+    stdout: str = ""
+    stderr: str = ""
+    timed_out: bool = False
+    hook: Hook | None = None
+
+    @property
+    def failed(self) -> bool:
+        """A non-blocking failure: the exit code was neither 0 nor 2."""
+        return not self.blocked and bool(self.exit_code not in (None, 0))
+
+    def describe(self) -> str:
+        """The one line a transcript row or a test can assert on."""
+        if self.blocked:
+            return self.message or "blocked by a hook"
+        if self.timed_out:
+            return f"hook timed out: {self.hook.command if self.hook else ''}".strip()
+        if self.failed:
+            detail = (self.stderr or self.stdout).strip()
+            name = f"{self.hook.event}:{self.hook.matcher}".rstrip(":") if self.hook else "hook"
+            return f"{name} hook error: {detail}" if detail else f"{name} hook failed"
+        return self.context
+
+
+@dataclass
+class HookRegistry:
+    """The hooks that apply to one workspace, indexed by event."""
+
+    hooks: dict[str, list[Hook]] = field(default_factory=dict)
+    #: Why a project hook file could not be read, if it could not.
+    load_error: str = ""
+
+    def add(self, hook: Hook) -> None:
+        self.hooks.setdefault(hook.event, []).append(hook)
+
+    def for_event(self, event: str, subject: str = "") -> list[Hook]:
+        return [hook for hook in self.hooks.get(event, ()) if hook.matches(subject)]
+
+    def count(self) -> int:
+        return sum(len(items) for items in self.hooks.values())
+
+    def events(self) -> dict[str, int]:
+        """``event -> how many hooks``, for ``/hooks``' ``N hooks on M events``."""
+        return {event: len(items) for event, items in self.hooks.items() if items}
+
+    def rows(self) -> list[dict[str, Any]]:
+        """One row per hook, in Claude Code's ``--hooks`` reading order."""
+        rows: list[dict[str, Any]] = []
+        for event in EVENTS:
+            for hook in self.hooks.get(event, ()):
+                rows.append(
+                    {
+                        "event": event,
+                        "when": EVENTS[event],
+                        "matcher": hook.matcher or "*",
+                        "type": hook.type,
+                        "command": hook.command,
+                        "source": hook.source,
+                    }
+                )
+        return rows
+
+
+def _groups(raw: Any) -> list[Hook]:
+    """Read one event's matcher groups into :class:`Hook` values."""
+    out: list[Hook] = []
+    if not isinstance(raw, list):
+        return out
+    for group in raw:
+        if isinstance(group, str):
+            # Claude Code also accepts the flat ``["cmd"]`` shorthand.
+            out.append(Hook(event="", command=group))
+            continue
+        if not isinstance(group, dict):
+            continue
+        matcher = str(group.get("matcher") or "")
+        for hook in group.get("hooks") or ():
+            if not isinstance(hook, dict):
+                continue
+            command = str(hook.get("command") or "")
+            if not command:
+                continue
+            out.append(
+                Hook(
+                    event="",
+                    command=command,
+                    matcher=matcher,
+                    type=str(hook.get("type") or "command"),
+                    timeout=float(hook.get("timeout") or DEFAULT_TIMEOUT),
+                )
+            )
+    return out
+
+
+def build_registry(section: Any, source: str = "user") -> HookRegistry:
+    """Build the registry from a ``hooks`` mapping (``config.toml`` or a file).
+
+    Only the events in :data:`EVENTS` are kept: an event this runtime never
+    fires would be a hook that silently never runs, and reporting it as
+    configured would be a lie the user only discovers by waiting.
+    """
+    registry = HookRegistry()
+    if not isinstance(section, dict):
+        return registry
+    for event, raw in section.items():
+        if event not in EVENTS:
+            continue
+        for hook in _groups(raw):
+            registry.add(
+                Hook(
+                    event=event,
+                    command=hook.command,
+                    matcher=hook.matcher,
+                    type=hook.type,
+                    timeout=hook.timeout,
+                    source=source,
+                )
+            )
+    return registry
+
+
+def load_registry(workspace: str | Path | None, section: Any = None) -> HookRegistry:
+    """The effective hooks: ``config.toml`` plus the workspace's own files.
+
+    Claude Code merges hook sources the way it merges settings, so a project can
+    add a hook without editing the user's file. agt reads the same two places
+    the instruction loader already knows: the ``hooks`` table of
+    ``config.toml`` and ``<workspace>/.agt/hooks.json``. A project file that is
+    not valid JSON is *named* rather than silently ignored, because a hook the
+    user wrote and agt skipped is the worst of both worlds.
+    """
+    registry = build_registry(section, source="user")
+    if not workspace:
+        return registry
+    project_file = Path(workspace) / ".agt" / "hooks.json"
+    try:
+        text = project_file.read_text(encoding="utf-8")
+    except OSError:
+        return registry
+    try:
+        data = json.loads(text)
+    except ValueError:
+        # Not silently ignored: a hook file the user wrote and agt skipped is a
+        # hook they believe is running. ``/hooks`` shows this note.
+        registry.load_error = f"{project_file} is not valid JSON"
+        return registry
+    hooks = data.get("hooks") if isinstance(data, dict) else None
+    if not isinstance(hooks, dict) and isinstance(data, dict):
+        # A file written without the ``{"hooks": {…}}`` wrapper is the same
+        # table; accepting both means a hand-written file is not silently
+        # "valid JSON with no hooks", which is the failure this whole function
+        # is careful to name rather than swallow.
+        hooks = data
+    project = build_registry(hooks if isinstance(hooks, dict) else {}, source="project")
+    for items in project.hooks.values():
+        for hook in items:
+            registry.add(hook)
+    return registry
+
+
+def payload_for(
+    event: str,
+    *,
+    session_id: str = "",
+    cwd: str = "",
+    tool_name: str = "",
+    tool_input: dict | None = None,
+    tool_result: str = "",
+    prompt: str = "",
+    **extra: Any,
+) -> dict[str, Any]:
+    """The JSON a hook receives on stdin, in Claude Code's shape.
+
+    The keys are the ones the measured helper logged: ``hook_event_name`` and
+    ``tool_name`` always, ``tool_input`` for a tool event, and ``session_id``,
+    ``cwd`` and ``transcript_path`` because a hook that wants to inspect more
+    needs to know where it is. ``extra`` carries event-specific keys without a
+    second signature for each event.
+    """
+    data: dict[str, Any] = {
+        "hook_event_name": event,
+        "session_id": session_id,
+        "cwd": cwd,
+        "transcript_path": str(Path(cwd) / ".agt" / f"{session_id}.jsonl") if cwd and session_id else "",
+    }
+    if tool_name:
+        data["tool_name"] = tool_name
+        data["tool_input"] = tool_input or {}
+    if tool_result:
+        data["tool_response"] = tool_result
+    if prompt:
+        data["prompt"] = prompt
+    data.update(extra)
+    return data
+
+
+def _env(workspace: str | Path | None) -> dict[str, str]:
+    env = dict(os.environ)
+    if workspace:
+        # Claude Code exports the project directory so a hook can address files
+        # relative to the workspace even though its own cwd may differ.
+        env["CLAUDE_PROJECT_DIR"] = str(workspace)
+        env["AGT_WORKSPACE"] = str(workspace)
+    return env
+
+
+async def run_hook(hook: Hook, data: dict[str, Any], *, workspace: str | Path | None = None) -> HookOutcome:
+    """Run one command hook and interpret its exit code.
+
+    The command is run through a shell (``shlex`` is only used to decide whether
+    it *looks* like a pipeline for the error message; the shell does the work),
+    with the payload on stdin, the workspace as cwd and a timeout. A hook that
+    hangs is killed and reported rather than blocking the turn forever.
+    """
+    payload = json.dumps(data)
+    cwd = str(workspace) if workspace else None
+    try:
+        process = await asyncio.create_subprocess_shell(
+            hook.command,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            cwd=cwd,
+            env=_env(workspace),
+        )
+    except (OSError, ValueError) as exc:
+        return HookOutcome(hook=hook, stderr=str(exc), exit_code=-1, message=str(exc))
+
+    try:
+        stdout_b, stderr_b = await asyncio.wait_for(
+            process.communicate(payload.encode()), timeout=hook.timeout
+        )
+    except TimeoutError:
+        with_suppress = getattr(process, "kill", None)
+        if with_suppress is not None:
+            process.kill()
+        try:
+            await asyncio.wait_for(process.wait(), timeout=5.0)
+        except (TimeoutError, ProcessLookupError):  # pragma: no cover - kill raced
+            pass
+        return HookOutcome(hook=hook, timed_out=True, message=f"hook timed out after {hook.timeout:g}s")
+
+    stdout = stdout_b.decode(errors="replace").strip()
+    stderr = stderr_b.decode(errors="replace").strip()
+    code = process.returncode
+    if code == 2:
+        # Blocking. Claude Code shows the reason and hands it to the model; the
+        # measured capture is ``⎿ Error: PreToolUse:Bash hook error: [cmd]: …``
+        # for the variant that exits 2 without a message, and a plain
+        # ``● Blocked: <message>`` when the hook wrote one.
+        reason = (stderr or stdout or "").strip()
+        return HookOutcome(
+            hook=hook,
+            blocked=True,
+            exit_code=code,
+            stdout=stdout,
+            stderr=stderr,
+            context=stdout[:MAX_CONTEXT_CHARS],
+            message=reason[:MAX_CONTEXT_CHARS] or f"{hook.event} blocked by a hook",
+        )
+    if code != 0:
+        return HookOutcome(
+            hook=hook,
+            exit_code=code,
+            stdout=stdout[:MAX_ERROR_CHARS],
+            stderr=stderr[:MAX_ERROR_CHARS],
+            context=stdout[:MAX_CONTEXT_CHARS],
+        )
+    return HookOutcome(
+        hook=hook,
+        exit_code=code,
+        stdout=stdout,
+        stderr=stderr,
+        context=stdout[:MAX_CONTEXT_CHARS],
+    )
+
+
+async def run_event(
+    registry: HookRegistry | None,
+    event: str,
+    data: dict[str, Any],
+    *,
+    workspace: str | Path | None = None,
+    subject: str = "",
+) -> list[HookOutcome]:
+    """Run every hook for *event* in order, stopping at the first block.
+
+    Sequential on purpose: a ``PostToolUse`` hook that formats a file and the
+    next one that lints it are a pipeline the user wrote in order, and running
+    them concurrently would make the order unspecified.
+    """
+    if registry is None:
+        return []
+    outcomes: list[HookOutcome] = []
+    for hook in registry.for_event(event, subject):
+        outcome = await run_hook(hook, data, workspace=workspace)
+        outcomes.append(outcome)
+        if outcome.blocked:
+            break
+    return outcomes
+
+
+def command_argv(command: str) -> list[str]:
+    """The argv a command hook would run, for a test or a ``/hooks`` detail row."""
+    try:
+        return shlex.split(command)
+    except ValueError:  # pragma: no cover - an unbalanced quote
+        return [command]

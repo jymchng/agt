@@ -68,6 +68,15 @@ prompt_suggestions = true
 agent_completed = true
 agent_failed = true
 permission_requested = true
+
+# Lifecycle hooks (EXT-01). The shape is Claude Code's, so a hook written for
+# Claude Code runs here unchanged. Events: PreToolUse, PostToolUse,
+# UserPromptSubmit, Stop, SubagentStop, SessionStart, SessionEnd, PreCompact,
+# PostCompact, Notification. Exit 0 succeeds (stdout becomes model context),
+# exit 2 blocks and hands its message to the model.
+# [hooks.PreToolUse]
+# matcher = "Bash"
+# hooks = [ { type = "command", command = "my-lint-check.sh" } ]
 """
 
 

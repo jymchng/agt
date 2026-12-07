@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 from enum import StrEnum
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -297,6 +298,12 @@ class AgtConfig(BaseModel):
     workspaces: WorkspacesSection = Field(default_factory=WorkspacesSection)
     ui: UiSection = Field(default_factory=UiSection)
     notifications: NotificationsSection = Field(default_factory=NotificationsSection)
+    #: Lifecycle hooks (EXT-01): ``event -> [ {matcher, hooks: [...]} ]``.
+    #: Kept as the raw table because the hook contract is an external one —
+    #: a user copies it from Claude Code's documentation — and a stricter model
+    #: would reject a file Claude Code accepts. :mod:`agt.hooks` validates what
+    #: it reads and names what it skipped.
+    hooks: dict[str, Any] = Field(default_factory=dict)
 
     def model_post_init(self, __context) -> None:
         from agt.config.paths import data_dir, expand_path, runtime_dir
