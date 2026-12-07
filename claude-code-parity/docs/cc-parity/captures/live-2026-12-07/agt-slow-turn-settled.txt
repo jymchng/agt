@@ -1,0 +1,32 @@
+◆ session · anthropic:gpt-6-luna
+/tmp/ccside/agt
+
+
+❯ hi
+
+● Hi! What can I help you with?
+
+✻ Cooked for 1s · done 3:32 AM · 13 tokens
+
+❯ run: sleep 8 && echo ok
+
+● Ran 1 command.
+
+● ok
+
+✻ Crunched for 24s · done 3:37 AM · 5 tokens
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ Ask anything… "Fix broken tests"
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts                                                      gpt-6-luna
+

@@ -1,0 +1,17 @@
+# agt, live, 2026-12-07 (after the animation fixes), pane 100x32
+# prompt: "count slowly: run sleep 7 && echo ok"
+
+## mid-turn
+● Bash(sleep 7 && echo ok)
+✻ Working… (8s · running 1 shell command)
+✻ Working… (11s · running 1 shell command)
+  ⎿  Tip: Use /permissions to pre-approve and pre-deny bash, edit, and MCP tools
+✶ Working… (13s · running 1 shell command)   <- the mark cycles
+  ⏸ manual mode on · esc to interrupt                                                     gpt-6-luna
+
+## settled
+● Ran 1 shell command
+
+● ok
+
+✻ Fiddled for 15s · done 3:54 AM · 5 tokens

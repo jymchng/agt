@@ -1,0 +1,40 @@
+
+⚠ Model "gpt-6-luna" isn't recognized · context assumed to be 1m tokens · update Claude Code, or see the docs
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Auto-compact window
+  Applies to gpt-6-luna. Larger sizes use more tokens, especially when resuming long sessions.
+
+  ❯ ✔ auto
+      100k tokens
+      200k tokens
+      300k tokens
+      400k tokens
+      500k tokens
+      600k tokens
+      700k tokens
+      800k tokens
+      900k tokens
+      1m tokens
+
+  ↑/↓ to navigate · Enter to select · Esc to go back
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

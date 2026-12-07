@@ -1,0 +1,32 @@
+agt, live, 2026-12-07, tmux pane 100x32, XDG_RUNTIME_DIR=/tmp/agt-run
+prompt: "run: sleep 8 && echo ok", manual permission mode (approval prompt shown).
+Captured mid-turn and after completion, for the side-by-side delta list in
+docs/cc-parity/research/ui-animation-deltas-2026-12-07.md.
+
+--- mid-turn, before the approval answer (tool row is a raw local line) ---
+● Ran 1 command.
+
+● Bash(sleep 8 && echo ok)
+    ⎿ Running… (0s · timeout 2m)
+✻ Working… (2s)
+
+--- mid-turn, after approval (no elapsed/token counter, stuck tip) ---
+✻ Working… (15s)
+  ⎿  Tip: Use /tasks to view and manage this session's background work
+
+--- 3s later: identical tip, no token count ---
+✻ Working… (18s)
+  ⎿  Tip: Use /tasks to view and manage this session's background work
+
+--- settled ---
+● Ran 1 command.
+
+● ok
+
+✻ Crunched for 24s · done 3:37 AM · 5 tokens
+
+--- footer (whole run) ---
+  ⏸ manual mode on · ? for shortcuts                                                      gpt-6-luna
+
+Note: the footer never gains "esc to interrupt" while the turn runs (Claude
+Code does), and the spinner glyph on the live line never advances.
