@@ -457,13 +457,20 @@ async def test_slash_context_opens_the_grid_surface(runtime, tui, tmp_path):
 
     assert isinstance(app.screen, ContextDialog)
     body = _screen_text(app.screen)
-    assert "Context Usage" in body
+    # The block's heading, in Claude Code's own casing and gutter: the live
+    # 2026-12-07 ``/context`` reads ``'  ⎿\\xa0Context usage'`` (a non-breaking
+    # space, because CC writes one there). There is no separate "Context Usage"
+    # legend row any more -- the model name sits beside the grid.
+    assert "Context usage" in body
     assert f"{runtime.config.model.name}" in body
     assert "200k tokens (" in body
     assert "Free space" in body
     assert "Estimated tokens by category" in body
-    # The grid is really on the screen: ten rows of twenty cells.
-    assert body.count(glyphs().context_free) >= 200
+    # The grid is really on the screen: ten rows of twenty cells. A partly
+    # used grid has at least one non-free cell, so the free count is below 200;
+    # what matters is that the block is a *grid*, not a legend row.
+    assert body.count(glyphs().context_free) >= 190
+    assert body.count(glyphs().context_full) + body.count(glyphs().context_part) >= 1
 
     app.screen.action_close()
     await pilot.pause()
@@ -523,7 +530,7 @@ async def test_the_a_key_expands_the_details_and_r_refreshes(runtime, tui, tmp_p
     await pilot.pause()
     # A refresh re-reads the same route: the numbers may move, the shape may not.
     assert dialog.report["window"] == report_before["window"]
-    assert "Context Usage" in _screen_text(dialog)
+    assert "Context usage" in _screen_text(dialog)
     app.screen.action_close()
     await pilot.pause()
 

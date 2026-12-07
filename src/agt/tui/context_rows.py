@@ -75,11 +75,30 @@ __all__ = [
     "unaccounted_rows",
 ]
 
-#: The grid is twenty cells wide and ten rows deep — Claude Code's own shape,
-#: so the cells a user counts here are the same cells they read there.
+#: The grid is twenty cells wide and **ten rows deep**, drawn ten rows tall even
+#: though the figure was described as 20x10: Claude Code's live `/context` on
+#: 2026-12-07 drew 10 rows of 20 cells, with the sidebar text beside rows 1-11.
 GRID_COLUMNS = 20
 GRID_ROWS = 10
 GRID_CELLS = GRID_COLUMNS * GRID_ROWS
+
+#: The gap between the grid's last cell and the sidebar text. Measured from the
+#: live 2026-12-07 ``/context`` at 100x32: the cells start at column 5, occupy
+#: 40 columns (20 glyphs and the 19 spaces between them), and the sidebar's text
+#: starts at column 47 — two spaces past the last cell.
+GRID_PAD = "   "
+
+#: What the sidebar beside the grid holds, one entry per row, top to bottom.
+SIDEBAR_ROWS = 11
+
+
+def _sidebar_indent() -> str:
+    """The column the sidebar text starts in, for a row past the grid's height.
+
+    Two cells per column (glyph + space) plus the pad, so the tail of a long
+    category list stays in the sidebar's column instead of jumping left.
+    """
+    return _GRID_INDENT + " " * (GRID_COLUMNS * 2 - 1) + GRID_PAD
 
 #: When the block starts suggesting ``/compact``. It sits well below the
 #: configured auto-compact threshold (``[model] autocompact_threshold``, 90% by
@@ -193,16 +212,138 @@ def _row_of(cells: list[str]) -> Text:
     return row
 
 
+#: The grid sits one column deeper than a text row of the block: Claude Code
+#: draws ``  ⎿  Context usage`` and then ``     ⛀ ⛁ …``, with the first cell at
+#: column 5. Three spaces under the text rows' two, because the cells are the
+#: block's picture and the text hangs off its elbow.
+_GRID_INDENT = INDENT + "   "
+
+
 def grid_lines(fraction: float) -> list[Text]:
-    """The ten grid rows, indented like every other row of the block."""
+    """The ten grid rows, indented under the block's elbow."""
     cells = grid_cells(fraction)
     rows: list[Text] = []
     for index in range(GRID_ROWS):
         span = cells[index * GRID_COLUMNS : (index + 1) * GRID_COLUMNS]
-        row = Text(INDENT)
+        row = Text(_GRID_INDENT)
         row.append_text(_row_of(span))
         rows.append(row)
     return rows
+
+
+def sidebar_rows(report: dict) -> list[Text]:
+    """The text beside the grid, one row per :data:`SIDEBAR_ROWS`.
+
+    Claude Code's live ``/context`` (2026-12-07) puts everything a reader needs
+    *beside* the grid rather than under it::
+
+        ⛀ ⛁ ⛀ ⛀ ⛁ ⛁ ⛶ … ⛶   gpt-6-luna
+        ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ … ⛶   20.6k/1m tokens (2%)
+        ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ … ⛶
+        ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ … ⛶   Estimated tokens by category
+        ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ … ⛶   ⛁ System prompt: 1.8k (0.2%)
+        …
+        ⛶ ⛶ ⛶ ⛶ ⛶ ⛝ ⛝ … ⛝   ⛶ Free space: 946.4k (95%)
+                                  ⛝ Autocompact buffer: 33k (3%)
+
+    agt stacked the same information below the grid, which made the block twice
+    as tall and put the number far from the picture it describes. The count
+    line and the free-space row are transparent (drawn with no fill glyph) —
+    which is why the free-space row has no ``⛁``/``⛀`` beside it in the capture.
+
+    A row that has nothing to say is empty rather than filled with a
+    placeholder, so a report without categories leaves row 4 blank.
+    """
+    rows: list[Text] = []
+    window = int(report.get("window") or 0)
+    used = int(report.get("used") or 0)
+    model = sanitize(str(report.get("model") or "").strip())
+
+    # 1: the model name.
+    head = Text()
+    if model:
+        head.append(model, style=style("text", bold=True))
+    rows.append(head)
+
+    # 2: ``20.6k/1m tokens (2%)``.
+    count = Text()
+    if window:
+        count.append(f"{_tokens(used)}/{_tokens(window)} tokens", style=style("text"))
+        pct = report.get("pct")
+        if pct is None and window:
+            pct = used / window * 100.0
+        if pct is not None:
+            count.append(f" ({_number(pct)}%)", style=style("text"))
+    rows.append(count)
+
+    # 3: blank.
+    rows.append(Text(""))
+
+    # 4: the heading, then one row per non-empty category, then free space and
+    # the autocompact buffer. Claude Code's labels and glyphs: ``⛶ Free
+    # space`` is a *free* cell (not a partly used one) and the buffer is the
+    # reserved-band glyph (``⛝``). Both are capitalised — they open the row.
+    rows.append(Text("Estimated tokens by category", style=style("text")))
+    for _name, value, label, glyph in _sidebar_categories(report):
+        line = Text()
+        line.append(f"{glyph} ", style=style("muted"))
+        line.append(f"{label}: {_tokens(value)}", style=style("text"))
+        share = _share(value, window)
+        if share:
+            line.append(f" ({share})", style=style("subtle"))
+        rows.append(line)
+
+    while len(rows) < SIDEBAR_ROWS:
+        rows.append(Text(""))
+    return rows
+
+
+def _category_items(report: dict) -> list[tuple[str, int]]:
+    """The categories to draw, in :data:`CATEGORY_ORDER` then any extras."""
+    categories = report.get("categories") or {}
+    seen: list[tuple[str, int]] = []
+    for name in CATEGORY_ORDER:
+        if name in categories:
+            seen.append((name, int(categories[name] or 0)))
+    for name, value in categories.items():
+        if name not in CATEGORY_ORDER:
+            seen.append((name, int(value or 0)))
+    return seen
+
+
+def _sidebar_categories(report: dict) -> list[tuple[str, int, str, str]]:
+    """``(key, tokens, label, glyph)`` for every non-empty row of the sidebar.
+
+    The measured categories keep their own order and their own labels; the two
+    threshold rows come last, because they are about space the request does not
+    use rather than about content in it.
+    """
+    g = glyphs()
+    window = int(report.get("window") or 0)
+    out: list[tuple[str, int, str, str]] = []
+    for name, value in _category_items(report):
+        if not value:
+            continue
+        out.append((name, value, CATEGORY_LABELS.get(name, name), _fill_glyph(value, window)))
+    free = report.get("free")
+    if free is not None and int(free) > 0:
+        out.append(("free", int(free), "Free space", g.context_free))
+    buffer = report.get("buffer")
+    if buffer is not None and int(buffer) > 0:
+        out.append(("buffer", int(buffer), "Autocompact buffer", g.context_buffer))
+    return out
+
+
+def _fill_glyph(value: int, window: int) -> str:
+    """``⛁`` full, ``⛀`` part full — the same encoding as the grid."""
+    if not window:
+        return glyphs().context_free
+    share = value / window
+    if share >= 0.7:
+        return glyphs().context_full
+    if share > 0:
+        return glyphs().context_part
+    return glyphs().context_free
 
 
 def legend_row(fraction: float) -> Text:
@@ -488,25 +629,38 @@ def context_rows(report: dict | None, width: int, *, expanded: bool = False) -> 
     rows: list[Text] = []
     header = Text(INDENT)
     header.append(glyphs().elbow, style=style("muted"))
-    header.append(" Context usage", style=style("text", bold=True))
+    # Claude Code writes ``⎿`` then a *non-breaking* space here (the live
+    # capture's ``'  ⎿\\xa0Context usage'``), which is why its heading sits one
+    # column further right than every other ``⎿`` row of the block.
+    header.append("\u00a0Context usage", style=style("text", bold=True))
     rows.append(header)
-    rows.extend(grid_lines(fraction))
-    rows.append(legend_row(fraction))
-    line = model_line(report)
-    if line is not None:
-        rows.append(line)
-
-    rows.append(Text(""))
-    categories = report.get("categories") or {}
-    if any(int(value or 0) > 0 for value in categories.values()):
-        rows.append(_heading("Estimated tokens by category", width))
-    rows.extend(category_rows(report))
-    rows.extend(autocompact_rows(report, width))
+    # The grid and its sidebar are one block: the text sits *beside* the cells,
+    # not under them, which is how Claude Code draws it and what keeps the
+    # number next to the picture it describes (see sidebar_rows).
+    grid = grid_lines(fraction)
+    aside = sidebar_rows(report)
+    for index, line in enumerate(grid):
+        row = Text()
+        row.append_text(line)
+        if index < len(aside):
+            row.append(GRID_PAD)
+            row.append_text(aside[index])
+        rows.append(row)
+    # The sidebar's tail (a report with more categories than grid rows) still
+    # belongs in the block, aligned under the text rather than floating left.
+    for rest in aside[len(grid) :]:
+        if rest.plain.strip():
+            rows.append(Text(_sidebar_indent()) + rest)
 
     hint = suggestion_row(report, width)
     if hint is not None:
         rows.append(Text(""))
         rows.append(hint)
+
+    # The autocompact line sits *under* the block, not in its sidebar: Claude
+    # Code draws ``Auto-compact window:  1m tokens (default for an unrecognized
+    # model)`` as its own paragraph after the grid's last row.
+    rows.extend(autocompact_rows(report, width))
 
     details = detail_rows(report, width, expanded=expanded)
     if details:
