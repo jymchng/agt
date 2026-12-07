@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "agt": {
+      "command": "python3",
+      "args": ["/tmp/agt-uds/mcp_agt.py"]
+    }
+  }
+}
