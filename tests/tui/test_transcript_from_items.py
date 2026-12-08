@@ -57,7 +57,12 @@ def _built(items=None, **kwargs) -> list[str]:
 
 def test_a_rebuild_keeps_the_tool_row() -> None:
     rows = _built()
-    assert any("Ran 1 shell command" in row and row.startswith("● ") for row in rows), rows
+    # Claude Code's collapsed run wears no bullet: the measured capture reads
+    # ``  Ran 1 shell command`` (two leading spaces), not ``● Ran 1 …``. The
+    # point of this test is that the row survives the rebuild, so it names the
+    # words and forbids the glyph the reference does not draw.
+    assert any(row.strip() == "Ran 1 shell command" for row in rows), rows
+    assert not any(row.startswith("● Ran 1 shell command") for row in rows), rows
 
 
 def test_the_answer_and_the_duration_survive_the_rebuild() -> None:

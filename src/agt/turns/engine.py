@@ -245,8 +245,15 @@ class TurnEngine:
         try:
             agent = await self._agent_for(session_id, turn.get("agent_id"))
             mode = await self.runtime.modes.get(session_id)
+            # Every turn's prompt must land in the item log, not just a human's:
+            # ``_messages`` builds the model context from items alone, so a turn
+            # whose prompt was never recorded sends the model an empty
+            # conversation. A subagent turn did exactly that — it answered
+            # "What would you like me to work on?" instead of the prompt it was
+            # given. The UserPromptSubmit hook stays user-only: Claude Code
+            # fires it for a human's submission, not for a delegated one.
+            await self._append_user_item(session_id, turn, agent["id"])
             if turn["source"] == "user":
-                await self._append_user_item(session_id, turn, agent["id"])
                 await self._fire_hooks(
                     session_id,
                     "UserPromptSubmit",

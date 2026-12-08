@@ -72,6 +72,23 @@ def test_a_shell_call_is_named_a_shell_command():
     assert summary_row(commands=6).plain == "  Ran 6 shell commands"
 
 
+def test_a_delegated_call_is_named_an_agent_not_a_shell_command():
+    """A ``Task`` call runs no shell command.
+
+    Measured in the TUI on 2026-12-07: delegating to a subagent drew
+    ``Ran 1 shell command``, which misreports the one thing a collapsed run is
+    read for. The child's own prompt and answer were correct; only the summary
+    lied.
+    """
+    assert summary_row(agents=1).plain == "  Ran 1 agent"
+    assert summary_row(agents=2).plain == "  Ran 2 agents"
+    transcript = Transcript()
+    transcript.add_tool("Task", "what is 2+2")
+    rows = [row.plain for row in transcript.render(80)]
+    assert any(row.strip() == "Ran 1 agent" for row in rows), rows
+    assert not any("shell command" in row for row in rows), rows
+
+
 def test_each_part_is_pluralised_on_its_own():
     transcript = Transcript()
     transcript.add_tool("bash", "true")

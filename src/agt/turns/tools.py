@@ -651,6 +651,7 @@ async def _task(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         description=description,
         prompt=prompt,
         background=background,
+        backend=str(args.get("backend") or "") or None,
     )
     return ToolResult(content=record.get("result") or record.get("status", ""), data=record)
 
@@ -951,7 +952,10 @@ BUILTIN_TOOLS: dict[str, ToolSpecEntry] = {
     ),
     "Task": ToolSpecEntry(
         name="Task",
-        description="Delegate a self-contained task to a subagent and return its result.",
+        description=(
+            "Delegate a self-contained task to a subagent and return its result. "
+            "Set backend to \"wasmer\" to run the subagent inside a Wasmer sandbox."
+        ),
         input_schema={
             "type": "object",
             "properties": {
@@ -959,6 +963,11 @@ BUILTIN_TOOLS: dict[str, ToolSpecEntry] = {
                 "description": {"type": "string"},
                 "prompt": {"type": "string"},
                 "run_in_background": {"type": "boolean"},
+                "backend": {
+                    "type": "string",
+                    "enum": ["asyncio", "thread", "wasmer"],
+                    "description": "Run the subagent on this backend; wasmer sandboxes it.",
+                },
             },
             "required": ["description", "prompt"],
         },

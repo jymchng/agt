@@ -59,6 +59,10 @@ class SessionManager:
         if workspace_path and not workspace_id:
             workspace_id = workspace_id  # resolved by caller via WorkspaceManager
         session.workspace_id = workspace_id
+        # Set on the in-memory object as well as in the row: ``to_dict()`` is what
+        # ``spawn_root`` is handed, and a dict without the config spawned the root
+        # agent on the default backend however carefully the row was written.
+        session.execution_config = execution_config or {}
         await self.repo.insert(
             session_id=session.id,
             name=session.name,

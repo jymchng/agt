@@ -267,6 +267,9 @@ _LIST_VERBS = frozenset({"List"})
 #: divider headers that say which agent spoke (TERM-10).
 _FOCUS_KINDS = frozenset({"user", "agent", "header"})
 _WRITE_VERBS = frozenset({"Edit", "Update", "Write", "Patch"})
+#: A delegated call is its own clause: ``Task`` runs no shell command, so the
+#: collapsed row must not say it "ran 1 shell command" (measured in the TUI).
+_AGENT_VERBS = frozenset({"Task"})
 
 
 # ── small formatting helpers ──────────────────────────────────────────────────
@@ -427,6 +430,7 @@ def summary_row(
     reads: int = 0,
     listings: int = 0,
     writes: int = 0,
+    agents: int = 0,
     seconds: float | None = None,
     width: int = 0,
 ) -> Text:
@@ -475,6 +479,12 @@ def summary_row(
     if commands:
         noun = "shell command" if commands == 1 else "shell commands"
         clauses.append(f"ran {commands} {noun}")
+    if agents:
+        # A delegated run has its own clause: a ``Task`` call runs no shell
+        # command, and the collapsed row said ``Ran 1 shell command`` about a
+        # subagent — misreporting the one thing the line is read for.
+        noun = "agent" if agents == 1 else "agents"
+        clauses.append(f"ran {agents} {noun}")
     row = Text()
     # The activity summary is a flush-left transcript block, unlike the indented
     # assistant prose: ``  Ran 3 shell commands, read 1 file, wrote 2 files``.
@@ -1453,6 +1463,7 @@ class Transcript:
         rows: list[Text] = []
         previous_kind = ""
         commands = 0
+        agents = 0
         thoughts = 0
         reads = 0
         listings = 0
@@ -1461,8 +1472,8 @@ class Transcript:
         last_prompt: tuple[int, str] | None = None
 
         def flush_tools() -> None:
-            nonlocal commands, thoughts, reads, listings, writes, thoughts_seconds
-            if commands or thoughts or reads or listings or writes:
+            nonlocal commands, thoughts, reads, listings, writes, agents, thoughts_seconds
+            if commands or thoughts or reads or listings or writes or agents:
                 if rows and _needs_gap(previous_kind, "summary"):
                     rows.append(Text(""))
                 rows.append(
@@ -1472,11 +1483,13 @@ class Transcript:
                         reads=reads,
                         listings=listings,
                         writes=writes,
+                        agents=agents,
                         seconds=thoughts_seconds,
                         width=width,
                     )
                 )
             commands = 0
+            agents = 0
             thoughts = 0
             reads = 0
             listings = 0
@@ -1515,6 +1528,8 @@ class Transcript:
                     listings += 1
                 elif verb in _WRITE_VERBS:
                     writes += 1
+                elif verb in _AGENT_VERBS:
+                    agents += 1
                 else:
                     commands += 1
                 continue

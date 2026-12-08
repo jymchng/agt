@@ -105,7 +105,11 @@ async def tui_app(runtime: Runtime):
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.pause()
         yield app, pilot
-    app.exit()
+    # No ``app.exit()`` here: leaving ``run_test()`` already shuts the app down,
+    # and calling exit() afterwards reaches for a screen on a stack that has been
+    # emptied. It raised ``ScreenStackError: No screens on stack`` from the
+    # fixture's finalizer — an ERROR *at teardown* for a test whose body passed,
+    # which is why it surfaced only occasionally and never in isolation.
 
 
 def make_git_workspace(tmp_path: Path) -> Path:
