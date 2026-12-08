@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 78 | 183 | 153 | 4 | 21 | 439 |
+| all | 79 | 183 | 153 | 4 | 20 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -267,7 +267,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | PERM-07 | Modes are daemon session state: `agt.sessions.parity.ModeService` stores… — Mode changes are durable and broadcast, and policy is enforced in the daemon; what is… | partial |
 | PERM-08 | `ModeService.cycle` advances `MODE_CYCLE = ("default", "acceptEdits", "plan", "bypassPermissions")` and… — The cycle order and the exclusion of `dontAsk` match. What is missing: the `(shift+tab to… | partial |
 | PERM-09 | An edit or create prompt offers `Yes, and switch to accept edits (auto-approve file edits and common file… | done |
-| PERM-10 | Not applicable: there is no classifier and therefore no auto mode to degrade.… | n.a. |
+| PERM-10 | `auto` is a first-class mode name in `agt.sessions.parity`: `PERMISSION_MODES` and the Shift+Tab `MODE_CYCLE`… | done |
 | PERM-11 | `PermissionManager` supports a three-valued policy table per category (`ALLOW`/`DENY`/`ASK` from… — There is no rule language: no `Tool(specifier)` parsing, no shell wildcards, no compound… | gap |
 | PERM-12 | "Don't ask again" is a durable rule written by the client from the prompt: `SessionPage._apply_decision`… | done |
 | PERM-13 | Data exists — `GrantService.list` for allow rules, `PermissionManager.list_pending`/`list_recent` for… — There is no `/permissions` dialog: no `Allow · Ask · Deny · Workspace` tabs, no `Recently… | gap |
