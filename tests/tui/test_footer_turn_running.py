@@ -67,3 +67,21 @@ async def test_a_running_turn_drives_the_animation_clock(tui_app) -> None:
     app._tick()
     app._tick()
     assert app.state.frame > before
+
+
+def test_a_tick_after_the_screen_stack_is_emptied_does_nothing() -> None:
+    """The animation timer must survive the instant a shutdown empties the stack.
+
+    ``AgtApp._tick`` read ``self.screen`` unguarded, so a tick that landed after
+    the stack was emptied raised ``ScreenStackError`` out of ``run_test`` at
+    teardown — an ERROR for a test whose body had passed, seen once in a full
+    run. Deterministic form: an app that was never mounted has no screens, which
+    is exactly the state the race produces.
+    """
+    from agt.tui.app import AgtApp
+
+    app = AgtApp("/nonexistent.sock")
+    app._driving = True
+    app.state.turn_running = True
+    assert app._screen_stack == []
+    app._tick()  # must not raise

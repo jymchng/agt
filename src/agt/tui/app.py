@@ -30,7 +30,7 @@ import time
 from pathlib import Path
 
 from rich.text import Text
-from textual.app import App, ComposeResult
+from textual.app import App, ComposeResult, ScreenStackError
 from textual.events import MouseScrollDown, MouseScrollUp
 
 from agt.tui.clipboard import copy_to_clipboard, copy_to_tmux_buffer
@@ -607,7 +607,14 @@ class AgtApp(App):
             # has to reach the page or the marker would be drawn once and stand
             # still. Only while a turn is driving: an idle app still paints
             # nothing.
-            page = self.screen
+            try:
+                page = self.screen
+            except ScreenStackError:
+                # The timer outlives the screen stack for the instant a shutdown
+                # empties it; there is nothing left to repaint. Raising here
+                # surfaced as a ``ScreenStackError`` out of ``run_test`` at
+                # teardown, for a test whose body had passed.
+                page = None
             redraw = getattr(page, "repaint_animation", None)
             if callable(redraw):
                 redraw()
