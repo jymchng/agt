@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import signal
 import sys
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -28,6 +29,137 @@ async def wait_for(predicate, timeout: float = 15.0, interval: float = 0.15) -> 
         if loop.time() > deadline:
             raise TimeoutError("condition not met in time")
         await asyncio.sleep(interval)
+
+
+# ── keeping a stuck test from wedging the run ────────────────────────────────
+#
+# One test waiting on something that never arrives used to hold the whole suite
+# at 2% for twenty minutes: ``faulthandler_timeout`` prints a stack dump and
+# never fails anything, so the run only ended when an outer ``timeout`` killed
+# it — and left the agent children it had spawned running. Three guards, all
+# test-side, none of which changes what the daemon does:
+#
+# * a hard per-test limit that fails the test *by name* (below);
+# * a runtime whose unanswered permission request fails with a message that says
+#   so, rather than waiting forever (``runtime`` fixture);
+# * a SIGTERM handler that stops the children this run spawned.
+
+#: Seconds one test may run. The slowest legitimate ones spawn a real child and
+#: wait on it (about 6 s each); this leaves room for a loaded machine without
+#: letting a hang cost more than three minutes. ``AGT_TEST_TIMEOUT`` overrides it
+#: and ``0`` turns it off; ``@pytest.mark.timeout(n)`` overrides it per test.
+DEFAULT_TEST_TIMEOUT = 180.0
+
+#: Seconds a permission request may sit unanswered in a test before it is
+#: reported. A test that answers one does so in milliseconds.
+PERMISSION_WAIT_LIMIT = 20.0
+
+
+def pytest_configure(config) -> None:
+    config.addinivalue_line(
+        "markers", "timeout(seconds): fail this test if it runs longer than *seconds*"
+    )
+    _install_sigterm_cleanup()
+
+
+def _children_of(pid: int) -> list[int]:
+    """Direct children of *pid*, from ``/proc`` (empty where there is none)."""
+    found: list[int] = []
+    try:
+        names = os.listdir("/proc")
+    except OSError:
+        return found
+    for name in names:
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"/proc/{name}/stat", encoding="utf-8") as stat:
+                # ``pid (comm) state ppid ...`` — comm may hold spaces, so split
+                # after the closing parenthesis.
+                fields = stat.read().rsplit(")", 1)[1].split()
+        except (OSError, IndexError):
+            continue
+        if len(fields) > 1 and fields[1] == str(pid):
+            found.append(int(name))
+    return found
+
+
+def _stop_children(pid: int) -> list[int]:
+    """SIGKILL every direct child of *pid*; return the pids signalled."""
+    stopped: list[int] = []
+    for child in _children_of(pid):
+        try:
+            os.kill(child, signal.SIGKILL)
+            stopped.append(child)
+        except OSError:
+            pass
+    return stopped
+
+
+def _install_sigterm_cleanup() -> None:
+    """On SIGTERM, stop the processes this run started, then exit as asked.
+
+    Agent children are spawned in their own session, so nothing sends them the
+    signal that stopped pytest, and the fixture teardown that would stop them
+    never runs once the runner is killed. They were still alive half an hour
+    later, holding nothing the next run could use.
+    """
+    previous = signal.getsignal(signal.SIGTERM)
+
+    def handler(signum, frame) -> None:
+        _stop_children(os.getpid())
+        if callable(previous):
+            previous(signum, frame)
+            return
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    try:
+        signal.signal(signal.SIGTERM, handler)
+    except ValueError:  # not the main thread (an embedding runner)
+        pass
+
+
+class TestTimedOut(Exception):
+    """A test ran past its limit. Raised from the signal handler."""
+
+    __test__ = False
+
+
+def _limit_for(item) -> float:
+    marker = item.get_closest_marker("timeout")
+    if marker is not None and marker.args:
+        return float(marker.args[0])
+    return float(os.environ.get("AGT_TEST_TIMEOUT", DEFAULT_TEST_TIMEOUT))
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_call(item):
+    """Fail the test, by name, if it outlives its limit.
+
+    ``SIGALRM`` is delivered to the main thread, which is where the event loop
+    of an async test runs, so the exception surfaces out of the awaiting test
+    body — the same mechanism ``pytest-timeout`` uses, without the dependency.
+    """
+    limit = _limit_for(item)
+    if limit <= 0 or not hasattr(signal, "SIGALRM"):
+        yield
+        return
+
+    def expired(signum, frame) -> None:
+        raise TestTimedOut(
+            f"{item.nodeid} was still running after {limit:g}s. It is probably waiting "
+            "for something nothing will deliver (a permission request no one answers, "
+            "a child that never registers, a turn that never ends)."
+        )
+
+    previous = signal.signal(signal.SIGALRM, expired)
+    signal.setitimer(signal.ITIMER_REAL, limit)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
 
 
 @pytest.fixture(autouse=True)
@@ -85,8 +217,45 @@ def runtime_config(tmp_path: Path) -> AgtConfig:
 async def runtime(runtime_config: AgtConfig) -> AsyncIterator[Runtime]:
     runtime = Runtime(runtime_config, monitor_enabled=False)
     await runtime.start()
+    _report_unanswered_permissions(runtime)
     yield runtime
     await runtime.shutdown(grace=3.0)
+
+
+def _report_unanswered_permissions(runtime: Runtime) -> None:
+    """Fail a permission request nobody answers instead of waiting for it forever.
+
+    A new session is in ``default`` mode, where a tool that needs approval parks
+    a request until a client responds. A test with no client attached never
+    responds, so a call that reached the gate hung the test (``wait_idle`` never
+    returned) and, with it, the suite. A test that really answers a prompt does
+    so within milliseconds; one that does not is told what it forgot.
+    """
+    manager = runtime.permissions
+    manager.request = _answer_deadline(manager.request, lambda: PERMISSION_WAIT_LIMIT)  # type: ignore[method-assign]
+
+
+def _answer_deadline(original, limit):
+    """Wrap a permission ``request`` so an unanswered one fails with the fix named.
+
+    *limit* is a callable returning seconds, read at each call, so a test can
+    pass a constant without reaching into module state.
+    """
+
+    async def request(*args, **kwargs):
+        seconds = limit()
+        try:
+            return await asyncio.wait_for(original(*args, **kwargs), timeout=seconds)
+        except TimeoutError:
+            raise AssertionError(
+                f"a permission request for {kwargs.get('operation')!r} "
+                f"({kwargs.get('category')!r}) was not answered within "
+                f"{seconds:g}s. This test has no client to answer it: "
+                "set the session mode (e.g. runtime.modes.set(session_id, "
+                '"bypassPermissions")) or respond to the request.'
+            ) from None
+
+    return request
 
 
 @pytest.fixture()
