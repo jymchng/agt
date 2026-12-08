@@ -29,12 +29,25 @@ def footer(**fields) -> str:
 
 def test_every_mode_has_claude_code_s_pill() -> None:
     assert mode_segment("default") == ("\u23f8 manual mode on", "muted")
+    assert mode_segment("auto") == ("\u23f5\u23f5 auto mode on", "agent")
     assert mode_segment("acceptEdits") == ("\u23f5\u23f5 accept edits on", "agent")
     assert mode_segment("plan") == ("\u23f8 plan mode on", "info")
     assert mode_segment("bypassPermissions") == ("\u23f5\u23f5 bypass permissions on", "danger")
     # An unknown or absent mode shows no pill at all rather than a guess.
     assert mode_segment("")[0] == ""
     assert mode_segment("nonsense")[0] == ""
+
+
+def test_auto_mode_draws_the_capture_s_footer() -> None:
+    """The measured capture, character for character.
+
+    ``19-live-agt-session-message-lines.txt`` reads
+    ``⏵⏵ auto mode on (shift+tab to cycle)``. agt is in auto exactly like
+    Claude Code is (the pill), and out of it in every other respect — see
+    ``docs/differences-from-cc.md``: no classifier runs.
+    """
+    row = "".join(part.plain for part in StatusLine(StatusState(state="idle", mode="auto")).render(80))
+    assert row.startswith("  \u23f5\u23f5 auto mode on (shift+tab to cycle)")
 
 
 def test_the_idle_footer_is_the_mode_line_plus_the_shortcut_hint() -> None:

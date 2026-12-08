@@ -22,10 +22,12 @@ labels):
 ``tool`` / ``mcp`` / anything else
     ``1. Yes`` · ``2. No``
 
-Claude Code's captures also list ``Yes, and switch to auto mode``. agt has no
-classifier and therefore no auto mode (PERM-10 is ``n.a.``), so that option is
-not drawn: an option that cannot be carried out is worse than one that is
-missing.
+Claude Code's captures also list ``Yes, and switch to auto mode``. agt's ``auto``
+is bypass under another name — no classifier runs (``docs/differences-from-cc.md``)
+— so a row offering to "switch to auto mode" would imply a judgement that never
+happens. It is not drawn: an option that misrepresents what will happen is worse
+than one that is missing. ``auto`` is reachable with Shift+Tab, whose pill says
+only ``auto mode on``.
 
 Keys
 ----

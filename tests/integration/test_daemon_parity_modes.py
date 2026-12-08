@@ -48,16 +48,24 @@ async def test_unknown_mode_is_rejected(runtime):
 
 
 async def test_shift_tab_cycle_order(runtime):
-    """Shift+Tab: default → acceptEdits → plan → bypass → default."""
+    """Shift+Tab, in the order measured from Claude Code v2.1.337.
+
+    The reference cycles ``auto → manual → accept edits → plan → auto``. agt
+    keeps ``bypass`` in the cycle too (Claude Code hides it behind a flag), so
+    the sequence is ``auto → default → acceptEdits → plan → bypassPermissions``
+    and wraps to ``auto``.
+    """
     session = await runtime.sessions.create("modes")
+    # A new session starts in ``default`` (Claude Code's "manual").
     seen = [await runtime.modes.get(session["id"])]
-    for _ in range(4):
+    for _ in range(5):
         seen.append(await runtime.modes.cycle(session["id"]))
     assert seen == [
         "default",
         "acceptEdits",
         "plan",
         "bypassPermissions",
+        "auto",
         "default",
     ]
 
@@ -66,7 +74,26 @@ async def test_cycle_can_exclude_bypass(runtime):
     session = await runtime.sessions.create("modes")
     await runtime.modes.set(session["id"], "acceptEdits")
     assert await runtime.modes.cycle(session["id"], allow_bypass=False) == "plan"
-    assert await runtime.modes.cycle(session["id"], allow_bypass=False) == "default"
+    assert await runtime.modes.cycle(session["id"], allow_bypass=False) == "auto"
+
+
+async def test_auto_behaves_like_bypass(runtime):
+    """``auto`` is a name for bypass, not a classifier: it must judge nothing.
+
+    Claude Code's auto mode asks a remote classifier before running a mutating
+    call. agt has no classifier, so ``auto`` bypasses exactly as
+    ``bypassPermissions`` does, and ``docs/differences-from-cc.md`` says so.
+    """
+    from agt.sessions.parity import ModeService
+
+    session = await runtime.sessions.create("modes")
+    await runtime.modes.set(session["id"], "auto")
+    assert await runtime.modes.get(session["id"]) == "auto"
+    assert ModeService.bypasses("auto") is True
+    assert ModeService.bypasses("bypassPermissions") is True
+    # A mode that only looked like bypass would break this pair.
+    assert ModeService.bypasses("acceptEdits") is False
+    assert ModeService.bypasses("default") is False
 
 
 async def test_mode_policy_predicates():

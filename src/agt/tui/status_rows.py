@@ -85,6 +85,7 @@ RENAME_HINT = "/rename to add a name"
 #: Claude Code's own (``Default``, ``Accept edits``, …).
 MODE_LABELS: dict[str, str] = {
     "default": "Default",
+    "auto": "Auto",
     "acceptEdits": "Accept edits",
     "plan": "Plan mode",
     "bypassPermissions": "Bypass permissions",

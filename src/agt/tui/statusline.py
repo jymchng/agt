@@ -54,6 +54,7 @@ _RUNNING = frozenset({"working", "thinking", "recovering"})
 #: ``default`` is Claude Code's "manual": it asks before every tool.
 MODE_PILLS: dict[str, tuple[str, str, str]] = {
     "default": ("pause", "manual mode on", "muted"),
+    "auto": ("go", "auto mode on", "agent"),
     "acceptEdits": ("go", "accept edits on", "agent"),
     "plan": ("pause", "plan mode on", "info"),
     "bypassPermissions": ("go", "bypass permissions on", "danger"),

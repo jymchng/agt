@@ -34,9 +34,10 @@ Honesty rules
 Everything here is derived from the request or omitted. Risk is drawn only
 when the request carries ``risk``; the expiry countdown only when it carries an
 ``expires_at``; other attached clients only when the caller passes them. The
-tip is drawn only when the request carries one — agt has no auto mode, so the
-capture's ``Tip: auto mode …`` line is *not* invented. No colour is named and
-no row is built from a raw daemon string without :func:`agt.tui.sanitize`.
+tip is drawn only when the request carries one — agt's ``auto`` mode runs no
+classifier (``docs/differences-from-cc.md``), so the capture's
+``Tip: auto mode …`` line is *not* invented. No colour is named and no row is
+built from a raw daemon string without :func:`agt.tui.sanitize`.
 
 There is no Textual import here, exactly like :mod:`agt.tui.transcript` and
 :mod:`agt.tui.markdown`.
@@ -310,10 +311,11 @@ def prompt_question(request: Mapping) -> str:
 def prompt_options(request: Mapping) -> list[str]:
     """The numbered options, in order (requirement item 6).
 
-    Claude Code's captures list a ``switch to auto mode`` option; agt has no
-    auto mode, so it is not offered. What is offered is what exists here: a
-    plain yes, the "don't ask again for <command>" grant agt really keeps, and
-    no.
+    Claude Code's captures list a ``switch to auto mode`` option; agt's ``auto``
+    is bypass under another name (see ``docs/differences-from-cc.md``), so the
+    option is not offered — it would promise a classifier decision that never
+    runs. What is offered is what exists here: a plain yes, the "don't ask again
+    for <command>" grant agt really keeps, and no.
     """
     kind = _kind(request)
     args = _args(request)

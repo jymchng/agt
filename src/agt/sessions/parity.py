@@ -41,10 +41,16 @@ __all__ = [
 Emitter = Callable[..., Awaitable[None]]
 
 #: The modes Claude Code offers, in the order it accepts from ``--permission-mode``.
-PERMISSION_MODES = ("default", "acceptEdits", "plan", "dontAsk", "bypassPermissions")
+#: ``auto`` is Claude Code's classifier-driven mode. agt has no classifier, so it
+#: is carried as a *name* and behaves exactly like ``bypassPermissions`` — a
+#: documented divergence, see ``docs/differences-from-cc.md``. It is accepted so
+#: a session started in auto (the hub's default) reports where it really is.
+PERMISSION_MODES = ("default", "auto", "acceptEdits", "plan", "dontAsk", "bypassPermissions")
 
-#: Shift+Tab order (bypass is always in the cycle; the daemon may refuse it).
-MODE_CYCLE = ("default", "acceptEdits", "plan", "bypassPermissions")
+#: Shift+Tab order. Measured from Claude Code v2.1.337 on 2026-12-07: Shift+Tab
+#: cycles ``auto → manual → accept edits → plan → auto``. ``bypass`` is always in
+#: the cycle; the daemon may still refuse to enter it.
+MODE_CYCLE = ("auto", "default", "acceptEdits", "plan", "bypassPermissions")
 
 _ALIASES = {
     "": "default",
@@ -128,7 +134,15 @@ class ModeService:
 
     @staticmethod
     def bypasses(mode: str) -> bool:
-        return mode == "bypassPermissions"
+        """Whether the mode runs mutating calls without asking.
+
+        ``auto`` is included deliberately: Claude Code's auto mode approves an
+        action its classifier judges safe, and agt has no classifier, so the only
+        honest local reading of "auto" is to approve everything bypass would.
+        ``docs/differences-from-cc.md`` records the divergence — a reader must
+        not believe agt is judging anything here.
+        """
+        return mode in {"bypassPermissions", "auto"}
 
 
 class GrantService:

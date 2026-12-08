@@ -46,3 +46,9 @@ Short version:
 - **Living matrix**: `claude-code-parity/docs/tui/traceability.json` (+ `.md`)
   is rewritten for this Python repo and kept current. Everything else under
   `claude-code-parity/` is read-only research.
+- **Known divergences**: [`docs/differences-from-cc.md`](./docs/differences-from-cc.md)
+  records every place agt deliberately does not match Claude Code, with the
+  reason. Read it before claiming parity for a mode or a prompt. It opens with
+  `auto` mode, which draws Claude Code's `⏵⏵ auto mode on` pill and **behaves
+  exactly like `bypassPermissions`** — agt has no classifier and does not
+  pretend to have one.

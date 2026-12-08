@@ -81,6 +81,14 @@ The user asked for **100% parity with Claude Code according to the docs in
     Rewrite statuses/impl/test columns for *this* Python repo and keep it
     current as work lands. The rest of `claude-code-parity/` is read-only
     research.
+13. **Known divergences are written down, not remembered.** Where agt cannot or
+    deliberately does not match Claude Code, the reason lives in
+    [`docs/differences-from-cc.md`](./docs/differences-from-cc.md) — one entry
+    per divergence, each saying what Claude Code does, what agt does, and why.
+    The first entry is `auto` mode: it renders Claude Code's pill
+    (`⏵⏵ auto mode on`) and **behaves exactly like `bypassPermissions`**,
+    because agt has no classifier and will not pretend to have one. Read that
+    file before claiming a mode, a prompt or a fallback is at parity.
 
 ## Ground rules for this repo
 
