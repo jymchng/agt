@@ -32,6 +32,13 @@ async def _session_with_agent(runtime, name="hooks", workspace=None):
     if agent is None:
         detail = await runtime.orchestrator.spawn_root(await runtime.sessions.get(session["id"]))
         agent = detail
+    # These tests are about hooks, not the permission prompt. A new session is in
+    # ``default`` mode, where ``Bash`` parks a permission request and waits for a
+    # human; a hook that does not block (exit 0, or any code but 2) lets the call
+    # reach that gate, and nothing here answers it — ``wait_idle`` then never
+    # returns. Bypass lets the call through; a hook that blocks still does, since
+    # PreToolUse runs before the gate.
+    await runtime.modes.set(session["id"], "bypassPermissions")
     return session["id"], agent["id"]
 
 
@@ -245,7 +252,10 @@ async def test_a_posttooluse_hook_sees_the_result(runtime, tmp_path):
     assert seen.exists()
     payload = json.loads(seen.read_text(encoding="utf-8"))
     assert payload["hook_event_name"] == "PostToolUse"
-    assert "from-the-tool" in payload["tool_response"]
+    # ``tool_response`` is structured, as in Claude Code: a string result is
+    # wrapped as ``{"type": "text", "content": ...}`` (see ``payload_for``).
+    assert payload["tool_response"]["type"] == "text"
+    assert "from-the-tool" in payload["tool_response"]["content"]
 
 
 async def test_a_hook_that_writes_stdout_adds_a_notice_not_an_answer(runtime, tmp_path):
