@@ -103,8 +103,15 @@ class AgentClient:
     # ------------------------------------------------------------ lifecycle
     async def start(self) -> AgentContext:
         """Connect, register, receive context and start consuming the inbox."""
-        if not self.socket_path:
-            raise RuntimeError("AGT_SOCKET_PATH is not set; agents must be spawned by the runtime")
+        # Either transport is enough. A child on WASIX has no ``AF_UNIX`` and is
+        # given ``AGT_IPC_TRANSPORT=tcp`` with no socket path at all, so
+        # requiring ``AGT_SOCKET_PATH`` refused to start exactly the process the
+        # runtime had just spawned.
+        if not self.socket_path and self.client.endpoint is None:
+            raise RuntimeError(
+                "no IPC endpoint; agents must be spawned by the runtime"
+                " (AGT_SOCKET_PATH or AGT_IPC_TRANSPORT/AGT_IPC_ADDRESS)"
+            )
         welcome = await self.client.connect(
             client_kind=KIND_AGENT,
             agent_id=self.agent_id,

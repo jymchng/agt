@@ -54,6 +54,12 @@ class ProcessSpec:
     cwd: str | None = None
     env: dict[str, str] = field(default_factory=dict)
     restart_policy: str = "on_failure"
+    #: Which process backend starts *this* process. Empty means the daemon's
+    #: configured default. ``wasmer`` runs the child inside a Wasmer sandbox —
+    #: the isolation belongs to the process being spawned, not to whatever it
+    #: goes on to spawn, which is why this is a field and not an inherited
+    #: environment variable.
+    backend: str = ""
     #: ``agent`` (the default), ``background_shell`` or ``monitor``. See
     #: :class:`ProcessKind`: a non-agent process is not expected to register
     #: over IPC or to heartbeat, so the liveness monitor leaves it alone.

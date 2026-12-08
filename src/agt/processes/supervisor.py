@@ -54,7 +54,15 @@ def _signal_group(pid: int | None, sig: int) -> bool:
     if killpg is None:
         return False
     try:
-        killpg(os.getpgid(pid), sig)
+        group = os.getpgid(pid)
+        # The backend named above is the daemon's *default*; a child can have been
+        # spawned on another one for itself alone (``spawn(backend="thread")``),
+        # which leaves it in the daemon's own group. Whatever the configured
+        # backend claims, never signal the group this process belongs to: that
+        # kills the daemon (and, under a test run, the test runner with it).
+        if group == os.getpgrp():
+            return False
+        killpg(group, sig)
         return True
     except (ProcessLookupError, PermissionError, AttributeError, OSError):
         return False
@@ -156,11 +164,12 @@ class ProcessSupervisor:
             restart_count=instance.restart_count,
         )
         env = dict(os.environ)
-        env.update(spec.env)
-        # A child must be able to import the same ``agt`` the daemon did: on a
-        # host that runs the package from a source directory (no install), an
-        # inherited environment alone leaves it with ``No module named 'agt'``.
         env.update(child_environment())
+        # ``spec.env`` wins over both: on a host, ``child_environment`` supplies
+        # the import path a bare child would lack, but a *sandboxed* child has
+        # been given a PYTHONPATH naming the mount, and overwriting it there sent
+        # the guest the daemon's own host paths (`No module named 'agt'`).
+        env.update(spec.env)
         env.setdefault("PYTHONUNBUFFERED", "1")
         env["AGT_PROCESS_INSTANCE_ID"] = instance.instance_id
         try:
@@ -173,6 +182,7 @@ class ProcessSupervisor:
                 cwd=spec.cwd,
                 env=env,
                 new_session=True,
+                backend=spec.backend or None,
             )
         except (OSError, ValueError) as exc:
             instance.status = ProcessStatus.FAILED

@@ -33,6 +33,16 @@ The backend is chosen once per process: ``AGT_PROCESS_BACKEND`` if set, else
 ``thread`` on WASIX, else ``asyncio``. :func:`spawn` also *falls back* to the
 thread backend if the asyncio spawn fails for the WASIX reason, so the runtime
 recovers instead of reporting an unavailable capability - and logs why.
+
+``wasmer``
+    A third backend, for running a child *inside a Wasmer sandbox* rather than on
+    the host. All of its detail — the ``wasmer run`` command line, the volumes,
+    the ``--env`` filtering, and the refusal when there is no TCP endpoint —
+    lives in :mod:`agt.processes.sandbox`, so this module only decides *when* to
+    use it and the sandbox module knows *how*. The detection
+    (:func:`agt.processes.sandbox.in_sandbox`) is asked, not assumed: agt may run
+    on a host and spawn into a sandbox, which is a different question from
+    whether agt itself is inside one.
 """
 
 from __future__ import annotations
@@ -52,6 +62,7 @@ __all__ = [
     "ProcessBackend",
     "SpawnedProcess",
     "ThreadBackend",
+    "WasmerBackend",
     "backend_name",
     "child_environment",
     "get_backend",
@@ -125,8 +136,14 @@ def child_environment(base: dict | None = None) -> dict:
 
 
 def wasix() -> bool:
-    """Is this the WASIX runtime? (CPython reports ``sys.platform == 'wasi'``.)"""
-    return sys.platform.startswith("wasi")
+    """Is this the WASIX runtime? (CPython reports ``sys.platform == 'wasi'``.)
+
+    Delegates to :func:`agt.processes.sandbox.is_wasix`, which owns every
+    platform detection, so "where am I running" is answered in one place.
+    """
+    from agt.processes.sandbox import is_wasix
+
+    return is_wasix()
 
 
 class SpawnedProcess(Protocol):
@@ -304,7 +321,67 @@ class ThreadBackend:
         return _ThreadProcess(process, loop)
 
 
-_BACKENDS: dict[str, ProcessBackend] = {"asyncio": AsyncioBackend(), "thread": ThreadBackend()}
+class WasmerBackend:
+    """Run the child *inside a Wasmer sandbox*.
+
+    Every Wasmer-specific decision — the command line, the mounts, the ``--env``
+    filtering, and the refusal when there is no TCP endpoint — lives in
+    :mod:`agt.processes.sandbox`. This class only starts the launcher and adapts
+    it to :class:`SpawnedProcess`, so nothing here has to be re-read when a
+    Wasmer version changes a flag.
+
+    A sandboxed child is an ordinary host process from the daemon's point of
+    view — a pid, two pipes and an exit status — so it reuses ``_ThreadProcess``
+    and every consumer downstream keeps working unchanged.
+    """
+
+    name = "wasmer"
+    #: ``wasmer run`` is an ordinary host process in its own group; killing it
+    #: takes the guest with it, and the guest's own children die with the guest.
+    has_process_groups = True
+
+    async def spawn(
+        self,
+        argv: list[str],
+        *,
+        cwd: str | None = None,
+        env: dict | None = None,
+        new_session: bool = True,
+    ) -> SpawnedProcess:
+        from agt.processes import sandbox
+
+        binary = sandbox.wasmer_binary()
+        if binary is None:
+            raise ValueError(
+                f"the wasmer backend needs the wasmer CLI on PATH or in {sandbox.BINARY_ENV}"
+            )
+        _ = cwd
+        command = sandbox.sandbox_command(
+            list(argv), env=env, mounts=sandbox.sandbox_mounts(env), binary=binary
+        )
+        logger.debug("spawning a sandboxed child: %s", " ".join(command))
+        process = subprocess.Popen(
+            command,
+            cwd=None,
+            env=sandbox.host_environment(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            stdin=subprocess.DEVNULL,
+            bufsize=0,
+            # ``has_process_groups`` is a promise that the child leads its own
+            # group; without this it shared the daemon's, and stopping it
+            # signalled the daemon too.
+            start_new_session=new_session,
+        )
+        loop = asyncio.get_running_loop()
+        return _ThreadProcess(process, loop)
+
+
+_BACKENDS: dict[str, ProcessBackend] = {
+    "asyncio": AsyncioBackend(),
+    "thread": ThreadBackend(),
+    "wasmer": WasmerBackend(),
+}
 _OVERRIDE: str | None = None
 
 
@@ -338,19 +415,30 @@ async def spawn(
     cwd: str | None = None,
     env: dict | None = None,
     new_session: bool = True,
+    backend: str | None = None,
 ) -> SpawnedProcess:
     """Start a child with the configured backend, falling back if WASIX refuses.
+
+    *backend* picks the mechanism for *this* child only (``"wasmer"`` sands it),
+    leaving the daemon's own default untouched — the isolation belongs to the
+    process being spawned, and a child must not inherit "run everything in a
+    sandbox" just because it was itself sandboxed.
 
     The fallback is not silent: the asyncio path failing with the pipe-transport
     message means this host cannot do pipes, and every later spawn would fail
     the same way, so the process switches backends once and logs the reason.
     """
     global _OVERRIDE
-    backend = get_backend()
+    if backend is not None:
+        chosen = _BACKENDS.get(backend)
+        if chosen is None:
+            raise ValueError(f"unknown process backend {backend!r}")
+        return await chosen.spawn(argv, cwd=cwd, env=env, new_session=new_session)
+    selected = get_backend()
     try:
-        return await backend.spawn(argv, cwd=cwd, env=env, new_session=new_session)
+        return await selected.spawn(argv, cwd=cwd, env=env, new_session=new_session)
     except (OSError, ValueError) as exc:
-        if backend.name == "thread" or _PIPE_TRANSPORT_ERROR not in str(exc):
+        if selected.name == "thread" or _PIPE_TRANSPORT_ERROR not in str(exc):
             raise
         logger.warning(
             "asyncio subprocess pipes are unavailable on this host (%s);"

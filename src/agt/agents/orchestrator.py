@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import shlex
 from collections.abc import Awaitable, Callable
 
@@ -186,6 +187,7 @@ class AgentOrchestrator:
         agent_row["workspace_path"] = workspace_path
         await self.agents.transition(agent_id, AgentStatus.STARTING)
         spec = self._build_spec(agent_row, worktree_path)
+        await self._apply_session_isolation(agent_row, spec)
         instance = await self.supervisor.spawn(spec)
         try:
             await self.supervisor.wait_ready(agent_id, timeout=self.settings.spawn_timeout)
@@ -195,6 +197,66 @@ class AgentOrchestrator:
         await self.agents.transition(agent_id, AgentStatus.IDLE)
         _ = instance
         return agent_row
+
+    async def _apply_session_isolation(self, agent_row: dict, spec: ProcessSpec) -> None:
+        """Run this agent in the sandbox its session asked for, if any.
+
+        The request lives on the *session* (``execution_config``) and is copied
+        down to the agent's own spec here, at spawn time. A child session created
+        by ``Task`` therefore inherits nothing by default — it is a new session
+        and starts on the host — which is what a caller wants unless it asked
+        otherwise. Asking for a sandboxed subagent means
+        ``execution_config={"backend": "wasmer"}``, which the delegation path
+        accepts as ``DelegationService.run(..., backend="wasmer")``.
+
+        Nothing here is Wasmer-specific: the environment, mounts and cwd a
+        sandboxed child needs are computed by :mod:`agt.processes.sandbox`, and
+        this method only asks whether the backend is one of those and, if so,
+        hands the spec over to be rewritten. ``sandbox_available()`` is checked
+        rather than assumed, because a host without the ``wasmer`` CLI cannot run
+        one and a silent fallback to the host is the failure worth preventing.
+        """
+        config = await self._execution_config_for(agent_row.get("session_id"))
+        name = str(config.get("backend") or "").strip().lower()
+        if not name:
+            return
+        from agt.processes import sandbox
+        from agt.processes.backend import _BACKENDS
+
+        if name not in _BACKENDS:
+            logger.warning(
+                "session %s asked for execution backend %r, which does not exist;"
+                " running it with the default backend instead",
+                agent_row.get("session_id"),
+                name,
+            )
+            return
+        if name == "wasmer":
+            if not sandbox.sandbox_available():
+                logger.warning(
+                    "session %s asked for a Wasmer sandbox but the %r CLI is not"
+                    " available; running it on the host instead",
+                    agent_row.get("session_id"),
+                    "wasmer",
+                )
+                return
+            if not sandbox.prepare(spec, checkout=_package_checkout()):
+                return
+        spec.backend = name
+
+    async def _execution_config_for(self, session_id: str | None) -> dict:
+        if not session_id or self.sessions is None:
+            return {}
+        row = await self.sessions.repo.get(session_id)
+        if row is None or not row.get("execution_config"):
+            return {}
+        import json
+
+        try:
+            parsed = json.loads(row["execution_config"])
+        except ValueError:
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
 
     def _build_spec(self, agent_row: dict, worktree_path: str | None) -> ProcessSpec:
         env = {
@@ -459,3 +521,29 @@ class AgentOrchestrator:
             "prompt": session.get("prompt"),
             "inbox_queue": inbox_queue(agent_id),
         }
+
+
+def _package_checkout() -> str | None:
+    """The source directory agt is importable from, for a sandboxed child.
+
+    A Wasmer guest starts with its own empty filesystem, so it cannot import the
+    daemon's ``agt`` the way a host child does through an inherited
+    ``PYTHONPATH``. Mounting the checkout this daemon is running from is what
+    makes the sandboxed copy importable; a pip-installed agt has no checkout to
+    mount and gets ``None`` rather than a wrong path.
+
+    Two layouts count, and the order matters: a ``src`` layout (this repository)
+    is found by the ``agt`` package sitting under ``<root>/src``, while an
+    installed package sits in ``site-packages`` and has no checkout above it.
+    """
+    import agt
+
+    package = os.path.dirname(os.path.abspath(agt.__file__))
+    root = os.path.dirname(package)
+    if os.path.basename(root) == "src" and os.path.isfile(
+        os.path.join(root, "agt", "__init__.py")
+    ):
+        return os.path.dirname(root)
+    if os.path.isfile(os.path.join(root, "agt", "__init__.py")):
+        return root
+    return None

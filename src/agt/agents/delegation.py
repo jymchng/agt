@@ -43,9 +43,17 @@ class DelegationService:
         prompt: str,
         background: bool = False,
         model: str | None = None,
+        backend: str | None = None,
         wait_timeout: float = DEFAULT_TIMEOUT,
     ) -> dict:
-        """Spawn a child session for *prompt* and return its (bounded) result."""
+        """Spawn a child session for *prompt* and return its (bounded) result.
+
+        *backend* names the execution backend the child's own process should
+        run under (``"wasmer"`` puts it in a Wasmer sandbox). It lands in the
+        child session's ``execution_config``, and the orchestrator applies it
+        when it spawns that session's root agent — so the isolation belongs to
+        the child, and a grandchild would have to ask for it again.
+        """
         parent = await self.runtime.agents.get(parent_agent_id)
         parent_session = await self.runtime.sessions.get(session_id)
         workspace_id = parent_session.get("workspace_id")
@@ -54,6 +62,7 @@ class DelegationService:
             title,
             workspace_id=workspace_id,
             model=model or (parent or {}).get("model"),
+            execution_config={"backend": backend} if backend else None,
         )
         child_id = child["id"]
         await self.runtime.db.execute(
