@@ -137,6 +137,22 @@ samp { font-size: 1.05rem; letter-spacing: .045em; overflow-wrap: anywhere; }
 .dashboard-grid { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 1.1rem; }
 .credentials { padding: clamp(1.25rem, 3vw, 2rem); background: var(--paper); border-radius: var(--panel-radius); }
 .credentials h2 { margin-bottom: 1.3rem; }
+.account-details {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: .55rem 1rem;
+  background: var(--field);
+  border-radius: var(--radius);
+  padding: .8rem .85rem;
+  margin: 0 0 1.1rem;
+}
+.account-details > div { min-width: 0; }
+.account-details dt { font-size: .75rem; color: var(--muted); }
+.account-details dd { margin: .15rem 0 0; font-size: .88rem; font-weight: 650; overflow-wrap: anywhere; }
+#account-plan { text-transform: capitalize; }
+
 .credentials label { display: block; font-size: .85rem; font-weight: 600; }
 .model-row { display: flex; justify-content: space-between; align-items: baseline; gap: .8rem; padding: .85rem 0; font-size: .88rem; }
 .model-row code { background: var(--field); padding: .18rem .4rem; border-radius: .25rem; font-family: var(--mono); }

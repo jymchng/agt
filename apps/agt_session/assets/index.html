@@ -47,6 +47,16 @@
         <div class="dashboard-grid">
           <section class="credentials" aria-labelledby="credentials-title">
             <h2 id="credentials-title">Connection details</h2>
+            <dl class="account-details">
+              <div>
+                <dt id="account-label">ChatGPT account</dt>
+                <dd id="account-identity"></dd>
+              </div>
+              <div id="account-plan-row" hidden>
+                <dt>Plan</dt>
+                <dd id="account-plan"></dd>
+              </div>
+            </dl>
             <label for="endpoint">Chat Completions endpoint</label>
             <div class="value-row">
               <output id="endpoint"></output>

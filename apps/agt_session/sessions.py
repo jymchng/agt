@@ -84,8 +84,13 @@ class BrowserSession:
         if not self.record:
             return {"status": "signed_out", "message": self.message}
         if "session" in self.record:
+            session = ChatGPTSession.from_dict(self.record["session"])
+            account = {"email": session.email, "plan": session.plan_type}
+            if not session.email:
+                account["account_id"] = session.account_id
             return {
                 "status": "signed_in",
+                "account": account,
                 "keys": key_metadata(self.key, self.record),
                 "model": DEFAULT_MODEL,
             }
@@ -247,9 +252,12 @@ class Sessions:
                 return current
             result = refresh.refresh(current, timeout=15)
             if result.session:
-                record["session"] = result.session.to_dict()
+                renewed = result.session
+                renewed.email = renewed.email or current.email
+                renewed.plan_type = renewed.plan_type or current.plan_type
+                record["session"] = renewed.to_dict()
                 transaction.update(key, record["expires"], record)
-                return result.session
+                return renewed
             if result.kind == "reauthenticate":
                 transaction.delete(key)
                 return None

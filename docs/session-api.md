@@ -2,7 +2,8 @@
 
 The Wasmer app is [agt/session](https://wasmer.io/apps/agt/session). Open the
 [sign-in page](https://openai-agt.wasmer.app/), copy the device code, and
-approve it on ChatGPT. The dashboard shows the endpoint and lets you create,
+approve it on ChatGPT. The dashboard shows the connected ChatGPT account and
+its plan when available. It also shows the endpoints and lets you create,
 name, reveal, copy, and revoke individual API keys. New keys start with
 `sk_agt_`. Existing `agt_` keys remain valid until revoked or expired.
 Signing out revokes all keys for that browser session. Sessions last up to

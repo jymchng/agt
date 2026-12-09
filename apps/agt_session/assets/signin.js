@@ -26,6 +26,14 @@ function announce(id, message = "", tone = "") {
   target.dataset.tone = tone;
 }
 
+function renderAccount(account = {}) {
+  const { email, account_id: accountId, plan } = account;
+  element("account-label").textContent = !email && accountId ? "ChatGPT account ID" : "ChatGPT account";
+  element("account-identity").textContent = email || accountId || "Account details unavailable";
+  element("account-plan").textContent = plan || "";
+  element("account-plan-row").hidden = !plan;
+}
+
 function render(result) {
   clearTimeout(timer);
   const previous = state;
@@ -37,6 +45,7 @@ function render(result) {
   element("device").hidden = !pending;
   element("connected").hidden = !signedIn;
   element("session-label").hidden = !signedIn;
+  renderAccount(signedIn ? result.account : undefined);
   if (pending) {
     element("code").textContent = result.code;
     element("verify").href = result.verification_url;

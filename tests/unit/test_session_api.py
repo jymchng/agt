@@ -43,7 +43,12 @@ def test_device_signin_completion_and_revocation(monkeypatch, caplog):
     caplog.set_level(logging.INFO, logger="agt-session")
     challenge = device.DeviceCodeChallenge("device-id", "CODE-123", interval=0, expires_at=time.time() + 30)
     credential = ChatGPTSession(
-        "upstream-access", "upstream-id", expires_at=time.time() + 600, account_id="test"
+        "upstream-access",
+        "upstream-id",
+        expires_at=time.time() + 600,
+        account_id="test",
+        email="operator@example.test",
+        plan_type="plus",
     )
     monkeypatch.setattr(device, "begin", lambda **kwargs: challenge)
     monkeypatch.setattr(device, "poll", lambda *args, **kwargs: device.DevicePoll("signed_in", credential))
@@ -93,6 +98,10 @@ def test_device_signin_completion_and_revocation(monkeypatch, caplog):
             status, _, raw = call("POST", "/auth/poll", cookie=cookie)
             signed_in = json.loads(raw)
             assert status == 200 and signed_in["status"] == "signed_in"
+            assert signed_in["account"] == {"email": "operator@example.test", "plan": "plus"}
+            assert (
+                json.loads(call("GET", "/auth/session", cookie=cookie)[2])["account"] == signed_in["account"]
+            )
             assert len(signed_in["keys"]) == 1
             default = signed_in["keys"][0]
             assert default["name"] == "Default"
@@ -126,12 +135,18 @@ def test_device_signin_completion_and_revocation(monkeypatch, caplog):
             store.create(
                 key_digest(legacy_key), expires, {"session": credential.to_dict(), "expires": expires}
             )
+            stored = store.get(key_digest(legacy_key))
+            stored["session"]["email"] = ""
+            stored["session"]["plan_type"] = ""
+            legacy_state = json.loads(call("GET", "/auth/session", cookie=legacy_cookie)[2])
+            assert legacy_state["account"] == {"email": "", "plan": "", "account_id": "test"}
             assert call("GET", "/v1/models", bearer=legacy_key)[0] == 200
             assert key_action("reveal", {"id": "original"}, legacy_cookie)[1]["key"] == legacy_key
             assert key_action("revoke", {"id": "original"}, legacy_cookie)[0] == 200
             assert call("GET", "/v1/models", bearer=legacy_key)[0] == 401
             assert json.loads(call("GET", "/auth/session", cookie=legacy_cookie)[2])["status"] == "signed_in"
-            assert json.loads(call("GET", "/auth/session")[2])["status"] == "signed_out"
+            anonymous = json.loads(call("GET", "/auth/session", bearer=key)[2])
+            assert anonymous["status"] == "signed_out" and "account" not in anonymous
             assert call("GET", "/v1/models", bearer=key)[0] == 200
 
             payload = {"model": "agt-session", "messages": [{"role": "user", "content": "Say OK"}]}
