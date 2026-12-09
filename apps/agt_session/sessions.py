@@ -193,6 +193,11 @@ class Sessions:
             keys = key_metadata(browser_key, record)
             if action in ("create", "rename"):
                 name = body.get("name")
+                if action == "create" and "name" not in body:
+                    used = {key["name"] for key in keys}
+                    name = next(
+                        f"Key {number}" for number in range(1, MAX_KEYS + 2) if f"Key {number}" not in used
+                    )
                 if not isinstance(name, str) or not name.strip() or len(name.strip()) > 60:
                     raise KeyErrorResponse(400, "Enter a key name between 1 and 60 characters.")
                 name = name.strip()

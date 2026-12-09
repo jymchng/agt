@@ -83,7 +83,7 @@ def test_device_signin_completion_and_revocation(monkeypatch, caplog):
                 headers["anthropic-version"] = "2023-06-01"
             connection = HTTPConnection(*app.server_address, timeout=5)
             try:
-                connection.request(method, route, json.dumps(body) if body else None, headers)
+                connection.request(method, route, json.dumps(body) if body is not None else None, headers)
                 response = connection.getresponse()
                 return response.status, response.headers, response.read()
             finally:
@@ -117,6 +117,14 @@ def test_device_signin_completion_and_revocation(monkeypatch, caplog):
             assert key[-4:] == default["suffix"]
             assert key_action("reveal", {"id": default["id"]}, "")[0] == 401
             assert key_action("reveal", {"id": default["id"]}, f"__Host-agt-session={key}")[0] == 401
+
+            status, generated = key_action("create", {})
+            assert status == 200 and generated["keys"][1]["name"] == "Key 1"
+            status, next_generated = key_action("create", {})
+            assert status == 200 and next_generated["keys"][2]["name"] == "Key 2"
+            assert key_action("create", {"name": ""})[0] == 400
+            assert key_action("revoke", {"id": generated["created"]})[0] == 200
+            assert key_action("revoke", {"id": next_generated["created"]})[0] == 200
 
             status, details = key_action("create", {"name": "Local development"})
             assert status == 200 and len(details["keys"]) == 2

@@ -10,6 +10,11 @@ let currentKeys = [];
 let editingKey = "";
 let modelRequest = 0;
 let changingKeys = false;
+let keyPage = 0;
+let nameEdited = false;
+let pastedKey = "";
+const KEYS_PER_PAGE = 5;
+const PASTED_KEY = "pasted";
 
 async function request(path, method = "GET", body) {
   const headers = { "X-AGT-Session": "1" };
@@ -64,6 +69,9 @@ function render(result) {
     announce("request-copy-status");
     announce("prompt-copy-status");
     endRename();
+    keyPage = 0;
+    pastedKey = "";
+    announce("test-key-status");
     renderKeys([]);
     announce("test-result");
     element("test-output").hidden = true;
@@ -156,23 +164,34 @@ async function revealKey(id) {
   return (await keyRequest("reveal", { id })).key;
 }
 
+function suggestedKeyName() {
+  const names = new Set(currentKeys.map(key => key.name));
+  let number = 1;
+  while (names.has(`Key ${number}`)) number++;
+  return `Key ${number}`;
+}
+
 function endRename() {
   editingKey = "";
-  element("key-name").value = "";
+  nameEdited = false;
+  element("key-name").value = suggestedKeyName();
   element("create-key").textContent = "Create key";
   element("cancel-rename").hidden = true;
 }
 
-function renderKeys(keys, selected) {
+function renderKeyPage() {
   const list = element("key-list");
-  const select = element("test-key");
-  const choice = selected || select.value;
-  currentKeys = keys;
+  const count = currentKeys.length;
+  const last = Math.max(0, Math.ceil(count / KEYS_PER_PAGE) - 1);
+  keyPage = Math.max(0, Math.min(keyPage, last));
+  const start = keyPage * KEYS_PER_PAGE;
+  const end = Math.min(start + KEYS_PER_PAGE, count);
   list.replaceChildren();
-  select.replaceChildren();
-
-  for (const key of keys) {
-    select.append(new Option(`${key.name} · ${key.suffix}`, key.id));
+  element("key-pagination").hidden = last === 0;
+  element("key-prev").disabled = keyPage === 0;
+  element("key-next").disabled = keyPage === last;
+  element("key-page-position").textContent = count ? `${start + 1}–${end} of ${count} keys` : "";
+  for (const key of currentKeys.slice(start, end)) {
     const row = element("key-template").content.cloneNode(true);
     const preview = row.querySelector(".key-preview");
     const reveal = row.querySelector(".reveal-key");
@@ -189,6 +208,8 @@ function renderKeys(keys, selected) {
     copyButton.title = copyButton.getAttribute("aria-label");
     rename.setAttribute("aria-label", `Rename ${key.name}`);
     revoke.setAttribute("aria-label", `Revoke ${key.name}`);
+    rename.title = rename.getAttribute("aria-label");
+    revoke.title = revoke.getAttribute("aria-label");
     reveal.addEventListener("click", async () => {
       reveal.disabled = true;
       try {
@@ -213,6 +234,7 @@ function renderKeys(keys, selected) {
     });
     rename.addEventListener("click", () => {
       editingKey = key.id;
+      nameEdited = false;
       element("key-name").value = key.name;
       element("create-key").textContent = "Save name";
       element("cancel-rename").hidden = false;
@@ -221,14 +243,48 @@ function renderKeys(keys, selected) {
     revoke.addEventListener("click", () => revokeKey(key));
     list.append(row);
   }
-  if (keys.some(key => key.id === choice)) select.value = choice;
-  element("test-api").disabled = !!testController || !keys.length;
-  select.disabled = !keys.length;
-  if (!keys.length) {
-    select.append(new Option("Create a key to test", ""));
+}
+
+function updateTestControls() {
+  element("test-api").disabled = !!testController || !element("test-key").value;
+}
+
+function renderKeys(keys, selected) {
+  const select = element("test-key");
+  const choice = selected || select.value;
+  currentKeys = keys;
+  if (selected) {
+    const index = keys.findIndex(key => key.id === selected);
+    if (index >= 0) keyPage = Math.floor(index / KEYS_PER_PAGE);
   }
+  renderKeyPage();
+  if (!editingKey && !nameEdited) element("key-name").value = suggestedKeyName();
+
+  select.replaceChildren(...keys.map(key => new Option(`${key.name} · ${key.suffix}`, key.id)));
+  if (pastedKey) select.append(new Option(`Pasted key · ${pastedKey.slice(-4)}`, PASTED_KEY));
+  if ([...select.options].some(option => option.value === choice)) select.value = choice;
+  select.disabled = !select.options.length;
+  if (select.disabled) select.append(new Option("Create or paste a key", ""));
+  updateTestControls();
   void loadModels();
 }
+
+for (const [id, step] of [["key-prev", -1], ["key-next", 1]]) {
+  const button = element(id);
+  button.addEventListener("click", () => {
+    keyPage += step;
+    renderKeyPage();
+    if (button.disabled) element(step === 1 ? "key-prev" : "key-next").focus();
+  });
+}
+
+element("key-name").addEventListener("input", () => { nameEdited = true; });
+element("clear-key-name").addEventListener("click", () => {
+  const input = element("key-name");
+  input.value = "";
+  nameEdited = true;
+  input.focus();
+});
 
 async function revokeKey(key) {
   if (changingKeys || !window.confirm(`Revoke “${key.name}”? Requests using it will stop working.`)) return;
@@ -257,7 +313,7 @@ element("key-form").addEventListener("submit", async event => {
   changingKeys = true;
   element("create-key").disabled = true;
   try {
-    const result = await keyRequest(id ? "rename" : "create", { id, name });
+    const result = await keyRequest(id ? "rename" : "create", id || nameEdited ? { id, name } : {});
     if (current !== revision) return;
     endRename();
     renderKeys(result.keys, result.created);
@@ -305,6 +361,28 @@ function updateExample() {
   example.textContent = command;
 }
 
+function readTestKey(id) {
+  return id === PASTED_KEY ? Promise.resolve(pastedKey) : revealKey(id);
+}
+
+element("paste-test-key").addEventListener("click", async () => {
+  const current = revision;
+  try {
+    const key = (await navigator.clipboard.readText()).trim();
+    if (revision !== current || state !== "signed_in") return;
+    if (!/^(?:sk_)?agt_[a-zA-Z0-9_-]{43}$/.test(key)) {
+      announce("test-key-status", "The clipboard does not contain an agt API key.", "error");
+      return;
+    }
+    pastedKey = key;
+    renderKeys(currentKeys, PASTED_KEY);
+    element("test-key").focus();
+    announce("test-key-status", "API key pasted for this test panel.");
+  } catch {
+    if (revision === current) announce("test-key-status", "Clipboard access failed.", "error");
+  }
+});
+
 async function loadModels() {
   const requestId = ++modelRequest;
   const keyId = element("test-key").value;
@@ -316,7 +394,7 @@ async function loadModels() {
     return;
   }
   try {
-    const key = await revealKey(keyId);
+    const key = await readTestKey(keyId);
     const response = await fetch("/v1/models", { headers: { Authorization: `Bearer ${key}` } });
     if (!response.ok) throw new Error("Could not load models for this key.");
     const result = await response.json();
@@ -331,7 +409,11 @@ async function loadModels() {
   if (requestId === modelRequest) updateExample();
 }
 
-element("test-key").addEventListener("change", loadModels);
+element("test-key").addEventListener("change", () => {
+  announce("test-key-status");
+  updateTestControls();
+  void loadModels();
+});
 element("test-endpoint").addEventListener("change", updateExample);
 element("test-model-select").addEventListener("change", updateExample);
 element("test-prompt").addEventListener("input", () => {
@@ -425,7 +507,7 @@ element("test-api").addEventListener("click", async () => {
   element("test-reply").textContent = "";
   announce("test-result", "Waiting for the model…");
   try {
-    const key = await revealKey(keyId);
+    const key = await readTestKey(keyId);
     if (revision !== current) return;
     if (request.anthropic) {
       request.headers["x-api-key"] = key;
@@ -445,7 +527,7 @@ element("test-api").addEventListener("click", async () => {
     if (testController === controller) {
       testController = undefined;
       endpointPicker.disabled = false;
-      button.disabled = !currentKeys.length;
+      updateTestControls();
     }
   }
 });

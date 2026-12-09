@@ -74,10 +74,16 @@
               <h2 id="api-keys-title">API keys</h2>
               <p class="hint">Signing out revokes all keys in this session.</p>
               <div id="key-list" class="key-list"></div>
+              <nav id="key-pagination" class="key-pagination" aria-label="API key pages" hidden>
+                <span id="key-page-position" class="hint" role="status"></span>
+                <button id="key-prev" class="icon-button" type="button" aria-label="Previous key page" title="Previous key page"><span class="chevron-icon previous" aria-hidden="true"></span></button>
+                <button id="key-next" class="icon-button" type="button" aria-label="Next key page" title="Next key page"><span class="chevron-icon" aria-hidden="true"></span></button>
+              </nav>
               <form id="key-form" class="key-form">
                 <label for="key-name">Key name</label>
                 <div class="value-row">
                   <input id="key-name" placeholder="e.g. Local development" maxlength="60" required>
+                  <button id="clear-key-name" class="icon-button" type="button" aria-label="Clear key name" title="Clear key name"><span class="trash-icon" aria-hidden="true"></span></button>
                   <button id="create-key" class="secondary" type="submit">Create key</button>
                   <button id="cancel-rename" class="quiet" type="button" hidden>Cancel</button>
                 </div>
@@ -90,11 +96,9 @@
                     <div class="key-icons">
                       <button class="icon-button reveal-key" type="button" aria-label="Show API key"><span class="eye-icon" aria-hidden="true"></span></button>
                       <button class="icon-button copy-key" type="button" aria-label="Copy API key"><span class="copy-icon" aria-hidden="true"></span></button>
+                      <button class="icon-button rename-key" type="button" aria-label="Rename API key"><span class="edit-icon" aria-hidden="true"></span></button>
+                      <button class="icon-button revoke-key" type="button" aria-label="Revoke API key"><span class="trash-icon" aria-hidden="true"></span></button>
                     </div>
-                  </div>
-                  <div class="key-actions">
-                    <button class="quiet rename-key" type="button">Rename</button>
-                    <button class="quiet revoke-key" type="button">Revoke</button>
                   </div>
                 </div>
               </template>
@@ -121,7 +125,11 @@
               </div>
               <div class="prompt-box">
                 <label for="test-key">API key</label>
-                <select id="test-key"></select>
+                <div class="test-key-field">
+                  <select id="test-key"></select>
+                  <button id="paste-test-key" class="icon-button terminal-copy" type="button" aria-label="Paste API key" title="Paste API key"><span class="paste-icon" aria-hidden="true"></span></button>
+                </div>
+                <p id="test-key-status" class="test-result" role="status"></p>
               </div>
               <div class="prompt-box">
                 <label for="test-model-select">Model</label>
