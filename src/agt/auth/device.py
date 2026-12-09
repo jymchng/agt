@@ -80,13 +80,10 @@ TOKEN_URL = f"{AUTH_ORIGIN}/oauth/token"
 #: token exchange carries a ``redirect_uri`` that matches the registration.
 DEVICE_REDIRECT_URI = f"{AUTH_ORIGIN}/deviceauth/callback"
 
-#: Where the user types the code. A product page, not an endpoint — measured
-#: ``200 text/html`` at ``chatgpt.com/codex/device``, which is also the page the
-#: Codex CLI itself sends people to. The auth-origin path is kept as the
-#: fallback: it answers ``302`` to the device-consent page rather than loading a
-#: form, so it is a second route and not the first one to put in front of a user.
-VERIFY_URL = "https://chatgpt.com/codex/device"
-VERIFY_URL_ALTERNATE = f"{AUTH_ORIGIN}/codex/device"
+#: The Codex CLI builds this browser entry point from its issuer. It redirects
+#: through OpenAI's device authorization flow and prompts for sign-in as needed.
+VERIFY_URL = f"{AUTH_ORIGIN}/codex/device"
+VERIFY_URL_ALTERNATE = f"{AUTH_ORIGIN}/api/accounts/deviceauth/authorize"
 
 #: The scope the CLI requests. ``offline_access`` is what makes a refresh token
 #: exist at all; without it the session dies with the access token.

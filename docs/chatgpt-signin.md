@@ -63,7 +63,7 @@ the token is nearly expired.
 agt                              auth.openai.com                       user
  │ POST /api/accounts/deviceauth/usercode {client_id}
  ├──────────────────────────────────────────────▶ 200 {device_auth_id, user_code, interval, expires_at}
- │ print the code and https://chatgpt.com/codex/device
+ │ print the code and https://auth.openai.com/codex/device
  │                                                           open the page, type the code ─┐
  │ POST /api/accounts/deviceauth/token {device_auth_id, user_code}                          │
  ├──────────────────────────────────────────────▶ 403 deviceauth_authorization_pending     │

@@ -27,6 +27,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+session-api = ["PyMySQL==1.1.3"]
 dev = [
     "pytest>=8.2",
     "pytest-asyncio>=0.23",

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>agt session</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/signin.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>agt session</h1>
+    <p id="status" role="status">Checking your session…</p>
+    <button id="start" type="button" hidden>Sign in with ChatGPT</button>
+    <section id="device" aria-labelledby="device-title" hidden>
+      <h2 id="device-title">Enter your device code</h2>
+      <p>Enable device code authorization in ChatGPT Settings → Security before entering your code.</p>
+      <div class="field">
+        <samp id="code"></samp>
+        <button id="copy-code" class="secondary" type="button">Copy code</button>
+      </div>
+      <a id="verify" class="button" href="https://auth.openai.com/codex/device" target="_blank" rel="noopener noreferrer">Open ChatGPT</a>
+      <button id="cancel" class="secondary" type="button">Cancel</button>
+    </section>
+    <section id="connected" aria-labelledby="api-title" hidden>
+      <h2 id="api-title">Call your API</h2>
+      <label for="endpoint">Chat Completions endpoint</label>
+      <div class="field">
+        <input id="endpoint" readonly>
+        <button id="copy-endpoint" class="secondary" type="button">Copy</button>
+      </div>
+      <label for="api-key">Session API key</label>
+      <div class="field">
+        <input id="api-key" type="password" readonly autocomplete="off">
+        <button id="copy-key" class="secondary" type="button">Copy</button>
+      </div>
+      <p>Send the key as a Bearer token. Use <code>agt-session</code> as the model, or list the available models at <code>/v1/models</code>.</p>
+      <button id="test-api" type="button">Test API</button>
+      <button id="signout" class="secondary" type="button">Sign out and revoke key</button>
+      <p id="test-result" role="status" hidden></p>
+    </section>
+  </main>
+</body>
+</html>

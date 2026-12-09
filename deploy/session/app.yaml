@@ -1,0 +1,21 @@
+kind: wasmer.io/App.v0
+owner: agt
+name: session
+package: .
+locality:
+  regions:
+    - fr-roub1
+capabilities:
+  database:
+    engine: mysql
+annotations:
+  anybuild.run/config:
+    commands:
+      start: python main.py
+    name: out
+    python_cross_platform: wasix_wasm32
+    python_install_inputs:
+      - requirements.txt
+    python_main_file: main.py
+  anybuild.run/provider: python
+  anybuild.run/version: 0.34.0

@@ -1,0 +1,57 @@
+# agt session API
+
+The Wasmer app is [agt/session](https://wasmer.io/apps/agt/session). Open the
+[sign-in page](https://session-agt.wasmer.app/), copy the device code, and
+approve it on ChatGPT. The page then shows the endpoint and a revocable
+session API key. Sign out from the page to revoke that key. Sessions last
+up to 30 days.
+
+```sh
+curl https://session-agt.wasmer.app/v1/chat/completions \
+  -H "Authorization: Bearer $AGT_SESSION_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"agt-session","messages":[{"role":"user","content":"Hello"}]}'
+```
+
+For an OpenAI client, use `https://session-agt.wasmer.app/v1` as the base URL.
+The `agt-session` alias selects a model from the signed-in account's Codex
+catalogue. Authenticated `GET /v1/models` lists the model IDs. The Chat
+Completions route accepts text messages, client-side function tools, and
+`stream: true` for server-sent events. Unsupported request parameters return
+an HTTP 400 error. The caller runs any functions returned by the model.
+
+## Package layout
+
+- `src/agt/session_api/server.py` serves the HTTP API and the browser UI from
+  `assets/`. The `create_server(address, store)` entry point accepts any
+  implementation of `SessionStore`.
+- `sessions.py` owns the device login, credentials, renewal, and revocation.
+  It uses a storage transaction to serialize polling and credential renewal
+  across app instances.
+- `completion.py` adapts the agt ChatGPT provider to Chat Completions.
+- `store.py` implements session storage in MySQL or MariaDB. It stores a
+  digest of the API key and keeps the upstream ChatGPT credentials in the
+  database. Use a private database and restrict who can access it.
+- `deploy/session/` holds the Wasmer manifest, entry point, TLS trust bundle
+  dependency, and staging script. The manifest provisions the database for
+  `agt/session` in Wasmer's `fr-roub1` region.
+
+## Deploy or run on another host
+
+From the repository root, run `deploy/session/deploy.sh` to deploy to Wasmer
+with the authenticated CLI. The staging script packages the session service
+and the agt authentication and model-provider modules it imports.
+
+On another platform, install the `session-api` extra and run the same server:
+
+```sh
+uv sync --extra session-api
+uv run --extra session-api python -m agt.session_api
+```
+
+Set `DB_HOST`, `DB_PORT` (defaults to 3306), `DB_NAME`, `DB_USERNAME`, and
+`DB_PASSWORD`. The database account needs permission to create the session
+table and read and write its records. Set `PORT` to override port 8080.
+Provide HTTPS at the ingress or reverse proxy for the browser's secure session
+cookie. A platform with a different database can supply a `SessionStore`
+implementation with transaction and row-lock semantics.
