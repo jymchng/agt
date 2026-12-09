@@ -92,6 +92,13 @@
             <header><h2 id="test-title">Test your connection</h2><span class="shell-label">cURL</span></header>
             <pre id="example" tabindex="0" aria-label="Sample cURL request"></pre>
             <div class="test-selects">
+              <div class="prompt-box endpoint-choice">
+                <label for="test-endpoint">Endpoint</label>
+                <select id="test-endpoint">
+                  <option value="/v1/chat/completions">OpenAI Chat Completions</option>
+                  <option value="/v1/messages">Anthropic Messages</option>
+                </select>
+              </div>
               <div class="prompt-box">
                 <label for="test-key">API key</label>
                 <select id="test-key"></select>

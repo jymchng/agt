@@ -242,17 +242,30 @@ element("cancel-rename").addEventListener("click", () => {
   element("key-name").focus();
 });
 
+function testRequest(prompt, key) {
+  const path = element("test-endpoint").value;
+  const anthropic = path === "/v1/messages";
+  const headers = anthropic
+    ? { "x-api-key": key, "anthropic-version": "2023-06-01" }
+    : { Authorization: `Bearer ${key}` };
+  headers["Content-Type"] = "application/json";
+  const body = {
+    model: element("test-model-select").value,
+    stream: true,
+    messages: [{ role: "user", content: prompt }],
+  };
+  if (anthropic) body.max_tokens = 256;
+  return { path, anthropic, headers, body };
+}
+
 function updateExample() {
-  const endpoint = element("endpoint").textContent;
-  const model = element("test-model-select").value;
-  const prompt = element("test-prompt").value;
-  const body = JSON.stringify({ model, stream: true, messages: [{ role: "user", content: prompt }] });
+  const { path, headers, body } = testRequest(element("test-prompt").value, "$AGT_SESSION_KEY");
+  const endpoint = new URL(path, location.origin).href;
   // Escape single quotes for shell single-quoted arguments.
-  const quotedBody = body.replaceAll("'", "'\"'\"'");
+  const quotedBody = JSON.stringify(body).replaceAll("'", "'\"'\"'");
   element("example").textContent = [
     `curl --no-buffer "${endpoint}"`,
-    '  -H "Authorization: Bearer $AGT_SESSION_KEY"',
-    '  -H "Content-Type: application/json"',
+    ...Object.entries(headers).map(([name, value]) => `  -H "${name}: ${value}"`),
     `  -d '${quotedBody}'`,
   ].join(" \\\n");
 }
@@ -284,6 +297,7 @@ async function loadModels() {
 }
 
 element("test-key").addEventListener("change", loadModels);
+element("test-endpoint").addEventListener("change", updateExample);
 element("test-model-select").addEventListener("change", updateExample);
 element("test-prompt").addEventListener("input", updateExample);
 
@@ -312,7 +326,7 @@ async function* streamEvents(body) {
   }
 }
 
-async function showStreamingReply(response, current) {
+async function showStreamingReply(response, current, anthropic) {
   if (!response.ok) {
     const data = await response.json().catch(() => null);
     throw new Error(data?.error?.message || `The API request failed (HTTP ${response.status}).`);
@@ -327,19 +341,26 @@ async function showStreamingReply(response, current) {
   reply.replaceChildren(text);
   for await (const event of streamEvents(response.body)) {
     if (revision !== current) return;
-    if (event === "[DONE]") {
+    const chunk = event === "[DONE]" ? null : JSON.parse(event);
+    if ((!anthropic && event === "[DONE]") || (anthropic && chunk?.type === "message_stop")) {
       announce("test-result", text.length ? "Response complete." : "The model returned no text.");
       return;
     }
-    const chunk = JSON.parse(event);
+    if (!chunk) throw new Error("The API returned an unexpected stream terminator.");
     if (chunk.error) throw new Error(chunk.error.message || "The stream returned an error.");
-    if (!model && chunk.model) {
-      model = chunk.model;
+    const reportedModel = anthropic ? chunk.message?.model : chunk.model;
+    if (!model && reportedModel) {
+      model = reportedModel;
       element("test-model").textContent = model;
       element("test-output").hidden = false;
       announce("test-result", "Streaming response…");
     }
-    const delta = chunk.choices?.[0]?.delta?.content;
+    let delta;
+    if (anthropic && chunk.type === "content_block_delta" && chunk.delta?.type === "text_delta") {
+      delta = chunk.delta.text;
+    } else if (!anthropic) {
+      delta = chunk.choices?.[0]?.delta?.content;
+    }
     if (typeof delta === "string") text.appendData(delta);
   }
   throw new Error("The model stream ended before it finished.");
@@ -356,35 +377,36 @@ element("test-api").addEventListener("click", async () => {
   }
   const current = revision;
   const keyId = element("test-key").value;
-  const model = element("test-model-select").value;
+  const endpointPicker = element("test-endpoint");
+  const request = testRequest(prompt, "");
   const controller = new AbortController();
   testController = controller;
   button.disabled = true;
+  endpointPicker.disabled = true;
   element("test-output").hidden = true;
   element("test-reply").textContent = "";
   announce("test-result", "Waiting for the model…");
   try {
     const key = await revealKey(keyId);
     if (revision !== current) return;
-    const response = await fetch("/v1/chat/completions", {
+    if (request.anthropic) {
+      request.headers["x-api-key"] = key;
+    } else {
+      request.headers.Authorization = `Bearer ${key}`;
+    }
+    const response = await fetch(request.path, {
       method: "POST",
       signal: controller.signal,
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${key}`,
-      },
-      body: JSON.stringify({
-        model,
-        stream: true,
-        messages: [{ role: "user", content: prompt }],
-      }),
+      headers: request.headers,
+      body: JSON.stringify(request.body),
     });
-    await showStreamingReply(response, current);
+    await showStreamingReply(response, current, request.anthropic);
   } catch (error) {
     if (revision === current) announce("test-result", error.message, "error");
   } finally {
     if (testController === controller) {
       testController = undefined;
+      endpointPicker.disabled = false;
       button.disabled = !currentKeys.length;
     }
   }

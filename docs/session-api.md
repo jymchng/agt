@@ -8,9 +8,9 @@ name, reveal, copy, and revoke individual API keys. New keys start with
 Signing out revokes all keys for that browser session. Sessions last up to
 30 days. Browser sign-in is scoped to the hostname.
 
-Choose a key and a model in the dashboard, enter a prompt, and select **Test
+Choose an endpoint, key, and model in the dashboard, enter a prompt, and select **Test
 API** to read the full text as it streams. The cURL example follows the selected
-model and prompt.
+endpoint, model, and prompt.
 
 ```sh
 curl https://openai-agt.wasmer.app/v1/chat/completions \
