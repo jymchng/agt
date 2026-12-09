@@ -45,62 +45,72 @@
           <button id="signout" class="secondary signout" type="button">Sign out</button>
         </header>
         <div class="dashboard-grid">
-          <section class="credentials" aria-labelledby="credentials-title">
-            <h2 id="credentials-title">Connection details</h2>
-            <dl class="account-details">
-              <div>
-                <dt id="account-label">ChatGPT account</dt>
-                <dd id="account-identity"></dd>
-              </div>
-              <div id="account-plan-row" hidden>
-                <dt>Plan</dt>
-                <dd id="account-plan"></dd>
-              </div>
-            </dl>
-            <label for="endpoint">Chat Completions endpoint</label>
-            <div class="value-row">
-              <output id="endpoint"></output>
-              <button id="copy-endpoint" class="icon-button" type="button" aria-label="Copy endpoint" title="Copy endpoint"><span class="copy-icon" aria-hidden="true"></span></button>
-            </div>
-            <label for="messages-endpoint">Anthropic Messages endpoint</label>
-            <div class="value-row">
-              <output id="messages-endpoint"></output>
-              <button id="copy-messages-endpoint" class="icon-button" type="button" aria-label="Copy Anthropic endpoint" title="Copy Anthropic endpoint"><span class="copy-icon" aria-hidden="true"></span></button>
-            </div>
-            <div class="key-heading">
-              <h2>API keys</h2>
-              <p class="hint">Signing out revokes all keys in this session.</p>
-            </div>
-            <div id="key-list" class="key-list"></div>
-            <form id="key-form" class="key-form">
-              <label for="key-name">Key name</label>
+          <div class="dashboard-details">
+            <section class="credentials" aria-labelledby="credentials-title">
+              <h2 id="credentials-title">Connection details</h2>
+              <dl class="account-details">
+                <div>
+                  <dt id="account-label">ChatGPT account</dt>
+                  <dd id="account-identity"></dd>
+                </div>
+                <div id="account-plan-row" hidden>
+                  <dt>Plan</dt>
+                  <dd id="account-plan"></dd>
+                </div>
+              </dl>
+              <label for="endpoint">Chat Completions endpoint</label>
               <div class="value-row">
-                <input id="key-name" placeholder="e.g. Local development" maxlength="60" required>
-                <button id="create-key" class="secondary" type="submit">Create key</button>
-                <button id="cancel-rename" class="quiet" type="button" hidden>Cancel</button>
+                <output id="endpoint"></output>
+                <button id="copy-endpoint" class="icon-button" type="button" aria-label="Copy endpoint" title="Copy endpoint"><span class="copy-icon" aria-hidden="true"></span></button>
               </div>
-            </form>
-            <template id="key-template">
-              <div class="key-row">
-                <strong class="key-label"></strong>
-                <div class="key-value">
-                  <code class="key-preview"></code>
-                  <div class="key-icons">
-                    <button class="icon-button reveal-key" type="button" aria-label="Show API key"><span class="eye-icon" aria-hidden="true"></span></button>
-                    <button class="icon-button copy-key" type="button" aria-label="Copy API key"><span class="copy-icon" aria-hidden="true"></span></button>
+              <label for="messages-endpoint">Anthropic Messages endpoint</label>
+              <div class="value-row">
+                <output id="messages-endpoint"></output>
+                <button id="copy-messages-endpoint" class="icon-button" type="button" aria-label="Copy Anthropic endpoint" title="Copy Anthropic endpoint"><span class="copy-icon" aria-hidden="true"></span></button>
+              </div>
+              <p id="connection-status" class="status" role="status"></p>
+            </section>
+            <section class="credentials api-keys" aria-labelledby="api-keys-title">
+              <h2 id="api-keys-title">API keys</h2>
+              <p class="hint">Signing out revokes all keys in this session.</p>
+              <div id="key-list" class="key-list"></div>
+              <form id="key-form" class="key-form">
+                <label for="key-name">Key name</label>
+                <div class="value-row">
+                  <input id="key-name" placeholder="e.g. Local development" maxlength="60" required>
+                  <button id="create-key" class="secondary" type="submit">Create key</button>
+                  <button id="cancel-rename" class="quiet" type="button" hidden>Cancel</button>
+                </div>
+              </form>
+              <template id="key-template">
+                <div class="key-row">
+                  <strong class="key-label"></strong>
+                  <div class="key-value">
+                    <code class="key-preview"></code>
+                    <div class="key-icons">
+                      <button class="icon-button reveal-key" type="button" aria-label="Show API key"><span class="eye-icon" aria-hidden="true"></span></button>
+                      <button class="icon-button copy-key" type="button" aria-label="Copy API key"><span class="copy-icon" aria-hidden="true"></span></button>
+                    </div>
+                  </div>
+                  <div class="key-actions">
+                    <button class="quiet rename-key" type="button">Rename</button>
+                    <button class="quiet revoke-key" type="button">Revoke</button>
                   </div>
                 </div>
-                <div class="key-actions">
-                  <button class="quiet rename-key" type="button">Rename</button>
-                  <button class="quiet revoke-key" type="button">Revoke</button>
-                </div>
-              </div>
-            </template>
-            <p id="dashboard-status" class="status" role="status"></p>
-          </section>
+              </template>
+              <p id="dashboard-status" class="status" role="status"></p>
+            </section>
+          </div>
           <section class="terminal" aria-labelledby="test-title">
-            <header><h2 id="test-title">Test your connection</h2><span class="shell-label">cURL</span></header>
-            <pre id="example" tabindex="0" aria-label="Sample cURL request"></pre>
+            <h2 id="test-title">Test your connection</h2>
+            <figure class="request-example">
+              <figcaption>
+                <span>cURL request</span>
+                <button id="copy-example" class="icon-button terminal-copy" type="button" aria-label="Copy cURL request" title="Copy cURL request"><span class="copy-icon" aria-hidden="true"></span></button>
+              </figcaption>
+              <pre id="example" tabindex="0" aria-label="Sample cURL request"></pre>
+              <p id="request-copy-status" class="test-result" role="status"></p>
+            </figure>
             <div class="test-selects">
               <div class="prompt-box endpoint-choice">
                 <label for="test-endpoint">Endpoint</label>
@@ -119,12 +129,18 @@
               </div>
             </div>
             <div class="prompt-box">
-              <label for="test-prompt">Test prompt</label>
+              <div class="prompt-heading">
+                <label for="test-prompt">Test prompt</label>
+                <div class="prompt-actions">
+                  <button id="copy-prompt" class="icon-button terminal-copy" type="button" aria-label="Copy prompt" title="Copy prompt"><span class="copy-icon" aria-hidden="true"></span></button>
+                  <button id="paste-prompt" class="icon-button terminal-copy" type="button" aria-label="Paste prompt" title="Paste prompt"><span class="paste-icon" aria-hidden="true"></span></button>
+                </div>
+              </div>
               <textarea id="test-prompt" rows="2">Explain server-sent events in two short sentences.</textarea>
+              <p id="prompt-copy-status" class="test-result" role="status"></p>
             </div>
             <div class="terminal-actions">
               <button id="test-api" class="primary" type="button">Test API</button>
-              <button id="copy-example" class="icon-button terminal-copy" type="button" aria-label="Copy request" title="Copy request"><span class="copy-icon" aria-hidden="true"></span></button>
             </div>
             <p id="test-result" class="test-result" role="status"></p>
             <section id="test-output" class="test-output" aria-labelledby="test-model" hidden>

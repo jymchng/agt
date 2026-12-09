@@ -10,8 +10,9 @@ Signing out revokes all keys for that browser session. Sessions last up to
 30 days. Browser sign-in is scoped to the hostname.
 
 Choose an endpoint, key, and model in the dashboard, enter a prompt, and select **Test
-API** to read the full text as it streams. The cURL example follows the selected
-endpoint, model, and prompt.
+API** to read the full text as it streams. Use the copy button beside the cURL request
+to copy the full command for the selected endpoint, model, and prompt. The
+**Test prompt** field has separate copy and paste buttons.
 
 ```sh
 curl https://openai-agt.wasmer.app/v1/chat/completions \

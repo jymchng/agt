@@ -60,6 +60,9 @@ function render(result) {
     if (previous === "pending") element("api-title").focus();
   } else {
     announce("dashboard-status");
+    announce("connection-status");
+    announce("request-copy-status");
+    announce("prompt-copy-status");
     endRename();
     renderKeys([]);
     announce("test-result");
@@ -104,9 +107,8 @@ function action(buttonId, path) {
   });
 }
 
-function copy(button, value, message) {
+function copy(button, value, message, target) {
   element(button).addEventListener("click", async () => {
-    const target = state === "signed_in" ? "dashboard-status" : "status";
     try {
       await navigator.clipboard.writeText(value());
       announce(target, message);
@@ -119,10 +121,31 @@ function copy(button, value, message) {
 action("start", "/auth/start");
 action("cancel", "/auth/logout");
 action("signout", "/auth/logout");
-copy("copy-code", () => element("code").textContent, "Device code copied.");
-copy("copy-endpoint", () => element("endpoint").textContent, "Endpoint copied.");
-copy("copy-messages-endpoint", () => element("messages-endpoint").textContent, "Anthropic endpoint copied.");
-copy("copy-example", () => element("example").textContent, "cURL request copied.");
+copy("copy-code", () => element("code").textContent, "Device code copied.", "status");
+copy("copy-endpoint", () => element("endpoint").textContent, "Endpoint copied.", "connection-status");
+copy("copy-messages-endpoint", () => element("messages-endpoint").textContent, "Anthropic endpoint copied.", "connection-status");
+copy("copy-example", () => element("example").textContent, "cURL request copied.", "request-copy-status");
+copy("copy-prompt", () => element("test-prompt").value, "Prompt copied.", "prompt-copy-status");
+element("paste-prompt").addEventListener("click", async () => {
+  const prompt = element("test-prompt");
+  const current = revision;
+  try {
+    const clipboard = await navigator.clipboard.readText();
+    if (revision !== current) return;
+    if (!clipboard) {
+      announce("prompt-copy-status", "The clipboard has no text.");
+      return;
+    }
+    prompt.setRangeText(clipboard, prompt.selectionStart, prompt.selectionEnd, "end");
+    prompt.focus();
+    prompt.dispatchEvent(new Event("input", { bubbles: true }));
+    announce("prompt-copy-status", "Prompt pasted.");
+  } catch {
+    if (revision !== current) return;
+    prompt.focus();
+    announce("prompt-copy-status", "Clipboard access failed. Paste directly into the prompt field.", "error");
+  }
+});
 request("/auth/session").then(render).catch(error => render({ message: error.message }));
 
 function keyRequest(action, data) {
@@ -272,11 +295,14 @@ function updateExample() {
   const endpoint = new URL(path, location.origin).href;
   // Escape single quotes for shell single-quoted arguments.
   const quotedBody = JSON.stringify(body).replaceAll("'", "'\"'\"'");
-  element("example").textContent = [
+  const command = [
     `curl --no-buffer "${endpoint}"`,
     ...Object.entries(headers).map(([name, value]) => `  -H "${name}: ${value}"`),
     `  -d '${quotedBody}'`,
   ].join(" \\\n");
+  const example = element("example");
+  if (example.textContent !== command) announce("request-copy-status");
+  example.textContent = command;
 }
 
 async function loadModels() {
@@ -308,7 +334,10 @@ async function loadModels() {
 element("test-key").addEventListener("change", loadModels);
 element("test-endpoint").addEventListener("change", updateExample);
 element("test-model-select").addEventListener("change", updateExample);
-element("test-prompt").addEventListener("input", updateExample);
+element("test-prompt").addEventListener("input", () => {
+  announce("prompt-copy-status");
+  updateExample();
+});
 
 async function* streamEvents(body) {
   const reader = body.pipeThrough(new TextDecoderStream()).getReader();
