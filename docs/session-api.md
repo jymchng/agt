@@ -1,20 +1,22 @@
 # agt session API
 
 The Wasmer app is [agt/session](https://wasmer.io/apps/agt/session). Open the
-[sign-in page](https://session-agt.wasmer.app/), copy the device code, and
+[sign-in page](https://openai-agt.wasmer.app/), copy the device code, and
 approve it on ChatGPT. The page then shows the endpoint and a revocable
 session API key. New keys start with `sk_agt_`. Existing `agt_` keys remain
 valid until revoked or expired. Sign out from the page to revoke its key.
-Sessions last up to 30 days.
+Sessions last up to 30 days. The previous hostname still routes to the same
+app. Browser sign-in is scoped to the hostname, so open the primary address
+and sign in there to use its dashboard.
 
 ```sh
-curl https://session-agt.wasmer.app/v1/chat/completions \
+curl https://openai-agt.wasmer.app/v1/chat/completions \
   -H "Authorization: Bearer $AGT_SESSION_KEY" \
   -H "Content-Type: application/json" \
   -d '{"model":"agt-session","messages":[{"role":"user","content":"Hello"}]}'
 ```
 
-For an OpenAI client, use `https://session-agt.wasmer.app/v1` as the base URL.
+For an OpenAI client, use `https://openai-agt.wasmer.app/v1` as the base URL.
 The `agt-session` alias selects a model from the signed-in account's Codex
 catalogue. Authenticated `GET /v1/models` lists the model IDs. The Chat
 Completions route accepts text messages, client-side function tools, and

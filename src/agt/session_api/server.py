@@ -21,6 +21,8 @@ ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/signin.js": ("signin.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
+    "/prism.webp": ("prism.webp", "image/webp"),
+    "/instrument-serif.woff2": ("instrument-serif.woff2", "font/woff2"),
 }
 MAX_REQUEST_BYTES = 2 * 1024 * 1024
 COOKIE = "__Host-agt-session"
