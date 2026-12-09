@@ -3,8 +3,7 @@
 import os
 
 import certifi
-
-from agt.session_api.server import serve
+from agt_session.server import serve
 
 if __name__ == "__main__":
     os.environ.setdefault("SSL_CERT_FILE", certifi.where())

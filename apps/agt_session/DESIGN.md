@@ -15,3 +15,8 @@ illustration and cURL example. URLs and long code wrap. Controls keep their
 labels through loading, and the page moves keyboard focus to the device-code
 instructions, dashboard heading, or sign-in button as the active view changes.
 Press movement is disabled when reduced motion is requested.
+
+Panels and value wells use rounded corners and tonal fills. Copy and key
+visibility use labeled icon buttons. Session actions, key revocation, and the
+test request use text labels. The terminal includes the selected key, model,
+and prompt, with a separate response that grows as text arrives.

@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f5ee">
+  <title>agt · API Console</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/signin.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <header class="masthead">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">&gt;_</span> <b>agt</b><span class="brand-divider"></span><span>API Console</span></div>
+      <span class="session-label" id="session-label" hidden><span aria-hidden="true"></span> ChatGPT connected</span>
+    </header>
+    <main>
+      <section id="signin" class="signin" aria-labelledby="signin-title">
+        <div class="signin-panel">
+          <h1 id="signin-title">Connect to<br>ChatGPT.</h1>
+          <p class="intro">Sign in to get a session key for an OpenAI-compatible Chat Completions endpoint.</p>
+          <button id="start" type="button" class="primary" hidden>Sign in with ChatGPT</button>
+          <div id="device" class="device" hidden>
+            <h2 tabindex="-1" id="device-title">Enter your device code</h2>
+            <p>Enable device code authorization in ChatGPT Settings → Security, then enter this code on the ChatGPT page.</p>
+            <div class="value-row code-row">
+              <samp id="code" aria-label="Device code"></samp>
+              <button id="copy-code" class="icon-button" type="button" aria-label="Copy code" title="Copy code"><span class="copy-icon" aria-hidden="true"></span></button>
+            </div>
+            <div class="actions">
+              <a id="verify" class="primary" href="https://auth.openai.com/codex/device" target="_blank" rel="noopener noreferrer">Open ChatGPT</a>
+              <button id="cancel" class="quiet" type="button">Cancel</button>
+            </div>
+          </div>
+          <p id="status" class="status" role="status">Checking your session…</p>
+        </div>
+        <div class="art-panel" aria-hidden="true"><img src="/prism.webp" alt="" width="800" height="1200"></div>
+      </section>
+      <section id="connected" class="dashboard" aria-labelledby="api-title" hidden>
+        <header class="dashboard-head">
+          <div>
+            <h1 id="api-title" tabindex="-1">Your API session.</h1>
+            <p class="intro">Use the endpoint and session key with your OpenAI-compatible client.</p>
+          </div>
+          <button id="signout" class="secondary signout" type="button">Sign out</button>
+        </header>
+        <div class="dashboard-grid">
+          <section class="credentials" aria-labelledby="credentials-title">
+            <h2 id="credentials-title">Connection details</h2>
+            <label for="endpoint">Chat Completions endpoint</label>
+            <div class="value-row">
+              <output id="endpoint"></output>
+              <button id="copy-endpoint" class="icon-button" type="button" aria-label="Copy endpoint" title="Copy endpoint"><span class="copy-icon" aria-hidden="true"></span></button>
+            </div>
+            <div class="key-heading">
+              <h2>API keys</h2>
+              <p class="hint">Signing out revokes all keys in this session.</p>
+            </div>
+            <div id="key-list" class="key-list"></div>
+            <form id="key-form" class="key-form">
+              <label for="key-name">Key name</label>
+              <div class="value-row">
+                <input id="key-name" placeholder="e.g. Local development" maxlength="60" required>
+                <button id="create-key" class="secondary" type="submit">Create key</button>
+                <button id="cancel-rename" class="quiet" type="button" hidden>Cancel</button>
+              </div>
+            </form>
+            <template id="key-template">
+              <div class="key-row">
+                <strong class="key-label"></strong>
+                <div class="key-value">
+                  <code class="key-preview"></code>
+                  <div class="key-icons">
+                    <button class="icon-button reveal-key" type="button" aria-label="Show API key"><span class="eye-icon" aria-hidden="true"></span></button>
+                    <button class="icon-button copy-key" type="button" aria-label="Copy API key"><span class="copy-icon" aria-hidden="true"></span></button>
+                  </div>
+                </div>
+                <div class="key-actions">
+                  <button class="quiet rename-key" type="button">Rename</button>
+                  <button class="quiet revoke-key" type="button">Revoke</button>
+                </div>
+              </div>
+            </template>
+            <p id="dashboard-status" class="status" role="status"></p>
+          </section>
+          <section class="terminal" aria-labelledby="test-title">
+            <header><h2 id="test-title">Test your connection</h2><span class="shell-label">cURL</span></header>
+            <pre id="example" tabindex="0" aria-label="Sample cURL request"></pre>
+            <div class="test-selects">
+              <div class="prompt-box">
+                <label for="test-key">API key</label>
+                <select id="test-key"></select>
+              </div>
+              <div class="prompt-box">
+                <label for="test-model-select">Model</label>
+                <select id="test-model-select"><option value="agt-session">agt-session</option></select>
+              </div>
+            </div>
+            <div class="prompt-box">
+              <label for="test-prompt">Test prompt</label>
+              <textarea id="test-prompt" rows="2">Explain server-sent events in two short sentences.</textarea>
+            </div>
+            <div class="terminal-actions">
+              <button id="test-api" class="primary" type="button">Test API</button>
+              <button id="copy-example" class="icon-button terminal-copy" type="button" aria-label="Copy request" title="Copy request"><span class="copy-icon" aria-hidden="true"></span></button>
+            </div>
+            <p id="test-result" class="test-result" role="status"></p>
+            <section id="test-output" class="test-output" aria-labelledby="test-model" hidden>
+              <h3 id="test-model"></h3>
+              <pre id="test-reply" tabindex="0" aria-label="Model response"></pre>
+            </section>
+          </section>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

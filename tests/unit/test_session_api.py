@@ -7,10 +7,12 @@ import time
 from contextlib import contextmanager
 from http.client import HTTPConnection
 
+from agt_session import server
+from agt_session.sessions import key_digest
+
 from agt.auth import device
 from agt.auth.credentials import ChatGPTSession
 from agt.providers import chatgpt
-from agt.session_api import server
 
 
 class TestStore:
@@ -88,13 +90,44 @@ def test_device_signin_completion_and_revocation(monkeypatch, caplog):
             status, _, raw = call("POST", "/auth/poll", cookie=cookie)
             signed_in = json.loads(raw)
             assert status == 200 and signed_in["status"] == "signed_in"
-            key = signed_in["api_key"]
-            assert key.startswith("sk_agt_")
+            assert len(signed_in["keys"]) == 1
+            default = signed_in["keys"][0]
+            assert default["name"] == "Default"
+            assert b"upstream" not in raw and b"sk_agt_" not in raw
+
+            def key_action(action, body, session_cookie=cookie):
+                status, _, reply = call("POST", f"/auth/keys/{action}", cookie=session_cookie, body=body)
+                return status, json.loads(reply)
+
+            status, details = key_action("reveal", {"id": default["id"]})
+            key = details["key"]
+            assert status == 200 and key.startswith("sk_agt_")
+            assert key[-4:] == default["suffix"]
+            assert key_action("reveal", {"id": default["id"]}, "")[0] == 401
+            assert key_action("reveal", {"id": default["id"]}, f"__Host-agt-session={key}")[0] == 401
+
+            status, details = key_action("create", {"name": "Local development"})
+            assert status == 200 and len(details["keys"]) == 2
+            extra_id = details["created"]
+            assert key_action("rename", {"id": extra_id, "name": "CI"})[1]["keys"][1]["name"] == "CI"
+            extra = key_action("reveal", {"id": extra_id})[1]["key"]
+            assert extra != key and call("GET", "/v1/models", bearer=extra)[0] == 200
+            assert extra not in json.dumps(list(store.rows.values()))
+            assert key_action("revoke", {"id": extra_id})[0] == 200
+            assert key_action("reveal", {"id": extra_id})[0] == 404
+            assert call("GET", "/v1/models", bearer=extra)[0] == 401
 
             legacy_key = "agt_" + "L" * 43
-            store.create(legacy_key, time.time() + 600, {"session": credential.to_dict()})
+            legacy_cookie = f"__Host-agt-session={legacy_key}"
+            expires = time.time() + 600
+            store.create(
+                key_digest(legacy_key), expires, {"session": credential.to_dict(), "expires": expires}
+            )
             assert call("GET", "/v1/models", bearer=legacy_key)[0] == 200
-            assert b"upstream" not in raw
+            assert key_action("reveal", {"id": "original"}, legacy_cookie)[1]["key"] == legacy_key
+            assert key_action("revoke", {"id": "original"}, legacy_cookie)[0] == 200
+            assert call("GET", "/v1/models", bearer=legacy_key)[0] == 401
+            assert json.loads(call("GET", "/auth/session", cookie=legacy_cookie)[2])["status"] == "signed_in"
             assert json.loads(call("GET", "/auth/session")[2])["status"] == "signed_out"
             assert call("GET", "/v1/models", bearer=key)[0] == 200
 

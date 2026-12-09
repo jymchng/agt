@@ -2,12 +2,15 @@
 
 The Wasmer app is [agt/session](https://wasmer.io/apps/agt/session). Open the
 [sign-in page](https://openai-agt.wasmer.app/), copy the device code, and
-approve it on ChatGPT. The page then shows the endpoint and a revocable
-session API key. New keys start with `sk_agt_`. Existing `agt_` keys remain
-valid until revoked or expired. Sign out from the page to revoke its key.
-Sessions last up to 30 days. The previous hostname still routes to the same
-app. Browser sign-in is scoped to the hostname, so open the primary address
-and sign in there to use its dashboard.
+approve it on ChatGPT. The dashboard shows the endpoint and lets you create,
+name, reveal, copy, and revoke individual API keys. New keys start with
+`sk_agt_`. Existing `agt_` keys remain valid until revoked or expired.
+Signing out revokes all keys for that browser session. Sessions last up to
+30 days. Browser sign-in is scoped to the hostname.
+
+Choose a key and a model in the dashboard, enter a prompt, and select **Test
+API** to read the full text as it streams. The cURL example follows the selected
+model and prompt.
 
 ```sh
 curl https://openai-agt.wasmer.app/v1/chat/completions \
@@ -25,7 +28,7 @@ an HTTP 400 error. The caller runs any functions returned by the model.
 
 ## Package layout
 
-- `src/agt/session_api/server.py` serves the HTTP API and the browser UI from
+- `apps/agt_session/server.py` serves the HTTP API and the browser UI from
   `assets/`. The `create_server(address, store)` entry point accepts any
   implementation of `SessionStore`.
 - `sessions.py` owns the device login, credentials, renewal, and revocation.
@@ -35,13 +38,13 @@ an HTTP 400 error. The caller runs any functions returned by the model.
 - `store.py` implements session storage in MySQL or MariaDB. It stores a
   digest of the API key and keeps the upstream ChatGPT credentials in the
   database. Use a private database and restrict who can access it.
-- `deploy/session/` holds the Wasmer manifest, entry point, TLS trust bundle
+- `apps/wasmer/` holds the Wasmer manifest, entry point, TLS trust bundle
   dependency, and staging script. The manifest provisions the database for
   `agt/session` in Wasmer's `fr-roub1` region.
 
 ## Deploy or run on another host
 
-From the repository root, run `deploy/session/deploy.sh` to deploy to Wasmer
+From the repository root, run `apps/wasmer/deploy.sh` to deploy to Wasmer
 with the authenticated CLI. The staging script packages the session service
 and the agt authentication and model-provider modules it imports.
 
@@ -49,11 +52,11 @@ and the agt authentication and model-provider modules it imports.
 completion returns. These entries omit account identifiers, credentials, and
 message content.
 
-On another platform, install the `session-api` extra and run the same server:
+The deployable app lives under `apps/agt_session/` and imports agt as a library
+from `src/agt/`. On another platform, run the app with its own dependencies:
 
 ```sh
-uv sync --extra session-api
-uv run --extra session-api python -m agt.session_api
+PYTHONPATH=apps uv run --with-requirements apps/agt_session/requirements.txt python -m agt_session
 ```
 
 Set `DB_HOST`, `DB_PORT` (defaults to 3306), `DB_NAME`, `DB_USERNAME`, and

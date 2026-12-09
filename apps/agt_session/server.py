@@ -13,8 +13,16 @@ from urllib.parse import urlsplit
 from agt.auth.credentials import AuthError
 from agt.providers.base import ProviderError
 from agt.providers.chatgpt import CodexCredential
-from agt.session_api.completion import DEFAULT_MODEL, InvalidRequest, available_models, generate, request_from
-from agt.session_api.sessions import KEY_PATTERN, BrowserSession, RenewalUnavailable, Sessions, SessionStore
+from agt_session.completion import DEFAULT_MODEL, InvalidRequest, available_models, generate, request_from
+from agt_session.sessions import (
+    BROWSER_PATTERN,
+    KEY_PATTERN,
+    BrowserSession,
+    KeyErrorResponse,
+    RenewalUnavailable,
+    Sessions,
+    SessionStore,
+)
 
 LOGGER = logging.getLogger("agt-session")
 ASSETS = {
@@ -93,6 +101,10 @@ class Handler(BaseHTTPRequestHandler):
             ("POST", "/auth/start"): self.start,
             ("POST", "/auth/poll"): self.poll,
             ("POST", "/auth/logout"): self.logout,
+            ("POST", "/auth/keys/create"): lambda: self.manage_key("create"),
+            ("POST", "/auth/keys/rename"): lambda: self.manage_key("rename"),
+            ("POST", "/auth/keys/reveal"): lambda: self.manage_key("reveal"),
+            ("POST", "/auth/keys/revoke"): lambda: self.manage_key("revoke"),
             ("GET", "/v1/models"): self.models,
             ("POST", "/v1/chat/completions"): self.complete,
         }
@@ -112,6 +124,8 @@ class Handler(BaseHTTPRequestHandler):
             route()
         except HTTPError as exc:
             self.json(exc.status, self.error_value(exc.status, str(exc), exc.code))
+        except KeyErrorResponse as exc:
+            self.json(exc.status, self.error_value(exc.status, str(exc)))
         except InvalidRequest as exc:
             self.json(400, self.error_value(400, str(exc)))
         except ProviderError as exc:
@@ -133,7 +147,7 @@ class Handler(BaseHTTPRequestHandler):
         except CookieError:
             return ""
         key = cookie[COOKIE].value if COOKIE in cookie else ""
-        return key if KEY_PATTERN.fullmatch(key) else ""
+        return key if BROWSER_PATTERN.fullmatch(key) or KEY_PATTERN.fullmatch(key) else ""
 
     def browser_session(self, state: BrowserSession, *, set_cookie: bool = False):
         self.json(200, state.payload(), cookie=state.cookie() if set_cookie else None)
@@ -156,6 +170,9 @@ class Handler(BaseHTTPRequestHandler):
         self.sessions.logout(self.cookie_key())
         self.browser_session(BrowserSession(), set_cookie=True)
 
+    def manage_key(self, action: str):
+        self.json(200, self.sessions.manage_key(self.cookie_key(), action, self.read_body()))
+
     def credential(self) -> CodexCredential:
         scheme, _, key = self.headers.get("Authorization", "").partition(" ")
         if scheme.lower() != "bearer" or not KEY_PATTERN.fullmatch(key):
@@ -165,7 +182,7 @@ class Handler(BaseHTTPRequestHandler):
         except RenewalUnavailable:
             raise HTTPError(503, "ChatGPT could not renew the session. Try again.") from None
         if credential is None:
-            raise HTTPError(401, "This API key has no active session. Sign in again.", "invalid_api_key")
+            raise HTTPError(401, "This API key is revoked or has no active session.", "invalid_api_key")
         return credential
 
     def models(self):
@@ -256,7 +273,7 @@ def create_server(address: tuple[str, int], store: SessionStore) -> ThreadingHTT
 
 
 def serve():
-    from agt.session_api.store import MySQLStore
+    from agt_session.store import MySQLStore
 
     logging.basicConfig(level=logging.INFO)
     address = (os.environ.get("AGT_SESSION_HOST", "0.0.0.0"), int(os.environ.get("PORT", "8080")))
