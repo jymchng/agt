@@ -1,6 +1,7 @@
 """Device sign-in and credential renewal independent of HTTP and storage."""
 
 import hashlib
+import logging
 import secrets
 import time
 from contextlib import AbstractContextManager
@@ -12,6 +13,7 @@ from agt.auth.credentials import ChatGPTSession
 from agt.providers.chatgpt import CodexCredential
 from agt.session_api.completion import DEFAULT_MODEL
 
+LOGGER = logging.getLogger("agt-session")
 SESSION_LIFETIME = 30 * 24 * 60 * 60
 
 
@@ -88,6 +90,7 @@ class Sessions:
     def poll(self, key: str) -> BrowserSession:
         if not key:
             return BrowserSession()
+        approved = False
         with self.store.transaction() as transaction:
             record = transaction.get(key, lock=True)
             if not record or "challenge" not in record or time.time() < record["poll_after"]:
@@ -101,9 +104,12 @@ class Sessions:
                 expires = time.time() + SESSION_LIFETIME
                 record = {"session": result.session.to_dict(), "expires": expires}
                 transaction.update(key, expires, record)
+                approved = True
             else:
                 transaction.delete(key)
                 return BrowserSession(message=result.message)
+        if approved:
+            LOGGER.info("ChatGPT device sign-in completed")
         return BrowserSession(key, record)
 
     def logout(self, key: str) -> None:

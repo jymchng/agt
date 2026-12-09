@@ -42,6 +42,10 @@ From the repository root, run `deploy/session/deploy.sh` to deploy to Wasmer
 with the authenticated CLI. The staging script packages the session service
 and the agt authentication and model-provider modules it imports.
 
+`wasmer app logs agt/session` shows when a device sign-in completes or a chat
+completion returns. These entries omit account identifiers, credentials, and
+message content.
+
 On another platform, install the `session-api` extra and run the same server:
 
 ```sh

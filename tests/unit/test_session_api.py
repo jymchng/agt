@@ -1,6 +1,7 @@
 """Exercise the hosted session flow through its HTTP entry point."""
 
 import json
+import logging
 import threading
 import time
 from contextlib import contextmanager
@@ -36,7 +37,8 @@ class TestStore:
         self.rows.pop(key, None)
 
 
-def test_device_signin_completion_and_revocation(monkeypatch):
+def test_device_signin_completion_and_revocation(monkeypatch, caplog):
+    caplog.set_level(logging.INFO, logger="agt-session")
     challenge = device.DeviceCodeChallenge("device-id", "CODE-123", interval=0, expires_at=time.time() + 30)
     credential = ChatGPTSession(
         "upstream-access", "upstream-id", expires_at=time.time() + 600, account_id="test"
@@ -114,3 +116,8 @@ def test_device_signin_completion_and_revocation(monkeypatch):
         finally:
             app.shutdown()
             listener.join(timeout=5)
+
+    assert "ChatGPT device sign-in completed" in caplog.messages
+    assert "Chat completion returned successfully" in caplog.messages
+    assert "Streamed chat completion returned successfully" in caplog.messages
+    assert "upstream-access" not in caplog.text

@@ -225,16 +225,21 @@ class Handler(BaseHTTPRequestHandler):
             first = await anext(responses)
             if not stream:
                 self.json(200, first)
+                LOGGER.info("Chat completion returned successfully")
                 return
             self.headers_for(200, "text/event-stream; charset=utf-8")
             self.sse(first)
+            completed = True
             try:
                 async for response in responses:
                     self.sse(response)
             except ProviderError as exc:
+                completed = False
                 self.sse(self.error_value(exc.status or 502, str(exc)))
             self.wfile.write(b"data: [DONE]\n\n")
             self.wfile.flush()
+            if completed:
+                LOGGER.info("Streamed chat completion returned successfully")
 
     def sse(self, value):
         self.wfile.write(b"data: " + json.dumps(value).encode() + b"\n\n")
