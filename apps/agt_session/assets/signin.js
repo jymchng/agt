@@ -45,6 +45,7 @@ function render(result) {
   } else if (signedIn) {
     const endpoint = new URL("/v1/chat/completions", location.origin).href;
     element("endpoint").textContent = endpoint;
+    element("messages-endpoint").textContent = new URL("/v1/messages", location.origin).href;
     renderKeys(result.keys || []);
     updateExample();
     if (previous === "pending") element("api-title").focus();
@@ -111,6 +112,7 @@ action("cancel", "/auth/logout");
 action("signout", "/auth/logout");
 copy("copy-code", () => element("code").textContent, "Device code copied.");
 copy("copy-endpoint", () => element("endpoint").textContent, "Endpoint copied.");
+copy("copy-messages-endpoint", () => element("messages-endpoint").textContent, "Anthropic endpoint copied.");
 copy("copy-example", () => element("example").textContent, "cURL request copied.");
 request("/auth/session").then(render).catch(error => render({ message: error.message }));
 

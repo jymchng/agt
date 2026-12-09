@@ -14,6 +14,7 @@ from agt.auth.credentials import AuthError
 from agt.providers.base import ProviderError
 from agt.providers.chatgpt import CodexCredential
 from agt_session.completion import DEFAULT_MODEL, InvalidRequest, available_models, generate, request_from
+from agt_session.messages import anthropic_error, generate_message, request_from_messages
 from agt_session.sessions import (
     BROWSER_PATTERN,
     KEY_PATTERN,
@@ -95,6 +96,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def dispatch(self, method: str):
         path = urlsplit(self.path).path
+
+        def send_error(status, message, code=None):
+            value = (
+                anthropic_error(status, message)
+                if path == "/v1/messages"
+                else self.error_value(status, message, code)
+            )
+            self.json(status, value)
+
         routes = {
             ("GET", "/healthz"): self.health,
             ("GET", "/auth/session"): self.session_state,
@@ -107,6 +117,7 @@ class Handler(BaseHTTPRequestHandler):
             ("POST", "/auth/keys/revoke"): lambda: self.manage_key("revoke"),
             ("GET", "/v1/models"): self.models,
             ("POST", "/v1/chat/completions"): self.complete,
+            ("POST", "/v1/messages"): self.messages,
         }
         try:
             if method == "GET" and path in ASSETS:
@@ -123,23 +134,23 @@ class Handler(BaseHTTPRequestHandler):
                 raise HTTPError(403, "Use the agt sign-in page.")
             route()
         except HTTPError as exc:
-            self.json(exc.status, self.error_value(exc.status, str(exc), exc.code))
+            send_error(exc.status, str(exc), exc.code)
         except KeyErrorResponse as exc:
-            self.json(exc.status, self.error_value(exc.status, str(exc)))
+            send_error(exc.status, str(exc))
         except InvalidRequest as exc:
-            self.json(400, self.error_value(400, str(exc)))
+            send_error(400, str(exc))
         except ProviderError as exc:
             status = exc.status if exc.status in {400, 401, 403, 404, 429} else 502
-            self.json(status, self.error_value(status, str(exc)))
+            send_error(status, str(exc))
         except AuthError as exc:
-            self.json(502, self.error_value(502, str(exc)))
+            send_error(502, str(exc))
         except (BrokenPipeError, ConnectionResetError):
             return
         except Exception as exc:
             LOGGER.error(
                 "Request failed on %s (%s)", path if (method, path) in routes else method, type(exc).__name__
             )
-            self.json(503, self.error_value(503, "The session service is temporarily unavailable."))
+            send_error(503, "The session service is temporarily unavailable.")
 
     def cookie_key(self):
         try:
@@ -173,9 +184,12 @@ class Handler(BaseHTTPRequestHandler):
     def manage_key(self, action: str):
         self.json(200, self.sessions.manage_key(self.cookie_key(), action, self.read_body()))
 
-    def credential(self) -> CodexCredential:
-        scheme, _, key = self.headers.get("Authorization", "").partition(" ")
-        if scheme.lower() != "bearer" or not KEY_PATTERN.fullmatch(key):
+    def credential(self, *, allow_api_key: bool = False) -> CodexCredential:
+        scheme, _, bearer = self.headers.get("Authorization", "").partition(" ")
+        key = self.headers.get("x-api-key", "") if allow_api_key else ""
+        if not key and scheme.lower() == "bearer":
+            key = bearer
+        if not KEY_PATTERN.fullmatch(key):
             raise HTTPError(401, "Supply the session API key from the sign-in page.", "invalid_api_key")
         try:
             credential = self.sessions.credential(key)
@@ -220,16 +234,20 @@ class Handler(BaseHTTPRequestHandler):
             raise HTTPError(400, "Send a JSON object.")
         return value
 
-    def complete(self):
-        credential = self.credential()
-        request, model, stream, include_usage = request_from(self.read_body())
+    def resolve_model(self, model: str, credential: CodexCredential) -> str:
         models = available_models(credential)
         if model == DEFAULT_MODEL:
-            model = models[0]
-        elif model not in models:
+            return models[0]
+        if model not in models:
             raise HTTPError(
                 404, "That model is unavailable for this session. See /v1/models.", "model_not_found"
             )
+        return model
+
+    def complete(self):
+        credential = self.credential()
+        request, model, stream, include_usage = request_from(self.read_body())
+        model = self.resolve_model(model, credential)
         asyncio.run(
             self.deliver(
                 generate(request, model, credential, stream=stream, include_usage=include_usage),
@@ -237,29 +255,55 @@ class Handler(BaseHTTPRequestHandler):
             )
         )
 
-    async def deliver(self, responses, *, stream):
+    def messages(self):
+        credential = self.credential(allow_api_key=True)
+        request, model, stream = request_from_messages(self.read_body())
+        model = self.resolve_model(model, credential)
+        asyncio.run(
+            self.deliver(
+                generate_message(request, model, credential, stream=stream),
+                stream=stream,
+                named_events=True,
+            )
+        )
+
+    async def deliver(self, responses, *, stream, named_events=False):
         async with aclosing(responses):
             first = await anext(responses)
             if not stream:
                 self.json(200, first)
-                LOGGER.info("Chat completion returned successfully")
+                LOGGER.info(
+                    "Anthropic message returned successfully"
+                    if named_events
+                    else "Chat completion returned successfully"
+                )
                 return
             self.headers_for(200, "text/event-stream; charset=utf-8")
-            self.sse(first)
+            self.sse(first, named=named_events)
             completed = True
             try:
                 async for response in responses:
-                    self.sse(response)
+                    self.sse(response, named=named_events)
             except ProviderError as exc:
                 completed = False
-                self.sse(self.error_value(exc.status or 502, str(exc)))
-            self.wfile.write(b"data: [DONE]\n\n")
-            self.wfile.flush()
+                status = exc.status or 502
+                error = (
+                    anthropic_error(status, str(exc)) if named_events else self.error_value(status, str(exc))
+                )
+                self.sse(error, named=named_events)
+            if not named_events:
+                self.wfile.write(b"data: [DONE]\n\n")
+                self.wfile.flush()
             if completed:
-                LOGGER.info("Streamed chat completion returned successfully")
+                LOGGER.info(
+                    "Streamed Anthropic message returned successfully"
+                    if named_events
+                    else "Streamed chat completion returned successfully"
+                )
 
-    def sse(self, value):
-        self.wfile.write(b"data: " + json.dumps(value).encode() + b"\n\n")
+    def sse(self, value, *, named=False):
+        event = f"event: {value['type']}\n".encode() if named else b""
+        self.wfile.write(event + b"data: " + json.dumps(value).encode() + b"\n\n")
         self.wfile.flush()
 
 

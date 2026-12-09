@@ -26,6 +26,28 @@ Completions route accepts text messages, client-side function tools, and
 `stream: true` for server-sent events. Unsupported request parameters return
 an HTTP 400 error. The caller runs any functions returned by the model.
 
+## Anthropic Messages
+
+Use `https://openai-agt.wasmer.app` as the Anthropic SDK base URL and supply
+the same agt session key as `x-api-key` or a Bearer token. The endpoint uses
+the Anthropic Messages wire format and runs the ChatGPT model available to
+your session.
+
+```sh
+curl https://openai-agt.wasmer.app/v1/messages \
+  -H "x-api-key: $AGT_SESSION_KEY" \
+  -H "anthropic-version: 2023-06-01" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"agt-session","max_tokens":256,"messages":[{"role":"user","content":"Hello"}]}'
+```
+
+The route supports text conversations, system instructions, client-side
+custom tools, and named server-sent events with `stream: true`. `max_tokens`
+is sent as an upstream limit when the model accepts it. When the model
+explicitly rejects that parameter, agt retries with a length instruction and
+the limit is best effort. Use `GET /v1/models` with Bearer authentication to
+see available model IDs.
+
 ## Package layout
 
 - `apps/agt_session/server.py` serves the HTTP API and the browser UI from
@@ -35,6 +57,7 @@ an HTTP 400 error. The caller runs any functions returned by the model.
   It uses a storage transaction to serialize polling and credential renewal
   across app instances.
 - `completion.py` adapts the agt ChatGPT provider to Chat Completions.
+- `messages.py` adapts the same provider to Anthropic Messages.
 - `store.py` implements session storage in MySQL or MariaDB. It stores a
   digest of the API key and keeps the upstream ChatGPT credentials in the
   database. Use a private database and restrict who can access it.

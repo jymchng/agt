@@ -145,6 +145,13 @@ class SessionProvider(ChatGPTProvider):
         return self.config.name
 
 
+def session_provider(model: str, credential: CodexCredential) -> SessionProvider:
+    async def credentials() -> CodexCredential:
+        return credential
+
+    return SessionProvider(ModelConfig(model, CODEX_BASE_URL, max_tokens=0, timeout=90), credentials)
+
+
 def openai_usage(usage: Usage) -> dict:
     return {
         "prompt_tokens": usage.input_tokens,
@@ -161,10 +168,7 @@ async def generate(
     stream: bool,
     include_usage: bool,
 ) -> AsyncIterator[dict]:
-    async def credentials() -> CodexCredential:
-        return credential
-
-    provider = SessionProvider(ModelConfig(model, CODEX_BASE_URL, max_tokens=0, timeout=90), credentials)
+    provider = session_provider(model, credential)
     response = {
         "id": f"chatcmpl-{uuid.uuid4().hex}",
         "object": "chat.completion.chunk" if stream else "chat.completion",

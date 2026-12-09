@@ -67,12 +67,15 @@ def test_device_signin_completion_and_revocation(monkeypatch, caplog):
         listener = threading.Thread(target=app.serve_forever)
         listener.start()
 
-        def call(method, route, *, cookie="", bearer="", body=None):
+        def call(method, route, *, cookie="", bearer="", api_key="", body=None):
             headers = {"Content-Type": "application/json", "X-AGT-Session": "1"}
             if cookie:
                 headers["Cookie"] = cookie
             if bearer:
                 headers["Authorization"] = f"Bearer {bearer}"
+            if api_key:
+                headers["x-api-key"] = api_key
+                headers["anthropic-version"] = "2023-06-01"
             connection = HTTPConnection(*app.server_address, timeout=5)
             try:
                 connection.request(method, route, json.dumps(body) if body else None, headers)
@@ -149,6 +152,43 @@ def test_device_signin_completion_and_revocation(monkeypatch, caplog):
             chunks = [json.loads(event) for event in events]
             assert chunks[1]["choices"][0]["delta"]["content"] == "OK"
             assert chunks[-1]["usage"]["total_tokens"] == 12
+
+            message_payload = {
+                "model": "agt-session",
+                "max_tokens": 64,
+                "messages": [{"role": "user", "content": "Say OK"}],
+            }
+            status, _, raw = call("POST", "/v1/messages", body=message_payload)
+            assert status == 401
+            assert json.loads(raw)["error"]["type"] == "authentication_error"
+            status, _, raw = call("POST", "/v1/messages", api_key=key, body=message_payload)
+            assert status == 200
+            message = json.loads(raw)
+            assert message["type"] == "message" and message["id"].startswith("msg_")
+            assert message["content"] == [{"type": "text", "text": "OK"}]
+            assert message["model"] == "fixture-model" and message["stop_reason"] == "end_turn"
+            assert message["usage"] == {"input_tokens": 10, "output_tokens": 2}
+            message_payload["stream"] = True
+            status, headers, raw = call("POST", "/v1/messages", bearer=key, body=message_payload)
+            assert status == 200 and headers["Content-Type"].startswith("text/event-stream")
+            frames = [
+                (
+                    frame.splitlines()[0].removeprefix(b"event: ").decode(),
+                    json.loads(frame.splitlines()[1].removeprefix(b"data: ")),
+                )
+                for frame in raw.strip().split(b"\n\n")
+            ]
+            assert [name for name, _ in frames] == [
+                "message_start",
+                "content_block_start",
+                "content_block_delta",
+                "content_block_stop",
+                "message_delta",
+                "message_stop",
+            ]
+            assert all(name == event["type"] for name, event in frames)
+            assert frames[2][1]["delta"] == {"type": "text_delta", "text": "OK"}
+            assert frames[-2][1]["usage"] == {"input_tokens": 10, "output_tokens": 2}
 
             assert call("POST", "/auth/logout", cookie=cookie)[0] == 200
             assert call("GET", "/v1/models", bearer=key)[0] == 401
