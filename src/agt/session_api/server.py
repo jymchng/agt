@@ -4,7 +4,6 @@ import asyncio
 import json
 import logging
 import os
-import re
 from contextlib import aclosing
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -15,7 +14,7 @@ from agt.auth.credentials import AuthError
 from agt.providers.base import ProviderError
 from agt.providers.chatgpt import CodexCredential
 from agt.session_api.completion import DEFAULT_MODEL, InvalidRequest, available_models, generate, request_from
-from agt.session_api.sessions import BrowserSession, RenewalUnavailable, Sessions, SessionStore
+from agt.session_api.sessions import KEY_PATTERN, BrowserSession, RenewalUnavailable, Sessions, SessionStore
 
 LOGGER = logging.getLogger("agt-session")
 ASSETS = {
@@ -25,7 +24,6 @@ ASSETS = {
 }
 MAX_REQUEST_BYTES = 2 * 1024 * 1024
 COOKIE = "__Host-agt-session"
-KEY = re.compile(r"agt_[a-zA-Z0-9_-]{43}")
 
 
 class HTTPError(Exception):
@@ -133,7 +131,7 @@ class Handler(BaseHTTPRequestHandler):
         except CookieError:
             return ""
         key = cookie[COOKIE].value if COOKIE in cookie else ""
-        return key if KEY.fullmatch(key) else ""
+        return key if KEY_PATTERN.fullmatch(key) else ""
 
     def browser_session(self, state: BrowserSession, *, set_cookie: bool = False):
         self.json(200, state.payload(), cookie=state.cookie() if set_cookie else None)
@@ -158,7 +156,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def credential(self) -> CodexCredential:
         scheme, _, key = self.headers.get("Authorization", "").partition(" ")
-        if scheme.lower() != "bearer" or not KEY.fullmatch(key):
+        if scheme.lower() != "bearer" or not KEY_PATTERN.fullmatch(key):
             raise HTTPError(401, "Supply the session API key from the sign-in page.", "invalid_api_key")
         try:
             credential = self.sessions.credential(key)

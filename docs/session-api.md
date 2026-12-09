@@ -3,8 +3,9 @@
 The Wasmer app is [agt/session](https://wasmer.io/apps/agt/session). Open the
 [sign-in page](https://session-agt.wasmer.app/), copy the device code, and
 approve it on ChatGPT. The page then shows the endpoint and a revocable
-session API key. Sign out from the page to revoke that key. Sessions last
-up to 30 days.
+session API key. New keys start with `sk_agt_`. Existing `agt_` keys remain
+valid until revoked or expired. Sign out from the page to revoke its key.
+Sessions last up to 30 days.
 
 ```sh
 curl https://session-agt.wasmer.app/v1/chat/completions \

@@ -60,7 +60,8 @@ def test_device_signin_completion_and_revocation(monkeypatch, caplog):
         )
 
     monkeypatch.setattr(chatgpt, "post_json_stream", upstream)
-    with server.create_server(("127.0.0.1", 0), TestStore()) as app:
+    store = TestStore()
+    with server.create_server(("127.0.0.1", 0), store) as app:
         listener = threading.Thread(target=app.serve_forever)
         listener.start()
 
@@ -88,6 +89,11 @@ def test_device_signin_completion_and_revocation(monkeypatch, caplog):
             signed_in = json.loads(raw)
             assert status == 200 and signed_in["status"] == "signed_in"
             key = signed_in["api_key"]
+            assert key.startswith("sk_agt_")
+
+            legacy_key = "agt_" + "L" * 43
+            store.create(legacy_key, time.time() + 600, {"session": credential.to_dict()})
+            assert call("GET", "/v1/models", bearer=legacy_key)[0] == 200
             assert b"upstream" not in raw
             assert json.loads(call("GET", "/auth/session")[2])["status"] == "signed_out"
             assert call("GET", "/v1/models", bearer=key)[0] == 200

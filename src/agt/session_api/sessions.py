@@ -2,6 +2,7 @@
 
 import hashlib
 import logging
+import re
 import secrets
 import time
 from contextlib import AbstractContextManager
@@ -15,6 +16,8 @@ from agt.session_api.completion import DEFAULT_MODEL
 
 LOGGER = logging.getLogger("agt-session")
 SESSION_LIFETIME = 30 * 24 * 60 * 60
+KEY_PREFIX = "sk_agt_"
+KEY_PATTERN = re.compile(r"(?:sk_)?agt_[a-zA-Z0-9_-]{43}")
 
 
 def key_digest(key: str) -> bytes:
@@ -81,7 +84,7 @@ class Sessions:
         if current.record:
             return current
         challenge = device.begin(timeout=20)
-        key = f"agt_{secrets.token_urlsafe(32)}"
+        key = f"{KEY_PREFIX}{secrets.token_urlsafe(32)}"
         record = {"challenge": asdict(challenge), "poll_after": time.time() + challenge.interval}
         with self.store.transaction() as transaction:
             transaction.create(key, challenge.expires_at, record)
