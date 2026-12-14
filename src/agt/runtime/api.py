@@ -368,6 +368,13 @@ class ApiRouter:
                     f"workspace requires trust: {workspace['path']}",
                     details={"workspace_path": workspace["path"]},
                 )
+        elif source.get("workspace_path"):
+            workspace_path = str(source["workspace_path"])
+            if not await self.runtime.trust.is_trusted(workspace_path):
+                raise WorkspaceTrustRequiredError(
+                    f"workspace requires trust: {workspace_path}",
+                    details={"workspace_path": workspace_path},
+                )
         row = await self.runtime.sessions.fork(session_id, payload.get("name"))
         return {"session": row}
 

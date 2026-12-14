@@ -536,7 +536,11 @@ async def _resume_target(client: RuntimeClient, args) -> str | int | None:
 
     if not args.continue_session and args.resume_session is None:
         return None
-    listed = await client.request("session.list", {})
+    try:
+        listed = await client.request("session.list", {})
+    except Exception as exc:
+        print(f"error: session.list failed: {exc}", file=sys.stderr)
+        return 1
     if not isinstance(listed, dict) or not isinstance(listed.get("sessions"), list):
         print("error: session.list returned an invalid response", file=sys.stderr)
         return 1

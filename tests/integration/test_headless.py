@@ -386,6 +386,21 @@ async def test_resume_rejects_malformed_session_list_response(reply, capsys):
     assert "session.list returned an invalid response" in capsys.readouterr().err
 
 
+async def test_resume_reports_session_list_ipc_failure(capsys):
+    from argparse import Namespace
+
+    from agt.cli import _resume_target
+
+    class Client:
+        async def request(self, method, _payload):
+            assert method == "session.list"
+            raise RuntimeError("session IPC failed")
+
+    args = Namespace(continue_session=False, resume_session="", workspace=None)
+    assert await _resume_target(Client(), args) == 1
+    assert "session.list failed: session IPC failed" in capsys.readouterr().err
+
+
 async def test_resume_without_argument_selects_newest_session():
     from argparse import Namespace
 
