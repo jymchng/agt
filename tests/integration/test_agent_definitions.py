@@ -80,6 +80,7 @@ def _write_workspace_instructions(workspace: Path) -> None:
 
 async def _session_in(workspace: Path, client: RuntimeClient, name: str = "definitions") -> dict:
     """A session whose workspace is *workspace*, with its root agent launched."""
+    await client.request("trust.set", {"workspace_path": str(workspace)})
     created = await client.request(
         "session.create", {"name": name, "workspace_path": str(workspace)}
     )

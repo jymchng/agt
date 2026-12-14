@@ -393,6 +393,9 @@ def cmd_prompt(args) -> int:
     """
     from agt.headless import run_headless
 
+    if args.fork_session and not (args.continue_session or args.resume_session is not None):
+        print("error: --fork-session requires --continue or --resume", file=sys.stderr)
+        return 2
     prompt = args.prompt
     if prompt is None or prompt == "-":
         prompt = sys.stdin.read()
@@ -400,6 +403,32 @@ def cmd_prompt(args) -> int:
     if not prompt:
         print("error: -p needs a prompt (or pipe one on stdin)", file=sys.stderr)
         return 2
+    if args.continue_session or args.resume_session is not None:
+        # Explicit continuation must never start a fresh daemon/session when
+        # there is no existing runtime to resolve the requested source from.
+        try:
+            config = load_config(args.config)
+            endpoint = _endpoint(config)
+            socket_path = str(resolve_socket_path(config.runtime.socket_path))
+            if not _runtime_alive(socket_path, endpoint):
+                where = endpoint.describe() if endpoint is not None else socket_path
+                suffix = " and --no-start was given" if args.no_start else ""
+                print(f"error: no runtime at {where}{suffix}; cannot resume without an existing session", file=sys.stderr)
+                return 1
+            # Resolve explicit selectors before the normal start-if-needed path.
+            async def validate_source(client):
+                return await _resume_target(client, args)
+
+            selected = asyncio.run(_with_client(args.config, validate_source))
+            if isinstance(selected, int):
+                return selected
+        except (SystemExit, ConnectionError, OSError) as exc:
+            # Preserve the detailed diagnostics emitted by _with_client while
+            # translating connection preflight failures into the CLI status.
+            if isinstance(exc, SystemExit):
+                return exc.code if isinstance(exc.code, int) else 1
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
 
     config = load_config(args.config)
     endpoint = _endpoint(config)
@@ -429,11 +458,20 @@ def cmd_prompt(args) -> int:
         session_id = await _resume_target(client, args)
         if isinstance(session_id, int):
             return session_id
+        if args.fork_session:
+            session_id = await _fork_session(client, session_id)
+            if isinstance(session_id, int):
+                return session_id
+        # A fork inherits its source session workspace; --workspace only
+        # chooses the workspace when creating a fresh session.
+        workspace_path = (
+            None if session_id is not None else args.workspace or str(Path.cwd())
+        )
         result = await run_headless(
             client,
             prompt,
             session_id=session_id,
-            workspace_path=args.workspace or str(Path.cwd()),
+            workspace_path=workspace_path,
             name=args.name or "headless",
             model=args.model,
             output_format=args.output_format,
@@ -450,6 +488,22 @@ def cmd_prompt(args) -> int:
         return 1
 
 
+async def _fork_session(client: RuntimeClient, session_id: str | None) -> str | int:
+    """Fork a selected session for ``--fork-session`` or return an exit code."""
+    if session_id is None:
+        print("error: --fork-session requires --continue or --resume", file=sys.stderr)
+        return 2
+    result = await client.request("session.fork", {"session_id": session_id})
+    if not isinstance(result, dict):
+        print("error: session.fork returned an invalid response", file=sys.stderr)
+        return 1
+    session = result.get("session")
+    if not isinstance(session, dict) or not isinstance(session.get("id"), str) or not session["id"]:
+        print("error: session.fork returned an invalid response", file=sys.stderr)
+        return 1
+    return session["id"]
+
+
 async def _resume_target(client: RuntimeClient, args) -> str | int | None:
     """Which session ``-c``/``-r`` resume, or ``None`` for a fresh one.
 
@@ -462,13 +516,24 @@ async def _resume_target(client: RuntimeClient, args) -> str | int | None:
     if not args.continue_session and args.resume_session is None:
         return None
     listed = await client.request("session.list", {})
-    sessions = listed.get("sessions") or []
+    if not isinstance(listed, dict) or not isinstance(listed.get("sessions"), list):
+        print("error: session.list returned an invalid response", file=sys.stderr)
+        return 1
+    sessions = listed["sessions"]
+    if any(not isinstance(row, dict) for row in sessions):
+        print("error: session.list returned an invalid response", file=sys.stderr)
+        return 1
     paths: dict[str, str] = {}
-    if args.continue_session:
+    workspace_filter = args.workspace or str(Path.cwd())
+    if args.continue_session or args.workspace:
         # A session row carries a workspace *id*; ``-c`` is scoped by path, so
         # the id is resolved through the workspace list first.
         try:
             known = await client.request("workspace.list", {})
+            if not isinstance(known, dict) or not isinstance(known.get("workspaces"), list):
+                raise ValueError("workspace.list returned an invalid response")
+            if any(not isinstance(row, dict) for row in known["workspaces"]):
+                raise ValueError("workspace.list returned an invalid response")
             paths = {
                 str(row.get("id")): str(row.get("path"))
                 for row in known.get("workspaces") or []
@@ -478,10 +543,13 @@ async def _resume_target(client: RuntimeClient, args) -> str | int | None:
             paths = {}
     try:
         if args.continue_session:
-            return resolve_continue(
-                sessions, args.workspace or str(Path.cwd()), paths
-            )
-        return resolve_resume(sessions, args.resume_session)
+            return resolve_continue(sessions, workspace_filter, paths)
+        candidates = sessions
+        if args.workspace:
+            from agt.sessions.resume import candidates_for_workspace
+
+            candidates = candidates_for_workspace(sessions, workspace_filter, paths)
+        return resolve_resume(candidates, args.resume_session)
     except ResumeError as exc:
         print(f"error: {exc}", file=sys.stderr)
         if not sessions:
@@ -880,6 +948,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="SESSION",
         help="resume a session by id, name or id prefix (most recent if omitted)",
+    )
+    parser.add_argument(
+        "--fork-session",
+        action="store_true",
+        help="fork the resumed session before running the prompt",
     )
     parser.add_argument("--workspace", help="workspace path for the headless session")
     parser.add_argument("--name", help="session name for a headless run")

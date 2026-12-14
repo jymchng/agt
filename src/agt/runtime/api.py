@@ -18,6 +18,7 @@ from agt.exceptions import (
     AuthorizationError,
     NotFoundError,
     ProtocolError,
+    WorkspaceTrustRequiredError,
 )
 from agt.ipc.authentication import AuthManager
 from agt.ipc.connection import Connection
@@ -268,10 +269,24 @@ class ApiRouter:
         name = payload.get("name") or "session"
         workspace_id = None
         if payload.get("workspace_path"):
-            workspace = await self.runtime.workspaces.register(payload["workspace_path"])
+            from pathlib import Path
+
+            workspace_path = str(Path(payload["workspace_path"]).expanduser().resolve())
+            if not await self.runtime.trust.is_trusted(workspace_path):
+                raise WorkspaceTrustRequiredError(
+                    f"workspace requires trust: {workspace_path}",
+                    details={"workspace_path": workspace_path},
+                )
+            workspace = await self.runtime.workspaces.register(workspace_path)
             workspace_id = workspace["id"]
         elif payload.get("workspace_id"):
-            workspace_id = payload["workspace_id"]
+            workspace = await self.runtime.workspaces.get(payload["workspace_id"])
+            if not await self.runtime.trust.is_trusted(workspace["path"]):
+                raise WorkspaceTrustRequiredError(
+                    f"workspace requires trust: {workspace['path']}",
+                    details={"workspace_path": workspace["path"]},
+                )
+            workspace_id = workspace["id"]
         row = await self.runtime.sessions.create(
             name,
             prompt=payload.get("prompt"),
@@ -1369,7 +1384,9 @@ class ApiRouter:
     # ------------------------------------------------------------ trust
     async def _trust_status(self, conn: Connection, frame: Frame) -> dict:
         _ = conn
-        path = self._require(frame.payload, "workspace_path")
+        from agt.sessions.parity import normalize_workspace_path
+
+        path = normalize_workspace_path(self._require(frame.payload, "workspace_path"))
         return {
             "workspace_path": path,
             "trusted": await self.runtime.trust.is_trusted(path),
@@ -1379,7 +1396,9 @@ class ApiRouter:
     async def _trust_set(self, conn: Connection, frame: Frame) -> dict:
         _ = conn
         payload = frame.payload
-        path = self._require(payload, "workspace_path")
+        from agt.sessions.parity import normalize_workspace_path
+
+        path = normalize_workspace_path(self._require(payload, "workspace_path"))
         if payload.get("trusted", True):
             return await self.runtime.trust.trust(path, by=payload.get("by") or "user")
         await self.runtime.trust.revoke(path)

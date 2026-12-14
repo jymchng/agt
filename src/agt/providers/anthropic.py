@@ -176,9 +176,13 @@ class AnthropicProvider:
                     break
                 elif kind == "error":
                     error = event.get("error", {})
+                    status = event.get("status")
+                    if status is None and error.get("type") == "rate_limit_error":
+                        status = 429
                     raise ProviderError(
                         f"provider error: {error.get('message', error)}",
-                        retryable=error.get("type") in {"overloaded_error", "rate_limit_error", "api_error"},
+                        retryable=status == 429 or error.get("type") in {"overloaded_error", "rate_limit_error", "api_error"},
+                        status=status,
                     )
         except ProviderError:
             raise

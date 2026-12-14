@@ -48,7 +48,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 
-from rich.cells import cell_len
+from rich.cells import cell_len, split_graphemes
 from rich.console import Console
 from rich.text import Text
 
@@ -324,11 +324,11 @@ def _cut(text: str, room: int) -> str:
     keep = max(0, room - cell_len(ellipsis))
     out: list[str] = []
     used = 0
-    for character in text:
-        size = cell_len(character)
+    spans, _count = split_graphemes(text)
+    for start, end, size in spans:
         if used + size > keep:
             break
-        out.append(character)
+        out.append(text[start:end])
         used += size
     return "".join(out).rstrip() + ellipsis
 

@@ -228,6 +228,7 @@ async def test_workspace_registration_and_worktree_isolation(runtime, client, tm
     repo = make_git_workspace(tmp_path)
     registered = await client.request("workspace.register", {"path": str(repo)})
     workspace = registered["workspace"]
+    await client.request("trust.set", {"workspace_path": str(repo)})
     assert workspace["path"] == str(repo)
 
     session = await client.request(

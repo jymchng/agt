@@ -20,7 +20,7 @@ def test_the_claude_code_keys_are_bound():
     bindings = _binding_map()
     assert bindings["escape"] == "interrupt"
     assert bindings["ctrl+c"] == "quit_confirm"
-    assert bindings["ctrl+d"] == "quit_confirm"
+    assert bindings["ctrl+d"] == "quit_confirm_d"
     assert bindings["shift+tab"] == "cycle_mode"
     assert bindings["ctrl+o"] == "toggle_transcript"
     assert bindings["ctrl+t"] == "toggle_todos"
@@ -190,3 +190,17 @@ def test_history_search_matches_and_chooses():
     assert screen.selected_prompt() == screen.matches[-1]
     screen.matches = []
     assert screen.selected_prompt() is None
+
+
+async def test_ctrl_d_requires_a_second_press_to_exit(tui_app, monkeypatch):
+    app, pilot = tui_app
+    app.current_session_id = None
+    exits = []
+    monkeypatch.setattr(app, "exit", lambda *args, **kwargs: exits.append(True))
+    app.action_quit_confirm_d()
+    await pilot.pause()
+    assert exits == []
+    assert app._ctrl_d_armed_until > 0
+    app.action_quit_confirm_d()
+    await pilot.pause()
+    assert exits == [True]

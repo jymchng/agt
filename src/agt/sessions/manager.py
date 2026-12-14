@@ -101,18 +101,21 @@ class SessionManager:
         """
         source = await self.get(session_id)
         fork_name = name or f"{source['name']} (fork)"
+        execution_config = source.get("execution_config") or {}
+        if isinstance(execution_config, str):
+            try:
+                execution_config = __import__("json").loads(execution_config)
+            except (TypeError, ValueError):
+                execution_config = {}
         fork_row = await self.create(
             fork_name,
             workspace_id=source.get("workspace_id"),
+            execution_config=execution_config,
         )
         if self.conversations is not None:
-            for message in await self.conversations.list_messages(session_id, limit=1000):
-                await self.conversations.append(
-                    session_id=fork_row["id"],
-                    agent_id=fork_row.get("root_agent_id"),
-                    role=message["role"],
-                    content=message["content"],
-                )
+            await self.conversations.copy_session(
+                session_id, fork_row["id"], fork_row.get("root_agent_id")
+            )
         return await self.get(fork_row["id"])
 
     async def compact(self, session_id: str, *, keep: int = 20, dry_run: bool = False) -> dict:

@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import re
 
+from rich.cells import cell_len, split_graphemes
+
 #: Claude Code's result gutter, read off capture 16 byte for byte: the elbow
 #: sits two columns in, one space follows it, and everything under the block —
 #: diff lines, a command's further output — is indented six columns, so the
@@ -231,9 +233,20 @@ def _span(seconds: float) -> str:
 def first_line_cut(text: str, width: int = RESULT_WIDTH) -> str:
     """The first non-empty line of *text*, one space per run, cut to *width*."""
     line = _first_line(text)
-    if len(line) <= width:
+    if width <= 0:
+        return ""
+    if cell_len(line) <= width:
         return line
-    return line[: max(1, width - 1)].rstrip() + "…"
+    keep = max(0, width - cell_len("…"))
+    out: list[str] = []
+    used = 0
+    spans, _count = split_graphemes(line)
+    for start, end, size in spans:
+        if used + size > keep:
+            break
+        out.append(line[start:end])
+        used += size
+    return "".join(out).rstrip() + "…"
 
 
 def plural_lines(count: int) -> str:

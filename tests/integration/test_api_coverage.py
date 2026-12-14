@@ -78,6 +78,7 @@ async def test_events_subscribe_and_history_filters(client):
 async def test_workspace_status_diff_log(client, tmp_path):
     repo = make_git_workspace(tmp_path)
     await client.request("workspace.register", {"path": str(repo)})
+    await client.request("trust.set", {"workspace_path": str(repo)})
     (repo / "added.txt").write_text("new content")
     status = await client.request("workspace.status", {"path": str(repo)})
     assert status["status"]["clean"] is False
@@ -91,6 +92,7 @@ async def test_workspace_diff_synthesises_an_untracked_file(client, tmp_path):
     """The route carries the addition diff *and* the per-file flag (STANCE-08)."""
     repo = make_git_workspace(tmp_path)
     await client.request("workspace.register", {"path": str(repo)})
+    await client.request("trust.set", {"workspace_path": str(repo)})
     (repo / "fresh.py").write_text("print('hello')\n")
     (repo / "README.md").write_text("demo\nchanged\n")
 
@@ -115,6 +117,7 @@ async def test_workspace_status_requires_path_or_agent(client):
 async def test_workspace_commit_and_merge(client, tmp_path):
     repo = make_git_workspace(tmp_path)
     await client.request("workspace.register", {"path": str(repo)})
+    await client.request("trust.set", {"workspace_path": str(repo)})
     session = await client.request(
         "session.create", {"name": "git-flow", "workspace_path": str(repo)}
     )

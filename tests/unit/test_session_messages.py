@@ -57,3 +57,19 @@ async def test_anthropic_tool_results_and_streamed_tool_call(monkeypatch):
     assert start["index"] == delta["index"] == 1
     assert json.loads(delta["delta"]["partial_json"]) == {"id": 4}
     assert events[-2]["delta"]["stop_reason"] == "tool_use"
+
+
+@pytest.mark.asyncio
+async def test_anthropic_message_preserves_provider_429(monkeypatch):
+    class RateLimited:
+        async def stream(self, _request):
+            raise ProviderError("slow down", status=429, retryable=True)
+            yield  # pragma: no cover
+
+    monkeypatch.setattr(messages, "session_provider", lambda *_: RateLimited())
+    request, model, _ = request_from_messages(
+        {"model": "sample", "max_tokens": 32, "messages": [{"role": "user", "content": "hi"}]}
+    )
+    with pytest.raises(ProviderError) as caught:
+        _ = [event async for event in generate_message(request, model, CodexCredential("", ""), stream=False)]
+    assert caught.value.status == 429

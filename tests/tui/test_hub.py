@@ -360,3 +360,48 @@ async def test_the_hub_page_shows_the_empty_state_with_no_sessions(tui_app) -> N
     rendered = app.screen.query_one("#hub-list", Static).render()
     text = rendered.plain if hasattr(rendered, "plain") else str(rendered)
     assert "Nothing is running" in text
+
+
+async def test_hub_dispatch_trust_accepts_and_retries(tui_app, runtime, tmp_path, monkeypatch):
+    from agt.tui.components.workspace_trust import WorkspaceTrustDialog
+
+    workspace = tmp_path / "hub-trust"
+    workspace.mkdir()
+    monkeypatch.chdir(workspace)
+    app, _pilot = tui_app
+    await app.navigator.navigate("hub")
+    page = app.screen
+    prompted = []
+
+    async def accept(dialog):
+        assert isinstance(dialog, WorkspaceTrustDialog)
+        assert dialog.path == str(workspace.resolve())
+        prompted.append(dialog.path)
+        return True
+
+    app.push_screen_wait = accept
+    await page._dispatch("implement the requested feature")
+    sessions = await runtime.sessions.list()
+    assert prompted == [str(workspace.resolve())]
+    assert await runtime.trust.is_trusted(str(workspace))
+    assert any(session["name"] == "implement the requested feature" for session in sessions)
+
+
+async def test_hub_dispatch_trust_declines_without_creating_session(tui_app, runtime, tmp_path, monkeypatch):
+    from agt.tui.components.workspace_trust import WorkspaceTrustDialog
+
+    workspace = tmp_path / "hub-decline"
+    workspace.mkdir()
+    monkeypatch.chdir(workspace)
+    app, _pilot = tui_app
+    await app.navigator.navigate("hub")
+    page = app.screen
+    async def decline(dialog):
+        assert isinstance(dialog, WorkspaceTrustDialog)
+        return False
+
+    app.push_screen_wait = decline
+    before = len(await runtime.sessions.list())
+    await page._dispatch("implement the requested feature")
+    assert len(await runtime.sessions.list()) == before
+    assert not await runtime.trust.is_trusted(str(workspace))

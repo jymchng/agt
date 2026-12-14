@@ -14,6 +14,7 @@ async def _session_with_workspace(client, tmp_path) -> str:
     workspace = await client.request(
         "workspace.register", {"path": str(tmp_path), "name": tmp_path.name}
     )
+    await client.request("trust.set", {"workspace_path": str(tmp_path)})
     created = await client.request(
         "session.create", {"prompt": "shell", "workspace_id": workspace["workspace"]["id"]}
     )

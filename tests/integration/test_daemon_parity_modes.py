@@ -267,10 +267,26 @@ async def test_workspace_trust_roundtrip(runtime, tmp_path):
 async def test_trust_route_over_ipc(client, tmp_path):
     workspace = str(tmp_path / "proj")
     (tmp_path / "proj").mkdir()
-    status = await client.request("trust.status", {"workspace_path": workspace})
+    status = await client.request("trust.status", {"workspace_path": str(tmp_path / "x" / ".." / "proj")})
     assert status["trusted"] is False
+    assert status["workspace_path"] == workspace
     trusted = await client.request("trust.set", {"workspace_path": workspace})
     assert trusted["trusted"] is True
+
+
+async def test_session_create_requires_workspace_trust(client, tmp_path):
+    from agt.exceptions import AgtError
+
+    workspace = tmp_path / "untrusted"
+    workspace.mkdir()
+    with pytest.raises(AgtError) as caught:
+        await client.request("session.create", {"name": "untrusted", "workspace_path": str(workspace)})
+    assert caught.value.code == "WORKSPACE_TRUST_REQUIRED"
+    assert caught.value.details == {"workspace_path": str(workspace)}
+
+    await client.request("trust.set", {"workspace_path": str(workspace)})
+    created = await client.request("session.create", {"name": "trusted", "workspace_path": str(workspace)})
+    assert created["session"]["id"]
 
 
 # ── checkpoints / rewind ─────────────────────────────────────────────────────
@@ -326,3 +342,32 @@ async def test_checkpoints_are_listed_per_session(runtime):
     listed = await runtime.checkpoints.list(session["id"])
     assert len(listed) == 1
     assert listed[0]["prompt"] == "p"
+
+
+async def test_trust_routes_normalize_symlink_and_expanded_paths(client, tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    alias = tmp_path / "alias"
+    alias.symlink_to(project, target_is_directory=True)
+
+    saved = await client.request("trust.set", {"workspace_path": str(alias)})
+    assert saved["workspace_path"] == str(project.resolve())
+    status = await client.request("trust.status", {"workspace_path": str(project)})
+    assert status["trusted"] is True
+    revoked = await client.request(
+        "trust.set", {"workspace_path": str(project), "trusted": False}
+    )
+    assert revoked["workspace_path"] == str(project.resolve())
+    assert not (await client.request("trust.status", {"workspace_path": str(alias)}))["trusted"]
+
+
+async def test_session_creation_and_trust_share_symlink_normalization(client, tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    alias = tmp_path / "alias"
+    alias.symlink_to(project, target_is_directory=True)
+    await client.request("trust.set", {"workspace_path": str(project)})
+    created = await client.request("session.create", {"name": "linked", "workspace_path": str(alias)})
+    workspace = await client.request("workspace.list", {})
+    assert created["session"]["workspace_id"]
+    assert any(row["path"] == str(project.resolve()) for row in workspace["workspaces"])

@@ -223,3 +223,52 @@ def test_device_signin_completion_and_revocation(monkeypatch, caplog):
     assert "Chat completion returned successfully" in caplog.messages
     assert "Streamed chat completion returned successfully" in caplog.messages
     assert "upstream-access" not in caplog.text
+
+
+def test_error_value_maps_rate_limit_status():
+    assert server.Handler.error_value(429, "slow down") == {
+        "error": {"message": "slow down", "type": "rate_limit_error", "param": None, "code": None}
+    }
+
+
+def test_anthropic_rate_limit_is_passed_through(monkeypatch):
+    from agt.providers.base import ProviderError
+
+    monkeypatch.setattr(server, "available_models", lambda _: ["fixture-model"])
+
+    async def limited(*_args, **_kwargs):
+        raise ProviderError("slow down", status=429, retryable=True)
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(server, "generate_message", limited)
+    store = TestStore()
+    store.initialize()
+    credential = ChatGPTSession(
+        "upstream-access", "upstream-id", expires_at=time.time() + 600, account_id="test"
+    )
+    key = "agt_" + "A" * 43
+    with server.create_server(("127.0.0.1", 0), store) as app:
+        store.create(key_digest(key), time.time() + 600, {"session": credential.to_dict(), "expires": time.time() + 600})
+        listener = threading.Thread(target=app.serve_forever)
+        listener.start()
+        connection = HTTPConnection(*app.server_address, timeout=5)
+        try:
+            body = json.dumps({
+                "model": "agt-session",
+                "max_tokens": 32,
+                "messages": [{"role": "user", "content": "hi"}],
+            })
+            connection.request(
+                "POST", "/v1/messages", body,
+                {"Content-Type": "application/json", "x-api-key": key},
+            )
+            response = connection.getresponse()
+            payload = json.loads(response.read())
+            assert response.status == 429
+            assert payload["type"] == "error"
+            assert payload["error"]["type"] == "rate_limit_error"
+            assert payload["error"]["message"] == "slow down"
+        finally:
+            connection.close()
+            app.shutdown()
+            listener.join(timeout=5)

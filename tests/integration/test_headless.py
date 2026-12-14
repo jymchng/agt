@@ -49,6 +49,22 @@ async def test_headless_text_prints_only_the_answer(runtime):
     assert result["num_turns"] == 1
 
 
+async def test_headless_reuses_an_existing_session(runtime):
+    runtime.turn_engine.provider_factory = lambda _config: _text_provider("continued")
+    source = await runtime.sessions.create("existing-session")
+    client = await _connected(runtime)
+    out = io.StringIO()
+    try:
+        result = await run_headless(
+            client, "continue this", session_id=source["id"], out=out
+        )
+    finally:
+        await client.close()
+    assert result["session_id"] == source["id"]
+    assert (await runtime.sessions.get(source["id"]))["name"] == "existing-session"
+    assert out.getvalue().strip() == "continued"
+
+
 async def test_headless_json_is_a_single_object(runtime):
     runtime.turn_engine.provider_factory = lambda _config: _text_provider("json answer")
     client = await _connected(runtime)
@@ -95,20 +111,99 @@ async def test_headless_stream_json_emits_one_object_per_line(runtime):
     assert all("session_id" in item for item in parsed)
 
 
-async def test_headless_reuses_an_existing_session(runtime):
-    runtime.turn_engine.provider_factory = lambda _config: _text_provider("second")
-    session = await runtime.sessions.create("existing")
+async def test_cli_fork_session_creates_branch_for_prompt(runtime):
+    from agt.cli import _fork_session
+
+    source = await runtime.sessions.create("cli-fork-source")
+    await runtime.conversations.append(
+        session_id=source["id"],
+        agent_id=source["root_agent_id"],
+        role="user",
+        content="prior context",
+    )
+    client = await _connected(runtime)
+    try:
+        forked_id = await _fork_session(client, source["id"])
+    finally:
+        await client.close()
+
+    assert forked_id != source["id"]
+    fork = await runtime.sessions.get(forked_id)
+    assert fork["name"] == "cli-fork-source (fork)"
+    assert [row["content"] for row in await runtime.conversations.list_messages(forked_id)] == [
+        "prior context"
+    ]
+    assert [row["content"] for row in await runtime.conversations.list_messages(source["id"])] == [
+        "prior context"
+    ]
+
+
+async def test_cli_fork_session_handles_malformed_result(capsys):
+    from agt.cli import _fork_session
+
+    class Client:
+        async def request(self, *_args, **_kwargs):
+            return {"unexpected": True}
+
+    result = await _fork_session(Client(), "session_123")
+    assert result == 1
+    assert "session.fork returned an invalid response" in capsys.readouterr().err
+
+
+async def test_cli_fork_session_preserves_workspace(capsys, runtime, tmp_path):
+    from agt.cli import _fork_session
+
+    workspace = await runtime.workspaces.register(tmp_path)
+    source = await runtime.sessions.create(
+        "workspace-source", workspace_id=workspace["id"], execution_config={"backend": "sdk"}
+    )
+    client = await _connected(runtime)
+    try:
+        forked_id = await _fork_session(client, source["id"])
+    finally:
+        await client.close()
+    fork = await runtime.sessions.get(forked_id)
+    assert fork["workspace_id"] == workspace["id"]
+    assert fork["execution_config"] == '{"backend": "sdk"}'
+
+
+async def test_cli_fork_session_requires_a_resumed_session(capsys, runtime):
+    from agt.cli import _fork_session
+
+    client = await _connected(runtime)
+    try:
+        result = await _fork_session(client, None)
+    finally:
+        await client.close()
+
+    assert result == 2
+    assert "requires --continue or --resume" in capsys.readouterr().err
+
+
+async def test_headless_fork_session_branches_before_prompt(runtime):
+    runtime.turn_engine.provider_factory = lambda _config: _text_provider("branched answer")
+    source = await runtime.sessions.create("source")
+    await runtime.conversations.append(
+        session_id=source["id"],
+        agent_id=source["root_agent_id"],
+        role="user",
+        content="prior context",
+    )
     client = await _connected(runtime)
     out = io.StringIO()
     try:
+        forked = await client.request("session.fork", {"session_id": source["id"]})
         result = await run_headless(
-            client, "again", session_id=session["id"], out=out
+            client, "new branch prompt", session_id=forked["session"]["id"], out=out
         )
     finally:
         await client.close()
-    assert result["session_id"] == session["id"]
-    turns = await runtime.turn_store.list(session["id"])
-    assert len(turns) == 1
+    assert result["session_id"] != source["id"]
+    messages = await runtime.conversations.list_messages(result["session_id"])
+    assert [row["content"] for row in messages] == ["prior context"]
+    assert [row["content"] for row in await runtime.conversations.list_messages(source["id"])] == ["prior context"]
+    assert len(await runtime.turn_store.list(result["session_id"])) == 1
+    assert await runtime.turn_store.list(source["id"]) == []
 
 
 async def test_headless_applies_permission_mode(runtime):
@@ -170,6 +265,13 @@ def test_cli_accepts_p_and_output_format():
     assert args.output_format == "json"
 
 
+def test_cli_accepts_fork_session_with_resume():
+    from agt.cli import build_parser
+
+    args = build_parser().parse_args(["-p", "continue here", "--resume", "session_123", "--fork-session"])
+    assert args.fork_session is True
+    assert args.resume_session == "session_123"
+
 def test_cli_p_without_a_prompt_reads_stdin():
     from agt.cli import build_parser
 
@@ -181,3 +283,201 @@ def test_cli_default_output_format_is_text():
     from agt.cli import build_parser
 
     assert build_parser().parse_args([]).output_format == "text"
+
+
+def test_cli_fork_session_without_resume_fails_before_runtime(monkeypatch, capsys):
+    import agt.cli as cli
+
+    def unexpected(*_args, **_kwargs):
+        pytest.fail("must validate --fork-session before runtime startup")
+
+    monkeypatch.setattr(cli, "load_config", unexpected)
+    monkeypatch.setattr(cli, "_runtime_alive", unexpected)
+    monkeypatch.setattr(cli, "_spawn_daemon", unexpected)
+    assert cli.main(["-p", "hello", "--fork-session", "--no-start"]) == 2
+    assert "requires --continue or --resume" in capsys.readouterr().err
+
+
+def test_cli_no_start_without_runtime_does_not_spawn(monkeypatch, capsys):
+    import agt.cli as cli
+
+    monkeypatch.setattr(cli, "_runtime_alive", lambda *_args: False)
+    monkeypatch.setattr(cli, "_spawn_daemon", lambda *_args: pytest.fail("spawned daemon"))
+    assert cli.main(["-p", "hello", "--no-start"]) == 1
+    assert "--no-start was given" in capsys.readouterr().err
+
+
+def test_cli_ordinary_prompt_invocation_uses_normal_headless_path(monkeypatch):
+    import agt.cli as cli
+
+    called = {}
+
+    def fake_prompt(args):
+        called["prompt"] = args.prompt
+        called["no_start"] = args.no_start
+        return 0
+
+    monkeypatch.setattr(cli, "cmd_prompt", fake_prompt)
+    assert cli.main(["hello", "world"]) == 0
+    assert called == {"prompt": "hello world", "no_start": False}
+
+
+async def test_cli_fork_session_rejects_malformed_result(capsys):
+    from agt.cli import _fork_session
+
+    class Client:
+        async def request(self, method, _payload):
+            assert method == "session.fork"
+            return {"session": {"id": None}}
+
+    assert await _fork_session(Client(), "session_source") == 1
+    assert "invalid response" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("selector", [["--resume", "missing"], ["--continue"]])
+def test_cli_fork_selector_without_runtime_fails_before_daemon_spawn(monkeypatch, capsys, selector):
+    from types import SimpleNamespace
+
+    import agt.cli as cli
+
+    monkeypatch.setattr(cli, "_runtime_alive", lambda *_args: False)
+    monkeypatch.setattr(cli, "_spawn_daemon", lambda *_args: pytest.fail("spawned daemon"))
+    monkeypatch.setattr(
+        cli, "load_config",
+        lambda *_args: SimpleNamespace(runtime=SimpleNamespace(socket_path="/tmp/agt.sock")),
+    )
+    monkeypatch.setattr(cli, "_endpoint", lambda _config: None)
+    assert cli.main(["-p", "hello", *selector, "--fork-session"]) == 1
+    assert "cannot resume without an existing session" in capsys.readouterr().err
+
+
+def test_cli_bare_resume_fork_without_runtime_fails_before_daemon_spawn(monkeypatch, capsys):
+    import agt.cli as cli
+
+    monkeypatch.setattr(cli, "_runtime_alive", lambda *_args: False)
+    monkeypatch.setattr(cli, "_spawn_daemon", lambda *_args: pytest.fail("spawned daemon"))
+    # Use a minimal config object so the test never reads the user's config.
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        cli,
+        "load_config",
+        lambda *_args: SimpleNamespace(runtime=SimpleNamespace(socket_path="/tmp/agt.sock")),
+    )
+    monkeypatch.setattr(cli, "_endpoint", lambda _config: None)
+    assert cli.main(["-p", "hello", "--resume", "", "--fork-session"]) == 1
+    assert "cannot resume without an existing session" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("reply", [None, [], {"sessions": "not-a-list"}, {"sessions": [None]}])
+async def test_resume_rejects_malformed_session_list_response(reply, capsys):
+    from argparse import Namespace
+
+    from agt.cli import _resume_target
+
+    class Client:
+        async def request(self, method, _payload):
+            assert method == "session.list"
+            return reply
+
+    args = Namespace(continue_session=False, resume_session="", workspace=None)
+    assert await _resume_target(Client(), args) == 1
+    assert "session.list returned an invalid response" in capsys.readouterr().err
+
+
+async def test_resume_without_argument_selects_newest_session():
+    from argparse import Namespace
+
+    from agt.cli import _resume_target
+
+    class Client:
+        async def request(self, method, _payload):
+            assert method == "session.list"
+            return {"sessions": [{"id": "newest"}, {"id": "older"}]}
+
+    args = Namespace(continue_session=False, resume_session="", workspace=None)
+    assert await _resume_target(Client(), args) == "newest"
+
+
+async def test_bare_resume_selects_most_recent_session(runtime):
+    from agt.cli import _resume_target, build_parser
+
+    await runtime.sessions.create("older")
+    newer = await runtime.sessions.create("newer")
+    client = await _connected(runtime)
+    try:
+        args = build_parser().parse_args(["-p", "continue", "--resume"])
+        assert await _resume_target(client, args) == newer["id"]
+    finally:
+        await client.close()
+
+
+def test_cli_resume_without_source_does_not_spawn_daemon(monkeypatch, capsys, tmp_path):
+    from types import SimpleNamespace
+
+    import agt.cli as cli
+
+    monkeypatch.setattr(cli, "load_config", lambda *_: SimpleNamespace(runtime=SimpleNamespace(socket_path=str(tmp_path / "sock"))))
+    monkeypatch.setattr(cli, "_endpoint", lambda _config: None)
+    monkeypatch.setattr(cli, "_runtime_alive", lambda *_args: True)
+    monkeypatch.setattr(cli, "_client", lambda *_args: _NoSessionClient())
+    monkeypatch.setattr(cli, "_spawn_daemon", lambda *_args: pytest.fail("spawned daemon"))
+    assert cli.main(["-p", "hello", "--resume", "missing"]) == 1
+    assert "no sessions to resume" in capsys.readouterr().err
+
+
+class _NoSessionClient:
+    async def connect(self, **_kwargs):
+        pass
+
+    async def request(self, method, _payload):
+        assert method == "session.list"
+        return {"sessions": []}
+
+    async def close(self):
+        pass
+
+
+def test_cli_empty_prompt_validates_before_resume_preflight(monkeypatch, capsys):
+    import agt.cli as cli
+
+    monkeypatch.setattr(cli, "load_config", lambda *_: pytest.fail("runtime preflight ran"))
+    assert cli.main(["-p", "", "--resume", "missing"]) == 2
+    assert "needs a prompt" in capsys.readouterr().err
+
+
+def test_cli_no_start_resume_diagnostic_names_no_start(monkeypatch, capsys, tmp_path):
+    from types import SimpleNamespace
+
+    import agt.cli as cli
+
+    monkeypatch.setattr(cli, "load_config", lambda *_: SimpleNamespace(runtime=SimpleNamespace(socket_path=str(tmp_path / "sock"))))
+    monkeypatch.setattr(cli, "_endpoint", lambda _config: None)
+    monkeypatch.setattr(cli, "_runtime_alive", lambda *_args: False)
+    monkeypatch.setattr(cli, "_spawn_daemon", lambda *_args: pytest.fail("spawned daemon"))
+    assert cli.main(["-p", "hello", "--resume", "missing", "--no-start"]) == 1
+    error = capsys.readouterr().err
+    assert "no runtime" in error
+    assert "--no-start was given" in error
+    assert "cannot resume" in error
+
+
+def test_cli_resume_preflight_preserves_socket_diagnostics(monkeypatch, capsys, tmp_path):
+    from types import SimpleNamespace
+
+    import agt.cli as cli
+
+    monkeypatch.setattr(cli, "load_config", lambda *_: SimpleNamespace(runtime=SimpleNamespace(socket_path=str(tmp_path / "sock"))))
+    monkeypatch.setattr(cli, "_endpoint", lambda _config: None)
+    monkeypatch.setattr(cli, "_runtime_alive", lambda *_args: True)
+    monkeypatch.setattr(cli, "_client", lambda *_args: _NoSessionClient())
+    monkeypatch.setattr(_NoSessionClient, "connect", lambda self, **_kwargs: _raise_socket_error())
+    assert cli.main(["-p", "hello", "--resume", "missing"]) == 1
+    output = capsys.readouterr().err
+    assert "socket preflight failed" in output
+    assert "tried:" in output
+    assert "hint: start the runtime" in output
+
+
+def _raise_socket_error():
+    raise OSError("socket preflight failed")

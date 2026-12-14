@@ -19,6 +19,7 @@ from rich.text import Text
 from textual.containers import Vertical
 from textual.widgets import Input, Static
 
+from agt.tui.components.workspace_trust import WorkspaceTrustDialog
 from agt.tui.hub import Hub, HubSession, counts_line
 from agt.tui.pages.base import PageBase
 from agt.tui.theme import glyphs, style
@@ -307,10 +308,21 @@ class HubPage(PageBase):
             self._safe_notify("a task needs at least four characters", "warning")
             return
         try:
-            result = await self.client.request(
-                "session.create",
-                {"name": text[:40], "workspace_path": str(Path.cwd())},
-            )
+            workspace_path = str(Path.cwd().resolve())
+            payload = {"name": text[:40], "workspace_path": workspace_path}
+            try:
+                result = await self.client.request("session.create", payload)
+            except Exception as exc:
+                if getattr(exc, "code", None) != "WORKSPACE_TRUST_REQUIRED":
+                    raise
+                details = getattr(exc, "details", None) or {}
+                workspace_path = str(details.get("workspace_path") or workspace_path)
+                if not await self.agt_app.push_screen_wait(WorkspaceTrustDialog(workspace_path)):
+                    self._safe_notify(f"workspace not trusted · {workspace_path}", "warning")
+                    return
+                await self.client.request("trust.set", {"workspace_path": workspace_path})
+                payload["workspace_path"] = workspace_path
+                result = await self.client.request("session.create", payload)
             session = result["session"]
             self.show_notice("success", f"started {session['name']}")
             try:

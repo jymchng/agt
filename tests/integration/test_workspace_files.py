@@ -43,6 +43,7 @@ def _repo(tmp_path):
 
 
 async def _session(client, repo, name="mentions"):
+    await client.request("trust.set", {"workspace_path": str(repo)})
     created = await client.request(
         "session.create", {"name": name, "workspace_path": str(repo)}
     )

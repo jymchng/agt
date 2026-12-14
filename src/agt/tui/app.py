@@ -39,6 +39,7 @@ from agt.tui.commands import NAVIGATION, CommandInfo
 from agt.tui.components.command_palette import CommandPalette
 from agt.tui.components.help_dialog import HelpDialog
 from agt.tui.components.status_bar import StatusBar
+from agt.tui.components.workspace_trust import WorkspaceTrustDialog
 from agt.tui.items import stamp
 from agt.tui.motion import level_from_config, pulses, set_motion, ticks
 from agt.tui.navigation.navigator import PageNavigator
@@ -93,7 +94,7 @@ GLOBAL_BINDINGS = [
     # Claude Code's global keys, exactly (AGENTS.md ruling 6).
     ("escape", "interrupt", "Interrupt"),
     ("ctrl+c", "quit_confirm", "Clear · exit"),
-    ("ctrl+d", "quit_confirm", "Exit (twice)"),
+    ("ctrl+d", "quit_confirm_d", "Exit (twice)"),
     ("shift+tab", "cycle_mode", "Permission mode"),
     ("ctrl+o", "toggle_transcript", "Transcript"),
     ("ctrl+t", "toggle_todos", "Todos"),
@@ -252,6 +253,7 @@ class AgtApp(App):
         #: True once the first Ctrl+C has asked for confirmation.
         self._quit_armed = False
         self._quit_armed_until = 0.0
+        self._ctrl_d_armed_until = 0.0
         #: True while the runtime reports an agent at work (the spinner then turns).
         self._driving = False
         #: The directory the footer names; the process's own by default.
@@ -414,27 +416,31 @@ class AgtApp(App):
         )
 
     async def _landing_page(self) -> tuple[str, dict]:
-        """Open a fresh session so the cursor lands in a composer (home is the hub).
-
-        The TUI exists to be typed into, so launching it starts a new session
-        and navigates straight to that session's page, composer focused. When
-        the runtime refuses, home is still a useful place to be.
-        """
+        """Open a fresh session or ask before trusting its workspace."""
+        workspace_path = str(Path.cwd().resolve())
         try:
             created = await self.runtime.request(
-                "session.create",
-                {
-                    "name": "session",
-                    # The directory `agt` was started in is the workspace, or
-                    # the `@` file popup and the tool sandbox have no root to
-                    # work from and a session is bound to nothing.
-                    "workspace_path": str(Path.cwd()),
-                },
+                "session.create", {"name": "session", "workspace_path": workspace_path}
             )
-            session_id = created["session"]["id"]
         except Exception as exc:
-            logger.debug("could not create a session on launch: %s", exc)
-            return self.default_page, {}
+            if getattr(exc, "code", None) != "WORKSPACE_TRUST_REQUIRED":
+                logger.debug("could not create a session on launch: %s", exc)
+                return self.default_page, {}
+            details = getattr(exc, "details", None) or {}
+            workspace_path = str(details.get("workspace_path") or workspace_path)
+            if not await self.push_screen_wait(WorkspaceTrustDialog(workspace_path)):
+                self._notify("warning", f"workspace not trusted · {workspace_path}")
+                return self.default_page, {}
+            try:
+                await self.runtime.request("trust.set", {"workspace_path": workspace_path})
+                created = await self.runtime.request(
+                    "session.create", {"name": "session", "workspace_path": workspace_path}
+                )
+            except Exception as trust_exc:
+                logger.debug("could not trust workspace on launch: %s", trust_exc)
+                self._notify("error", f"could not trust workspace · {workspace_path}")
+                return self.default_page, {}
+        session_id = created["session"]["id"]
         logger.debug("launched into new session %s", session_id)
         return "session", {"session_id": session_id}
 
@@ -1228,6 +1234,15 @@ class AgtApp(App):
         self._quit_armed = True
         self._quit_armed_until = now + QUIT_CONFIRM_SECONDS
         self._notify("warning", "press ctrl+c again to exit (agents keep running)")
+
+    def action_quit_confirm_d(self) -> None:
+        """Ctrl+D exits only after a second press in the confirmation window."""
+        now = time.monotonic()
+        if now < self._ctrl_d_armed_until:
+            self.exit()
+            return
+        self._ctrl_d_armed_until = now + QUIT_CONFIRM_SECONDS
+        self._notify("warning", "press ctrl+d again to exit (agents keep running)")
 
     def action_interrupt(self) -> None:
         """Esc: interrupt the running turn."""

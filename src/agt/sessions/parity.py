@@ -407,6 +407,13 @@ class QuestionService:
         return rows
 
 
+def normalize_workspace_path(workspace_path: str) -> str:
+    """Return the canonical identity used for workspace trust."""
+    from pathlib import Path
+
+    return str(Path(workspace_path).expanduser().resolve())
+
+
 class TrustService:
     """Workspace trust and project MCP-server approvals."""
 
@@ -415,12 +422,14 @@ class TrustService:
         self.emitter = emitter
 
     async def is_trusted(self, workspace_path: str) -> bool:
+        workspace_path = normalize_workspace_path(workspace_path)
         row = await self.db.fetch_one(
             "SELECT trusted FROM workspace_trust WHERE workspace_path = ?", (workspace_path,)
         )
         return bool(row and row["trusted"])
 
     async def trust(self, workspace_path: str, *, by: str = "user") -> dict:
+        workspace_path = normalize_workspace_path(workspace_path)
         await self.db.execute(
             "INSERT INTO workspace_trust (workspace_path, trusted, recorded_at, recorded_by)"
             " VALUES (?, 1, ?, ?) ON CONFLICT(workspace_path) DO UPDATE SET"
@@ -432,6 +441,7 @@ class TrustService:
         return {"workspace_path": workspace_path, "trusted": True}
 
     async def revoke(self, workspace_path: str) -> bool:
+        workspace_path = normalize_workspace_path(workspace_path)
         await self.db.execute(
             "DELETE FROM workspace_trust WHERE workspace_path = ?", (workspace_path,)
         )

@@ -20,6 +20,7 @@ from rich.text import Text
 from textual.containers import Vertical
 from textual.widgets import DataTable, Input, Static
 
+from agt.tui.components.workspace_trust import WorkspaceTrustDialog
 from agt.tui.formatters import middle_truncate
 from agt.tui.pages.base import PageBase
 from agt.tui.theme import glyphs, style
@@ -181,15 +182,26 @@ class SessionsPage(PageBase):
 
     async def _create_session(self) -> None:
         try:
-            result = await self.client.request(
-                "session.create",
-                {
-                    "name": f"session-{len(self.store.sessions) + 1}",
-                    # A new session from this page belongs to the directory the
-                    # TUI is running in, or `@` has no tree to offer.
-                    "workspace_path": str(Path.cwd()),
-                },
-            )
+            workspace_path = str(Path.cwd().resolve())
+            payload = {
+                "name": f"session-{len(self.store.sessions) + 1}",
+                # A new session from this page belongs to the directory the
+                # TUI is running in, or `@` has no tree to offer.
+                "workspace_path": workspace_path,
+            }
+            try:
+                result = await self.client.request("session.create", payload)
+            except Exception as exc:
+                if getattr(exc, "code", None) != "WORKSPACE_TRUST_REQUIRED":
+                    raise
+                details = getattr(exc, "details", None) or {}
+                workspace_path = str(details.get("workspace_path") or workspace_path)
+                if not await self.agt_app.push_screen_wait(WorkspaceTrustDialog(workspace_path)):
+                    self._safe_notify(f"workspace not trusted · {workspace_path}", "warning")
+                    return
+                await self.client.request("trust.set", {"workspace_path": workspace_path})
+                payload["workspace_path"] = workspace_path
+                result = await self.client.request("session.create", payload)
             session = result["session"]
             self.show_notice("success", f"created {session['name']}")
             await self.refresh_data()

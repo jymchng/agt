@@ -100,8 +100,8 @@ def anthropic_error(status: int, message: str) -> dict:
         401: "authentication_error",
         403: "permission_error",
         404: "not_found_error",
-        413: "request_too_large",
         429: "rate_limit_error",
+        413: "request_too_large",
         503: "overloaded_error",
     }.get(status, "api_error" if status >= 500 else "invalid_request_error")
     return {"type": "error", "error": {"type": kind, "message": message}}

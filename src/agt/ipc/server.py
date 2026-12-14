@@ -226,7 +226,9 @@ class IPCServer:
             logger.warning(
                 "request %s (%s) failed: %s", frame.type, frame.message_id, exc
             )
-            conn.send(error_frame(frame, code, str(exc)))
+            conn.send(
+                error_frame(frame, code, str(exc), details=getattr(exc, "details", None))
+            )
             return
         if result is not None:
             conn.send(response_frame(frame, result))

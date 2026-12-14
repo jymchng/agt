@@ -295,6 +295,19 @@ async def test_anthropic_marks_a_rate_limit_as_retryable():
         with pytest.raises(ProviderError) as excinfo:
             await _drain(provider, Request(system="", messages=[{"role": "user", "content": "x"}]))
     assert excinfo.value.retryable is True
+    assert excinfo.value.status == 429
+
+
+async def test_anthropic_sse_rate_limit_payload_preserves_status():
+    from agt.providers.anthropic import AnthropicProvider
+
+    event = {"type": "error", "status": 429, "error": {"type": "rate_limit_error", "message": "slow down"}}
+    with _Server([event]) as server:
+        provider = AnthropicProvider(_config(base_url=server.base_url))
+        with pytest.raises(ProviderError) as excinfo:
+            await _drain(provider, Request(system="", messages=[{"role": "user", "content": "x"}]))
+    assert excinfo.value.retryable is True
+    assert excinfo.value.status == 429
 
 
 # ── openai wire shape and streaming ──────────────────────────────────────────
@@ -389,3 +402,12 @@ async def test_fake_provider_raises_scripted_errors():
     provider = scripted_provider([[ScriptStep("error", text="boom")]])
     with pytest.raises(ProviderError):
         await _drain(provider, Request(system="", messages=[]))
+
+
+def test_anthropic_rate_limit_error_uses_rate_limit_type():
+    from agt_session.messages import anthropic_error
+
+    assert anthropic_error(429, "slow down") == {
+        "type": "error",
+        "error": {"type": "rate_limit_error", "message": "slow down"},
+    }

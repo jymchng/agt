@@ -115,8 +115,10 @@ async def test_undo_after_compact_takes_the_newest_surviving_message(runtime):
     assert (await runtime.conversations.last_message(session_id))["content"] == "message 5"
 
 
-async def test_fork_copies_the_transcript_into_a_new_session(runtime):
-    source_id = await _session(runtime, "fork-source")
+async def test_fork_copies_the_transcript_and_preserves_workspace(runtime, tmp_path):
+    workspace = await runtime.workspaces.register(tmp_path)
+    source = await runtime.sessions.create("fork-source", workspace_id=workspace["id"])
+    source_id = source["id"]
     await _append(runtime, source_id, "user", "context to carry over")
     await _append(runtime, source_id, "assistant", "carried answer")
 
@@ -124,10 +126,34 @@ async def test_fork_copies_the_transcript_into_a_new_session(runtime):
 
     assert fork["id"] != source_id
     assert fork["name"] == "fork-source (fork)"
+    assert fork["workspace_id"] == workspace["id"]
     copied = [row["content"] for row in await runtime.conversations.list_messages(fork["id"])]
     assert copied == ["context to carry over", "carried answer"]
     # The original is untouched, so a fork is a branch and not a move.
     assert len(await runtime.conversations.list_messages(source_id)) == 2
+
+
+async def test_fork_copies_complete_history_and_metadata(runtime):
+    source_id = await _session(runtime, "long-fork-source")
+    for index in range(1005):
+        await _append(runtime, source_id, "user" if index % 2 == 0 else "assistant", f"message {index}")
+    source = await runtime.conversations.list_messages(source_id, limit=2000)
+    # Pin a distinctive timestamp, which append normally generates itself.
+    source[17]["created_at"] = "2001-02-03T04:05:06+00:00"
+    await runtime.db.execute(
+        "UPDATE conversations SET created_at = ? WHERE id = ?",
+        (source[17]["created_at"], source[17]["id"]),
+    )
+
+    fork = await runtime.sessions.fork(source_id)
+    copied = await runtime.conversations.list_messages(fork["id"], limit=2000)
+
+    assert len(copied) == 1005
+    assert [row["content"] for row in copied] == [f"message {i}" for i in range(1005)]
+    assert copied[17]["role"] == source[17]["role"]
+    assert copied[17]["created_at"] == source[17]["created_at"]
+    assert copied[0]["id"] != source[0]["id"]
+    assert all(row["agent_id"] == fork["root_agent_id"] for row in copied)
 
 
 async def test_fork_takes_a_name(runtime):

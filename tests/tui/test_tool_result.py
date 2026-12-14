@@ -293,3 +293,20 @@ def test_the_new_tools_are_bracketed_like_claude_code() -> None:
         ("Task", "Task"),
     ):
         assert tool_row(tool, "arg", width=60)[0].plain == f"● {word}(arg)"
+
+
+def test_first_line_cut_uses_terminal_cells_for_cjk():
+    from rich.cells import cell_len
+
+    from agt.tui.tool_result import first_line_cut
+
+    result = first_line_cut("界界界界界", width=7)
+    assert result == "界界界…"
+    assert cell_len(result) <= 7
+
+
+def test_first_line_cut_keeps_emoji_graphemes_whole():
+    from agt.tui.tool_result import first_line_cut
+
+    family = "👨‍👩‍👧‍👦"
+    assert first_line_cut(f"x{family}yz", width=3) == "x…"

@@ -21,6 +21,28 @@ class ConversationRepository:
         )
         return message_id
 
+    async def copy_session(self, source_session_id: str, target_session_id: str, agent_id: str | None) -> int:
+        """Copy every conversation row, preserving role/content/time metadata.
+
+        Message ids are regenerated for the target session; source rows remain
+        independent and unchanged.
+        """
+        rows = await self.db.fetch_all(
+            "SELECT role, content, created_at FROM conversations "
+            "WHERE session_id = ? ORDER BY rowid",
+            (source_session_id,),
+        )
+        if rows:
+            await self.db.execute_many([
+                (
+                    "INSERT INTO conversations (id, session_id, agent_id, role, content, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (new_id("cnv"), target_session_id, agent_id, row["role"], row["content"], row["created_at"]),
+                )
+                for row in rows
+            ])
+        return len(rows)
+
     async def delete_in_session(self, session_id: str, message_id: str) -> bool:
         """Remove *message_id* only if it belongs to *session_id*.
 
@@ -97,10 +119,10 @@ class ConversationRepository:
         if agent_id:
             return await self.db.fetch_all(
                 "SELECT * FROM conversations WHERE session_id = ? AND agent_id = ?"
-                " ORDER BY created_at LIMIT ?",
+                " ORDER BY rowid LIMIT ?",
                 (session_id, agent_id, limit),
             )
         return await self.db.fetch_all(
-            "SELECT * FROM conversations WHERE session_id = ? ORDER BY created_at LIMIT ?",
+            "SELECT * FROM conversations WHERE session_id = ? ORDER BY rowid LIMIT ?",
             (session_id, limit),
         )

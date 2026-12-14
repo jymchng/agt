@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 79 | 183 | 153 | 4 | 20 | 439 |
+| all | 81 | 184 | 150 | 4 | 20 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -40,10 +40,10 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | LAUNCH-01 | `agt.cli.main` with no subcommand runs `cmd_attach`, which starts or finds the daemon and calls… | done |
 | LAUNCH-02 | `-c`/`--continue` and `-r`/`--resume [SESSION]` are in `agt.cli.build_parser` as a mutually exclusive group;… | done |
 | LAUNCH-03 | `agt --name <name>` names the headless session it creates (`cmd_prompt` -> `run_headless(name=...)` ->… — The flag exists for `-p` runs only: it does not name an interactive session, and the… | partial |
-| LAUNCH-04 | Not implemented: there is no `--fork-session` flag. Forking exists only as the TUI command `/fork… | gap |
-| LAUNCH-05 | Not implemented: `TrustService` keeps workspace trust (`workspace_trust` rows plus… | gap |
+| LAUNCH-04 | `agt --fork-session -p PROMPT --continue` or `--resume [SESSION]` resolves the source using the normal… | done |
+| LAUNCH-05 | `ApiRouter._session_create` canonicalizes a supplied workspace path or resolves a workspace id and refuses… | done |
 | LAUNCH-06 | Not implemented: there is no listing of what trusting a folder would load (no pre-approved rules, hooks, MCP… | gap |
-| LAUNCH-07 | Not implemented, and vacuous today: because nothing is trust-gated (LAUNCH-05), a headless run applies the… | gap |
+| LAUNCH-07 | Not implemented: headless runs are not gated on a one-run workspace trust decision and there is no flag that… | gap |
 | LAUNCH-08 | Not implemented: agt has no MCP client at all, so there are no project-declared servers to approve. `/mcps`… | gap |
 | LAUNCH-09 | `agt --permission-mode <default/acceptEdits/plan/dontAsk/bypassPermissions>` sets `session.mode.set` on the… | done |
 | LAUNCH-10 | Not implemented: there is no `--safe-mode`, `--bare` or `--restricted` flag, and no session or config switch… | gap |
@@ -89,7 +89,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | TERM-23 | Nothing in agt depends on tmux: the TUI talks to `agt.ipc` over a Unix socket, the clipboard uses… | done |
 | TERM-24 | Not implemented (opt-in `/tmux` managed mode). Impact: none for users who do not want it. Remaining:… | gap |
 | TERM-25 | `agt.tui.sanitize.sanitize` is the one sanitiser: a scanner, not a pattern, because the escape shapes differ… | done |
-| TERM-26 | Width handling uses `rich.cells.cell_len` for measurement and… — Cell width (CJK/emoji) is handled by Rich, but truncation is by Python string index in… | partial |
+| TERM-26 | Transcript._cut now uses Rich cell widths and split_graphemes, so truncated transcript labels retain whole… — Covered: transcript `_cut` and tool-result `first_line_cut` preserve grapheme clusters… | partial |
 
 ## 1.4 A11Y — accessibility and motion
 
@@ -129,7 +129,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | COMP-21 | `agt.tui.emoji` holds the table and the three rules: `token_at` (the shortcode being typed at the caret),… | done |
 | COMP-22 | `agt.tui.shortcuts` holds one registry of `Shortcut(key, what, action/command/composer)`; `HelpDialog`… | done |
 | COMP-23 | Ctrl+G opens the draft in ``$VISUAL``/``$EDITOR``: `AgtApp.action_edit_prompt` → `_edit_in_editor`, which… — The chord ``ctrl+x ctrl+e`` is not bound (no chord handling exists), the temp file is… | partial |
-| COMP-24 | No prompt suggestions: `Composer` always shows the static ``PLACEHOLDER``, and nothing produces a greyed… | gap |
+| COMP-24 | `agt.tui.prompt_suggestions` separates the rotating empty-prompt example… | done |
 | COMP-25 | `agt.tui.spellcheck` delegates to the machine's checker over ispell's pipe protocol, trying `aspell`,… | done |
 | COMP-26 | Not applicable: voice dictation is a claude.ai desktop/mobile feature (push-to-talk, speech to text in the… | n.a. |
 | COMP-27 | No vim mode: there is no ``editor_mode`` key in `agt.config.models.UiSection`, no INSERT/NORMAL/VISUAL state… | gap |
@@ -267,7 +267,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | PERM-07 | Modes are daemon session state: `agt.sessions.parity.ModeService` stores… — Mode changes are durable and broadcast, and policy is enforced in the daemon; what is… | partial |
 | PERM-08 | `ModeService.cycle` advances `MODE_CYCLE = ("default", "acceptEdits", "plan", "bypassPermissions")` and… — The cycle order and the exclusion of `dontAsk` match. What is missing: the `(shift+tab to… | partial |
 | PERM-09 | An edit or create prompt offers `Yes, and switch to accept edits (auto-approve file edits and common file… | done |
-| PERM-10 | `auto` is a first-class mode name in `agt.sessions.parity`: `PERMISSION_MODES` and the Shift+Tab `MODE_CYCLE`… | done |
+| PERM-10 | `auto` is a first-class mode name in `agt.sessions.parity`: `PERMISSION_MODES` and the Shift+Tab `MODE_CYCLE`… — Deliberate divergence, recorded in `docs/differences-from-cc.md`: Claude Code's auto mode… | partial |
 | PERM-11 | `PermissionManager` supports a three-valued policy table per category (`ALLOW`/`DENY`/`ASK` from… — There is no rule language: no `Tool(specifier)` parsing, no shell wildcards, no compound… | gap |
 | PERM-12 | "Don't ask again" is a durable rule written by the client from the prompt: `SessionPage._apply_decision`… | done |
 | PERM-13 | Data exists — `GrantService.list` for allow rules, `PermissionManager.list_pending`/`list_recent` for… — There is no `/permissions` dialog: no `Allow · Ask · Deny · Workspace` tabs, no `Recently… | gap |

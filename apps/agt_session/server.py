@@ -286,6 +286,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.sse(response, named=named_events)
             except ProviderError as exc:
                 completed = False
+                # SSE headers are already sent; carry upstream status in the error event.
                 status = exc.status or 502
                 error = (
                     anthropic_error(status, str(exc)) if named_events else self.error_value(status, str(exc))

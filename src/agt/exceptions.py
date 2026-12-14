@@ -85,6 +85,10 @@ class WorkspaceError(AgtError):
     code = "WORKSPACE"
 
 
+class WorkspaceTrustRequiredError(WorkspaceError):
+    code = "WORKSPACE_TRUST_REQUIRED"
+
+
 class PathSafetyError(WorkspaceError):
     code = "PATH_UNSAFE"
 

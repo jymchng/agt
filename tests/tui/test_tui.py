@@ -196,3 +196,39 @@ async def test_session_page_shows_only_the_conversation(tui_app, runtime):
     )
     for gone in ("◆ active", "0 tasks", "── agents"):
         assert gone not in screen, f"{gone!r} should no longer be on the session page"
+
+
+async def test_launch_trust_prompt_accepts_workspace(tui_app, runtime, tmp_path, monkeypatch):
+    from agt.tui.components.workspace_trust import WorkspaceTrustDialog
+
+    workspace = tmp_path / "trusted-on-launch"
+    workspace.mkdir()
+    monkeypatch.chdir(workspace)
+    app, _pilot = tui_app
+    async def accept(dialog):
+        assert isinstance(dialog, WorkspaceTrustDialog)
+        assert dialog.path == str(workspace.resolve())
+        return True
+    app.push_screen_wait = accept
+    page, params = await app._landing_page()
+    assert page == "session"
+    assert await runtime.trust.is_trusted(str(workspace))
+    assert params["session_id"]
+
+
+async def test_launch_trust_prompt_declines_without_session(tui_app, runtime, tmp_path, monkeypatch):
+    from agt.tui.components.workspace_trust import WorkspaceTrustDialog
+
+    workspace = tmp_path / "declined-on-launch"
+    workspace.mkdir()
+    monkeypatch.chdir(workspace)
+    app, _pilot = tui_app
+    async def decline(dialog):
+        assert isinstance(dialog, WorkspaceTrustDialog)
+        return False
+    app.push_screen_wait = decline
+    before = len((await runtime.sessions.list()) or [])
+    page, params = await app._landing_page()
+    assert page == app.default_page and params == {}
+    assert len((await runtime.sessions.list()) or []) == before
+    assert not await runtime.trust.is_trusted(str(workspace))
