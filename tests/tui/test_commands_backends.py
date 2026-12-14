@@ -308,6 +308,63 @@ async def test_fork_opens_the_new_session(tui_app, runtime):
     assert app.screen.session_id
 
 
+async def test_fork_reports_failed_trust_retry(tui_app, runtime, tmp_path, monkeypatch):
+
+    workspace = await runtime.workspaces.register(tmp_path)
+    workspace_path = workspace["path"]
+    await runtime.trust.trust(workspace_path)
+    source = await runtime.sessions.create("tui-failed-fork", workspace_id=workspace["id"])
+    await runtime.trust.revoke(workspace_path)
+    app, pilot = tui_app
+    await _open(app, pilot, source["id"])
+
+    async def accept(_dialog):
+        return True
+
+    app.push_screen_wait = accept
+    original_request = app.runtime.request
+
+    async def fail_trust(method, payload):
+        if method == "trust.set":
+            raise RuntimeError("trust storage unavailable")
+        return await original_request(method, payload)
+
+    monkeypatch.setattr(app.runtime, "request", fail_trust)
+    await app.run_slash_command("/fork no copy")
+    await pilot.pause()
+
+    assert _notice(app) == "fork failed: trust storage unavailable"
+    assert app.screen.session_id == source["id"]
+
+
+async def test_fork_prompts_to_trust_revoked_workspace_and_retries(tui_app, runtime, tmp_path):
+    from agt.tui.components.workspace_trust import WorkspaceTrustDialog
+
+    workspace = await runtime.workspaces.register(tmp_path)
+    workspace_path = workspace["path"]
+    await runtime.trust.trust(workspace_path)
+    source = await runtime.sessions.create("tui-revoked-fork", workspace_id=workspace["id"])
+    await runtime.trust.revoke(workspace_path)
+    app, pilot = tui_app
+    await _open(app, pilot, source["id"])
+    prompted = []
+
+    async def accept(dialog):
+        assert isinstance(dialog, WorkspaceTrustDialog)
+        assert dialog.path == workspace_path
+        prompted.append(dialog.path)
+        return True
+
+    app.push_screen_wait = accept
+    await app.run_slash_command("/fork trusted copy")
+    await pilot.pause()
+
+    assert prompted == [workspace_path]
+    assert await runtime.trust.is_trusted(workspace_path)
+    assert _notice(app) == "forked to trusted copy"
+    assert app.screen.session_id != source["id"]
+
+
 async def test_goal_is_set_read_and_cleared_through_the_daemon(tui_app, runtime):
     """``/goal`` drives the runtime's own goal, the one the turn engine checks.
 

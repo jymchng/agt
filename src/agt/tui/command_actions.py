@@ -36,6 +36,7 @@ from agt.tui.commands_data import (
 )
 from agt.tui.components.context_dialog import open_context_dialog
 from agt.tui.components.scroll_speed_dialog import describe
+from agt.tui.components.workspace_trust import WorkspaceTrustDialog
 from agt.tui.formatters import compact_token_count, context_percent
 from agt.tui.pages.status import open_settings_dialog
 from agt.tui.scroll_speed import MAX_SPEED, ScrollSpeed, clamp_speed
@@ -728,8 +729,19 @@ class CommandActions:
         try:
             result = await self.client.request("session.fork", payload)
         except Exception as exc:
-            self._say(f"fork failed: {exc}", "error")
-            return
+            if getattr(exc, "code", None) != "WORKSPACE_TRUST_REQUIRED":
+                self._say(f"fork failed: {exc}", "error")
+                return
+            workspace_path = str((getattr(exc, "details", None) or {}).get("workspace_path") or "")
+            if not workspace_path or not await self.app.push_screen_wait(WorkspaceTrustDialog(workspace_path)):
+                self._say(f"workspace not trusted · {workspace_path}", "warning")
+                return
+            try:
+                await self.client.request("trust.set", {"workspace_path": workspace_path})
+                result = await self.client.request("session.fork", payload)
+            except Exception as retry_exc:
+                self._say(f"fork failed: {retry_exc}", "error")
+                return
         session = result["session"]
         self._say(f"forked to {session['name']}", "success")
         await self.app.navigator.navigate("session", session_id=session["id"])

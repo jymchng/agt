@@ -289,6 +289,31 @@ async def test_session_create_requires_workspace_trust(client, tmp_path):
     assert created["session"]["id"]
 
 
+async def test_session_create_unknown_workspace_id_is_not_found(client):
+    from agt.exceptions import AgtError
+
+    with pytest.raises(AgtError) as caught:
+        await client.request("session.create", {"name": "missing", "workspace_id": "ws_missing"})
+    assert caught.value.code == "NOT_FOUND"
+
+
+async def test_session_fork_refuses_revoked_workspace(client, tmp_path):
+    from agt.exceptions import AgtError
+
+    workspace = tmp_path / "revoked"
+    workspace.mkdir()
+    await client.request("trust.set", {"workspace_path": str(workspace)})
+    source = (await client.request("session.create", {
+        "name": "trusted source", "workspace_path": str(workspace),
+    }))['session']
+    await client.request("trust.set", {"workspace_path": str(workspace), "trusted": False})
+
+    with pytest.raises(AgtError) as caught:
+        await client.request("session.fork", {"session_id": source["id"]})
+    assert caught.value.code == "WORKSPACE_TRUST_REQUIRED"
+    assert caught.value.details == {"workspace_path": str(workspace)}
+
+
 # ── checkpoints / rewind ─────────────────────────────────────────────────────
 async def test_checkpoint_restores_file_content(runtime, tmp_path):
     target = tmp_path / "notes.txt"

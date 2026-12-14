@@ -403,9 +403,8 @@ def cmd_prompt(args) -> int:
     if not prompt:
         print("error: -p needs a prompt (or pipe one on stdin)", file=sys.stderr)
         return 2
+
     if args.continue_session or args.resume_session is not None:
-        # Explicit continuation must never start a fresh daemon/session when
-        # there is no existing runtime to resolve the requested source from.
         try:
             config = load_config(args.config)
             endpoint = _endpoint(config)
@@ -415,46 +414,55 @@ def cmd_prompt(args) -> int:
                 suffix = " and --no-start was given" if args.no_start else ""
                 print(f"error: no runtime at {where}{suffix}; cannot resume without an existing session", file=sys.stderr)
                 return 1
-            # Resolve explicit selectors before the normal start-if-needed path.
+
             async def validate_source(client):
                 return await _resume_target(client, args)
 
             selected = asyncio.run(_with_client(args.config, validate_source))
             if isinstance(selected, int):
                 return selected
-        except (SystemExit, ConnectionError, OSError) as exc:
-            # Preserve the detailed diagnostics emitted by _with_client while
-            # translating connection preflight failures into the CLI status.
-            if isinstance(exc, SystemExit):
-                return exc.code if isinstance(exc.code, int) else 1
+        except AgtError as exc:
+            print(f"error [{exc.code}]: {exc}", file=sys.stderr)
+            if exc.code == "WORKSPACE_TRUST_REQUIRED":
+                workspace = (getattr(exc, "details", None) or {}).get("workspace_path")
+                if workspace:
+                    print(f"workspace: {workspace}", file=sys.stderr)
+                print("Open agt in this workspace and accept the trust prompt before retrying -p.", file=sys.stderr)
+            return 1
+        except SystemExit as exc:
+            if isinstance(exc.code, int):
+                return exc.code
+            if exc.code:
+                print(f"error: {exc.code}", file=sys.stderr)
+            return 1
+        except Exception as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
 
-    config = load_config(args.config)
-    endpoint = _endpoint(config)
-    socket_path = str(resolve_socket_path(config.runtime.socket_path))
-    if not _runtime_alive(socket_path, endpoint):
-        if args.no_start:
-            where = endpoint.describe() if endpoint is not None else socket_path
-            print(
-                f"error: no runtime at {where} and --no-start was given",
-                file=sys.stderr,
+    try:
+        config = load_config(args.config)
+        endpoint = _endpoint(config)
+        socket_path = str(resolve_socket_path(config.runtime.socket_path))
+        if not _runtime_alive(socket_path, endpoint):
+            if args.no_start:
+                where = endpoint.describe() if endpoint is not None else socket_path
+                print(f"error: no runtime at {where} and --no-start was given", file=sys.stderr)
+                return 1
+            if _spawn_daemon(args.config) is None:
+                return 1
+            ready = (
+                asyncio.run(_wait_for_endpoint(endpoint, 15.0))
+                if endpoint is not None
+                else asyncio.run(_wait_for_runtime(socket_path, 15.0))
             )
-            return 1
-        if _spawn_daemon(args.config) is None:
-            return 1
-        ready = (
-            asyncio.run(_wait_for_endpoint(endpoint, 15.0))
-            if endpoint is not None
-            else asyncio.run(_wait_for_runtime(socket_path, 15.0))
-        )
-        if not ready:
-            print("error: the runtime did not start in time", file=sys.stderr)
-            return 1
+            if not ready:
+                print("error: the runtime did not start in time", file=sys.stderr)
+                return 1
+    except Exception as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
 
     async def handler(client: RuntimeClient):
-        # -c/--continue and -r/--resume (LAUNCH-02, HEAD-02): a resumed run
-        # keeps the session, so its transcript and its root agent come along.
         session_id = await _resume_target(client, args)
         if isinstance(session_id, int):
             return session_id
@@ -462,11 +470,7 @@ def cmd_prompt(args) -> int:
             session_id = await _fork_session(client, session_id)
             if isinstance(session_id, int):
                 return session_id
-        # A fork inherits its source session workspace; --workspace only
-        # chooses the workspace when creating a fresh session.
-        workspace_path = (
-            None if session_id is not None else args.workspace or str(Path.cwd())
-        )
+        workspace_path = None if session_id is not None else args.workspace or str(Path.cwd())
         result = await run_headless(
             client,
             prompt,
@@ -483,7 +487,24 @@ def cmd_prompt(args) -> int:
 
     try:
         return asyncio.run(_with_client(args.config, handler))
+    except AgtError as exc:
+        print(f"error [{exc.code}]: {exc}", file=sys.stderr)
+        if exc.code == "WORKSPACE_TRUST_REQUIRED":
+            workspace = (getattr(exc, "details", None) or {}).get("workspace_path")
+            if workspace:
+                print(f"workspace: {workspace}", file=sys.stderr)
+            print("Open agt in this workspace and accept the trust prompt before retrying -p.", file=sys.stderr)
+        return 1
+    except SystemExit as exc:
+        if isinstance(exc.code, int):
+            return exc.code
+        if exc.code:
+            print(f"error: {exc.code}", file=sys.stderr)
+        return 1
     except TimeoutError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except Exception as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
@@ -530,17 +551,28 @@ async def _resume_target(client: RuntimeClient, args) -> str | int | None:
         # the id is resolved through the workspace list first.
         try:
             known = await client.request("workspace.list", {})
-            if not isinstance(known, dict) or not isinstance(known.get("workspaces"), list):
-                raise ValueError("workspace.list returned an invalid response")
-            if any(not isinstance(row, dict) for row in known["workspaces"]):
-                raise ValueError("workspace.list returned an invalid response")
-            paths = {
-                str(row.get("id")): str(row.get("path"))
-                for row in known.get("workspaces") or []
-                if row.get("id") and row.get("path")
-            }
-        except Exception:
-            paths = {}
+        except Exception as exc:
+            print(f"error: workspace.list failed: {exc}", file=sys.stderr)
+            return 1
+        if not isinstance(known, dict) or not isinstance(known.get("workspaces"), list):
+            print("error: workspace.list returned an invalid response", file=sys.stderr)
+            return 1
+        workspaces = known["workspaces"]
+        if any(
+            not isinstance(row, dict)
+            or not isinstance(row.get("id"), str)
+            or row["id"] != row["id"].strip()
+            or not row["id"]
+            or not isinstance(row.get("path"), str)
+            or not row["path"].strip()
+            for row in workspaces
+        ):
+            print("error: workspace.list returned an invalid response", file=sys.stderr)
+            return 1
+        paths = {row["id"]: row["path"] for row in workspaces}
+        if len(paths) != len(workspaces):
+            print("error: workspace.list returned an invalid response", file=sys.stderr)
+            return 1
     try:
         if args.continue_session:
             return resolve_continue(sessions, workspace_filter, paths)

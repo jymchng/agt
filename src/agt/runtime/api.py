@@ -280,7 +280,9 @@ class ApiRouter:
             workspace = await self.runtime.workspaces.register(workspace_path)
             workspace_id = workspace["id"]
         elif payload.get("workspace_id"):
-            workspace = await self.runtime.workspaces.get(payload["workspace_id"])
+            workspace = await self.runtime.workspaces.repo.get(payload["workspace_id"])
+            if workspace is None:
+                raise NotFoundError(f"workspace {payload['workspace_id']!r} not found")
             if not await self.runtime.trust.is_trusted(workspace["path"]):
                 raise WorkspaceTrustRequiredError(
                     f"workspace requires trust: {workspace['path']}",
@@ -356,9 +358,17 @@ class ApiRouter:
     async def _session_fork(self, conn: Connection, frame: Frame) -> dict:
         _ = conn
         payload = frame.payload
-        row = await self.runtime.sessions.fork(
-            self._require(payload, "session_id"), payload.get("name")
-        )
+        session_id = self._require(payload, "session_id")
+        source = await self.runtime.sessions.get(session_id)
+        workspace_id = source.get("workspace_id")
+        if workspace_id:
+            workspace = await self.runtime.workspaces.get(workspace_id)
+            if not await self.runtime.trust.is_trusted(workspace["path"]):
+                raise WorkspaceTrustRequiredError(
+                    f"workspace requires trust: {workspace['path']}",
+                    details={"workspace_path": workspace["path"]},
+                )
+        row = await self.runtime.sessions.fork(session_id, payload.get("name"))
         return {"session": row}
 
     async def _session_compact(self, conn: Connection, frame: Frame) -> dict:

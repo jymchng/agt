@@ -154,6 +154,7 @@ async def test_cli_fork_session_preserves_workspace(capsys, runtime, tmp_path):
     from agt.cli import _fork_session
 
     workspace = await runtime.workspaces.register(tmp_path)
+    await runtime.trust.trust(str(tmp_path))
     source = await runtime.sessions.create(
         "workspace-source", workspace_id=workspace["id"], execution_config={"backend": "sdk"}
     )
@@ -462,6 +463,23 @@ def test_cli_no_start_resume_diagnostic_names_no_start(monkeypatch, capsys, tmp_
     assert "cannot resume" in error
 
 
+def test_cli_resume_preflight_reports_unexpected_error(monkeypatch, capsys, tmp_path):
+    from types import SimpleNamespace
+
+    import agt.cli as cli
+
+    monkeypatch.setattr(cli, "load_config", lambda *_: SimpleNamespace(runtime=SimpleNamespace(socket_path=str(tmp_path / "sock"))))
+    monkeypatch.setattr(cli, "_endpoint", lambda _config: None)
+    monkeypatch.setattr(cli, "_runtime_alive", lambda *_args: True)
+
+    async def fail_preflight(_config_path, _handler):
+        raise RuntimeError("session listing failed")
+
+    monkeypatch.setattr(cli, "_with_client", fail_preflight)
+    assert cli.main(["-p", "hello", "--resume", "session"]) == 1
+    assert "error: session listing failed" in capsys.readouterr().err
+
+
 def test_cli_resume_preflight_preserves_socket_diagnostics(monkeypatch, capsys, tmp_path):
     from types import SimpleNamespace
 
@@ -481,3 +499,150 @@ def test_cli_resume_preflight_preserves_socket_diagnostics(monkeypatch, capsys, 
 
 def _raise_socket_error():
     raise OSError("socket preflight failed")
+
+
+
+def test_cli_headless_reports_unexpected_handler_error(monkeypatch, capsys, tmp_path):
+    from types import SimpleNamespace
+
+    import agt.cli as cli
+
+    monkeypatch.setattr(cli, "load_config", lambda *_: SimpleNamespace(runtime=SimpleNamespace(socket_path=str(tmp_path / "sock"))))
+    monkeypatch.setattr(cli, "_endpoint", lambda _config: None)
+    monkeypatch.setattr(cli, "_runtime_alive", lambda *_args: True)
+
+    async def fail_handler(_config_path, _handler):
+        raise RuntimeError("fork request failed")
+
+    monkeypatch.setattr(cli, "_with_client", fail_handler)
+    assert cli.main(["-p", "hello"]) == 1
+    assert "error: fork request failed" in capsys.readouterr().err
+
+
+def test_cli_resume_fork_trust_refusal_is_actionable(monkeypatch, capsys, tmp_path):
+    from types import SimpleNamespace
+
+    import agt.cli as cli
+    from agt.exceptions import WorkspaceTrustRequiredError
+
+    workspace = str(tmp_path / "revoked")
+    monkeypatch.setattr(cli, "load_config", lambda *_: SimpleNamespace(runtime=SimpleNamespace(socket_path=str(tmp_path / "sock"))))
+    monkeypatch.setattr(cli, "_endpoint", lambda _config: None)
+    monkeypatch.setattr(cli, "_runtime_alive", lambda *_args: True)
+
+    async def reject_fork(_config_path, handler):
+        class Client:
+            async def request(self, method, _payload):
+                if method == "session.list":
+                    return {"sessions": [{"id": "session"}]}
+                if method == "workspace.list":
+                    return {"workspaces": []}
+                if method == "session.fork":
+                    raise WorkspaceTrustRequiredError(
+                        f"workspace requires trust: {workspace}",
+                        details={"workspace_path": workspace},
+                    )
+                raise AssertionError(f"unexpected request {method}")
+
+        return await handler(Client())
+
+    monkeypatch.setattr(cli, "_with_client", reject_fork)
+    assert cli.main(["-p", "hello", "--resume", "session", "--fork-session"]) == 1
+    message = capsys.readouterr().err
+    assert "WORKSPACE_TRUST_REQUIRED" in message
+    assert f"workspace: {workspace}" in message
+    assert "accept the trust prompt" in message
+
+
+def test_cli_headless_trust_refusal_is_actionable_and_does_not_trust(
+    monkeypatch, capsys, tmp_path
+):
+    import agt.cli as cli
+    from agt.exceptions import WorkspaceTrustRequiredError
+
+    workspace = str(tmp_path / "untrusted-headless")
+    (tmp_path / "untrusted-headless").mkdir()
+    monkeypatch.setattr(cli, "_runtime_alive", lambda *_args: True)
+    def reject_trust(*_args):
+        raise WorkspaceTrustRequiredError(
+            f"workspace requires trust: {workspace}",
+            details={"workspace_path": workspace},
+        )
+
+    monkeypatch.setattr(cli, "_with_client", reject_trust)
+    assert cli.main(["-p", "hello", "--workspace", workspace]) == 1
+    message = capsys.readouterr().err
+    assert "WORKSPACE_TRUST_REQUIRED" in message
+    assert f"workspace: {workspace}" in message
+    assert "accept the trust prompt" in message
+
+
+async def _run_handler(runtime, handler):
+    client = await _connected(runtime)
+    try:
+        return await handler(client)
+    finally:
+        await client.close()
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        None,
+        [],
+        {"workspaces": "not-a-list"},
+        {"workspaces": [None]},
+        {"workspaces": [{"id": "w", "path": "   "}]},
+        {"workspaces": [{"path": "/missing-id"}]},
+        {"workspaces": [{"id": " w ", "path": "/one"}]},
+        {"workspaces": [{"id": "w", "path": "/one"}, {"id": "w", "path": "/two"}]},
+    ],
+)
+async def test_resume_rejects_malformed_workspace_list_response(reply, capsys):
+    from argparse import Namespace
+
+    from agt.cli import _resume_target
+
+    class Client:
+        async def request(self, method, _payload):
+            if method == "session.list":
+                return {"sessions": [{"id": "session"}]}
+            assert method == "workspace.list"
+            return reply
+
+    args = Namespace(continue_session=True, resume_session=None, workspace=None)
+    assert await _resume_target(Client(), args) == 1
+    assert "workspace.list returned an invalid response" in capsys.readouterr().err
+
+
+async def test_resume_surfaces_workspace_list_ipc_failure(capsys):
+    from argparse import Namespace
+
+    from agt.cli import _resume_target
+
+    class Client:
+        async def request(self, method, _payload):
+            if method == "session.list":
+                return {"sessions": [{"id": "session"}]}
+            assert method == "workspace.list"
+            raise RuntimeError("workspace IPC failed")
+
+    args = Namespace(continue_session=True, resume_session=None, workspace=None)
+    assert await _resume_target(Client(), args) == 1
+    assert "workspace.list failed: workspace IPC failed" in capsys.readouterr().err
+
+
+async def test_resume_reports_workspace_list_request_error(capsys):
+    from argparse import Namespace
+
+    from agt.cli import _resume_target
+
+    class Client:
+        async def request(self, method, _payload):
+            if method == "session.list":
+                return {"sessions": [{"id": "s"}]}
+            raise RuntimeError("workspace lookup failed")
+
+    args = Namespace(continue_session=True, resume_session=None, workspace=None)
+    assert await _resume_target(Client(), args) == 1
+    assert "workspace lookup failed" in capsys.readouterr().err

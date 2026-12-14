@@ -223,3 +223,28 @@ def test_continue_resolves_a_relative_workspace(tmp_path, monkeypatch):
     rows = [{"id": "session_rel", "workspace_path": str(tmp_path / "sub")}]
     assert resolve_continue(rows, "sub") == "session_rel"
     assert Path("sub").resolve() == tmp_path / "sub"
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        pytest.param(ConnectionError("daemon unavailable"), id="request-exception"),
+        pytest.param({"workspaces": None}, id="malformed-response"),
+    ],
+)
+async def test_resume_reports_workspace_list_failure(response, capsys):
+    from types import SimpleNamespace
+
+    from agt.cli import _resume_target
+
+    class Client:
+        async def request(self, request_type, payload):
+            if request_type == "session.list":
+                return {"sessions": []}
+            if isinstance(response, Exception):
+                raise response
+            return response
+
+    args = SimpleNamespace(continue_session=True, resume_session=None, workspace="/work")
+    assert await _resume_target(Client(), args) == 1
+    assert "workspace.list" in capsys.readouterr().err

@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 81 | 184 | 150 | 4 | 20 | 439 |
+| all | 81 | 185 | 149 | 4 | 20 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -43,7 +43,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | LAUNCH-04 | `agt --fork-session -p PROMPT --continue` or `--resume [SESSION]` resolves the source using the normal… | done |
 | LAUNCH-05 | `ApiRouter._session_create` canonicalizes a supplied workspace path or resolves a workspace id and refuses… | done |
 | LAUNCH-06 | Not implemented: there is no listing of what trusting a folder would load (no pre-approved rules, hooks, MCP… | gap |
-| LAUNCH-07 | Not implemented: headless runs are not gated on a one-run workspace trust decision and there is no flag that… | gap |
+| LAUNCH-07 | Headless `-p --workspace` session creation remains blocked until the workspace is trusted through an… — Divergence: Claude Code supports a one-run trust decision; agt headless mode has no… | partial |
 | LAUNCH-08 | Not implemented: agt has no MCP client at all, so there are no project-declared servers to approve. `/mcps`… | gap |
 | LAUNCH-09 | `agt --permission-mode <default/acceptEdits/plan/dontAsk/bypassPermissions>` sets `session.mode.set` on the… | done |
 | LAUNCH-10 | Not implemented: there is no `--safe-mode`, `--bare` or `--restricted` flag, and no session or config switch… | gap |
