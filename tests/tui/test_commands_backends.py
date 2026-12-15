@@ -541,6 +541,33 @@ async def test_usage_reads_the_estimate(tui_app, runtime):
     assert "context" in line
 
 
+async def test_cost_shows_estimated_usage_and_unavailable_price(tui_app, runtime):
+    app, pilot = tui_app
+    session_id = await _session(runtime, "tui-cost")
+    await _append(runtime, session_id, "user", "z" * 400)
+    await _open(app, pilot, session_id)
+
+    await app.run_slash_command("/cost")
+    await pilot.pause()
+
+    line = _notice(app)
+    assert line.startswith("Estimated usage: ≈")
+    assert " in" in line and " out" in line and "context" in line
+    assert "monetary cost unavailable" in line
+    assert "$0" not in line
+
+
+async def test_cost_with_no_usage_says_no_usage_recorded(tui_app, runtime):
+    app, pilot = tui_app
+    session_id = await _session(runtime, "tui-cost-empty")
+    await _open(app, pilot, session_id)
+
+    await app.run_slash_command("/cost")
+    await pilot.pause()
+
+    assert _notice(app) == "no usage recorded yet · monetary cost unavailable"
+
+
 async def test_stats_is_a_hidden_alias_of_usage(tui_app, runtime):
     """``/stats`` resolves to ``/usage`` (a Claude Code hidden alias) and is unlisted."""
     from agt.tui.commands import suggestions

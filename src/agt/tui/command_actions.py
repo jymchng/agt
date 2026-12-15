@@ -170,7 +170,9 @@ class CommandActions:
         ``/model``, ``/effort``, ``/context`` (agt's own addition: it only
         reads the daemon's accounting) and ``/autocompact``.
         """
-        name = resolve_alias(command.name)
+        # ``/cost`` shares command vocabulary with ``/usage``, but has its own
+        # honest display: stored-text estimates are not a monetary price.
+        name = command.name if command.name == "cost" else resolve_alias(command.name)
         if name != command.name:
             command = CommandInfo(command.kind, name, target=command.target, argument=command.argument)
         # An unknown name is answered as unknown whether or not a turn runs:
@@ -1614,6 +1616,29 @@ class CommandActions:
         session and a running turn exactly as they were behind it (CMD-51).
         """
         await open_settings_dialog(self.app, "Status", current_session_id(self.app) or None)
+
+    async def _do_cost(self, _argument: str) -> None:
+        """Show estimated token usage without presenting an unknown price as $0."""
+        session_id = current_session_id(self.app)
+        try:
+            usage = await self.client.request(
+                "runtime.usage", {"session_id": session_id or None}
+            )
+        except Exception as exc:
+            self._say(f"cost unavailable: {exc}", "error")
+            return
+        if usage.get("usage_status") == "unavailable":
+            self._say("no usage recorded yet · monetary cost unavailable")
+            return
+        window = int(usage.get("context_window") or 0)
+        percent = context_percent(int(usage["context_tokens"]), window)
+        share = f" ({percent}%)" if percent is not None else ""
+        self._say(
+            f"Estimated usage: ≈{compact_token_count(usage['tokens_in'])} in"
+            f" · {compact_token_count(usage['tokens_out'])} out"
+            f" · context {compact_token_count(usage['context_tokens'])}{share}"
+            " · monetary cost unavailable"
+        )
 
     async def _do_usage(self, _argument: str) -> None:
         """``/usage`` — tokens against the configured context window.
