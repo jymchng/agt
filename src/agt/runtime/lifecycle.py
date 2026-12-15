@@ -192,7 +192,10 @@ class Runtime:
         self.tasks.orchestrator = self.orchestrator
         self.tasks.agents = self.agents
         self.orchestrator.tasks = self.tasks
-        self.permissions = PermissionManager(permissions_repo, self.dispatcher.emit)
+        self.permissions = PermissionManager(
+            permissions_repo, self.dispatcher.emit,
+            policy_overrides=cfg.permissions.model_dump(),
+        )
         self.workspaces = WorkspaceManager(workspaces_repo, cfg.workspaces, self.dispatcher.emit)
         # The workspace manager resolves a session to its ``workspace_id`` row;
         # everything else needs the *path*. Two contracts, two methods.

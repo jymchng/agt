@@ -575,6 +575,19 @@ class ProcessSupervisor:
         instance = self.get_by_agent(agent_id)
         return list(instance.output_buffer[-limit:]) if instance else []
 
+    def read_logs(self, instance_id: str, *, offset: int = 0, limit: int = OUTPUT_BUFFER_LINES) -> dict:
+        """Read captured output after a per-instance line cursor."""
+        instance = self.instances.get(instance_id)
+        if instance is None:
+            return {"lines": [], "next_offset": offset, "status": "missing"}
+        start = max(0, offset)
+        lines = instance.output_buffer[start : start + max(0, limit)]
+        next_offset = start + len(lines)
+        status = "running" if instance.status not in (
+            ProcessStatus.EXITED, ProcessStatus.FAILED, ProcessStatus.STOPPED
+        ) else "exited"
+        return {"lines": lines, "next_offset": next_offset, "status": status}
+
     def background_shells(self, session_id: str | None = None) -> list[ProcessInstance]:
         """The live background shells (BG-01), optionally for one session.
 

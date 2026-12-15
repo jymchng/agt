@@ -127,3 +127,15 @@ async def test_double_respond_rejected(db):
 
     with pytest.raises(NotFoundError):
         await manager.respond(request_id, True)
+
+
+def test_permission_config_overrides_are_validated():
+    from pydantic import ValidationError
+
+    from agt.config.models import AgtConfig
+
+    config = AgtConfig(permissions={"shell": "deny", "git": "ask"})
+    assert config.permissions.model_dump()["shell"] == "deny"
+    assert config.permissions.model_dump()["git"] == "ask"
+    with pytest.raises(ValidationError, match="permission decisions"):
+        AgtConfig(permissions={"shell": "sometimes"})

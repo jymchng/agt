@@ -1260,10 +1260,10 @@
     "tests": "tests/integration/test_daemon_parity_modes.py::test_auto_behaves_like_bypass, tests/integration/test_daemon_parity_modes.py::test_shift_tab_cycle_order, tests/tui/test_footer_claude_code.py::test_auto_mode_draws_the_capture_s_footer, tests/tui/test_footer_claude_code.py::test_every_mode_has_claude_code_s_pill"
   },
   "PERM-11": {
-    "impl": "`PermissionManager` supports a three-valued policy table per category (`ALLOW`/`DENY`/`ASK` from `[permissions]`-style settings via `PermissionManager.snapshot_policies`) and `GrantService` matches exact and prefix patterns (`_subject_matches`).",
-    "notes": "There is no rule language: no `Tool(specifier)` parsing, no shell wildcards, no compound command splitting, no wrapper stripping, no gitignore-style anchors, no `domain:` rules, no `mcp__server__tool` names, no user/project/local/managed scopes and no deny-beats-ask-beats-allow ordering. Policy is per tool *category* (a `dict[str, str]`), not per rule.",
-    "status": "gap",
-    "tests": "tests/unit/test_permissions.py::test_policy_table_defaults, tests/unit/test_permissions.py::test_policy_overrides"
+    "impl": "`AgtConfig.permissions` validates the daemon `[permissions]` category decisions as `allow`/`deny`/`ask`; `Runtime.start` passes the effective values into `PermissionManager`, whose policy table applies them to requests. Defaults preserve the built-in policy. This is category-level policy, not Claude Code’s ordered rule language.",
+    "notes": "The rule language remains absent: no Tool(specifier) parsing, shell wildcards, compound-command splitting, wrapper stripping, gitignore anchors, domain/MCP names, scoped policy rules, or deny-beats-ask-beats-allow ordering. This row is category-level policy parity only.",
+    "status": "partial",
+    "tests": "tests/unit/test_permissions.py::test_policy_table_defaults, tests/unit/test_permissions.py::test_policy_overrides, tests/unit/test_permissions.py::test_permission_config_overrides_are_validated"
   },
   "PERM-12": {
     "impl": "\"Don't ask again\" is a durable rule written by the client from the prompt: `SessionPage._apply_decision` sends `grant.add` (`scope=\"workspace\"`, `kind` = the request's category, `pattern` = `grant_pattern(request)`), `agt.sessions.parity.GrantService` stores it in SQLite via `permission.grant.add`, `GrantService.list` returns it with its scope, and `TurnEngine._authorize` consults `matches` before asking — so the next identical command runs without a prompt. The client never edits a settings file; the daemon owns the record, which is exactly the adaptation the requirement asks for.",
@@ -1584,10 +1584,10 @@
     "tests": "tests/integration/test_runtime_e2e.py::test_session_recovery_after_runtime_restart"
   },
   "BG-10": {
-    "impl": "`agt.monitors.manager.MonitorManager` is real: `start` inserts a durable `monitors` row (owner session, agent, process, description, deadline, state), `_spawn` starts the command through the supervisor, `_pump` reads lines from the process log, `_deliver` batches them and submits a turn, and `_end` records the final state. `MAX_LINES_PER_EVENT = 200` caps one event body and a burst is summarised with `… +N more lines`. `monitor.start`/`list`/`stop` expose it.",
-    "notes": "The model cannot start one in practice: `TurnEngine._execute_tool` passes `start_monitor=getattr(self.runtime, \"start_monitor\", None)`, `AgtRuntime` has no `start_monitor` attribute, so `_monitor` always raises `Monitor is unavailable without a process supervisor`. Even over IPC, `_pump`'s `_read` calls `runtime.supervisor.read_logs(...)`, which does not exist (only `output_tail(agent_id, limit)`), so every read raises and is swallowed into `(\"missing\")` — the monitor ends immediately. No transcript row (`● Monitor event: …`) is rendered either.",
+    "impl": "`agt.monitors.manager.MonitorManager` is real: `start` inserts a durable `monitors` row (owner session, agent, process, description, deadline, state), `_spawn` starts the command through the supervisor, `_pump` reads lines with `ProcessSupervisor.read_logs(instance_id, offset=)` over the bounded captured-output buffer, `_deliver` batches them and submits a turn, and `_end` records the final state. `MAX_LINES_PER_EVENT = 200` caps one event body and a burst is summarised with `… +N more lines`. `monitor.start`/`list`/`stop` expose it.",
+    "notes": "The process reader uses a line cursor into the bounded 200-line capture buffer; output older than that buffer can roll off before a slow monitor reads it. Monitor events are daemon events and are not rendered as transcript rows.",
     "status": "partial",
-    "tests": ""
+    "tests": "tests/processes/test_supervisor.py::test_read_logs_uses_process_instance_cursor, tests/unit/test_monitor_filter.py::test_only_the_matching_lines_are_delivered"
   },
   "BG-11": {
     "impl": "`MonitorManager._pump` honours a deadline: when `time.monotonic() >= deadline` it delivers the pending batch and calls `_end(monitor_id, \"expired\", \"deadline expired\")`, and `monitor.start` takes a `deadline` (converted by `iso_now_at`).",

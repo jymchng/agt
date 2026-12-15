@@ -128,6 +128,16 @@ default_visibility_timeout = 30
 max_retries = 5
 default_queue_capacity = 1000
 
+[permissions]
+shell = "ask"
+file_write = "ask"
+file_delete = "deny"
+network = "ask"
+git = "allow"
+agent_spawn = "allow"
+workspace_modify = "ask"
+external = "ask"
+
 [agents]
 max_concurrent_agents = 20
 max_hierarchy_depth = 10

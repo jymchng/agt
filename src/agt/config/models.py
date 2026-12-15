@@ -273,6 +273,29 @@ class UiSection(BaseModel):
     prompt_suggestions: bool = True
 
 
+class PermissionsSection(BaseModel):
+    """Default tool-category decisions (ALLOW/DENY/ASK)."""
+
+    model_config = ConfigDict(validate_assignment=True)
+
+    shell: str = "ask"
+    file_write: str = "ask"
+    file_delete: str = "deny"
+    network: str = "ask"
+    git: str = "allow"
+    agent_spawn: str = "allow"
+    workspace_modify: str = "ask"
+    external: str = "ask"
+
+    @field_validator("shell", "file_write", "file_delete", "network", "git", "agent_spawn", "workspace_modify", "external")
+    @classmethod
+    def _valid_permission_decision(cls, value: str) -> str:
+        value = value.lower()
+        if value not in {"allow", "deny", "ask"}:
+            raise ValueError("permission decisions must be allow, deny, or ask")
+        return value
+
+
 class NotificationsSection(BaseModel):
     model_config = ConfigDict(validate_assignment=True)
 
@@ -298,6 +321,7 @@ class AgtConfig(BaseModel):
     workspaces: WorkspacesSection = Field(default_factory=WorkspacesSection)
     ui: UiSection = Field(default_factory=UiSection)
     notifications: NotificationsSection = Field(default_factory=NotificationsSection)
+    permissions: PermissionsSection = Field(default_factory=PermissionsSection)
     #: Lifecycle hooks (EXT-01): ``event -> [ {matcher, hooks: [...]} ]``.
     #: Kept as the raw table because the hook contract is an external one —
     #: a user copies it from Claude Code's documentation — and a stricter model

@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 81 | 185 | 149 | 4 | 20 | 439 |
+| all | 81 | 186 | 148 | 4 | 20 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -161,7 +161,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | CMD-11 | `/compact [keep]` is `CommandActions._do_compact`: with no argument it previews (message count and what would… — Compaction is truncation, not summarisation: there is no model-side summary, no focus… | partial |
 | CMD-12 | `/autocompact` (`CommandActions._do_autocompact`) reads or sets a session-scoped threshold through the… | done |
 | CMD-13 | `/context` opens `agt.tui.components.context_dialog.ContextDialog` from `CommandActions._do_context`, on rows… | done |
-| CMD-14 | `/usage` (`CommandActions._do_usage`), `/stats` (`_do_stats`) and `/cost` (not registered) are separate… — There is no Usage/Stats settings dialog and no `/cost` alias: `/cost` is not in… | partial |
+| CMD-14 | `/usage` (`CommandActions._do_usage`) retains its estimate-only notice unchanged; `/cost` (`_do_cost`) reads… — The daemon has no monetary price in `runtime.usage`, so `/cost` cannot report billed cost… | partial |
 | CMD-15 | There is no `/rewind`, `/checkpoint` or `/undo` *to a checkpoint*: `/undo` (`CommandActions._do_undo`) calls… — The rewind *menu* is absent: no `Rewind` list of earlier prompts with `No code changes`,… | gap |
 | CMD-16 | `/branch` is not a command. `/fork [name]` (`CommandActions._do_fork`) calls `session.fork`, which copies the… — There is no `/branch` name and no `Branched session "<name>". You're now in the new one… | partial |
 | CMD-17 | `/fork [name]` (`CommandActions._do_fork`) copies the conversation into a new session and *navigates into… — It is a foreground copy, not a background one: the user ends up in the fork, and the fork… | partial |
@@ -337,7 +337,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | BG-07 | `_bash` clamps the requested timeout to `MAX_TIMEOUT`. — At the timeout the process is killed and the tool returns `Error: command timed out after… | gap |
 | BG-08 | `ProcessSupervisor` keeps a bounded in-memory output buffer per process (`test_output_capture_bounded`) and… — That is a memory bound, not the row's output cap artifact: there is no 5 GB-style cap, no… | gap |
 | BG-09 | Processes and monitors are database rows plus supervisor state in the daemon, so they outlive the client:… — There is no `interrupted` marking for work that could not be kept: nothing enumerates… | partial |
-| BG-10 | `agt.monitors.manager.MonitorManager` is real: `start` inserts a durable `monitors` row (owner session,… — The model cannot start one in practice: `TurnEngine._execute_tool` passes… | partial |
+| BG-10 | `agt.monitors.manager.MonitorManager` is real: `start` inserts a durable `monitors` row (owner session,… — The process reader uses a line cursor into the bounded 200-line capture buffer; output… | partial |
 | BG-11 | `MonitorManager._pump` honours a deadline: when `time.monotonic() >= deadline` it delivers the pending batch… — No default and no clamp: 5 min/30 min/10 min-headless bounds do not exist, the expiry… | partial |
 | BG-12 | The monitor record is durable: the `monitors` table stores session, agent, `process_instance_id`,… — There is no `events_delivered` count column and no per-client display, and… | partial |
 | BG-13 | `MonitorManager._pump` ends a monitor with a state and a reason: `expired` (deadline), `failed` (`script… — None of the four notice sentences is emitted as a transcript row: `_end` records state… | partial |

@@ -286,3 +286,19 @@ async def test_drain_settles_status_writes_before_database_close(runtime: Runtim
     row = await ProcessRepository(db2).get(instance_id)
     assert row["status"] == ProcessStatus.STOPPED.value
     await asyncio.sleep(0)
+
+
+def test_read_logs_uses_process_instance_cursor(runtime: Runtime) -> None:
+    from agt.processes.models import ProcessInstance
+
+    instance = ProcessInstance(instance_id="proc_logs", status=ProcessStatus.RUNNING)
+    instance.output_buffer.extend(["[stdout] one", "[stderr] two", "[stdout] three"])
+    runtime.supervisor.instances[instance.instance_id] = instance
+
+    first = runtime.supervisor.read_logs(instance.instance_id, offset=0, limit=2)
+    second = runtime.supervisor.read_logs(instance.instance_id, offset=first["next_offset"])
+    missing = runtime.supervisor.read_logs("proc_missing")
+
+    assert first == {"lines": ["[stdout] one", "[stderr] two"], "next_offset": 2, "status": "running"}
+    assert second == {"lines": ["[stdout] three"], "next_offset": 3, "status": "running"}
+    assert missing == {"lines": [], "next_offset": 0, "status": "missing"}
