@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-15T00:00:00.000Z",
+  "title": "Design System: agt Website",
+  "extensions": {
+    "colorMeta": {
+      "blue": {
+        "role": "primary",
+        "displayName": "Runtime blue",
+        "canonical": "#3159c7",
+        "tonalRamp": [
+          "#10204d",
+          "#173276",
+          "#2347a7",
+          "#3159c7",
+          "#5476d6",
+          "#839be2",
+          "#b3c1ed",
+          "#e3e7f2"
+        ]
+      },
+      "violet": {
+        "role": "secondary",
+        "displayName": "Agent violet",
+        "canonical": "#7663c4",
+        "tonalRamp": [
+          "#261b4d",
+          "#3d2c7d",
+          "#5943a5",
+          "#7663c4",
+          "#9587d1",
+          "#b4aadf",
+          "#d2ccec",
+          "#f0eef8"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper stock",
+        "canonical": "#f0eee7",
+        "tonalRamp": [
+          "#272721",
+          "#48473e",
+          "#6e6c60",
+          "#99978c",
+          "#c8c6bd",
+          "#dedcd4",
+          "#f0eee7",
+          "#fbfaf7"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Barlow Condensed display",
+        "purpose": "Opening thesis and closing statement in self-hosted Barlow Condensed."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Readable product explanation and guidance."
+      },
+      "label": {
+        "displayName": "Label mono",
+        "purpose": "Commands, measurements, and annotation."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "hover-standard",
+        "value": "160ms ease",
+        "purpose": "Primary action hover color and minimal lift."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "instant",
+        "purpose": "Respect prefers-reduced-motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "mobile",
+        "value": "760px"
+      },
+      {
+        "name": "tablet-stack",
+        "value": "900px"
+      },
+      {
+        "name": "wide-inset",
+        "value": "1100px"
+      }
+    ]
+  },
+  "components": [],
+  "narrative": {
+    "northStar": "The Runtime Ledger",
+    "overview": "agt is a Python agent runtime and terminal control center. This website makes its central product truth legible: clients are disposable, but the daemon owns the work. The visual system uses a measured, wide-margin process ledger rather than a standard marketing hero and feature-card grid. A single illustrated trace shows how client and agent processes relate to the runtime; its label makes clear that it is explanatory, not live.\n\nThe page is an invitation to try the checkout and then inspect how the runtime is assembled. It preserves the existing agt diamond mark and its blue-to-violet identity while translating the rest of the site into a light engineering plate. Blue is a working signal for navigation, process ownership and actions; it is not decoration. The dark terminal panel is reserved for literal shell commands and illustrative terminal output.",
+    "keyCharacteristics": [
+      "Wide annotation margin, paired reading fields, and fine rules",
+      "Warm stock background with ink typography and focused blue signal",
+      "Daemon ownership and process boundaries shown as actual content",
+      "Terminal typography reserved for commands, labels, and data"
+    ],
+    "rules": [
+      {
+        "name": "The Ownership Rule",
+        "body": "Blue marks who owns an action or state; it never replaces a textual label.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do use the daemon as the owner in diagrams and copy.",
+      "Do label explanatory terminal content as illustrative.",
+      "Do keep actual commands in monospace and verify them against repository docs.",
+      "Do adapt the reading measure and setup columns to available width."
+    ],
+    "donts": [
+      "Don't claim a live hosted service, user adoption, pricing, or benchmarks.",
+      "Don't recommend uvx agt; README says it installs an unrelated PyPI package.",
+      "Don't use the existing placeholder/example GitHub badge URL.",
+      "Don't style the whole page as a terminal or a generic row of feature cards."
+    ]
+  }
+}

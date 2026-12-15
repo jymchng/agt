@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="agt">
+  <title>agt</title>
+  <desc>The agt diamond with an agent tree cut from it: one root agent branching to two.</desc>
+  <defs>
+    <linearGradient id="agt-ink" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7aa2f7"/>
+      <stop offset="1" stop-color="#bb9af7"/>
+    </linearGradient>
+    <!-- Black shapes are knocked out of the diamond, so the tree reads through
+         to whatever is behind the mark. -->
+    <mask id="agt-tree" maskUnits="userSpaceOnUse" x="0" y="0" width="128" height="128">
+      <rect x="0" y="0" width="128" height="128" fill="#fff"/>
+      <g fill="none" stroke="#000" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M64 48V66"/>
+        <path d="M46 66H82"/>
+        <path d="M46 66V76"/>
+        <path d="M82 66V76"/>
+      </g>
+      <circle cx="64" cy="40" r="6.5" fill="#000"/>
+      <circle cx="46" cy="83" r="6" fill="#000"/>
+      <circle cx="82" cy="83" r="6" fill="#000"/>
+    </mask>
+  </defs>
+  <path d="M64 8L120 64L64 120L8 64Z" fill="url(#agt-ink)" mask="url(#agt-tree)"/>
+</svg>
