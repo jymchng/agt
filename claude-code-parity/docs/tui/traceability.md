@@ -498,7 +498,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | CFG-06 | No `/keybindings`: `agt.tui.commands.ACTIONS` has no such entry and no handler opens an editor for one. The… | gap |
 | CFG-07 | No custom status line: `AgtConfig` has no `statusLine` key, nothing runs a command for one, and the footer is… | gap |
 | CFG-08 | There is no status-line JSON document to populate, because no status-line command runs (CFG-07). The… | gap |
-| CFG-09 | The footer is one Claude Code mode row plus a mute version row, both from `agt.tui.statusline.StatusLine`… — Faithful to what the daemon has, with differences: the pill never disappears at narrow… | partial |
+| CFG-09 | The footer is one Claude Code mode row from `agt.tui.statusline.StatusLine` (drawn by… — Faithful to what the daemon has, with differences: the pill never disappears at narrow… | partial |
 | CFG-10 | Effort is stored per turn (`turns.effort`, `TurnStore.enqueue(effort=…)`, settable with `turn.submit… — Nothing consumes it: `TurnEngine._model_config` builds a `ModelConfig` that has no effort… | gap |
 | CFG-11 | No profiles: `AgtConfig` has no profile concept, there are no profile files, no name rule, no `description`,… | gap |
 | CFG-12 | No flag scope, no layered precedence (`managed > flag > local > project > user > system`), no union of lists,… | gap |
