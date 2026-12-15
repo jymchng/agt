@@ -17,9 +17,9 @@ the drop order). While a turn runs the mode is followed by ``esc to interrupt``
 
 The mode marks are glyphs of the theme (``⏵⏵`` auto-approving, ``⏸`` asking
 first, ``>>``/``||`` in a terminal that cannot draw them), and every colour is
-a palette token. The right side carries the model and, when the daemon reports
-a real usage number, the context percentage — a stock Claude Code footer shows
-neither, so both are optional and appear only when the runtime knows them.
+a palette token. The stock right side carries only the short model name when known. Context
+percentage remains available in the screen-reader sentence; captures showing
+it use a custom statusLine, not the stock footer.
 """
 
 from __future__ import annotations
@@ -125,7 +125,7 @@ class StatusState:
     #: (``tui-design.md`` §2.1).
     toast: str = ""
     #: The directory the session works in. Claude Code's stock footer omits it;
-    #: it is kept for the screen reader sentence and the version row.
+    #: it is kept for the screen-reader sentence.
     cwd: str = ""
     version: str = ""
     #: Kept for callers that set it; the footer's own hint is fixed now.
@@ -222,7 +222,7 @@ def mode_segment(mode: str) -> tuple[str, str]:
 
 
 class StatusLine:
-    """The footer row and the version row, laid out at the width they are given."""
+    """The footer row, laid out at the width it is given."""
 
     def __init__(self, state: StatusState | None = None) -> None:
         self.state = state or StatusState()
@@ -360,7 +360,7 @@ class StatusLine:
         return manage_hint()
 
     def right_segments(self) -> list[str]:
-        """The right side: the toast, then the context fill, then the model.
+        """The right side: the toast, then the short model name when known.
 
         Claude Code's order (``tui-design.md`` §2.1): a toast *replaces* the
         status while it is up, because a toast is news and the status is
@@ -372,15 +372,15 @@ class StatusLine:
             # (``tui-design.md`` §2.1, region 9): it is news, and the model name
             # is wallpaper.
             return [self.state.toast]
-        percent = context_percent(self.state.context_tokens, self.state.context_window)
-        if percent is not None:
-            parts.append(f"ctx {percent}%")
         if self.state.model:
             parts.append(short_model(self.state.model))
         return parts
 
     def render(self, cols: int) -> Text:
-        """The footer at *cols*, never wider: Claude Code's single mode row."""
+        """The footer at *cols*, never wider: Claude Code's single mode row.
+
+        The visual footer omits context percentage; screen-reader mode
+        includes it in :func:`status_sentence`."""
         cols = max(1, cols)
         if self.state.screen_reader:
             return Text(status_sentence(self.state), style=style("muted"), no_wrap=True)
@@ -464,7 +464,7 @@ class StatusLine:
 
 
 def status_sentence(state: StatusState) -> str:
-    """The footer as a screen reader hears it: ``Idle. gpt-6-luna. Context 8 percent.``"""
+    """Build the screen-reader sentence, including context percentage when known."""
     words = ["Working" if state.state.casefold() in _RUNNING else "Idle"]
     pill, _token = mode_segment(state.mode)
     if pill:

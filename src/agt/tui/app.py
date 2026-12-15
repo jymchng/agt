@@ -6,7 +6,7 @@ The app draws the chrome every page shares:
     ... the page's own body, including whatever identity the landing screen
         chooses to show ...
 
-     ● Idle · ctx 12% ▰▱▱▱▱ · opus-4.8 · 3 sessions · main*        ? shortcuts
+     ⏸ manual mode on · ? for shortcuts
 
 - The **title row** is a centred rule carrying the page's name; pages compose
   it themselves through :meth:`PageBase.compose_base`.

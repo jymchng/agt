@@ -703,12 +703,11 @@ async def test_the_status_line_receives_a_context_window(tui_app, runtime):
     assert state.context_tokens > 0
 
 
-def test_the_footer_draws_the_context_fill_from_those_numbers():
-    """Claude Code's footer right side is ``ctx N%``, not a token meter."""
+def test_the_footer_omits_context_percentage():
     from agt.tui.statusline import StatusLine, StatusState
 
     state = StatusState(mode="plan", context_tokens=15_900, context_window=200_000)
-    assert "ctx 8%" in StatusLine(state).render(96).plain
+    assert "ctx" not in StatusLine(state).render(96).plain
 
 
 def test_context_percent_handles_a_missing_window():

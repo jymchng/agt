@@ -83,9 +83,9 @@ def test_the_cycle_hint_hugs_the_pill_instead_of_being_its_own_segment() -> None
     )
 
 
-def test_the_right_side_carries_the_model_and_the_context_fill() -> None:
+def test_the_right_side_shows_the_model_without_context_percentage() -> None:
     row = footer(mode="plan", model="claude-opus-4-8", context_tokens=24_000, context_window=200_000)
-    assert "ctx 12%" in row
+    assert "ctx" not in row
     assert "opus-4.8" in row
 
 
