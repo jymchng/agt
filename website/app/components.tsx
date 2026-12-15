@@ -6,7 +6,7 @@ const links = [
   { href: "#runtime", label: "Runtime" },
   { href: "#quickstart", label: "Quickstart" },
   { href: "#architecture", label: "Architecture" },
-  { href: "/docs/agent-sdk.md", label: "Agent SDK" },
+  { href: "/docs/0.1.0/agent-sdk.md", label: "Agent SDK" },
 ];
 
 export function SiteNavigation() {

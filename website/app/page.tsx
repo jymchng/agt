@@ -87,7 +87,7 @@ export default function Home() {
         <div className="opening-main">
           <div className="opening-copy">
             <h1 id="page-title">The interface can close.<br /><em>The agents keep running.</em></h1>
-            <p className="opening-summary">agt pairs a durable, multi-session runtime with a terminal control center. Your clients attach to the daemon; the daemon owns the work.</p>
+            <p className="opening-summary">A multi-session Python agent runtime with a terminal control center.</p>
             <div className="opening-actions">
               <a className="primary-action" href="#quickstart">Run agt from a checkout <span className="action-arrow" aria-hidden="true">↘</span></a>
               <a className="text-action" href="#architecture">Read the architecture <span className="action-arrow" aria-hidden="true">↗</span></a>
@@ -108,21 +108,21 @@ export default function Home() {
         <div className="quickstart-body">
           <div className="quickstart-intro">
             <h2 id="quickstart-title">One command to<br />open the control room.</h2>
-            <p>Requires Python 3.12+. From the agt repository, start the runtime and open its terminal UI. For a single headless prompt, use uv run agt -p &quot;your prompt&quot;.</p>
+            <p>Requires Python 3.12+. From an agt checkout, run uv run agt to open the TUI, or uv run agt -p &quot;your prompt&quot; for a headless prompt.</p>
           </div>
           <div className="install-block">
             <div className="install-label"><span>TERMINAL · REPOSITORY CHECKOUT</span><CodeCopyButton value={'uv pip install -e ".[dev]"\nuv run agt'} label="Copy setup commands" /></div>
             <pre><code><span className="code-comment"># install the project and development tools</span>{"\n"}<span className="code-prompt">$</span> uv pip install -e &quot;.[dev]&quot;{"\n\n"}<span className="code-comment"># start agt</span>{"\n"}<span className="code-prompt">$</span> uv run agt</code></pre>
             <div className="install-bottom"><span>THE CLI STARTS A DAEMON IF NONE IS RUNNING</span><a href={repo + "#quickstart"} target="_blank" rel="noreferrer">Full quickstart <span className="action-arrow" aria-hidden="true">↗</span></a></div>
           </div>
-          <aside className="package-warning"><span className="warning-mark">!</span><p><strong>Use the checkout, not uvx agt.</strong> The `agt` name on PyPI belongs to an unrelated project. `uv run agt` runs this repository.</p><a href={repo + "#install"} target="_blank" rel="noreferrer">See the repository note <span className="action-arrow" aria-hidden="true">↗</span></a></aside>
+          <aside className="package-warning"><span className="warning-mark">!</span><p><strong>Use the checkout, not uvx agt.</strong> The `agt` name on PyPI belongs to an unrelated project. `uv run agt` runs this repository.</p><a href={repo + "#install"} target="_blank" rel="noreferrer">Install note <span className="action-arrow" aria-hidden="true">↗</span></a></aside>
         </div>
       </section>
 
       <section className="trace-section" id="runtime" aria-labelledby="runtime-title">
         <div className="section-index"><span>03</span><span>WHAT THE<br />RUNTIME DOES</span></div>
         <div className="trace-section-body">
-          <div className="trace-section-heading"><div><h2 id="runtime-title">A conversation is only<br />one part of the runtime.</h2></div><p>Sessions, agents, processes, messages, and durable events belong to the daemon—not the window you happen to be looking through.</p></div>
+          <div className="trace-section-heading"><div><h2 id="runtime-title">A turn is only<br />one part of the runtime.</h2></div><p>The daemon owns sessions, agents, processes, messages, and durable events—not the client window.</p></div>
           <TerminalExample />
           <p className="illustration-note">Illustrative session · output is an example, not a live service or captured run.</p>
           <div className="capability-line">
@@ -137,7 +137,7 @@ export default function Home() {
       <section className="architecture-section" id="architecture" aria-labelledby="architecture-title">
         <div className="section-index"><span>04</span><span>FOLLOW THE<br />OWNERSHIP LINE</span></div>
         <div className="architecture-body">
-          <div><h2 id="architecture-title">Clients speak.<br />The daemon decides.</h2><p className="architecture-copy">The TUI, CLI, and agent processes are peers on the versioned socket protocol. Only the runtime touches its persistence layer; clients rebuild their view from daemon responses and events.</p></div>
+          <div><h2 id="architecture-title">Clients speak.<br />The daemon decides.</h2><p className="architecture-copy">The TUI, CLI, and agent processes are peers on a versioned Unix-socket protocol. The daemon owns persistence; clients rebuild their views from its responses and events.</p></div>
           <div className="boundary-list">
             <div><span>CLIENTS</span><strong>TUI · CLI · agents</strong><small>Disposable, independently connected</small></div>
             <div className="boundary-arrow"><span className="down-arrow" aria-hidden="true" /> versioned IPC over a Unix socket</div>
@@ -145,7 +145,7 @@ export default function Home() {
             <div className="boundary-arrow"><span className="down-arrow" aria-hidden="true" /> durable state and supervised processes</div>
             <div><span>STORAGE</span><strong>SQLite · event history · worktrees</strong><small>Survives the closing of a client</small></div>
           </div>
-          <div className="doc-links"><a href="/docs/architecture.md">Architecture <span className="action-arrow" aria-hidden="true">↗</span></a><a href="/docs/ipc-protocol.md">IPC protocol <span className="action-arrow" aria-hidden="true">↗</span></a><a href="/docs/broker.md">Message broker <span className="action-arrow" aria-hidden="true">↗</span></a><a href="/docs/agent-sdk.md">Build an agent <span className="action-arrow" aria-hidden="true">↗</span></a><a href="/docs/headless-cli.md">Headless CLI <span className="action-arrow" aria-hidden="true">↗</span></a></div>
+          <div className="doc-links"><a href="/docs/0.1.0/architecture.md">Architecture <span className="action-arrow" aria-hidden="true">↗</span></a><a href="/docs/0.1.0/ipc-protocol.md">IPC protocol <span className="action-arrow" aria-hidden="true">↗</span></a><a href="/docs/0.1.0/broker.md">Message broker <span className="action-arrow" aria-hidden="true">↗</span></a><a href="/docs/0.1.0/agent-sdk.md">Build an agent <span className="action-arrow" aria-hidden="true">↗</span></a><a href="/docs/0.1.0/headless-cli.md">Headless CLI <span className="action-arrow" aria-hidden="true">↗</span></a></div>
         </div>
       </section>
 

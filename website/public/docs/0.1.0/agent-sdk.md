@@ -46,6 +46,7 @@ the single place an endpoint is configured:
 ```toml
 [model]
 base_url = "http://localhost:4000"   # any OpenAI-compatible endpoint
+protocol = "openai"                 # defaults to "anthropic"
 name = "gpt-6-luna"
 available = ["gpt-6-luna", "opus-lite"]   # what /model may switch to
 # api_key = "..."                    # omit when the endpoint needs none

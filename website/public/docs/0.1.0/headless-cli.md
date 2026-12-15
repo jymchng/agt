@@ -29,7 +29,7 @@ uv run agt -p < prompt.txt
 
 This sends the file's contents as text; it is not a structured
 file attachment. For structured workspace references and the daemon protocol,
-see [ipc-protocol.md](ipc-protocol.md).
+see [ipc-protocol.md](/docs/0.1.0/ipc-protocol.md).
 
 ## Example: build a FastAPI app in a temporary workspace
 
@@ -53,4 +53,4 @@ command; the headless request waited until it was approved through the daemon's
 `permission.respond` IPC method. A headless integration must handle pending
 permission requests, or the turn can wait until its timeout. Approval should
 be based on the actual requested operation. See the
-[IPC protocol](ipc-protocol.md) for permission and turn methods.
+[IPC protocol](/docs/0.1.0/ipc-protocol.md) for permission and turn methods.

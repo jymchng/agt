@@ -68,7 +68,9 @@ runs once, its exit code is its answer, and it dies with the runtime
 a fault — killing it for "never registering" would kill exactly the work the
 user asked to keep running. `ProcessSupervisor.background_shells(session_id)` is
 the daemon's count of live shells, which is what `runtime.status()["background"]`
-reports and what the footer's `1 shell · ↓ to manage` pill draws.| Queue consumer | Broker | subscribe → ack/nack → disconnect |
+reports and what the footer's `1 shell · ↓ to manage` pill draws.
+
+| Queue consumer | Broker | subscribe → ack/nack → disconnect |
 | Worktree | WorkspaceManager | create → ownership → release |
 
 Agent status transitions are validated centrally
