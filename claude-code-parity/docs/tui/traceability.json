@@ -708,10 +708,10 @@
     "tests": "tests/tui/test_context_dialog.py"
   },
   "CMD-14": {
-    "impl": "`/usage` (`CommandActions._do_usage`), `/stats` (`_do_stats`) and `/cost` (not registered) are separate notice lines: `/usage` asks `runtime.usage` and prints `≈N in · N out · context N (P%)` (omitting the percentage when no window is configured, and saying `no usage recorded yet` for `usage_status == \"unavailable\"`); `/stats` asks `runtime.stats` and prints session/agent/task/message/event counts.",
-    "notes": "There is no Usage/Stats settings dialog and no `/cost` alias: `/cost` is not in `agt.tui.commands.ACTIONS`, so typing it is an unknown command. The figures are estimates from stored text (`≈`), never provider-reported, and there is no session block, no per-model rows and no code-change line.",
+    "impl": "`/usage` (`CommandActions._do_usage`) retains its estimate-only notice unchanged; `/cost` (`_do_cost`) reads the same `runtime.usage` estimate, labels it `Estimated usage`, and explicitly says `monetary cost unavailable` rather than rendering the runtime’s placeholder `cost_usd` as `$0`. `/usage` retains `no usage recorded yet`; `/cost` reports `no usage recorded yet · monetary cost unavailable` for `usage_status == \"unavailable\"`; `/stats` remains a hidden alias of `/usage`.",
+    "notes": "The daemon has no monetary price in `runtime.usage`, so `/cost` cannot report billed cost and says so explicitly. Figures are estimates from stored text (`≈`); this is not Claude Code’s priced Usage/Stats dialog or per-model/session breakdown.",
     "status": "partial",
-    "tests": "tests/tui/test_commands_backends.py::test_usage_reads_the_estimate, tests/tui/test_commands_backends.py::test_usage_with_nothing_recorded_is_unavailable, tests/tui/test_commands_backends.py::test_stats_report_counts_what_the_database_holds"
+    "tests": "tests/tui/test_commands_backends.py::test_usage_reads_the_estimate, tests/tui/test_commands_backends.py::test_usage_with_nothing_recorded_is_unavailable, tests/tui/test_commands_backends.py::test_cost_shows_estimated_usage_and_unavailable_price, tests/tui/test_commands_backends.py::test_cost_with_no_usage_says_no_usage_recorded, tests/tui/test_commands_backends.py::test_stats_is_a_hidden_alias_of_usage"
   },
   "CMD-15": {
     "impl": "There is no `/rewind`, `/checkpoint` or `/undo` *to a checkpoint*: `/undo` (`CommandActions._do_undo`) calls `session.undo` and deletes the newest message for real. `agt.sessions.parity.CheckpointService` can create, list and restore `files_only` snapshots and `agt.turns.engine` snapshots file writes before each tool call.",

@@ -268,7 +268,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | PERM-08 | `ModeService.cycle` advances `MODE_CYCLE = ("default", "acceptEdits", "plan", "bypassPermissions")` and… — The cycle order and the exclusion of `dontAsk` match. What is missing: the `(shift+tab to… | partial |
 | PERM-09 | An edit or create prompt offers `Yes, and switch to accept edits (auto-approve file edits and common file… | done |
 | PERM-10 | `auto` is a first-class mode name in `agt.sessions.parity`: `PERMISSION_MODES` and the Shift+Tab `MODE_CYCLE`… — Deliberate divergence, recorded in `docs/differences-from-cc.md`: Claude Code's auto mode… | partial |
-| PERM-11 | `PermissionManager` supports a three-valued policy table per category (`ALLOW`/`DENY`/`ASK` from… — There is no rule language: no `Tool(specifier)` parsing, no shell wildcards, no compound… | gap |
+| PERM-11 | `AgtConfig.permissions` validates the daemon `[permissions]` category decisions as `allow`/`deny`/`ask`;… — The rule language remains absent: no Tool(specifier) parsing, shell wildcards,… | partial |
 | PERM-12 | "Don't ask again" is a durable rule written by the client from the prompt: `SessionPage._apply_decision`… | done |
 | PERM-13 | Data exists — `GrantService.list` for allow rules, `PermissionManager.list_pending`/`list_recent` for… — There is no `/permissions` dialog: no `Allow · Ask · Deny · Workspace` tabs, no `Recently… | gap |
 | PERM-14 | `PermissionManager.list_recent(limit=100)` returns decided requests with their outcome, so the data for a… — No `Recently blocked` view: policy, hook and dontAsk denials are not recorded as requests… | gap |
