@@ -819,7 +819,7 @@ class CommandActions:
         A failure is reported rather than swallowed: a goal that is recorded but
         never worked on is exactly the confusion this command exists to avoid.
         """
-        prompt = condition
+        prompt = f"Goal set: {condition}"
         page = self.app.screen
         deliver = getattr(page, "_deliver", None)
         echo = getattr(page, "_transcript", None)

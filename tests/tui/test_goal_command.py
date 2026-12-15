@@ -102,7 +102,8 @@ async def test_setting_a_goal_also_submits_the_turn():
     assert "goal.set" in kinds
     assert "turn.submit" in kinds, kinds
     submit = next(payload for kind, payload in client.requests if kind == "turn.submit")
-    assert submit["prompt"] == "ship the tests"
+    assert submit["prompt"] == "Goal set: ship the tests"
+    assert app.said == [("⎿ Goal set; starting work: ship the tests", "success")]
     assert submit["session_id"] == "s1"
     assert submit["agent_id"] == "agent_root"
     assert submit["source"] == "user"
@@ -145,7 +146,8 @@ async def test_the_goal_prompt_is_echoed_into_the_transcript():
 
     assert page._transcript.users, "no user entry was added to the transcript"
     echoed = page._transcript.users[0]
-    assert "ship the tests" in echoed
+    assert echoed == "Goal set: ship the tests"
+    assert page.delivered[0][1] == "Goal set: ship the tests"
     assert page.redraws >= 1, "the transcript was changed but never redrawn"
 
 
@@ -160,7 +162,7 @@ async def test_the_goal_goes_through_the_page_that_can_show_it():
     assert page.delivered, "the page never delivered the goal"
     agent_id, prompt = page.delivered[0]
     assert agent_id == "agent_root"
-    assert prompt == "ship the tests"
+    assert prompt == "Goal set: ship the tests"
     assert page.started == [prompt], "the live line did not start with the prompt"
     submit = next(payload for kind, payload in client.requests if kind == "turn.submit")
     assert submit["prompt"] == prompt
@@ -184,3 +186,20 @@ async def test_a_goal_for_another_session_is_not_echoed_on_this_page():
     assert not page.delivered
     submit = next(payload for kind, payload in client.requests if kind == "turn.submit")
     assert submit["session_id"] == "s1"
+    assert submit["prompt"] == "Goal set: ship the tests"
+
+
+async def test_direct_submit_from_off_page_does_not_echo_on_visible_page():
+    """Off-page delivery submits exact text without polluting another transcript."""
+    client = _Client()
+    page = _Page(client)
+    page.session_id = "other"
+    app = _AppWithPage(client, page)
+
+    await _actions(app)._start_on_goal("s1", "ship the tests")
+
+    submit = next(payload for kind, payload in client.requests if kind == "turn.submit")
+    assert submit["session_id"] == "s1"
+    assert submit["prompt"] == "Goal set: ship the tests"
+    assert not page._transcript.users
+    assert not page.delivered
