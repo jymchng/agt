@@ -171,6 +171,25 @@ async def test_no_ghost_is_offered_before_a_turn(tui_app) -> None:
     assert composer.ghost == ""
 
 
+async def test_typing_replaces_the_visible_placeholder(tui_app) -> None:
+    """The example is only a hint; the first keystroke must become the draft."""
+    app, pilot = tui_app
+    page = await _session_page(app, pilot)
+    composer = page.composer
+    composer.set_text("")
+    composer.focus_input()
+    placeholder = composer._area.placeholder
+    assert placeholder
+
+    await pilot.press("h", "i")
+    await pilot.pause()
+
+    assert composer.text == "hi"
+    # TextArea must switch from its placeholder painter to the actual buffer.
+    assert "hi" in composer._area._render_line(0).text
+    assert placeholder not in composer._area._render_line(0).text
+
+
 async def test_the_placeholder_is_the_example_when_suggestions_are_on(tui_app) -> None:
     app, pilot = tui_app
     page = await _session_page(app, pilot)
