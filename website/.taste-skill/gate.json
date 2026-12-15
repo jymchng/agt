@@ -1,0 +1,60 @@
+{
+ "start": "2026-12-15T13:47:03.303Z",
+ "round": 0,
+ "idle": 0,
+ "errors": 1,
+ "status": "error",
+ "history": [
+  {
+   "at": "2026-12-15T13:47:09.349Z",
+   "mode": "manual",
+   "status": "error",
+   "fails": 0,
+   "round": 0,
+   "reused": false,
+   "stopHookActive": false
+  }
+ ],
+ "max": 3,
+ "marker": {
+  "page": "out/index.html",
+  "url": null,
+  "root": "out",
+  "kind": "software",
+  "category": "Python agent runtime",
+  "primary": "Run agt",
+  "rounds": 3,
+  "start": "2026-12-15T13:47:03.303Z",
+  "by": "gate.mjs --start"
+ },
+ "manual": true,
+ "fp": "625a5b46b80b71d7",
+ "page": "out/index.html",
+ "found": {
+  "fails": [],
+  "warns": [
+   {
+    "check": "copy-numbered",
+    "msg": "11 step numbers",
+    "fix": "number only steps that happen in order (references/copy-tells.md)",
+    "widths": [],
+    "from": "copy",
+    "where": "(the copy)",
+    "exact": false
+   }
+  ],
+  "crashed": [
+   "consistency.mjs gave no report (exit 1: Error: No Chrome, Edge or Chromium found; set CHROME_PATH.)",
+   "check.mjs could not run (exit 2: no Chrome found (set CHROME_PATH))"
+  ],
+  "seconds": {
+   "consistency": 0,
+   "layout": 0
+  }
+ },
+ "open": [],
+ "waived": [],
+ "warnCount": 1,
+ "note": "consistency.mjs gave no report (exit 1: Error: No Chrome, Edge or Chromium found; set CHROME_PATH.); check.mjs could not run (exit 2: no Chrome found (set CHROME_PATH))",
+ "at": "2026-12-15T13:47:09.350Z"
+}

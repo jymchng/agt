@@ -4,9 +4,9 @@ import { useId, useState } from "react";
 
 const links = [
   { href: "#runtime", label: "Runtime" },
+  { href: "#capabilities", label: "Capabilities" },
   { href: "#quickstart", label: "Quickstart" },
   { href: "#architecture", label: "Architecture" },
-  { href: "/docs/0.1.0/", label: "Docs" },
 ];
 
 export function SiteNavigation() {

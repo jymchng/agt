@@ -10,74 +10,44 @@ function Mark({ small = false }: { small?: boolean }) {
 function RuntimeTrace() {
   return (
     <figure className="trace" aria-labelledby="trace-title">
-      <figcaption className="trace-head" id="trace-title">
-        <span>RUNTIME OWNERSHIP</span>
-        <span className="trace-status"><i /> ILLUSTRATIVE TRACE</span>
-      </figcaption>
+      <figcaption className="trace-head" id="trace-title"><span>RUNTIME OWNERSHIP</span><span className="trace-status">PYTHON · UNIX SOCKET IPC</span></figcaption>
       <div className="client-row">
-        <div className="trace-node">
-          <span className="node-index">01</span>
-          <strong>TUI client</strong>
-          <span className="node-detail">Textual · disposable view</span>
-        </div>
-        <div className="trace-node">
-          <span className="node-index">02</span>
-          <strong>CLI client</strong>
-          <span className="node-detail">same protocol · peer</span>
-        </div>
+        <div className="trace-node"><span className="node-index">01</span><strong>Textual TUI</strong><span className="node-detail">attach or close</span></div>
+        <div className="trace-node"><span className="node-index">02</span><strong>CLI client</strong><span className="node-detail">same protocol · peer</span></div>
       </div>
-      <div className="socket-line">
-        <span>VERSIONED IPC</span>
-        <span className="socket-rule" aria-hidden="true"><i /></span>
-        <span>UNIX DOMAIN SOCKET</span>
-      </div>
-      <div className="daemon-node">
-        <div className="daemon-label">
-          <span className="node-index">03 / OWNER</span>
-          <strong>Runtime daemon</strong>
-        </div>
-        <div className="daemon-facts">
-          <span>sessions</span><span>events</span><span>broker</span><span>SQLite</span>
-        </div>
-        <span className="daemon-note">STATE STAYS HERE</span>
-      </div>
-      <div className="agent-branch" aria-label="The daemon supervises independent agent processes">
-        <div className="branch-line" />
-        <div className="agent-row">
-          <div className="agent-node"><Mark small /><span><b>Agent process</b><small>independent OS process</small></span><i>01</i></div>
-          <div className="agent-node"><Mark small /><span><b>Agent process</b><small>per-agent worktree</small></span><i>02</i></div>
-          <div className="agent-node agent-more"><span>+ more</span><small>configurable concurrency</small></div>
-        </div>
-      </div>
-      <div className="trace-foot"><span>CLIENTS COME AND GO</span><span>DAEMON OWNS THE LIFECYCLE</span></div>
+      <div className="socket-line"><span>VERSIONED IPC</span><span className="socket-rule" aria-hidden="true"><i /></span><span>UNIX DOMAIN SOCKET</span></div>
+      <div className="daemon-node"><div className="daemon-label"><span className="node-index">STATE OWNER</span><strong>agt daemon</strong></div><div className="daemon-facts"><span>sessions</span><span>events</span><span>permissions</span><span>workspaces</span></div><span className="daemon-note">DURABLE STATE</span></div>
+      <div className="agent-branch" aria-label="The daemon supervises independent agent processes"><div className="branch-line"/><div className="agent-row">
+        <div className="agent-node"><Mark small/><span><b>Agent process</b><small>isolated worktree</small></span><i>01</i></div>
+        <div className="agent-node"><Mark small/><span><b>Agent process</b><small>recovery policy</small></span><i>02</i></div>
+        <div className="agent-node agent-more"><span>+ more</span><small>concurrent sessions</small></div>
+      </div></div>
+      <div className="trace-foot"><span>CLIENTS COME AND GO</span><span>THE WORK CONTINUES</span></div>
     </figure>
   );
 }
 
-function TerminalExample() {
-  return (
-    <div className="terminal-example" aria-label="Illustrative terminal showing agt starting and an agent response">
-      <div className="terminal-top"><span className="terminal-dots"><i /><i /><i /></span><span>agt · example session</span><span>ILLUSTRATIVE</span></div>
-      <div className="terminal-body">
-        <p><span className="prompt" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2 1.5 10 6l-8 4.5z" /></svg></span> uv run agt</p>
-        <p className="terminal-muted"><span className="terminal-state" aria-hidden="true" /> runtime attached · session ready</p>
-        <p><span className="prompt" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2 1.5 10 6l-8 4.5z" /></svg></span> explain the retry logic in broker/</p>
-        <p className="terminal-result"><span className="terminal-state terminal-state-active" aria-hidden="true" /> main <span>·</span> I’ll trace the retry path and its tests.</p>
-        <p className="terminal-muted terminal-last">Progress and results arrive as runtime events.</p>
-      </div>
-    </div>
-  );
+function SessionWindow() {
+  const rows = [["AL", "Retry broker delivery", "Working", "now"], ["MC", "Permission handling", "Needs input", "2m"], ["JS", "Persist turn events", "Running", "4m"], ["RK", "Isolate agent worktrees", "Open", "8m"], ["NB", "Attach a second TUI", "Done", "12m"], ["OM", "Stream tool output", "Done", "18m"]];
+  return <div className="product-window" role="img" aria-label="Illustrative agt runtime with several sessions and an active agent turn">
+    <div className="window-top"><span className="window-brand"><Mark small/> agt</span><span>/ Sessions</span><span className="window-online"><i/> daemon connected</span></div>
+    <div className="window-body"><aside className="window-sidebar"><b className="is-selected">Sessions <span>6</span></b><b>Agents <span>3</span></b><b>Processes</b><b>Events</b><small>WORKSPACE<br/><strong>agt / main</strong></small></aside>
+      <div className="session-list"><div className="list-head"><span>AGENT</span><span>CURRENT TASK</span><span>STATE</span></div>{rows.map(([name,task,state,time],i)=><div className="session-row" key={name}><i className={'avatar tone-'+(i%4)}>{name}</i><b>Agent {name}</b><span>{task}</span><em>{state}</em><small>{time}</small></div>)}</div>
+      <aside className="turn-pane"><div className="turn-head"><Mark small/><span><b>broker-retry</b><small>main · turn 08</small></span><i>RUNNING</i></div><div className="turn-copy"><p><b>❯</b> Trace the retry path in broker/ and explain when a message is dead-lettered.</p><small>⎿ Reading broker/retry.py · 3 files</small><blockquote>Retries use the configured backoff. After the delivery limit, the broker moves the message to its dead-letter queue.</blockquote><span className="turn-files">broker/retry.py · test_retry_policy.py</span></div><div className="turn-input">Message this session <span>↗</span></div></aside>
+    </div><div className="window-bottom"><span>STATE OWNER <b>agt daemon</b></span><span>CLIENTS MAY DISCONNECT</span></div>
+  </div>;
 }
+
 
 export default function Home() {
   return (
-    <main>
+    <main id="top" data-type="software" data-radius="sharp" data-buttons="solid" data-motion="live">
       <header className="site-nav">
         <a className="wordmark" href="#top" aria-label="agt home"><Mark /><span>agt</span></a>
         <SiteNavigation />
       </header>
 
-      <section className="opening" id="top" aria-labelledby="page-title">
+      <section className="opening hero" data-enter aria-labelledby="page-title">
         <aside className="margin-note">
           <span className="margin-key">PLATE 01</span>
           <span className="margin-rule" />
@@ -86,10 +56,10 @@ export default function Home() {
         </aside>
         <div className="opening-main">
           <div className="opening-copy">
-            <h1 id="page-title">The interface can close.<br /><em>The agents keep running.</em></h1>
-            <p className="opening-summary">A multi-session Python agent runtime with a terminal control center.</p>
+            <h1 id="page-title">Agent runtime<br /><em>for coding agents.</em></h1>
+            <p className="opening-summary">Run coding agents across sessions and terminals. The daemon keeps their state when the interface closes.</p>
             <div className="opening-actions">
-              <a className="primary-action" href="#quickstart">Run agt from a checkout <span className="action-arrow" aria-hidden="true">↘</span></a>
+              <a className="primary-action" href="#quickstart">Run agt <span className="action-arrow" aria-hidden="true">↘</span></a>
               <a className="text-action" href="#architecture">Read the architecture <span className="action-arrow" aria-hidden="true">↗</span></a>
             </div>
           </div>
@@ -103,12 +73,14 @@ export default function Home() {
         </div>
       </section>
 
+      <section className="section moment-section" data-moment="word-highlight" aria-labelledby="moment-title"><div className="wrap"><p className="t-label">RUNTIME BOUNDARY</p><h2 id="moment-title" className="mo-wh__text">Close the terminal. <strong>The daemon keeps the session and its work.</strong></h2></div></section>
+
       <section className="quickstart-section" id="quickstart" aria-labelledby="quickstart-title">
         <div className="section-index"><span>02</span><span>GET A RUNTIME<br />ON YOUR MACHINE</span></div>
         <div className="quickstart-body">
           <div className="quickstart-intro">
             <h2 id="quickstart-title">One command to<br />open the control room.</h2>
-            <p>Requires Python 3.12+. From an agt checkout, run uv run agt to open the TUI, or uv run agt -p &quot;your prompt&quot; for a headless prompt.</p>
+            <p>Install this repository into its project environment, then launch the terminal UI. Requires Python 3.12+.</p>
           </div>
           <div className="install-block">
             <div className="install-label"><span>TERMINAL · REPOSITORY CHECKOUT</span><CodeCopyButton value={'uv pip install -e ".[dev]"\nuv run agt'} label="Copy setup commands" /></div>
@@ -122,9 +94,8 @@ export default function Home() {
       <section className="trace-section" id="runtime" aria-labelledby="runtime-title">
         <div className="section-index"><span>03</span><span>WHAT THE<br />RUNTIME DOES</span></div>
         <div className="trace-section-body">
-          <div className="trace-section-heading"><div><h2 id="runtime-title">A turn is only<br />one part of the runtime.</h2></div><p>The daemon owns sessions, agents, processes, messages, and durable events—not the client window.</p></div>
-          <TerminalExample />
-          <p className="illustration-note">Illustrative session · output is an example, not a live service or captured run.</p>
+          <div className="trace-section-heading"><div><h2 id="runtime-title">A turn is only<br />one part of the runtime.</h2></div><p>The daemon owns sessions, agent processes and durable events. Clients attach over a versioned Unix-socket protocol.</p></div>
+          <SessionWindow />
           <div className="capability-line">
             <div><span className="cap-number">01</span><strong>Multi-session</strong><p>Independent root agents, with nested subagents.</p></div>
             <div><span className="cap-number">02</span><strong>Supervised processes</strong><p>Independent agent processes with recovery policies.</p></div>
@@ -134,10 +105,10 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="architecture-section" id="architecture" aria-labelledby="architecture-title">
+      <section className="architecture-section" id="capabilities" aria-labelledby="architecture-title">
         <div className="section-index"><span>04</span><span>FOLLOW THE<br />OWNERSHIP LINE</span></div>
         <div className="architecture-body">
-          <div><h2 id="architecture-title">Clients speak.<br />The daemon decides.</h2><p className="architecture-copy">The TUI, CLI, and agent processes are peers on a versioned Unix-socket protocol. The daemon owns persistence; clients rebuild their views from its responses and events.</p></div>
+          <div><h2 id="architecture-title">Agents, messages and workspaces.<br /></h2><p className="architecture-copy">The TUI, CLI and agent processes connect over a versioned Unix-socket protocol. The daemon owns persistence and supervises agent work.</p></div>
           <div className="boundary-list">
             <div><span>CLIENTS</span><strong>TUI · CLI · agents</strong><small>Disposable, independently connected</small></div>
             <div className="boundary-arrow"><span className="down-arrow" aria-hidden="true" /> versioned IPC over a Unix socket</div>
@@ -149,10 +120,10 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="closing-section" aria-labelledby="closing-title">
+      <section className="closing-section" id="architecture" aria-labelledby="closing-title">
         <div className="closing-mark"><Mark /></div>
-        <div><h2 id="closing-title">Close the view.<br /><em>Keep the work.</em></h2></div>
-        <div className="closing-action"><a className="primary-action" href="#quickstart">Try agt from the checkout <span className="action-arrow" aria-hidden="true">↗</span></a><p>Python 3.12+ · MIT License · Textual TUI</p></div>
+        <div><h2 id="closing-title">Start with the runtime.<br /><em></em></h2></div>
+        <div className="closing-action"><a className="primary-action" href="#quickstart">Run agt <span className="action-arrow" aria-hidden="true">↗</span></a><p>Python 3.12+ · MIT License · Textual TUI</p></div>
       </section>
 
       <footer className="site-footer"><a className="footer-brand" href="#top"><Mark small /> agt</a><span>Runtime state belongs to the daemon.</span><a className="github-icon-link" href={repo} target="_blank" rel="noreferrer" aria-label="agt source on GitHub">

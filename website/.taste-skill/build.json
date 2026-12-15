@@ -1,0 +1,11 @@
+{
+ "page": "out/index.html",
+ "url": null,
+ "root": "out",
+ "kind": "software",
+ "category": "Python agent runtime",
+ "primary": "Run agt",
+ "rounds": 3,
+ "start": "2026-12-15T13:47:03.303Z",
+ "by": "gate.mjs --start"
+}

@@ -1,0 +1,11 @@
+{
+ "page": "out/index.html",
+ "dir": "/root/python_projects/agt/website",
+ "kind": "software",
+ "start": "2026-12-15T12:57:27.226Z",
+ "by": "start.mjs",
+ "url": null,
+ "root": "out",
+ "category": "Python agent runtime",
+ "primary": "Run agt"
+}
