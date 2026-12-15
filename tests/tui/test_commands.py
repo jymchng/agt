@@ -99,6 +99,11 @@ def test_unknown_command_resolves_to_an_action_not_chat():
     assert command.name not in ACTIONS
 
 
+def test_goal_menu_suggestion_describes_working_toward_the_goal():
+    goal = next(row for row in suggestions("goal") if row.syntax == "/goal")
+    assert goal.description == "Set a goal and work toward it"
+
+
 def test_claude_code_descriptions_are_used():
     """The menu rows are Claude Code's own words (§2.4 of the TUI research)."""
     expected = {

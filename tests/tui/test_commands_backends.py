@@ -389,22 +389,22 @@ async def test_goal_is_set_read_and_cleared_through_the_daemon(tui_app, runtime)
 
     await app.run_slash_command("/goal ship the parity work")
     await pilot.pause()
-    assert _notice(app) == "goal: ship the parity work"
+    assert _notice(app) == "⎿ Goal set; starting work: ship the parity work"
     goal = await runtime.goals.get(session_id)
     assert goal["condition"] == "ship the parity work"
 
     await app.run_slash_command("/goal")
     await pilot.pause()
-    assert _notice(app) == "goal (active): ship the parity work"
+    assert _notice(app) == "Goal (active): ship the parity work"
 
     await app.run_slash_command("/goal clear")
     await pilot.pause()
-    assert _notice(app) == "goal cleared"
+    assert _notice(app) == "Goal cleared."
     assert await runtime.goals.get(session_id) is None
 
     await app.run_slash_command("/goal clear")
     await pilot.pause()
-    assert _notice(app) == "no goal to clear"
+    assert _notice(app) == "No goal to clear."
 
 
 async def test_branch_forks_and_opens_the_copy(tui_app, runtime):

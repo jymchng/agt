@@ -174,7 +174,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | CMD-24 | `/agents` is a navigation command (`agt.tui.commands.NAVIGATION["agents"] == "agents"`) that opens… — There is no `/list-agents` or `/peers` command and no session-scoped agent overview: the… | partial |
 | CMD-25 | `/subtask` does not exist in `agt.tui.commands.ACTIONS` and there is no handler for it. The model-side `Task`… | gap |
 | CMD-26 | `/btw` is `CommandActions._do_btw`, which refuses explicitly: `btw is unavailable: agt records every message… — There is no side-query channel in the daemon (every provider call persists into the… | gap |
-| CMD-27 | `/goal [pause/resume/clear/condition]` (`CommandActions._do_goal`) keeps the objective in… — The TUI command does not use the daemon: the objective lives on the app object, so it… | partial |
+| CMD-27 | `/goal [clear/condition]` (`CommandActions._do_goal`) stores and reads goals through daemon… — The command description is “Set a goal and work toward it”; no-argument status and clear… | partial |
 | CMD-28 | There is no `/loop` command. The daemon has `agt.schedules.service.ScheduleService` (`parse_cron`,… — No prompt is run now and then rescheduled, no `⎿ Scheduled <id> (Every minute, next run… | gap |
 | CMD-29 | A new daemon route `session.recap` (`ApiRouter._session_recap`) reads the session's item log and composes one… | done |
 | CMD-30 | There is no `/config` command. `config.get` and `config.reload` exist (`agt.runtime.api.ApiRouter`),… — No searchable settings list, no in-place toggles or enum cycling, no per-row storage… | gap |

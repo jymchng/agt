@@ -102,7 +102,7 @@ async def test_setting_a_goal_also_submits_the_turn():
     assert "goal.set" in kinds
     assert "turn.submit" in kinds, kinds
     submit = next(payload for kind, payload in client.requests if kind == "turn.submit")
-    assert "ship the tests" in submit["prompt"]
+    assert submit["prompt"] == "ship the tests"
     assert submit["session_id"] == "s1"
     assert submit["agent_id"] == "agent_root"
     assert submit["source"] == "user"
@@ -160,7 +160,7 @@ async def test_the_goal_goes_through_the_page_that_can_show_it():
     assert page.delivered, "the page never delivered the goal"
     agent_id, prompt = page.delivered[0]
     assert agent_id == "agent_root"
-    assert "ship the tests" in prompt
+    assert prompt == "ship the tests"
     assert page.started == [prompt], "the live line did not start with the prompt"
     submit = next(payload for kind, payload in client.requests if kind == "turn.submit")
     assert submit["prompt"] == prompt

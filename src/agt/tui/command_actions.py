@@ -771,7 +771,7 @@ class CommandActions:
         """
         session_id = current_session_id(self.app)
         if not session_id:
-            self._say("no session open to set a goal on", "warning")
+            self._say("No session open to set a goal on.", "warning")
             return
         typed = argument.strip()
         engine_goal = None
@@ -779,15 +779,15 @@ class CommandActions:
             if not typed:
                 goal = (await self.client.request("goal.get", {"session_id": session_id}))["goal"]
                 if not goal:
-                    self._say("no goal set; /goal <condition>")
+                    self._say("No goal set. Use /goal <condition> to set one.")
                     return
-                self._say(f"goal ({goal.get('state') or 'active'}): {goal.get('condition')}")
+                self._say(f"Goal ({goal.get('state') or 'active'}): {goal.get('condition')}")
                 return
             if typed.lower() == "clear":
                 cleared = (
                     await self.client.request("goal.clear", {"session_id": session_id})
                 )["cleared"]
-                self._say("goal cleared" if cleared else "no goal to clear")
+                self._say("Goal cleared." if cleared else "No goal to clear.")
                 return
             engine_goal = (
                 await self.client.request(
@@ -795,9 +795,9 @@ class CommandActions:
                 )
             )["goal"]
         except Exception as exc:
-            self._say(f"goal failed: {exc}", "error")
+            self._say(f"Goal failed: {exc}", "error")
             return
-        self._say(f"goal: {engine_goal.get('condition')}", "success")
+        self._say(f"⎿ Goal set; starting work: {engine_goal.get('condition')}", "success")
         # Now actually start on it. The wording is the goal itself, so the
         # transcript reads as the user's request rather than as a system notice,
         # and the engine's own condition check closes the loop afterwards.
@@ -819,7 +819,7 @@ class CommandActions:
         A failure is reported rather than swallowed: a goal that is recorded but
         never worked on is exactly the confusion this command exists to avoid.
         """
-        prompt = f"Work toward this goal and stop when it is met: {condition}"
+        prompt = condition
         page = self.app.screen
         deliver = getattr(page, "_deliver", None)
         echo = getattr(page, "_transcript", None)
@@ -827,7 +827,7 @@ class CommandActions:
             try:
                 await deliver(await self._goal_agent_id(session_id), prompt)
             except Exception as exc:
-                self._say(f"goal recorded, but the turn could not start: {exc}", "error")
+                self._say(f"Goal set, but the turn could not start: {exc}", "error")
                 return
             # ``_deliver`` starts the live line but leaves the echo to the
             # composer path, which knows about ``@`` mentions and file
@@ -851,7 +851,7 @@ class CommandActions:
                 },
             )
         except Exception as exc:
-            self._say(f"goal recorded, but the turn could not start: {exc}", "error")
+            self._say(f"Goal set, but the turn could not start: {exc}", "error")
 
     async def _goal_agent_id(self, session_id: str) -> str:
         """The session's root agent, or a refusal that names why there is none."""

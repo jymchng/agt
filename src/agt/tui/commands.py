@@ -77,7 +77,7 @@ ACTIONS: dict[str, str] = {
     "feedback": "Send feedback to Anthropic or report a bug",
     "focus": "Toggle focus view",
     "fork": "Copy this conversation into a new background session",
-    "goal": "Set a goal Claude checks before stopping",
+    "goal": "Set a goal and work toward it",
     "help": "Show help and available commands",
     "hooks": "View hook configurations for tool events",
     "ide": "Manage IDE integrations and show status",
