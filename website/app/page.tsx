@@ -155,7 +155,9 @@ export default function Home() {
         <div className="closing-action"><a className="primary-action" href="#quickstart">Try agt from the checkout <span className="action-arrow" aria-hidden="true">↗</span></a><p>Python 3.12+ · MIT License · Textual TUI</p></div>
       </section>
 
-      <footer className="site-footer"><a className="footer-brand" href="#top"><Mark small /> agt</a><span>Runtime state belongs to the daemon.</span><a href={repo} target="_blank" rel="noreferrer">Source on GitHub</a><span className="footer-copy">© agt contributors · MIT</span></footer>
+      <footer className="site-footer"><a className="footer-brand" href="#top"><Mark small /> agt</a><span>Runtime state belongs to the daemon.</span><a className="github-icon-link" href={repo} target="_blank" rel="noreferrer" aria-label="agt source on GitHub">
+        <svg aria-hidden="true" viewBox="0 0 16 16" focusable="false"><path d="M8 .7a7.3 7.3 0 0 0-2.31 14.23c.37.07.5-.16.5-.36v-1.4c-2.04.45-2.47-.87-2.47-.87-.33-.85-.81-1.08-.81-1.08-.67-.46.05-.45.05-.45.74.05 1.13.76 1.13.76.66 1.13 1.73.8 2.15.61.07-.48.26-.8.47-.99-1.63-.19-3.34-.82-3.34-3.63 0-.8.29-1.45.76-1.96-.08-.19-.33-.93.07-1.94 0 0 .62-.2 2.01.75A7 7 0 0 1 8 4.12c.62 0 1.24.08 1.82.25 1.4-.95 2.01-.75 2.01-.75.4 1.01.15 1.75.07 1.94.48.51.76 1.16.76 1.96 0 2.82-1.71 3.44-3.35 3.62.27.23.5.68.5 1.37v2.03c0 .2.13.43.5.36A7.3 7.3 0 0 0 8 .7Z" /></svg>
+      </a><span className="footer-copy">© agt contributors · MIT</span></footer>
     </main>
   );
 }
