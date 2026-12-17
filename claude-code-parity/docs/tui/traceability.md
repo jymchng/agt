@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 81 | 186 | 148 | 4 | 20 | 439 |
+| all | 82 | 185 | 148 | 4 | 20 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -98,7 +98,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | A11Y-01 | `ui.motion` is `full` / `reduced` / `off` (`agt.config.models.Motion`, validated), and… | done |
 | A11Y-02 | `AgtApp.__init__` resolves the theme through `agt.tui.theme.resolve_theme` instead of loading a name, so the… | done |
 | A11Y-03 | Only one piece exists: `StatusState.screen_reader` makes `agt.tui.statusline.StatusLine.render` emit… — There is no screen-reader mode: no ``--ax-screen-reader`` flag in `agt.cli`, no… | gap |
-| A11Y-04 | Colour is never the only carrier: `agt.tui.transcript.tool_row` draws ``●``/``✗`` plus a verb, statuses in… — The ``no-color`` theme is reachable only by naming it (``/theme no-color`` or… | partial |
+| A11Y-04 | Colour is never the only carrier: `agt.tui.transcript.tool_row` draws ``●``/``✗`` plus a verb; notices and… | done |
 | A11Y-05 | Every page action has a key: `AgtApp.GLOBAL_BINDINGS` (escape, ctrl+c, ctrl+d, shift+tab, ctrl+o, ctrl+t,… — The help surface is not generated from the registries:… | partial |
 | A11Y-06 | Narrow layouts are handled per surface rather than by wrapping: `StatusLine.render` drops segments from the… — There is no designed narrow mode: below 80 columns the help modal is a fixed 56-column… | partial |
 

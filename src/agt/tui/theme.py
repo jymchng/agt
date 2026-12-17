@@ -495,6 +495,10 @@ def _concrete(token: str) -> str:
             # same error a mistyped token has always raised.
             raise KeyError(f"unknown theme token {token!r}") from None
         return token
+    # Explicitly colorless tokens must stay colorless: fallback colors are only
+    # for CSS/ANSI tokens that cannot be parsed by Rich.
+    if value in ("", "none", "default"):
+        return value
     try:
         Color.parse(value)
         return value
@@ -724,8 +728,10 @@ def terminal_has_truecolor(env: Mapping[str, str] | None = None) -> bool:
 
 
 def _hex_or(token: str, fallback: str, theme: Theme | None = None) -> str:
-    """The token as ``#rrggbb``, or *fallback* when it names no colour."""
+    """The token as ``#rrggbb``; no-color and non-RGB tokens use defaults."""
     active = _current if theme is None else theme
+    if active.name == "no-color":
+        return "ansi_default"
     value = active.palette.get(token)
     try:
         color = Color.parse(value)
@@ -756,16 +762,16 @@ def textual_theme_colors(theme: Theme | None = None) -> dict[str, str]:
     panel = tuple(min(255, channel + 18) for channel in background)
     clear = "ansi_default"
     return {
-        "primary": _hex_or("accent", "#7aa2f7"),
-        "secondary": _hex_or("info", "#7dcfff"),
-        "accent": _hex_or("accent", "#7aa2f7"),
-        "foreground": _hex_or("text", "#c0caf5"),
+        "primary": _hex_or("accent", "#7aa2f7", theme=active),
+        "secondary": _hex_or("info", "#7dcfff", theme=active),
+        "accent": _hex_or("accent", "#7aa2f7", theme=active),
+        "foreground": _hex_or("text", "#c0caf5", theme=active),
         "background": clear,
         "surface": clear,
         # Kept opaque on purpose: a *tint* would blend against a colour Textual
         # resolves itself. Emphasis is drawn with reverse video instead.
-        "panel": "#{:02x}{:02x}{:02x}".format(*panel),
-        "success": _hex_or("success", "#9ece6a"),
-        "warning": _hex_or("warning", "#e0af68"),
-        "error": _hex_or("danger", "#f7768e"),
+        "panel": clear if active.name == "no-color" else "#{:02x}{:02x}{:02x}".format(*panel),
+        "success": _hex_or("success", "#9ece6a", theme=active),
+        "warning": _hex_or("warning", "#e0af68", theme=active),
+        "error": _hex_or("danger", "#f7768e", theme=active),
     }
