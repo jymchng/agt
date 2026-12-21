@@ -1,0 +1,61 @@
+# Where agt knowingly differs from Claude Code
+
+Parity is the default: `claude-code-parity/docs/tui/traceability.json` is the
+contract, and a row marked `done` is meant to behave the way the Claude Code
+capture next to it behaves. This file records the handful of places where agt
+**cannot or does not** match — where a row is `n.a.`, or where a name is carried
+for compatibility while the behaviour underneath is deliberately different.
+
+Every entry states three things: what Claude Code does, what agt does, and why.
+If an entry stops being true, delete it — a stale justification is worse than
+none, because it tells a reader to trust a gap that has been closed.
+
+## Permission modes
+
+### `auto` mode: the name is Claude Code's, the decision is not
+
+**Claude Code.** `auto` is the hub's default permission mode. Each tool call is
+shown to a *classifier* — a remote service — which judges whether the action is
+safe. A call it judges safe runs silently; one it flags comes back to the human
+as an ordinary approval prompt. If the classifier cannot be reached, the mode
+degrades: the session refuses work it cannot check and says so
+(`Auto mode can't check actions in this session`), rather than silently falling
+back to asking. Its footer pill reads:
+
+```
+⏵⏵ auto mode on (shift+tab to cycle)
+```
+
+**agt.** `auto` exists as a *name* and renders exactly that pill, and Shift+Tab
+cycles through it in Claude Code's measured order
+(`auto → manual → accept edits → plan → auto`). But there is **no classifier**,
+and therefore **no judgment**: `auto` behaves exactly like
+`bypassPermissions` — every mutating call runs without asking, the protected-path
+guard aside. Nothing is inspected, nothing is escalated, nothing degrades.
+
+**Why.** The classifier is a remote, account-scoped service. agt's ground rules
+are that the daemon is the only source of truth and that it works offline
+(`ARCH-01`, `PERM-10`, `STANCE-12`): a permission decision that depends on a
+network round-trip would make the answer to "may this run?" depend on something
+outside the machine. Impersonating the classification locally would be worse than
+not having it — a user who reads `auto mode on` would reasonably believe
+something is checking, and nothing would be.
+
+**What this means in practice.** Do not read agt's `auto` as a safety feature.
+If you want approval prompts, use `manual` (the default). If you want agt to ask
+before edits but not before reads, use `manual` with grants. `auto` is for a
+session that must not stop and is expected to be watched.
+
+The tests that pin this are
+`tests/integration/test_daemon_parity_modes.py::test_auto_behaves_like_bypass`
+and `tests/tui/test_footer_claude_code.py::test_auto_mode_draws_the_capture_s_footer`.
+
+## Related rows
+
+* `PERM-10` — `auto` used to be `n.a.` on the grounds that there was no
+  classifier and so no auto mode. It is now implemented as the bypass-equivalent
+  described above, and the row records that adaptation rather than the absence.
+* `PERM-09` — Claude Code's shell prompt offers `Yes, and switch to auto mode`.
+  agt does **not** draw that row: an option promising a classifier decision
+  that never runs is worse than a missing one. `auto` stays reachable with
+  Shift+Tab (`tests/tui/test_permission_actions.py::test_no_option_offers_auto_mode`).
