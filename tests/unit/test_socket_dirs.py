@@ -243,10 +243,20 @@ def test_the_fallback_socket_name_is_hashed_from_the_requested_path(tmp_path):
 
 
 async def test_a_fallback_bind_uses_the_hashed_name(tmp_path, monkeypatch):
+    import shutil
+    import tempfile
+    import uuid
+
     from agt.ipc.server import IPCServer
     from agt.ipc.sockets import fallback_dir
 
-    monkeypatch.setattr("agt.ipc.sockets.tempfile.gettempdir", lambda: str(tmp_path / "tmp"))
+    # The fallback directory is derived from the system temp directory, and a
+    # Unix socket path is limited to ~108 bytes. Under pytest-xdist tmp_path
+    # carries a ``popen-gwN`` component, which made the bound path too long;
+    # a short, unique directory keeps the test about the name, not the limit.
+    short = Path(tempfile.gettempdir()) / f"agt-sock-test-{uuid.uuid4().hex[:6]}"
+    short.mkdir(mode=PRIVATE_DIR_MODE)
+    monkeypatch.setattr("agt.ipc.sockets.tempfile.gettempdir", lambda: str(short))
     # Create it the way the vetting requires (0700) rather than inheriting the
     # developer's umask: with umask 0002 an inherited mode is 0775, which the
     # ancestor rule rightly refuses, and the test would be testing the umask.
@@ -261,13 +271,14 @@ async def test_a_fallback_bind_uses_the_hashed_name(tmp_path, monkeypatch):
 
     requested = link / "agt.sock"
     server = IPCServer(requested, dispatcher)
-    await server.start()
     try:
+        await server.start()
         assert server.socket_path.parent == fallback_dir()
         assert server.socket_path.name != "agt.sock", "the fallback name must be hashed"
         assert (fallback_dir() / server.socket_path.name).exists()
     finally:
         await server.stop()
+        shutil.rmtree(short, ignore_errors=True)
 
 
 # ── the fallback must reach the children, not only the daemon ────────────────
