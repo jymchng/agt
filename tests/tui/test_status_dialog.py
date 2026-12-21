@@ -41,10 +41,10 @@ from agt.tui.status_rows import (
 def snapshot(**overrides) -> dict:
     """A complete daemon snapshot; each field can be dropped or replaced."""
     base = {
-        "agt_version": "0.1.0",
+        "agt_version": __version__,
         "daemon": {
             "connected": True,
-            "version": "0.1.0",
+            "version": __version__,
             "socket": "/run/user/1000/agt/agt.sock",
         },
         "session": {
