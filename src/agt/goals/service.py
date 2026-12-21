@@ -1,22 +1,27 @@
 """The goal evaluator and its durable record.
 
-The engine calls :meth:`GoalService.evaluate` after a turn completes. The
-evaluator runs one short, tool-less model call that answers ``met`` or
-``not met`` plus a next step; ``not met`` queues a continuation turn. Three
-guards keep it honest:
+A goal is one condition the session keeps working toward. The engine calls
+:meth:`GoalService.evaluate` after a turn completes. The evaluator runs one
+short, tool-less model call that answers ``met`` or ``not met`` plus a next
+step; ``not met`` queues a continuation turn. The guards:
 
-* the user's own messages always win — a goal turn is only queued when no
-  user turn is queued or running;
+* the user's own work always wins — no continuation is queued while a
+  non-goal turn is queued or running, or while a goal turn already is;
+* one evaluation per session at a time, and a verdict is discarded if the
+  goal was cleared or replaced while the evaluator was thinking;
 * ``MAX_ATTEMPTS`` bounds the loop, after which the goal is marked
   ``blocked`` and reported instead of silently spinning;
 * an evaluation failure is *not* treated as "not met": a provider error
-  leaves the goal ``active`` and does nothing.
+  leaves the goal ``active`` and does nothing, and three failures in a row
+  pause the goal with the reason recorded rather than retrying forever.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+from datetime import UTC, datetime
 from typing import Any
 
 from agt.exceptions import NotFoundError
@@ -30,9 +35,33 @@ logger = logging.getLogger(__name__)
 #: How many continuation turns one goal may queue before it is marked blocked.
 MAX_ATTEMPTS = 10
 
+#: How many evaluations in a row may fail before the goal is paused and the
+#: reason recorded. A provider outage should not spin forever, and a paused
+#: goal is visible (`/goal`) rather than silently stuck.
+MAX_EVALUATION_FAILURES = 3
+
+#: The most transcript text the evaluator is shown, in characters. A long
+#: session must not overflow the judge's context and take the goal down with it.
+TRANSCRIPT_BUDGET = 24_000
+
+#: Per-item cap inside the transcript excerpt.
+TRANSCRIPT_ITEM_CHARS = 2_000
+
+#: The most a goal condition may be, in characters.
+MAX_CONDITION_CHARS = 4_000
+
 EVALUATOR_PROMPT = """You are checking whether a session goal has been met.
 Answer with JSON only, no prose, in this shape:
-{"met": true|false, "reason": "<one short sentence>", "next": "<the single next action if not met>"}"""
+{"met": true|false, "reason": "<one short sentence>", "next": "<the single next action if not met>"}
+Judge only from the transcript; do not assume work that is not shown."""
+
+#: The event emitted for each state a goal can move to.
+_STATE_EVENT = {
+    "active": "goal.resumed",
+    "paused": "goal.paused",
+    "blocked": "goal.blocked",
+    "met": "goal.met",
+}
 
 
 class GoalService:
@@ -40,30 +69,56 @@ class GoalService:
 
     def __init__(self, runtime) -> None:
         self.runtime = runtime
+        #: Sessions whose evaluator is in flight. Kept in this process only:
+        #: the daemon is the only writer of its database.
+        self._evaluating: set[str] = set()
+        #: One lock per session, held for the short read-check-write sections
+        #: (never across a model call), so a clear cannot land between a
+        #: verdict being accepted and its continuation being queued.
+        self._locks: dict[str, asyncio.Lock] = {}
+
+    def _lock(self, session_id: str) -> asyncio.Lock:
+        return self._locks.setdefault(session_id, asyncio.Lock())
 
     # ── records ─────────────────────────────────────────────────────────────
     async def set(self, session_id: str, condition: str, *, replace: bool = True) -> dict:
+        async with self._lock(session_id):
+            return await self._set_locked(session_id, condition, replace=replace)
+
+    async def _set_locked(self, session_id: str, condition: str, *, replace: bool) -> dict:
+        """Record *condition* as the session's goal, restarting its counts.
+
+        The session must exist: a goal row for an unknown session would be an
+        orphan nothing can ever evaluate or clear.
+        """
+        await self.runtime.sessions.get(session_id)
         condition = condition.strip()
         if not condition:
             raise ValueError("a goal needs a condition")
+        if len(condition) > MAX_CONDITION_CHARS:
+            raise ValueError(f"a goal may be at most {MAX_CONDITION_CHARS} characters")
         now = iso_now()
         existing = await self.get(session_id)
         if existing is not None and not replace:
             return existing
-        if existing is None:
-            await self.runtime.db.execute(
-                "INSERT INTO goals (session_id, condition, state, created_at, updated_at,"
-                " attempts) VALUES (?, ?, 'active', ?, ?, 0)",
-                (session_id, condition, now, now),
-            )
-        else:
-            await self.runtime.db.execute(
-                "UPDATE goals SET condition = ?, state = 'active', attempts = 0,"
-                " last_verdict = NULL, updated_at = ? WHERE session_id = ?",
-                (condition, now, session_id),
-            )
+        # A new goal starts its own clock: the elapsed time and turn count a
+        # status line reports belong to *this* condition, not to the one it
+        # replaced.
+        await self.runtime.db.execute(
+            "INSERT INTO goals (session_id, condition, state, created_at, updated_at,"
+            " attempts) VALUES (?, ?, 'active', ?, ?, 0)"
+            " ON CONFLICT(session_id) DO UPDATE SET condition = excluded.condition,"
+            " state = 'active', attempts = 0, last_verdict = NULL,"
+            " created_at = excluded.created_at, updated_at = excluded.updated_at",
+            (session_id, condition, now, now),
+        )
         await self.runtime.dispatcher.emit(
-            "goal.set", session_id=session_id, condition=condition
+            "goal.set",
+            session_id=session_id,
+            condition=condition,
+            state="active",
+            created_at=now,
+            updated_at=now,
         )
         row = await self.get(session_id)
         assert row is not None
@@ -75,28 +130,67 @@ class GoalService:
         )
 
     async def clear(self, session_id: str) -> bool:
-        row = await self.get(session_id)
-        if row is None:
-            return False
-        await self.runtime.db.execute("DELETE FROM goals WHERE session_id = ?", (session_id,))
-        await self.runtime.dispatcher.emit("goal.cleared", session_id=session_id)
-        return True
+        async with self._lock(session_id):
+            row = await self.get(session_id)
+            if row is None:
+                return False
+            await self.runtime.db.execute(
+                "DELETE FROM goals WHERE session_id = ?", (session_id,)
+            )
+            await self.runtime.dispatcher.emit(
+                "goal.cleared", session_id=session_id, condition=row["condition"]
+            )
+            return True
 
     async def pause(self, session_id: str, state: str = "paused") -> dict:
-        if state not in {"active", "paused", "blocked", "met"}:
+        """Move the goal to *state* and announce it (``active`` resumes)."""
+        async with self._lock(session_id):
+            return await self._transition(session_id, state)
+
+    async def _transition(
+        self,
+        session_id: str,
+        state: str,
+        *,
+        verdict: dict | None = None,
+        reason: str = "",
+    ) -> dict:
+        if state not in _STATE_EVENT:
             raise ValueError(f"unknown goal state {state!r}")
         await self.runtime.db.execute(
-            "UPDATE goals SET state = ?, updated_at = ? WHERE session_id = ?",
-            (state, iso_now(), session_id),
+            "UPDATE goals SET state = ?, last_verdict = COALESCE(?, last_verdict),"
+            " updated_at = ? WHERE session_id = ?",
+            (
+                state,
+                json.dumps(verdict) if verdict is not None else None,
+                iso_now(),
+                session_id,
+            ),
         )
         row = await self.get(session_id)
         if row is None:
             raise NotFoundError(f"no goal for session {session_id!r}")
+        await self.runtime.dispatcher.emit(
+            _STATE_EVENT[state],
+            session_id=session_id,
+            condition=row["condition"],
+            state=state,
+            attempts=int(row["attempts"] or 0),
+            updated_at=row["updated_at"],
+            **({"reason": reason} if reason else {}),
+        )
         return row
 
     # ── evaluation ──────────────────────────────────────────────────────────
     async def evaluate(self, session_id: str, *, engine: Any) -> dict:
-        """Judge the goal and queue the next turn when it is not yet met."""
+        """Judge the goal and queue the next turn when it is not yet met.
+
+        The model call happens outside any lock so a ``/goal clear`` is not
+        held up by it; the verdict is applied only if the goal is still the
+        same active goal afterwards.
+        """
+        if session_id in self._evaluating:
+            return {"attempted": False, "reason": "evaluation already running"}
         goal = await self.get(session_id)
         if goal is None or goal["state"] != "active":
             return {"attempted": False, "reason": "no active goal"}
@@ -104,62 +198,140 @@ class GoalService:
             # The user has work queued; their turn goes first and the goal is
             # re-evaluated after it.
             return {"attempted": False, "reason": "user turn queued"}
+        if await self._goal_turn_waiting(session_id):
+            # One continuation at a time: a second would run the same goal twice.
+            return {"attempted": False, "reason": "goal turn queued"}
+
+        self._evaluating.add(session_id)
         try:
-            verdict = await self._judge(session_id, goal, engine)
-        except Exception as exc:  # provider hiccup: leave the goal alone
-            logger.debug("goal evaluation failed: %s", exc)
-            return {"attempted": False, "reason": f"evaluation error: {exc}"}
+            try:
+                verdict = await self._judge(session_id, goal, engine)
+            except Exception as exc:  # provider hiccup: leave the goal alone
+                logger.debug("goal evaluation failed: %s", exc)
+                return await self._evaluation_failed(session_id, goal, str(exc))
 
-        attempts = int(goal["attempts"]) + 1
-        await self.runtime.db.execute(
-            "UPDATE goals SET last_verdict = ?, attempts = ?, updated_at = ? WHERE session_id = ?",
-            (json.dumps(verdict), attempts, iso_now(), session_id),
-        )
-        if verdict.get("met"):
-            await self.pause(session_id, "met")
-            await self.runtime.items.append(
-                session_id,
-                "goal",
-                content=f"Goal met: {goal['condition']}",
-                payload={"condition": goal["condition"], "verdict": verdict},
-            )
-            await self.runtime.dispatcher.emit(
-                "goal.met", session_id=session_id, condition=goal["condition"]
-            )
-            return {"attempted": False, "met": True, "verdict": verdict}
+            async with self._lock(session_id):
+                current = await self.get(session_id)
+                if (
+                    current is None
+                    or current["state"] != "active"
+                    or current["condition"] != goal["condition"]
+                ):
+                    # Cleared or replaced while the judge was thinking: the
+                    # verdict is about a goal that no longer exists.
+                    return {"attempted": False, "reason": "goal changed during evaluation"}
+                if await self._goal_turn_waiting(session_id):
+                    # Another evaluation applied its verdict first and queued
+                    # the continuation; this one must not queue a second.
+                    return {"attempted": False, "reason": "goal turn queued"}
 
-        if attempts >= MAX_ATTEMPTS:
-            await self.pause(session_id, "blocked")
-            await self.runtime.items.append(
-                session_id,
-                "goal",
-                content=(
-                    f"Goal not met after {attempts} attempts: {goal['condition']}\n"
-                    f"Last verdict: {verdict.get('reason', '')}"
-                ),
-                payload={"condition": goal["condition"], "verdict": verdict, "blocked": True},
-            )
-            await self.runtime.dispatcher.emit(
-                "goal.blocked", session_id=session_id, condition=goal["condition"], attempts=attempts
-            )
-            return {"attempted": False, "blocked": True, "verdict": verdict}
+                attempts = int(current["attempts"]) + 1
+                if verdict.get("met"):
+                    row = await self._transition(session_id, "met", verdict=verdict)
+                    stats = await self.stats(row)
+                    await self.runtime.items.append(
+                        session_id,
+                        "goal",
+                        content=f"✔ Goal achieved: {row['condition']}",
+                        payload={"condition": row["condition"], "verdict": verdict, **stats},
+                    )
+                    return {"attempted": False, "met": True, "verdict": verdict, "stats": stats}
 
-        step = verdict.get("next") or verdict.get("reason") or "continue"
-        await engine.submit(
-            session_id,
-            f"Continue working towards the goal: {goal['condition']}\n"
-            f"Still to do: {step}",
-            source="goal",
-            payload={"goal": goal["condition"], "attempt": attempts},
-        )
-        return {"attempted": True, "verdict": verdict, "attempt": attempts}
+                if attempts >= MAX_ATTEMPTS:
+                    row = await self._transition(
+                        session_id, "blocked", verdict=verdict, reason="attempt limit reached"
+                    )
+                    stats = await self.stats(row)
+                    await self.runtime.items.append(
+                        session_id,
+                        "goal",
+                        content=(
+                            f"Goal not met after {attempts} attempts: {row['condition']}\n"
+                            f"Last verdict: {verdict.get('reason', '')}"
+                        ),
+                        payload={
+                            "condition": row["condition"],
+                            "verdict": verdict,
+                            "blocked": True,
+                            **stats,
+                        },
+                    )
+                    return {
+                        "attempted": False,
+                        "blocked": True,
+                        "verdict": verdict,
+                        "stats": stats,
+                    }
+
+                await self.runtime.db.execute(
+                    "UPDATE goals SET last_verdict = ?, attempts = ?, updated_at = ?"
+                    " WHERE session_id = ? AND state = 'active'",
+                    (json.dumps(verdict), attempts, iso_now(), session_id),
+                )
+                step = (
+                    verdict.get("next")
+                    or verdict.get("reason")
+                    or "continue working on the condition"
+                )
+                # The continuation may start and finish before this coroutine
+                # returns; drop the in-flight marker first so its own
+                # evaluation is not turned away as a duplicate.
+                self._evaluating.discard(session_id)
+                await engine.submit(
+                    session_id,
+                    f"Continue working towards the goal: {current['condition']}\n"
+                    f"Still to do: {step}",
+                    source="goal",
+                    payload={"goal": current["condition"], "attempt": attempts},
+                    idempotency_key=f"goal-{current['created_at']}-{attempts}",
+                )
+                return {"attempted": True, "verdict": verdict, "attempt": attempts}
+        finally:
+            self._evaluating.discard(session_id)
+
+    async def _evaluation_failed(self, session_id: str, goal: dict, error: str) -> dict:
+        """Count a failed evaluation; pause the goal after too many in a row."""
+        async with self._lock(session_id):
+            current = await self.get(session_id)
+            if current is None or current["state"] != "active":
+                return {"attempted": False, "reason": f"evaluation error: {error}"}
+            try:
+                previous = json.loads(current.get("last_verdict") or "{}")
+            except (TypeError, ValueError):
+                previous = {}
+            failures = int(previous.get("evaluation_failures") or 0) + 1
+            record = json.dumps({"evaluation_failures": failures, "error": error[:400]})
+            if failures >= MAX_EVALUATION_FAILURES:
+                await self.runtime.db.execute(
+                    "UPDATE goals SET state = 'paused', last_verdict = ?, updated_at = ?"
+                    " WHERE session_id = ? AND state = 'active'",
+                    (record, iso_now(), session_id),
+                )
+                row = await self.get(session_id)
+                if row is not None and row["state"] == "paused":
+                    await self.runtime.dispatcher.emit(
+                        "goal.paused",
+                        session_id=session_id,
+                        condition=row["condition"],
+                        state="paused",
+                        reason=f"evaluation failed {failures} times: {error[:200]}",
+                    )
+                return {
+                    "attempted": False,
+                    "reason": f"evaluation error: {error}",
+                    "paused": True,
+                }
+            await self.runtime.db.execute(
+                "UPDATE goals SET last_verdict = ?, updated_at = ? WHERE session_id = ?",
+                (record, iso_now(), session_id),
+            )
+            return {"attempted": False, "reason": f"evaluation error: {error}"}
 
     async def _judge(self, session_id: str, goal: dict, engine: Any) -> dict:
-        provider = engine.provider_factory(await engine._model_config({}, await _agent_row(self.runtime, session_id)))
+        config = await engine.model_config_for(session_id)
+        provider = engine.provider_factory(config)
         items = await self.runtime.items.list(session_id, include_hidden=True)
-        transcript = "\n\n".join(
-            f"{item['kind']}: {item.get('content', '')[:4000]}" for item in items[-40:]
-        )
+        transcript = _transcript_excerpt(items)
         request = Request(
             messages=[
                 {
@@ -182,20 +354,76 @@ class GoalService:
                 text_parts.append(event.text)
         return _parse_verdict("".join(text_parts))
 
+    async def stats(self, goal: dict) -> dict:
+        """Turns, tokens and seconds since the goal was set, for the summary.
+
+        Only what is recorded: a session whose turns carry no usage counts
+        zero tokens, and the TUI leaves the token field out rather than
+        claiming a number the daemon does not have.
+        """
+        row = await self.runtime.db.fetch_one(
+            "SELECT COUNT(*) AS turns,"
+            " COALESCE(SUM(COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0)), 0) AS tokens"
+            " FROM turns WHERE session_id = ? AND queued_at >= ?",
+            (goal["session_id"], goal["created_at"]),
+        )
+        return {
+            "turns": int(row["turns"]) if row else 0,
+            "tokens": int(row["tokens"]) if row else 0,
+            "elapsed_seconds": max(0, int(_seconds_since(goal.get("created_at")))),
+        }
+
     async def _user_is_waiting(self, session_id: str) -> bool:
         row = await self.runtime.db.fetch_one(
-            "SELECT COUNT(*) AS n FROM turns WHERE session_id = ? AND source = 'user'"
+            "SELECT COUNT(*) AS n FROM turns WHERE session_id = ? AND source != 'goal'"
+            " AND status IN ('queued', 'running')",
+            (session_id,),
+        )
+        return bool(row and int(row["n"]) > 0)
+
+    async def _goal_turn_waiting(self, session_id: str) -> bool:
+        row = await self.runtime.db.fetch_one(
+            "SELECT COUNT(*) AS n FROM turns WHERE session_id = ? AND source = 'goal'"
             " AND status IN ('queued', 'running')",
             (session_id,),
         )
         return bool(row and int(row["n"]) > 0)
 
 
-async def _agent_row(runtime, session_id: str) -> dict:
-    row = await runtime.db.fetch_one(
-        "SELECT * FROM agents WHERE session_id = ? AND parent_id IS NULL LIMIT 1", (session_id,)
-    )
-    return row or {}
+def _transcript_excerpt(items: list[dict], *, budget: int = TRANSCRIPT_BUDGET) -> str:
+    """The newest items that fit *budget*, oldest first.
+
+    A judge needs the end of the session (what was just tried and what is
+    still missing) far more than its beginning, so the budget is spent from
+    the back. Each item is capped so one huge tool result cannot crowd out
+    everything else.
+    """
+    chunks: list[str] = []
+    used = 0
+    for item in reversed(items):
+        content = str(item.get("content") or "")[:TRANSCRIPT_ITEM_CHARS]
+        chunk = f"{item.get('kind')}: {content}"
+        if used + len(chunk) > budget and chunks:
+            break
+        chunks.append(chunk)
+        used += len(chunk) + 2
+    chunks.reverse()
+    return "\n\n".join(chunks)
+
+
+def _seconds_since(created_at: Any) -> float:
+    text = str(created_at or "")
+    if not text:
+        return 0.0
+    try:
+        moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return 0.0
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    # A clock that moved backwards (or a row written by a machine ahead of
+    # this one) must not produce negative elapsed time.
+    return max(0.0, (datetime.now(UTC) - moment).total_seconds())
 
 
 def _parse_verdict(text: str) -> dict:

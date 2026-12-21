@@ -80,6 +80,10 @@ class TurnEngine:
         self.provider_factory = provider_factory
         #: ``session_id → asyncio.Task`` for the turn currently running.
         self._running: dict[str, asyncio.Task] = {}
+        #: Turn ids that already have a task. ``_run_turn`` marks a turn
+        #: running only after its first awaits, so a concurrent ``drain_queue``
+        #: could otherwise start the same queued row a second time.
+        self._started: set[str] = set()
         self._cancel: dict[str, asyncio.Event] = {}
         self._locks: dict[str, asyncio.Lock] = {}
 
@@ -220,9 +224,39 @@ class TurnEngine:
 
     # ── scheduling ──────────────────────────────────────────────────────────
     def _start(self, session_id: str, turn_id: str) -> None:
+        if turn_id in self._started:
+            return
+        self._started.add(turn_id)
         task = asyncio.create_task(self._run_turn(session_id, turn_id), name=f"turn-{turn_id}")
         self._running[session_id] = task
-        task.add_done_callback(lambda _t: self._running.pop(session_id, None))
+        task.add_done_callback(
+            lambda finished, sid=session_id, tid=turn_id: self._turn_finished(sid, tid, finished)
+        )
+
+    def _turn_finished(self, session_id: str, turn_id: str, task: asyncio.Task) -> None:
+        """Release the session and start whatever the finishing turn queued.
+
+        ``_after_turn`` runs from the turn's own ``finally`` block, where the
+        turn still counts as running. A goal continuation submitted there is
+        therefore only *queued*; without this drain it would sit in the queue
+        until some unrelated activity happened to start it. The callback runs
+        after the turn coroutine has returned, so the session is idle here.
+        """
+        self._started.discard(turn_id)
+        # A done callback runs a moment later; another turn may already have
+        # taken the session. Only the task that is still recorded is released.
+        if self._running.get(session_id) is task:
+            self._running.pop(session_id, None)
+        try:
+            asyncio.get_running_loop().create_task(self._drain_after_turn(session_id))
+        except RuntimeError:  # pragma: no cover - loop already closing
+            pass
+
+    async def _drain_after_turn(self, session_id: str) -> None:
+        try:
+            await self.drain_queue(session_id)
+        except Exception:  # pragma: no cover - a drain must never kill the loop
+            logger.debug("queue drain after turn failed", exc_info=True)
 
     # ── one turn ────────────────────────────────────────────────────────────
     async def _run_turn(self, session_id: str, turn_id: str) -> None:
@@ -309,7 +343,7 @@ class TurnEngine:
             if hasattr(lock, "_turn_id"):
                 delattr(lock, "_turn_id")
             # Fire the goal evaluator and drain the queue for this session.
-            await self._after_turn(session_id)
+            await self._after_turn(session_id, turn_id)
 
     async def _handle_cancel(self, session_id: str, turn_id: str, turn: dict, *, agent) -> None:
         await self.runtime.turn_store.finish(turn_id, status="cancelled", error="interrupted")
@@ -324,13 +358,25 @@ class TurnEngine:
             turn_id=turn_id,
         )
 
-    async def _after_turn(self, session_id: str) -> None:
-        try:
-            result = await self.runtime.goals.evaluate(session_id, engine=self)
-            if result.get("attempted"):
-                return  # a goal turn was queued; do not also drain an older one yet
-        except Exception:
-            logger.debug("goal evaluation skipped", exc_info=True)
+    async def _after_turn(self, session_id: str, turn_id: str | None = None) -> None:
+        # An interrupted turn is the user saying stop: evaluating the goal
+        # afterwards and queueing another continuation would immediately
+        # override that. The goal stays active and is judged after the user's
+        # next turn instead.
+        cancelled = False
+        if turn_id is not None:
+            row = await self.runtime.turn_store.get(turn_id)
+            cancelled = row is not None and row.get("status") == "cancelled"
+        if not cancelled:
+            try:
+                result = await self.runtime.goals.evaluate(session_id, engine=self)
+                if result.get("attempted"):
+                    # The goal turn is queued; the scheduler drains it once this
+                    # turn has actually returned (`_turn_finished`), so an older
+                    # queued turn is never started ahead of it from here.
+                    return
+            except Exception:
+                logger.debug("goal evaluation skipped", exc_info=True)
         try:
             await self.drain_queue(session_id)
         except Exception:
@@ -1105,6 +1151,16 @@ class TurnEngine:
             except ValueError:
                 names = None
         return tool_specs(names)
+
+    async def model_config_for(self, session_id: str) -> ModelConfig:
+        """The configuration a model request in *session_id* would use right now.
+
+        Public because the goal evaluator makes its own short model call
+        outside a turn: it must use the same model, effort and provider as the
+        session it is judging, not a copy of that resolution.
+        """
+        agent = await self._agent_for(session_id, None)
+        return await self._resolve_model_config(session_id, {}, agent)
 
     async def _resolve_model_config(self, session_id: str, turn: dict, agent: dict) -> ModelConfig:
         """The configuration for **one** model request (CMD-06).
