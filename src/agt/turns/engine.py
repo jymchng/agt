@@ -209,13 +209,27 @@ class TurnEngine:
         self._start(session_id, row["id"])
         return row
 
-    async def take_back(self, session_id: str) -> dict | None:
-        """Remove the newest queued turn and return it (COMP-29)."""
-        row = await self.runtime.db.fetch_one(
-            "SELECT * FROM turns WHERE session_id = ? AND status = 'queued'"
-            " ORDER BY queued_at DESC, rowid DESC LIMIT 1",
-            (session_id,),
-        )
+    async def take_back(self, session_id: str, turn_id: str | None = None) -> dict | None:
+        """Remove the newest queued *user* turn and return it (COMP-28).
+
+        Only prompts the user submitted are the user's to take back. The queue
+        also carries steered input and notices the daemon enqueued for itself;
+        popping one of those into the composer would show the user text they
+        never wrote. ``turn_id`` takes a specific row (the selection of
+        COMP-36), still only if it is the user's.
+        """
+        if turn_id:
+            row = await self.runtime.db.fetch_one(
+                "SELECT * FROM turns WHERE id = ? AND session_id = ? AND status = 'queued'"
+                " AND source = 'user'",
+                (turn_id, session_id),
+            )
+        else:
+            row = await self.runtime.db.fetch_one(
+                "SELECT * FROM turns WHERE session_id = ? AND status = 'queued'"
+                " AND source = 'user' ORDER BY queued_at DESC, rowid DESC LIMIT 1",
+                (session_id,),
+            )
         if row is None:
             return None
         removed = await self.runtime.turn_store.remove(row["id"])
@@ -224,6 +238,44 @@ class TurnEngine:
                 "turn.queue_removed", session_id=session_id, turn_id=row["id"]
             )
         return removed
+
+    async def send_now(self, session_id: str) -> list[dict]:
+        """Deliver every queued user prompt into the running turn now (COMP-28).
+
+        Claude Code's ``ctrl+x ctrl+s``: the prompts leave the queue and become
+        pending input for the turn that is already running, so they are read at
+        its next tool-round boundary instead of waiting for it to finish. Only
+        ``source='user'`` rows move; a monitor notice or a steered message stays
+        where the daemon put it. With no running turn there is nothing to send
+        them into, and the queue is left untouched.
+        """
+        if not self.is_running(session_id):
+            return []
+        rows = await self.runtime.turn_store.queued(session_id, source="user")
+        running = await self.runtime.turn_store.running(session_id)
+        delivered: list[dict] = []
+        for row in rows:
+            removed = await self.runtime.turn_store.remove(row["id"])
+            if removed is None:
+                continue
+            await self.runtime.db.execute(
+                "INSERT INTO pending_inputs (id, session_id, turn_id, kind, content, payload,"
+                " created_at) VALUES (?, ?, ?, 'text', ?, '{}', datetime('now'))",
+                (
+                    f"pi_{uuid.uuid4().hex[:12]}",
+                    session_id,
+                    (running or {}).get("id"),
+                    row["prompt"],
+                ),
+            )
+            await self.runtime.dispatcher.emit(
+                "turn.queue_sent",
+                session_id=session_id,
+                turn_id=row["id"],
+                prompt=row["prompt"],
+            )
+            delivered.append(removed)
+        return delivered
 
     async def wait_idle(self, session_id: str) -> None:
         task = self._running.get(session_id)

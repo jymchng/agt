@@ -66,6 +66,7 @@ __all__ = [
     "Transcript",
     "TranscriptEntry",
     "assistant_metadata",
+    "queued_rows",
     "running_verb",
     "sticky_prompt_row",
     "summary_row",
@@ -551,6 +552,43 @@ def assistant_metadata(
             row.append(f" {g.sep} ", style=style("subtle"))
         row.append(field, style=style("subtle"))
     return row
+
+
+#: What follows the user's queued prompts, in Claude Code's words (COMP-28).
+QUEUE_HINT = "Queued · ctrl+x ctrl+s to send now"
+
+
+def queued_rows(queued: list[dict], width: int) -> list[Text]:
+    """The user's queued prompts, grey, under the running activity (COMP-28).
+
+    Claude Code echoes the queue above the spinner and below the tool output::
+
+        ❯ when finished, print the branch name
+          second queued item
+          ⎿ Queued · ctrl+x ctrl+s to send now
+
+    The first line takes the ``❯`` pointer, continuation lines and later
+    messages two columns, and one hint row follows the block. Only rows whose
+    ``source`` is the user's are drawn: the daemon's own queued input is never
+    listed, and the caller never sees it because ``turn.queue`` filters it.
+    """
+    g = glyphs()
+    rows: list[Text] = []
+    first = True
+    for entry in queued:
+        text = str(entry.get("prompt") or "")
+        for line in text.splitlines() or [""]:
+            for piece in _wrap_plain(line, max(1, width - 2)):
+                row = Text(no_wrap=True, overflow="crop")
+                row.append(f"{g.prompt} " if first else "  ", style=style("accent"))
+                row.append(piece.plain, style=style("muted"))
+                rows.append(row)
+                first = False
+    if rows:
+        hint = Text("  ")
+        hint.append(_cut(f"{g.elbow} {QUEUE_HINT}", max(1, width - 2)), style=style("muted"))
+        rows.append(hint)
+    return rows
 
 
 def _answer_rows(text: str, width: int, *, marker: bool = True) -> list[Text]:

@@ -42,6 +42,7 @@ defines the queuing semantics.
 
 from __future__ import annotations
 
+import time
 from typing import ClassVar
 
 from rich.cells import cell_len
@@ -111,6 +112,10 @@ NEWLINE_KEYS = ("shift+enter", "alt+enter", "ctrl+j")
 #: The empty prompt's example, from :mod:`agt.tui.prompt_suggestions` (COMP-24),
 #: so the wording lives in one place and a session can rotate it.
 PLACEHOLDER = DEFAULT_PLACEHOLDER
+#: The placeholder while prompts are queued behind a running turn (COMP-28).
+QUEUE_PLACEHOLDER = "Press up to edit queued messages"
+#: How long Ctrl+X stays armed for the Ctrl+S half of the send-now chord.
+SEND_CHORD_SECONDS = 2.0
 #: The gap between a command name and its description. Claude Code does not
 #: align the descriptions into a column — the longest names
 #: (``/fewer-permission-prompts``, 24 cells) would push every short row far
@@ -177,6 +182,30 @@ class _PromptArea(TextArea):
         key = getattr(event, "key", None)
         composer = self._composer()
         if composer is not None:
+            # The queued-prompt keys (COMP-28): Ctrl+X then Ctrl+S sends the
+            # queue into the running turn now, and Up on an empty prompt takes
+            # the newest queued message back for editing. Both are handled
+            # here because TextArea owns the arrow keys and the printable keys.
+            if key == "ctrl+x":
+                event.stop()
+                event.prevent_default()
+                composer.arm_send_chord()
+                return
+            if key == "ctrl+s" and composer.send_chord_armed():
+                event.stop()
+                event.prevent_default()
+                composer.post_message(Composer.SendQueuedNow())
+                return
+            if (
+                key == "up"
+                and composer.queued_count
+                and not composer.menu_open
+                and self.cursor_location[0] == 0
+            ):
+                event.stop()
+                event.prevent_default()
+                composer.post_message(Composer.TakeBackQueued())
+                return
             # The kill ring, the yank and the stash are Claude Code's own
             # bindings (``tui-design.md`` §5.2). They are intercepted here
             # because TextArea binds Ctrl+U/Ctrl+K/Ctrl+W itself and would
@@ -470,6 +499,12 @@ class Composer(Widget):
             #: runs it through ``session.shell`` instead of submitting a turn.
             self.shell = shell
 
+    class TakeBackQueued(Message):
+        """Up on an empty prompt with queued messages: take the newest back."""
+
+    class SendQueuedNow(Message):
+        """Ctrl+X Ctrl+S: deliver the queued prompts to the running turn now."""
+
     def __init__(
         self,
         target_label: str = "session",
@@ -548,6 +583,12 @@ class Composer(Widget):
         #: The checker program (``ui.checker``); empty picks the first of aspell,
         #: hunspell and ispell on ``PATH``.
         self.checker = ""
+        #: How many prompts the user has queued behind the running turn
+        #: (COMP-28). The page owns the number -- it comes from ``turn.queue``
+        #: -- and the composer only draws the hint and routes the two keys.
+        self.queued_count = 0
+        #: When the Ctrl+X of the send-now chord stops being armed.
+        self._send_chord_until = 0.0
 
     # ── layout ───────────────────────────────────────────────────────────────
 
@@ -582,12 +623,29 @@ class Composer(Widget):
         Shell mode gets a command prompt; message mode gets the rotating example
         when suggestions are on and the bare ``Ask anything…`` when they are not.
         """
+        if self.queued_count and not self.shell_mode:
+            # Claude Code: an empty prompt with a queue says what Up will do
+            # (COMP-28), instead of suggesting a new prompt.
+            return QUEUE_PLACEHOLDER
         seed = abs(hash(getattr(self.app, "current_session_id", "") or ""))
         return placeholder_for(
             self.shell_mode,
             index=seed,
             enabled=self.suggestions_enabled,
         )
+
+    def set_queued(self, count: int) -> None:
+        """Draw *count* queued prompts' hint, without touching the queue."""
+        self.queued_count = max(0, int(count))
+        if not self._area.text:
+            self._area.placeholder = self.placeholder()
+
+    def arm_send_chord(self) -> None:
+        """Ctrl+X was pressed: Ctrl+S within a moment sends the queue."""
+        self._send_chord_until = time.monotonic() + SEND_CHORD_SECONDS
+
+    def send_chord_armed(self) -> bool:
+        return time.monotonic() < self._send_chord_until
 
     def on_resize(self) -> None:
         self._redraw_frame()
@@ -1251,6 +1309,14 @@ class Composer(Widget):
         """Put the keyboard cursor in the prompt, ready to type."""
         self._area.focus()
 
+    def caret_location(self) -> tuple[int, int]:
+        """The prompt's caret as ``(row, column)``."""
+        return self._area.cursor_location
+
+    def move_caret(self, location: tuple[int, int]) -> None:
+        """Put the caret at ``(row, column)`` of the prompt."""
+        self._area.move_cursor(location)
+
     @property
     def _area(self) -> TextArea:
         return self.query_one("#composer-input", TextArea)
@@ -1595,6 +1661,15 @@ class Composer(Widget):
         self.refresh_menu()
 
     def action_submit(self) -> None:
+        """Ctrl+Enter: send the queue now when the draft is empty (COMP-30).
+
+        With queued prompts waiting and nothing typed, the key means "deliver
+        them" rather than "submit nothing"; with a draft it stays the ordinary
+        submit, because that is what the user wrote.
+        """
+        if self.queued_count and not self.text.strip():
+            self.post_message(self.SendQueuedNow())
+            return
         self.submit()
 
     # ── history ──────────────────────────────────────────────────────────────

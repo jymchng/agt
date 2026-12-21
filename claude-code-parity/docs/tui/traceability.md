@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 89 | 178 | 148 | 4 | 20 | 439 |
+| all | 90 | 177 | 148 | 4 | 20 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -133,16 +133,16 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | COMP-25 | `agt.tui.spellcheck` delegates to the machine's checker over ispell's pipe protocol, trying `aspell`,… | done |
 | COMP-26 | Not applicable: voice dictation is a claude.ai desktop/mobile feature (push-to-talk, speech to text in the… | n.a. |
 | COMP-27 | No vim mode: there is no ``editor_mode`` key in `agt.config.models.UiSection`, no INSERT/NORMAL/VISUAL state… | gap |
-| COMP-28 | The daemon can queue: `TurnEngine.submit` enqueues when a turn is running (`turn_store.enqueue`,… — The TUI knows nothing about the queue: there is no ``⎿ Queued · ctrl+x ctrl+s to send… | partial |
-| COMP-29 | Daemon support exists: `TurnEngine.take_back` removes the newest queued turn and emits… — The composer never calls it: `Composer.history_up` is the only handler for Up, and on the… | partial |
-| COMP-30 | Steering exists in the daemon: `TurnEngine.steer` parks the text in ``pending_inputs`` and emits… — Nothing in the TUI triggers it: there is no ``ctrl+x ctrl+s`` chord or Ctrl+Enter… | partial |
+| COMP-28 | The daemon owns the queue: `TurnEngine.submit` enqueues while a turn runs, `turn.queue` returns only… | done |
+| COMP-29 | `TurnEngine.take_back` pops one queued **user** prompt (an optional `turn_id` takes a specific one) and emits… — Remaining: `/unqueue` for a single entry, and the notice for a message whose turn already… | partial |
+| COMP-30 | `turn.send_now` moves every queued user prompt into `pending_inputs`; the running turn injects them after its… — Remaining: running foreground work (a shell, a child agent) is not moved to the… | partial |
 | COMP-31 | A prompt queued while a turn runs is delivered by the running turn at its next tool boundary:… — The delivery is a bare user message, not Claude Code's ``The user sent a new message… | partial |
 | COMP-32 | Esc while a turn runs reaches the daemon: `AgtApp.composer_interrupt` → `request_interrupt` → `turn.cancel`… — Whether a turn is running is guessed from `AgtApp._turn_is_running`, which reads a… | partial |
 | COMP-33 | Ctrl+C on an empty prompt arms exit: `action_quit_confirm` shows `Press Ctrl-C again to exit`, and a second… | done |
 | COMP-34 | The session page says whose it is in its own header row (`SessionPage.title_row`: `◆ <session name> · agt… — The title is still *above* the transcript, not right-aligned in the composer's top rule —… | partial |
 | COMP-35 | `agt.tui.statusline.StatusLine` composes the footer from state: the mode pill (``⏸ manual mode on``/``⏵⏵… — The hints are not fully state-driven: the ``hint`` field is a constant `SHORTCUTS_HINT`,… | partial |
-| COMP-36 | No queued-message selection: `Composer.history_up` has one meaning, and there is no ``AGT_KB_COHESION_FIXES``… | gap |
-| COMP-37 | No queue-only Enter and no opt-in flag: `Composer.submit` returns on empty text, so Enter on an empty… | gap |
+| COMP-36 | Up take-back exists (COMP-29), but the opt-in multi-message *selection* does not: there is no… | gap |
+| COMP-37 | Ctrl+Enter with an empty draft sends the queue now (COMP-30), but the opt-in Enter-only variant is not built:… | gap |
 
 ## 1.6 CMD — slash commands and the command mechanism
 

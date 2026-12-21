@@ -169,7 +169,16 @@ def fill_transcript(
     for item in rows[hidden:]:
         role = str(item.get("role") or "")
         content = str(item.get("content") or "")
+        payload = item.get("payload") or {}
         if item.get("kind") == "user" or role == "user":
+            # Only a prompt the user typed is a user prompt (COMP-28). The
+            # queue also delivers steered text and notices the daemon
+            # enqueued for itself; those are marked on the item, and drawing
+            # one as ``❯ <text>`` would put words in the user's mouth and add
+            # them to the prompt history. They stay out of the transcript.
+            source = str(payload.get("source") or "user") if isinstance(payload, dict) else "user"
+            if not isinstance(payload, dict) or payload.get("queued_command") or source != "user":
+                continue
             transcript.add_user(content)
             continue
         # The tool calls this answer made, in the order the log recorded them.

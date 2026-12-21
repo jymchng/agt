@@ -570,22 +570,22 @@
     "tests": ""
   },
   "COMP-28": {
-    "impl": "The daemon can queue: `TurnEngine.submit` enqueues when a turn is running (`turn_store.enqueue`, ``turn.submitted`` with ``queued=True``), and `turn.queue`/`turn.take_back` report and pop the queue. `SessionPage._send_message` sends through `agent.message` and the engine queues there too.",
-    "notes": "The TUI knows nothing about the queue: there is no ``⎿ Queued · ctrl+x ctrl+s to send now`` row, no placeholder change (`PLACEHOLDER` is constant), Enter on an empty composer does nothing (`Composer.submit` returns on empty text), and `Turn.source` is not distinguished when rendering, so a daemon-enqueued monitor or subagent notice would look like a user prompt. Remaining: the queued rows, the source filter and the hints.",
-    "status": "partial",
-    "tests": "tests/integration/test_daemon_parity_modes.py::test_mode_routes_over_ipc"
+    "impl": "The daemon owns the queue: `TurnEngine.submit` enqueues while a turn runs, `turn.queue` returns only `source='user'` rows (id/prompt/queued_at) with `queued_count`, `turn.take_back` returns the user's queued prompt and `turn.send_now` moves them into the running turn's pending input. The TUI echoes queued prompts above the spinner (`agt.tui.transcript.queued_rows`: `❯ …` / `  …` then `⎿ Queued · ctrl+x ctrl+s to send now`), sets the empty composer's placeholder to `Press up to edit queued messages`, takes the queue back with Up (`COMP-29`) and sends it now with Ctrl+X Ctrl+S or Ctrl+Enter (`COMP-30`). `agt.tui.items.fill_transcript` skips user items the daemon enqueued for itself (`queued_command`, or `source` other than `user`), so they never render as user prompts or enter the prompt history.",
+    "notes": "Claude Code's opt-in variants COMP-36 (multi-message selection) and COMP-37 (Enter sends the queue) are not built; the hint row is always shown, which the row allows. Queued, submitted and executing are distinguishable: the queued block is live-area state, the prompt enters the transcript only when the daemon runs it.",
+    "status": "done",
+    "tests": "tests/tui/test_queued_input.py::test_queued_rows_echo_the_prompts_and_one_hint, tests/tui/test_queued_input.py::test_queued_rows_wrap_long_prompts_under_the_pointer, tests/tui/test_queued_input.py::test_an_empty_queue_draws_nothing, tests/tui/test_queued_input.py::test_daemon_delivered_input_is_not_drawn_as_a_user_prompt, tests/tui/test_queued_input.py::test_a_queued_prompt_is_drawn_and_changes_the_placeholder, tests/tui/test_queued_input.py::test_up_takes_the_queued_prompt_back_into_the_draft, tests/tui/test_queued_input.py::test_up_does_not_take_back_a_daemons_own_queued_input, tests/tui/test_queued_input.py::test_up_moves_every_queued_prompt_above_the_draft, tests/tui/test_queued_input.py::test_ctrl_x_ctrl_s_sends_the_queue_now, tests/tui/test_queued_input.py::test_ctrl_enter_sends_the_queue_when_the_draft_is_empty, tests/unit/test_turn_queue.py"
   },
   "COMP-29": {
-    "impl": "Daemon support exists: `TurnEngine.take_back` removes the newest queued turn and emits ``turn.queue_removed``; `turn.take_back` exposes it and returns the prompt text.",
-    "notes": "The composer never calls it: `Composer.history_up` is the only handler for Up, and on the first row it still walks history (there is no visual-row caret tracking to know it is on the first row). No queued text is moved into the draft, no notice is shown for a turn that already started, and no auto-send follows an interrupt. Remaining: the Up rule and the draft merge.",
+    "impl": "`TurnEngine.take_back` pops one queued **user** prompt (an optional `turn_id` takes a specific one) and emits `turn.queue_removed`; `SessionPage._take_back_queued` loops it until the answer is empty and places every prompt above the draft, oldest first, moving the caret down by the inserted block. Up triggers it only on the first visual row of the prompt.",
+    "notes": "Remaining: `/unqueue` for a single entry, and the notice for a message whose turn already started (a started turn is no longer queued, so it is never pulled into the draft). After Esc interrupts, the rest stays queued and the daemon runs it as the next turn.",
     "status": "partial",
-    "tests": ""
+    "tests": "tests/tui/test_queued_input.py::test_up_takes_the_queued_prompt_back_into_the_draft, tests/tui/test_queued_input.py::test_up_moves_every_queued_prompt_above_the_draft, tests/unit/test_turn_queue.py::test_take_back_skips_input_the_daemon_queued, tests/unit/test_turn_queue.py::test_take_back_takes_a_named_turn"
   },
   "COMP-30": {
-    "impl": "Steering exists in the daemon: `TurnEngine.steer` parks the text in ``pending_inputs`` and emits ``turn.steer_accepted``; `_loop` calls `_inject_queued` at every tool round, which appends the text as a user item and emits ``turn.queued_delivered``. `turn.submit` takes ``steer`` and routes to it.",
-    "notes": "Nothing in the TUI triggers it: there is no ``ctrl+x ctrl+s`` chord or Ctrl+Enter send-now (`Composer` binds ``ctrl+enter`` to *submit*, which queues), and no row shows what was delivered mid-turn. Foreground work is not moved to the background as part of delivery.",
+    "impl": "`turn.send_now` moves every queued user prompt into `pending_inputs`; the running turn injects them after its next tool batch (`TurnEngine._inject_queued`). The TUI fires it on Ctrl+X Ctrl+S and on Ctrl+Enter with an empty draft.",
+    "notes": "Remaining: running foreground work (a shell, a child agent) is not moved to the background as part of delivery, and a turn that is writing a response reads the input after that response.",
     "status": "partial",
-    "tests": ""
+    "tests": "tests/tui/test_queued_input.py::test_ctrl_x_ctrl_s_sends_the_queue_now, tests/tui/test_queued_input.py::test_ctrl_enter_sends_the_queue_when_the_draft_is_empty, tests/unit/test_turn_queue.py::test_send_now_moves_the_users_prompts_into_the_running_turn, tests/unit/test_turn_queue.py::test_send_now_without_a_running_turn_leaves_the_queue"
   },
   "COMP-31": {
     "impl": "A prompt queued while a turn runs is delivered by the running turn at its next tool boundary: `TurnEngine._inject_queued` picks the oldest undelivered ``pending_inputs`` row, appends it as a ``user`` item and emits ``turn.queued_delivered`` before the next model call.",
@@ -619,13 +619,13 @@
   },
   "COMP-36": {
     "impl": "",
-    "notes": "No queued-message selection: `Composer.history_up` has one meaning, and there is no ``AGT_KB_COHESION_FIXES`` flag, no selection state, no placeholder variants and no selected-row colouring. Up on the first row never consults the queue (`turn.queue` is not called from the TUI).",
+    "notes": "Up take-back exists (COMP-29), but the opt-in multi-message *selection* does not: there is no `AGT_KB_COHESION_FIXES` flag, no selection state, no placeholder variants and no selected-row colouring.",
     "status": "gap",
     "tests": ""
   },
   "COMP-37": {
     "impl": "",
-    "notes": "No queue-only Enter and no opt-in flag: `Composer.submit` returns on empty text, so Enter on an empty composer does nothing at all, and ``AGT_QUEUE_ENTER_SENDS`` is not read anywhere in `src/agt`.",
+    "notes": "Ctrl+Enter with an empty draft sends the queue now (COMP-30), but the opt-in Enter-only variant is not built: `AGT_QUEUE_ENTER_SENDS` is not read and Enter on an empty composer still does nothing to the queue.",
     "status": "gap",
     "tests": ""
   },

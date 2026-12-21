@@ -53,7 +53,7 @@ from agt.tui.running import elapsed_words, running_row
 from agt.tui.scroll_view import ConversationScroll
 from agt.tui.state.store import changes_the_session
 from agt.tui.theme import glyphs, style
-from agt.tui.transcript import Transcript, sticky_prompt_row
+from agt.tui.transcript import Transcript, queued_rows, sticky_prompt_row
 
 #: The fastest the transcript is repainted while text streams (ARCH-10).
 #: A fast model emits hundreds of tokens a second and a terminal repaint each is
@@ -114,6 +114,7 @@ class SessionPage(PageBase):
        the composer sits still whether a turn is running or not, and the line's
        own rows are the only thing that changes height. */
     SessionPage #running-line { height: auto; padding: 0; background: ansi_default; }
+    SessionPage #queued-line { height: auto; padding: 0; background: ansi_default; }
     /* The sticky prompt (TERM-09): one dim row that exists only when the last
        prompt has scrolled out of view, so it does not move the composer. */
     SessionPage #sticky-prompt { height: auto; padding: 0; background: ansi_default; }
@@ -190,6 +191,9 @@ class SessionPage(PageBase):
         self._turn_thinking_since: float | None = None
         #: The 1 s cadence that makes the live line's clock advance (REND-05).
         self._turn_ticker: LiveTailTicker | None = None
+        #: The user's own prompts queued behind the running turn (COMP-28), as
+        #: ``turn.queue`` returns them: the daemon filters out its own input.
+        self._queued: list[dict] = []
 
     # ── layout ───────────────────────────────────────────────────────────────
 
@@ -207,6 +211,9 @@ class SessionPage(PageBase):
             # a turn that has printed a long answer must still show that it is
             # working, and the live line has to be *just above the input bar*
             # where the eye already is.
+            # The queued prompts and their hint sit above the spinner, exactly
+            # where Claude Code echoes them (COMP-28, captures/tui/21-queued-input).
+            yield Static("", id="queued-line", markup=False)
             yield Static("", id="running-line", markup=False)
             # `Planning: <plan path>` above the composer while the session is
             # in plan mode (PLAN-02); empty and zero-height otherwise.
@@ -344,6 +351,7 @@ class SessionPage(PageBase):
         self._redraw_title()
         await self._update_transcript()
         self._update_composer(session, agents)
+        await self.refresh_queue()
         self.refresh_status()
 
     async def _publish_background(self) -> None:
@@ -648,6 +656,7 @@ class SessionPage(PageBase):
         live = self._live_tails.render(width, indent=2)
         if live:
             rows = [*rows, Text(""), *live]
+        self._paint_queued_line(width)
         self._paint_running_line(width)
         if not self._following:
             # New output arrived while the user was reading history: count it
@@ -715,6 +724,98 @@ class SessionPage(PageBase):
                 composed.append("\n")
             composed.append_text(row)
         widget.update(composed)
+
+    async def refresh_queue(self) -> None:
+        """Re-read the user's queued prompts and repaint the hint (COMP-28).
+
+        ``turn.queue`` is the daemon's answer, filtered to the user's own
+        prompts there: the queue also carries steered input and notices the
+        daemon enqueued for itself, and none of those may be listed, counted or
+        taken back. A failed read leaves the last drawn queue alone rather than
+        claiming it is empty.
+        """
+        if not self.session_id:
+            return
+        try:
+            reply = await self.client.request("turn.queue", {"session_id": self.session_id})
+        except Exception:
+            return
+        self._queued = list(reply.get("queued") or [])
+        if self.composer is not None:
+            self.composer.set_queued(len(self._queued))
+        self._paint_queued_line(max(20, self.size.width or 0))
+
+    def _paint_queued_line(self, width: int) -> None:
+        """Draw the queued prompts and their hint into the slot above the spinner."""
+        try:
+            widget = self.query_one("#queued-line", Static)
+        except Exception:
+            return
+        rows = queued_rows(self._queued, width)
+        if not rows:
+            widget.update(Text(""))
+            return
+        composed = Text()
+        for index, row in enumerate(rows):
+            if index:
+                composed.append("\n")
+            composed.append_text(row)
+        widget.update(composed)
+
+    def on_composer_take_back_queued(self, event: Composer.TakeBackQueued) -> None:
+        """Up on an empty prompt: put the newest queued message back in the draft."""
+        event.stop()
+        self.agt_app.run_worker(self._take_back_queued(), exclusive=False)
+
+    async def _take_back_queued(self) -> None:
+        """Move every queued user prompt above the draft, oldest first (COMP-29).
+
+        One route call per message, because ``turn.take_back`` pops one row; the
+        loop stops at the first empty answer, so a daemon-side row the user does
+        not own can never be pulled into the draft. The draft is kept, and the
+        caret moves down by exactly the inserted block when it was not empty.
+        """
+        taken: list[str] = []
+        try:
+            while True:
+                reply = await self.client.request(
+                    "turn.take_back", {"session_id": self.session_id}
+                )
+                prompt = str(reply.get("prompt") or "")
+                if not prompt:
+                    break
+                taken.append(prompt)
+        except Exception as exc:
+            self._safe_notify(f"take back failed: {exc}", "error")
+            return
+        composer = self.composer
+        if taken and composer is not None:
+            block = "\n".join(reversed(taken))
+            draft = composer.text
+            caret = composer.caret_location()
+            offset = sum(len(line) + 1 for line in draft.split("\n")[: caret[0]]) + caret[1]
+            if draft.strip():
+                composer.set_text(f"{block}\n{draft}")
+                placed = len(block) + 1 + offset
+            else:
+                composer.set_text(block)
+                placed = len(block)
+            rows = composer.text[:placed].split("\n")
+            composer.move_caret((len(rows) - 1, len(rows[-1])))
+        await self.refresh_queue()
+
+    def on_composer_send_queued_now(self, event: Composer.SendQueuedNow) -> None:
+        """Ctrl+X Ctrl+S: deliver the queue to the running turn now."""
+        event.stop()
+        self.agt_app.run_worker(self._send_queued_now(), exclusive=False)
+
+    async def _send_queued_now(self) -> None:
+        try:
+            await self.client.request("turn.send_now", {"session_id": self.session_id})
+        except Exception as exc:
+            self._safe_notify(f"send now failed: {exc}", "error")
+            return
+        await self.refresh_queue()
 
     def _running_rows(self, width: int) -> list[Text]:
         """The live line and its tip, while a turn runs; ``[]`` when idle.
@@ -1043,9 +1144,11 @@ class SessionPage(PageBase):
                     return
                 # The mention is the address: what follows it is the message.
                 body = text.split(None, 1)[1].strip() if " " in text.strip() else ""
+                queued = False
                 if body:
-                    await self._deliver(spawned_id, body, files)
-                self._transcript.add_user(body or text)
+                    queued = await self._deliver(spawned_id, body, files)
+                if not queued:
+                    self._transcript.add_user(body or text)
                 self._last_signature = None
                 self._redraw_transcript()
                 await self.refresh_data()
@@ -1056,11 +1159,13 @@ class SessionPage(PageBase):
             if target is not None:
                 root_agent = target
             content = content.strip()
-            await self._deliver(root_agent, content, files)
+            queued = await self._deliver(root_agent, content, files)
             # Echo the prompt now rather than after a round trip: the daemon
             # records it as an item, and the next refresh rebuilds the
-            # transcript from that same log.
-            self._transcript.add_user(content)
+            # transcript from that same log. A queued prompt is not echoed
+            # here: it is drawn in the queued block until the daemon runs it.
+            if not queued:
+                self._transcript.add_user(content)
             self._last_signature = None
             self._redraw_transcript()
         except Exception as exc:
@@ -1068,7 +1173,7 @@ class SessionPage(PageBase):
 
     async def _deliver(
         self, agent_id: str, content: str, files: list[dict] | None = None
-    ) -> None:
+    ) -> bool:
         """Send *content* to *agent_id* in a way that actually gets answered.
 
         ``agent.message`` publishes into the agent's durable inbox, which an
@@ -1083,7 +1188,7 @@ class SessionPage(PageBase):
         into the request, so they travel with the prompt rather than in it.
         """
         if not content.strip():
-            return
+            return False
         # The live line starts with the keystroke, not with the daemon's
         # ``turn.started``: the round trip is the first thing a user waits for,
         # and a turn that has been submitted is running from their point of view.
@@ -1097,7 +1202,7 @@ class SessionPage(PageBase):
             self.composer.suggestions_enabled = bool(
                 getattr(self.agt_app, "prompt_suggestions", True)
             )
-        await self.client.request(
+        reply = await self.client.request(
             "turn.submit",
             {
                 "session_id": self.session_id,
@@ -1107,6 +1212,13 @@ class SessionPage(PageBase):
                 "files": list(files or []),
             },
         )
+        # A prompt submitted while a turn runs is queued, not echoed: Claude
+        # Code draws it in the queued block with its hint, and the user prompt
+        # appears in the transcript when the daemon actually runs it (COMP-28).
+        queued = bool((reply.get("turn") or {}).get("queued"))
+        if queued:
+            await self.refresh_queue()
+        return queued
 
     async def _spawn_for_mention(self, name: str) -> str | None:
         """Spawn the agent *name* names as a definition; its new id, or ``None``.
@@ -1158,6 +1270,16 @@ class SessionPage(PageBase):
         if envelope.get("event_type") == "turn.started":
             self._start_turn()
             self._redraw_transcript()
+        # The queue changes without the session changing: a prompt joins it,
+        # leaves it, or is sent now. Re-read it so the block and the placeholder
+        # never describe a queue that has moved (COMP-28).
+        if envelope.get("event_type") in {
+            "turn.submitted",
+            "turn.queue_removed",
+            "turn.queue_sent",
+            "turn.queued_delivered",
+        }:
+            await self.refresh_queue()
         # A running command's output streams into its live tail (REND-10);
         # the finished call's 3-line preview is what replaces it on completion.
         if self._live_tails.absorb(envelope):

@@ -217,9 +217,39 @@ class TurnStore:
         await self.db.execute("DELETE FROM turns WHERE id = ? AND status = 'queued'", (turn_id,))
         return row
 
-    async def queued_count(self, session_id: str) -> int:
-        row = await self.db.fetch_one(
-            "SELECT COUNT(*) AS n FROM turns WHERE session_id = ? AND status = 'queued'",
-            (session_id,),
-        )
+    async def queued_count(self, session_id: str, *, source: str | None = None) -> int:
+        if source is None:
+            row = await self.db.fetch_one(
+                "SELECT COUNT(*) AS n FROM turns WHERE session_id = ? AND status = 'queued'",
+                (session_id,),
+            )
+        else:
+            row = await self.db.fetch_one(
+                "SELECT COUNT(*) AS n FROM turns WHERE session_id = ? AND status = 'queued'"
+                " AND source = ?",
+                (session_id, source),
+            )
         return int(row["n"]) if row else 0
+
+    async def queued(self, session_id: str, *, source: str | None = None) -> builtins.list[dict]:
+        """Queued turns oldest first, optionally only one ``source``.
+
+        The queue is shared: a user's prompt, a steered message and a notice the
+        daemon enqueued for itself are all rows here. A caller that draws *the
+        user's* queue passes ``source="user"`` so the others are never listed
+        (COMP-28).
+        """
+        if source is None:
+            rows = await self.db.fetch_all(
+                "SELECT * FROM turns WHERE session_id = ? AND status = 'queued'"
+                " ORDER BY queued_at, rowid",
+                (session_id,),
+            )
+        else:
+            rows = await self.db.fetch_all(
+                "SELECT * FROM turns WHERE session_id = ? AND status = 'queued'"
+                " AND source = ? ORDER BY queued_at, rowid",
+                (session_id, source),
+            )
+        return [decoded for row in rows if (decoded := self._decode(row)) is not None]
+

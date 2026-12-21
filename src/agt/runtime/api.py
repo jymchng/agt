@@ -138,6 +138,7 @@ class ApiRouter:
             "turn.cancel": self._turn_cancel,
             "turn.take_back": self._turn_take_back,
             "turn.queue": self._turn_queue,
+            "turn.send_now": self._turn_send_now,
             "items.list": self._items_list,
             "items.hide": self._items_hide,
             "session.mode": self._session_mode_get,
@@ -1008,21 +1009,49 @@ class ApiRouter:
         return {"cancelled": cancelled}
 
     async def _turn_take_back(self, conn: Connection, frame: Frame) -> dict:
-        """Remove the newest queued prompt and give it back to the caller."""
+        """Remove a queued user prompt and give it back to the caller.
+
+        Only ``source='user'`` rows are the user's to take back (COMP-28); the
+        optional ``turn_id`` takes a specific one (the selection of COMP-36).
+        """
         _ = conn
         removed = await self.runtime.turn_engine.take_back(
-            self._require(frame.payload, "session_id")
+            self._require(frame.payload, "session_id"),
+            turn_id=frame.payload.get("turn_id"),
         )
         return {"turn": removed, "prompt": (removed or {}).get("prompt")}
 
     async def _turn_queue(self, conn: Connection, frame: Frame) -> dict:
-        _ = conn
         session_id = self._require(frame.payload, "session_id")
+        queued = await self.runtime.turn_store.queued(session_id, source="user")
+        running = await self.runtime.turn_store.running(session_id)
         return {
-            "queued_count": await self.runtime.turn_store.queued_count(session_id),
-            "running": await self.runtime.turn_store.running(session_id),
+            # Only the user's own prompts: the queue also holds steered input
+            # and daemon notices, which are never listed or counted here
+            # (COMP-28). Each row is what the queued block draws.
+            "queued": [
+                {
+                    "id": row["id"],
+                    "prompt": row["prompt"],
+                    "source": row["source"],
+                    "queued_at": row["queued_at"],
+                }
+                for row in queued
+            ],
+            "queued_count": len(queued),
+            "running": running,
+            # The turn a queued prompt belongs to: the one in flight, reported
+            # by the engine rather than inferred from the row's status.
             "busy": self.runtime.turn_engine.is_running(session_id),
         }
+
+    async def _turn_send_now(self, conn: Connection, frame: Frame) -> dict:
+        """``ctrl+x ctrl+s``: deliver every queued user prompt to the running turn."""
+        _ = conn
+        sent = await self.runtime.turn_engine.send_now(
+            self._require(frame.payload, "session_id")
+        )
+        return {"sent": sent}
 
     # ------------------------------------------------------------ items
     async def _items_list(self, conn: Connection, frame: Frame) -> dict:

@@ -96,3 +96,17 @@ reprint (the reason Claude Code itself made fullscreen the default), and agt's
 transcript is daemon-owned and rebuilt, not appended. Linear mode covers the
 cases classic exists for without a second layout engine to keep in sync
 (`STANCE-15`, `TERM-02`).
+
+## Queued prompts
+
+### The queue hint is not retired after three uses
+
+**Claude Code.** Shows `⎿ Queued · ctrl+x ctrl+s to send now` under a queued
+prompt for the first few uses, then stops drawing it.
+
+**agt.** Always shows it.
+
+**Why.** The hint is the only place the two keys are named; retiring it leaves
+a queued prompt with no visible way to edit or send it. `COMP-28` records the
+adaptation, and the opt-in variants `COMP-36` (selection) and `COMP-37` (Enter
+sends the queue) are not built.
