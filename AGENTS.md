@@ -89,6 +89,9 @@ The user asked for **100% parity with Claude Code according to the docs in
     (`⏵⏵ auto mode on`) and **behaves exactly like `bypassPermissions`**,
     because agt has no classifier and will not pretend to have one. Read that
     file before claiming a mode, a prompt or a fallback is at parity.
+14. **Versioning: always a patch bump.** Releases stay on the 0.1.x line
+    (0.1.0 → 0.1.1 → 0.1.2): never a minor or major bump unless the owner
+    explicitly says so.
 
 ## Ground rules for this repo
 

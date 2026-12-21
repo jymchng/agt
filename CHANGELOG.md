@@ -6,7 +6,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [0.2.0] - 2026-12-21
+## [0.1.1] - 2026-12-21
 
 ### Added
 
@@ -134,6 +134,6 @@ project adheres to [Semantic Versioning](https://semver.org/).
   runtime end-to-end flows and TUI navigation; CI workflow enforcing the
   >90% coverage gate.
 
-[Unreleased]: https://github.com/agt/agt/compare/v0.2.0...HEAD
-[0.2.0]: https://github.com/agt/agt/releases/tag/v0.2.0
+[Unreleased]: https://github.com/agt/agt/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/agt/agt/releases/tag/v0.1.1
 [0.1.0]: https://github.com/agt/agt/releases/tag/v0.1.0
