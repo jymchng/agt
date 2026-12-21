@@ -6,8 +6,19 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
 ### Added
 
+- `/goal [condition|clear]` (CMD-27, BG-25, BG-26): a session goal the daemon
+  keeps working toward. `/goal <condition>` records it and starts a turn; after
+  every turn a tool-less evaluator judges the condition and queues a
+  continuation until it is met or blocked (10 attempts). A failed judge is
+  retried with exponential backoff and pauses the goal with the reason after
+  three failures in a row. Bare `/goal` opens the Goal dialog (elapsed · turns ·
+  tokens, state, condition, and the reason when paused); the footer shows
+  `◎ /goal active (3m)` and breathes while the goal is active. The record
+  survives restarts (`goals` table) and every attached client follows it.
 - `/` command completion in the middle of a prompt, with ghost text (COMP-15).
   A slash that *opens a word* — at the start of the draft or just after a space —
   offers the commands, so `hi /st` suggests `/status`; accepting a row replaces
@@ -18,10 +29,21 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The minimum supported Python is now **3.14.5**, the floor CinderX's wheels
+  require; CI and the nox sessions run on 3.14.
 - The composer module's own description no longer says it is "an OpenCode-shaped
   prompt delimited by heavy bars" with a fixed-column menu — neither has been
   true since the Claude Code frame landed. A docstring that describes behaviour
   the code does not have is worse than none: it is the design record.
+
+### Fixed
+
+- The goal loop never actually ran. The evaluator awaited a synchronous model
+  lookup, so every judge call failed; and the continuation turn was queued from
+  the finishing turn's `finally` block, where the session still counts as
+  running, so it was never started. A queued turn could also be started twice.
+  The judge now resolves the session's real model, the queue is drained when a
+  turn truly finishes, and one task per turn row is guaranteed.
 
 ## [0.1.0] - 2026-12-03
 
@@ -112,4 +134,6 @@ project adheres to [Semantic Versioning](https://semver.org/).
   runtime end-to-end flows and TUI navigation; CI workflow enforcing the
   >90% coverage gate.
 
+[Unreleased]: https://github.com/agt/agt/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/agt/agt/releases/tag/v0.2.0
 [0.1.0]: https://github.com/agt/agt/releases/tag/v0.1.0
