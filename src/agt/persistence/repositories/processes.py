@@ -56,7 +56,7 @@ class ProcessRepository:
         rows = await self.db.fetch_all(
             "SELECT * FROM processes WHERE agent_id = ? ORDER BY created_at", (agent_id,)
         )
-        return [self._decode(row) for row in rows]
+        return [decoded for row in rows if (decoded := self._decode(row)) is not None]
 
     async def list_by_status(self, statuses: list[str]) -> list[dict]:
         placeholders = ",".join("?" for _ in statuses)
@@ -64,7 +64,7 @@ class ProcessRepository:
             f"SELECT * FROM processes WHERE status IN ({placeholders}) ORDER BY created_at",
             tuple(statuses),
         )
-        return [self._decode(row) for row in rows]
+        return [decoded for row in rows if (decoded := self._decode(row)) is not None]
 
     async def update_fields(self, instance_id: str, **fields: object) -> None:
         if not fields:

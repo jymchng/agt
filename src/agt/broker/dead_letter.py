@@ -4,13 +4,25 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable
+from typing import Protocol
 
 from agt.broker.queues import Message, dlq_name
 from agt.utils import truncate
 
 logger = logging.getLogger(__name__)
 
-DeadLetterEmitter = Callable[[str, dict], Awaitable[None]]
+
+class DeadLetterEmitter(Protocol):
+    """Emit one dead-letter event; :meth:`EventDispatcher.emit` satisfies it."""
+
+    def __call__(
+        self,
+        event_type: str,
+        *,
+        session_id: str | None = None,
+        agent_id: str | None = None,
+        **payload: object,
+    ) -> Awaitable[object]: ...
 
 
 class DeadLetterHandler:

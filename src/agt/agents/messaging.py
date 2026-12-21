@@ -21,9 +21,51 @@ instead of polling.
 
 from __future__ import annotations
 
+import builtins
 from dataclasses import dataclass
+from typing import Protocol
 
 __all__ = ["AmbiguousHandle", "Messenger", "UnknownAgent", "resolve_handle"]
+
+
+class _AgentDirectory(Protocol):
+    """The slice of ``AgentManager`` the messenger reads."""
+
+    async def list(self, session_id: str, /) -> builtins.list[dict]: ...
+
+
+class _QueueDepths(Protocol):
+    """The slice of ``QueueManager`` the messenger reads."""
+
+    def depth(self, name: str) -> dict: ...
+
+
+class _Broker(Protocol):
+    """The slice of the broker the messenger reads."""
+
+    queues: _QueueDepths
+
+
+class _Orchestrator(Protocol):
+    """The slice of ``AgentOrchestrator`` the messenger calls."""
+
+    async def send_to_agent(
+        self,
+        target_agent_id: str,
+        content: str,
+        /,
+        *,
+        sender_agent_id: str | None = None,
+        kind: str = "user_message",
+    ) -> dict: ...
+
+
+class _Runtime(Protocol):
+    """What ``Messenger`` needs from the runtime it is handed."""
+
+    agents: _AgentDirectory
+    broker: _Broker
+    orchestrator: _Orchestrator
 
 
 class UnknownAgent(Exception):
@@ -81,7 +123,7 @@ def resolve_handle(handle: str, agents: list[dict]) -> dict:
 class Messenger:
     """The model-facing messaging surface, backed by the orchestrator/broker."""
 
-    runtime: object
+    runtime: _Runtime
 
     async def list_agents(self, session_id: str, *, me: str = "") -> list[dict]:
         """Every agent in the session with who it is and what it can address.

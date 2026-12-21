@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import logging
 from pathlib import Path
 
@@ -41,6 +42,7 @@ class WorkspaceManager:
         if self.emitter is not None:
             await self.emitter(WORKSPACE_UPDATED, workspace_id=workspace_id, path=str(resolved))
         logger.info("workspace registered: %s -> %s", resolved, workspace_id)
+        assert row is not None  # the repository reads the row back after insert
         return row
 
     async def get(self, workspace_id: str) -> dict:
@@ -49,7 +51,7 @@ class WorkspaceManager:
             raise NotFoundError(f"workspace {workspace_id!r} not found")
         return row
 
-    async def list(self) -> list[dict]:
+    async def list(self) -> builtins.list[dict]:
         return await self.repo.list_all()
 
     async def workspace_path(self, workspace_id: str) -> str:
@@ -90,14 +92,14 @@ class WorkspaceManager:
     async def worktree_for_agent(self, agent_id: str) -> dict | None:
         return await self.repo.worktree_for_agent(agent_id)
 
-    async def list_worktrees(self, workspace_id: str) -> list[dict]:
+    async def list_worktrees(self, workspace_id: str) -> builtins.list[dict]:
         return await self.repo.list_worktrees(workspace_id)
 
     # ------------------------------------------------------------- inspection
     async def status(self, path: str | Path) -> dict:
         return await self.git.status(path)
 
-    async def changed_files(self, path: str | Path) -> list[str]:
+    async def changed_files(self, path: str | Path) -> builtins.list[str]:
         return await self.git.changed_files(path)
 
     async def diff(self, path: str | Path, *, staged: bool = False) -> DiffResult:
@@ -109,7 +111,7 @@ class WorkspaceManager:
         """
         return await self.git.diff_files(path, staged=staged)
 
-    async def commit_history(self, path: str | Path, limit: int = 20) -> list[dict]:
+    async def commit_history(self, path: str | Path, limit: int = 20) -> builtins.list[dict]:
         return await self.git.log(path, limit=limit)
 
     async def review(self, path: str | Path, mode: str = "uncommitted") -> dict:
@@ -189,6 +191,8 @@ class WorkspaceManager:
         if worktree is None:
             raise NotFoundError(f"worktree {worktree_id!r} not found")
         workspace = await self.repo.get(worktree["workspace_id"])
+        if workspace is None:
+            raise NotFoundError(f"workspace {worktree['workspace_id']!r} not found")
         branch = worktree.get("branch")
         if not branch:
             raise WorkspaceError("worktree has no branch recorded")

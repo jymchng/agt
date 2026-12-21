@@ -25,7 +25,7 @@ import logging
 from typing import ClassVar
 
 from rich.text import Text
-from textual.app import ComposeResult
+from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import VerticalScroll
 from textual.screen import Screen
@@ -65,9 +65,9 @@ class ContextDialog(Screen):
     ContextDialog #context-dialog-text { height: auto; background: ansi_default; }
     """
 
-    def __init__(self, app_ref=None, *, session_id: str | None = None, **kwargs) -> None:
+    def __init__(self, app_ref: App | None = None, *, session_id: str | None = None, **kwargs) -> None:
         super().__init__(**kwargs)
-        self.agt_app = app_ref
+        self.agt_app: App | None = app_ref
         self.session_id = session_id or None
         #: The daemon's answer, or ``{}`` when it did not answer.
         self.report: dict = {}
@@ -169,7 +169,8 @@ class ContextDialog(Screen):
         self._paint()
 
     def action_refresh(self) -> None:
-        self.agt_app.run_worker(self.refresh_data(), exclusive=False)
+        if self.agt_app is not None:
+            self.agt_app.run_worker(self.refresh_data(), exclusive=False)
 
     def action_close(self) -> None:
         self.dismiss()

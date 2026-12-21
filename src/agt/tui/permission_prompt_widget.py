@@ -145,7 +145,15 @@ class PermissionPrompt(Widget):
 
     @property
     def visible(self) -> bool:
+        """Whether the prompt is showing (the ``visible`` class, not CSS visibility)."""
         return self.has_class("visible")
+
+    @visible.setter
+    def visible(self, value: bool | str) -> None:
+        """Keep the DOM property writable; the ``visible`` class stays the source of truth."""
+        if isinstance(value, str):
+            value = value != "hidden"
+        self.set_class(bool(value), "visible")
 
     @property
     def actions(self) -> list[PromptAction]:

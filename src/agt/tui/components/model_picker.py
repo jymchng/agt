@@ -23,6 +23,7 @@ edits no file.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from inspect import isawaitable
 from typing import ClassVar
 
 from rich.text import Text
@@ -44,6 +45,18 @@ __all__ = ["ModelPicker"]
 #: What the screen reports when it closes: ``{"changed", "scope", "model",
 #: "effort", "message"}``. ``None`` from ``dismiss`` means Esc.
 ResultCallback = Callable[[dict | None], Awaitable[None] | None]
+
+
+def _mapping(value: object) -> dict:
+    """*value* when it is a mapping, else an empty one, so lookups never raise."""
+    return value if isinstance(value, dict) else {}
+
+
+def _model_rows(value: object) -> list[dict]:
+    """The model entries of a ``model.get`` payload, skipping malformed rows."""
+    if not isinstance(value, list):
+        return []
+    return [row for row in value if isinstance(row, dict)]
 
 
 class ModelPicker(ModalScreen):
@@ -118,8 +131,8 @@ class ModelPicker(ModalScreen):
         bar reads ``Auto effort`` for a session that follows the endpoint's
         default rather than claiming the first level.
         """
-        models = list(self.state.get("models") or [])
-        current = str((self.state.get("current") or {}).get("model") or "")
+        models = self.models
+        current = str(_mapping(self.state.get("current")).get("model") or "")
         self.index = next(
             (position for position, entry in enumerate(models) if entry.get("name") == current), 0
         )
@@ -153,7 +166,7 @@ class ModelPicker(ModalScreen):
 
     @property
     def models(self) -> list[dict]:
-        return list(self.state.get("models") or [])
+        return _model_rows(self.state.get("models"))
 
     def highlighted(self) -> dict | None:
         """The model row ``enter`` would take."""
@@ -166,7 +179,7 @@ class ModelPicker(ModalScreen):
         levels = list(self.state.get("levels") or [])
         if self.effort is not None and 0 <= self.effort < len(levels):
             return str(levels[self.effort])
-        return str((self.state.get("current") or {}).get("effort") or "auto")
+        return str(_mapping(self.state.get("current")).get("effort") or "auto")
 
     # ── keys ─────────────────────────────────────────────────────────────────
 
@@ -198,7 +211,7 @@ class ModelPicker(ModalScreen):
 
     def action_cancel(self) -> None:
         """Esc: nothing was changed, and the notice says what was kept."""
-        current = self.state.get("current") or {}
+        current = _mapping(self.state.get("current"))
         kept = str(current.get("model") or "")
         message = f"Kept model as {kept}" if kept else "Kept the model"
         self.result = None
@@ -256,6 +269,6 @@ class ModelPicker(ModalScreen):
                 outcome = self._on_done(result)
             except Exception:
                 outcome = None
-            if hasattr(outcome, "__await__"):
-                self.run_worker(outcome, exclusive=False)  # type: ignore[arg-type]
+            if isawaitable(outcome):
+                self.run_worker(outcome, exclusive=False)
         self.dismiss(result)

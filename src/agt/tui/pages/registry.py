@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from agt.tui.pages.base import PageBase
 
 
@@ -18,7 +20,7 @@ class PageRegistry:
             raise KeyError(f"unknown page {name!r}")
         return page_cls(None, params)
 
-    def bind(self, app) -> None:
+    def bind(self, app) -> Callable[[str, dict], PageBase]:
         """Return a builder bound to a concrete app instance."""
         registry = self
 

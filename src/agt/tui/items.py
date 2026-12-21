@@ -294,16 +294,20 @@ def _seq_key(value: object) -> int | float | None:
     """An item's ``seq`` as a number to sort and compare by; ``None`` when absent."""
     if value is None or value == "":
         return None
+    if not isinstance(value, (int, float, str)):
+        return None
     try:
-        return int(value)  # type: ignore[arg-type]
+        return int(value)
     except (TypeError, ValueError):
         return None
 
 
 def _seconds_or_none(value: object) -> float | None:
     """A tool argument in seconds, or ``None`` when it is absent or unreadable."""
+    if not isinstance(value, (int, float, str)):
+        return None
     try:
-        seconds = float(value)  # type: ignore[arg-type]
+        seconds = float(value)
     except (TypeError, ValueError):
         return None
     return seconds if seconds > 0 else None

@@ -11,6 +11,7 @@ Statuses: ``queued`` → ``running`` → ``completed`` | ``failed`` | ``cancelle
 
 from __future__ import annotations
 
+import builtins
 import json
 from dataclasses import dataclass, field
 from typing import Any
@@ -141,7 +142,7 @@ class TurnStore:
     async def get(self, turn_id: str) -> dict | None:
         return self._decode(await self.db.fetch_one("SELECT * FROM turns WHERE id = ?", (turn_id,)))
 
-    async def list(self, session_id: str, *, status: str | None = None, limit: int = 200) -> list[dict]:
+    async def list(self, session_id: str, *, status: str | None = None, limit: int = 200) -> builtins.list[dict]:
         if status:
             rows = await self.db.fetch_all(
                 "SELECT * FROM turns WHERE session_id = ? AND status = ? ORDER BY queued_at LIMIT ?",

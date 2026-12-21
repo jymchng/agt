@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from rich.cells import cell_len
+from rich.console import Console
 from rich.text import Text
 
 from agt.tui.sanitize import sanitize
@@ -130,9 +131,14 @@ class Notice:
         yield self.render(options.max_width)
 
 
-def _measure(room: int) -> Text:
-    """A measuring :class:`Text` of *room* cells (``Text.wrap`` wants one)."""
-    return Text(" " * max(1, room))
+def _measure(room: int) -> Console:
+    """A console for :meth:`Text.wrap`, whose width is *room* cells.
+
+    ``Text.wrap`` asks for a :class:`~rich.console.Console` but only consults it
+    when the text carries a non-default justification; these lines never do, so
+    the console is a measuring stub rather than a real terminal.
+    """
+    return Console(width=max(1, room), color_system=None, force_terminal=False)
 
 
 def _hang(line: Text, width: int, indent: int) -> Text:

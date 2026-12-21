@@ -751,20 +751,21 @@ class Composer(Widget):
         Used by tests and by a page whose client is synchronous to it; the
         debounced path (:meth:`request_files`) fills the same slot.
         """
-        self._file_entries = list((listing or {}).get("entries") or [])
-        self._file_truncated = bool((listing or {}).get("truncated"))
+        data = listing or {}
+        self._file_entries = list(data.get("entries") or [])
+        self._file_truncated = bool(data.get("truncated"))
         note = ""
-        if (listing or {}).get("truncated"):
+        if data.get("truncated"):
             note = f"{len(self._file_entries)} shown, more in the workspace"
-        elif (listing or {}).get("reason"):
+        elif data.get("reason"):
             # The reason is the daemon's words, so it is sanitised like any
             # other daemon-sourced string before it can reach the footer.
-            note = sanitize(str(listing["reason"]))
+            note = sanitize(str(data["reason"]))
         self._file_listing_note = note
         # ``""`` means "a listing is in hand" (the query it was fetched for);
         # ``None`` means "nothing has been fetched yet", which is what keeps
         # the popup from claiming an empty workspace before the first answer.
-        self._file_query = str((listing or {}).get("query") or "")
+        self._file_query = str(data.get("query") or "")
 
     @property
     def file_listing_note(self) -> str:
@@ -1097,9 +1098,8 @@ class Composer(Widget):
         one-line-per-command list.
         """
         cols = self._cols
-        mention = syntax if isinstance(syntax, Mention) else None
-        if mention is not None:
-            return self._mention_row(mention, selected=selected)
+        if isinstance(syntax, Mention):
+            return self._mention_row(syntax, selected=selected)
         # Claude Code's menu has no box: each row is a selection marker, the
         # name, one space, the description, padded to the frame width
         # (``captures/tui/05-slash-suggestions.txt``: ``  ❯ /skill …`` for the

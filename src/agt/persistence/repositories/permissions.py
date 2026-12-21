@@ -40,13 +40,13 @@ class PermissionRepository:
         rows = await self.db.fetch_all(
             "SELECT * FROM permission_requests WHERE status = 'pending' ORDER BY created_at"
         )
-        return [self._decode(row) for row in rows]
+        return [decoded for row in rows if (decoded := self._decode(row)) is not None]
 
     async def list_recent(self, limit: int = 100) -> list[dict]:
         rows = await self.db.fetch_all(
             "SELECT * FROM permission_requests ORDER BY created_at DESC LIMIT ?", (limit,)
         )
-        return [self._decode(row) for row in rows]
+        return [decoded for row in rows if (decoded := self._decode(row)) is not None]
 
     async def resolve(
         self, request_id: str, status: str, resolved_by: str, note: str | None = None

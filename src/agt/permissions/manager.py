@@ -185,7 +185,9 @@ class PermissionManager:
             by=by,
         )
         logger.info("permission request %s %s by %s", request_id, status.value, by)
-        return await self.repo.get(request_id)
+        resolved = await self.repo.get(request_id)
+        assert resolved is not None  # just resolved above
+        return resolved
 
     async def list_pending(self) -> list[dict]:
         return await self.repo.list_pending()

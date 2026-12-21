@@ -7,6 +7,7 @@ import logging
 import os
 import signal
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 
 from agt.ipc.client import RuntimeClient
 from agt.ipc.protocol import KIND_AGENT, PUSH_DELIVER
@@ -33,7 +34,7 @@ def _endpoint_from_env():
     if not address:
         raise RuntimeError(f"{ENDPOINT_KIND_KEY}={kind} but {ENDPOINT_VALUE_KEY} is empty")
     token_path = os.environ.get(TOKEN_PATH_KEY, "").strip()
-    return Endpoint(kind, address, token_path=token_path or None)
+    return Endpoint(kind, address, token_path=Path(token_path) if token_path else None)
 
 
 class AgentContext(dict):

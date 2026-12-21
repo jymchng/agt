@@ -19,7 +19,7 @@ from datetime import UTC, datetime, timedelta
 
 from agt.broker.acknowledgements import AckManager
 from agt.broker.consumers import ConsumerRegistry
-from agt.broker.dead_letter import DeadLetterHandler
+from agt.broker.dead_letter import DeadLetterEmitter, DeadLetterHandler
 from agt.broker.producers import Producer
 from agt.broker.queues import Message, MessageState, QueueManager, dlq_name
 from agt.broker.router import Router
@@ -48,7 +48,7 @@ class Broker:
         repo: BrokerRepository,
         *,
         connection_provider: Callable[[str], Connection | None] | None = None,
-        event_emitter: Callable[[str, dict], object] | None = None,
+        event_emitter: DeadLetterEmitter | None = None,
     ) -> None:
         self.settings = settings
         self.repo = repo

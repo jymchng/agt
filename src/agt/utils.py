@@ -13,6 +13,7 @@ import struct
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Protocol
 
 _LOG_FORMAT = "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
 
@@ -76,8 +77,20 @@ def setup_logging(
     root.propagate = False
 
 
-def peer_credentials(sock: object) -> tuple[int, int, int] | None:
+class _SupportsGetsockopt(Protocol):
+    """What peer credentials need from a socket: one raw ``getsockopt`` call.
+
+    Both :class:`socket.socket` and asyncio's transport socket wrapper have it;
+    the value also arrives as ``None`` when there is no socket at all.
+    """
+
+    def getsockopt(self, level: int, optname: int, buflen: int) -> bytes: ...
+
+
+def peer_credentials(sock: _SupportsGetsockopt | None) -> tuple[int, int, int] | None:
     """Return ``(uid, pid, gid)`` for a local Unix socket peer, if available."""
+    if sock is None:
+        return None
     try:
         raw = sock.getsockopt(0, 17, 12)  # SOL_SOCKET / SO_PEERCRED (Linux)
         pid, uid, gid = struct.unpack("3i", raw)

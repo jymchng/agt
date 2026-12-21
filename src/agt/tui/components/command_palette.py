@@ -30,10 +30,13 @@ menu and ``/help`` cannot disagree about what exists.
 
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar, cast
 
 from agt.tui.commands import PALETTE_COMMANDS
 from agt.tui.components.picker import Picker, PickerGroup, PickerRow
+
+if TYPE_CHECKING:
+    from agt.tui.app import AgtApp
 
 __all__ = ["CommandPalette"]
 
@@ -76,7 +79,10 @@ def _action_keys(app_ref) -> dict[str, str]:
 class CommandPalette(Picker):
     """The palette: page navigation and slash commands, grouped and searchable."""
 
-    COMMANDS: ClassVar[list[tuple[str, str]]] = PALETTE_COMMANDS
+    #: The palette's vocabulary. Not ``COMMANDS``: ``Screen`` already declares
+    #: that name for Textual's command-palette providers, and overriding it with
+    #: rows would break the built-in palette's provider loading.
+    ENTRIES: ClassVar[list[tuple[str, str]]] = PALETTE_COMMANDS
 
     def __init__(self, app_ref=None, **kwargs) -> None:
         super().__init__(
@@ -95,7 +101,7 @@ class CommandPalette(Picker):
         actions = _action_keys(app_ref)
         page_rows: list[PickerRow] = []
         command_rows: list[PickerRow] = []
-        for command, label in self.COMMANDS:
+        for command, label in self.ENTRIES:
             if command.startswith("/"):
                 key = actions.get(command[1:], "")
                 command_rows.append(PickerRow(command, label, key))
@@ -110,11 +116,15 @@ class CommandPalette(Picker):
 
     def _activate(self, row: PickerRow) -> None:
         """Run the chosen command, then close — the page underneath may change."""
-        app = self.agt_app if self.agt_app is not None else self.app
+        # ``agt_app`` is the AgtApp a page handed in (or the mounted app): the
+        # cast is at the boundary where Textual only knows it as ``App``.
+        app = cast("AgtApp", self.agt_app if self.agt_app is not None else self.app)
         if row.value.startswith("/"):
             app.run_worker(app.run_slash_command(row.value), exclusive=False)
         else:
-            app.run_worker(app.navigator.navigate(row.value), exclusive=False)
+            navigator = app.navigator
+            assert navigator is not None  # the app is mounted when a row runs
+            app.run_worker(navigator.navigate(row.value), exclusive=False)
         self.close()
 
     def _execute_highlighted(self) -> None:

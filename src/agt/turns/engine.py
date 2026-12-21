@@ -68,6 +68,17 @@ MAX_PROVIDER_RETRIES = 3
 CHARS_PER_TOKEN = 4
 
 
+class _SessionLock(asyncio.Lock):
+    """A session's turn lock, remembering which turn holds it.
+
+    The attribute exists only while a turn holds the lock: ``current_turn``
+    reads it and the turn's ``finally`` deletes it, so it is annotated without
+    a class-level default (``hasattr`` must stay false when it is unset).
+    """
+
+    _turn_id: str
+
+
 class TurnEngine:
     """Runs turns against one provider, one session at a time."""
 
@@ -85,7 +96,7 @@ class TurnEngine:
         #: could otherwise start the same queued row a second time.
         self._started: set[str] = set()
         self._cancel: dict[str, asyncio.Event] = {}
-        self._locks: dict[str, asyncio.Lock] = {}
+        self._locks: dict[str, _SessionLock] = {}
 
     # ── public API ──────────────────────────────────────────────────────────
     def is_running(self, session_id: str) -> bool:
@@ -262,7 +273,7 @@ class TurnEngine:
     async def _run_turn(self, session_id: str, turn_id: str) -> None:
         cancel = asyncio.Event()
         self._cancel[session_id] = cancel
-        lock = self._locks.setdefault(session_id, asyncio.Lock())
+        lock = self._locks.setdefault(session_id, _SessionLock())
         lock._turn_id = turn_id
         turn = await self.runtime.turn_store.get(turn_id)
         if turn is None:

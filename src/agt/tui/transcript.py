@@ -460,7 +460,10 @@ def summary_row(
     """
     g = glyphs()  # noqa: F841 — kept for the running-group glyph (see below)
     clauses: list[str] = []
-    if seconds is not None and seconds > 0:
+    if seconds is not None:
+        # A measured span, even a sub-second one, is still a measurement:
+        # showing "1 thought" instead would hide the duration the daemon
+        # recorded. Zero rounds up to 1s rather than printing "0s".
         clauses.append(f"Thought for {max(1, round(seconds))}s")
     if reads:
         noun = "file" if reads == 1 else "files"
@@ -1041,7 +1044,7 @@ def _notice_rows(text: str, body: str, severity: Severity, width: int) -> list[T
     notice = Notice(severity, text, body)
     rendered = notice.render(max(1, width))
     rows = rendered.split("\n", allow_blank=True)
-    return rows or [Text("")]
+    return list(rows) or [Text("")]
 
 
 # ── the transcript ───────────────────────────────────────────────────────────
@@ -1507,7 +1510,7 @@ class Transcript:
                 # drawing a row of its own, which is what the reference does —
                 # the detailed view is where the ``∴`` summaries belong.
                 thoughts += 1
-                if entry.seconds:
+                if entry.seconds is not None:
                     thoughts_seconds = (thoughts_seconds or 0.0) + entry.seconds
                 continue
             if entry.kind == "tool" and self.collapse_tools:

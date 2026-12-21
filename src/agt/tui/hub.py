@@ -227,9 +227,9 @@ class Hub:
             out.append((title, rows))
         return out
 
-    def rows(self) -> list[tuple[str, HubSession]]:
+    def rows(self) -> list[tuple[str, HubSession | None]]:
         """The flattened, selectable rows: a group title maps to ``("", "")``."""
-        flat: list[tuple[str, HubSession]] = []
+        flat: list[tuple[str, HubSession | None]] = []
         for title, rows in self.groups():
             flat.append((title, None))  # the header itself is selectable
             if title in self.collapsed:

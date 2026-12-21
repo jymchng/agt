@@ -194,7 +194,7 @@ class AutocompactService:
         """
         await self._assert_session(session_id)
         wanted = parse_setting(value)
-        if wanted != AUTO:
+        if isinstance(wanted, int):
             window = self.window()
             if wanted < MIN_TOKENS:
                 raise ProtocolError(

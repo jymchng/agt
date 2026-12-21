@@ -77,9 +77,8 @@ class TaskManager:
             TASK_CREATED, session_id=session_id, task_id=task.id, title=title, agent_id=agent_id
         )
         await self.evaluate(task.id)
-        row = await self.repo.get(task.id)
         logger.info("task %s (%s) created in session %s", task.id, title, session_id)
-        return row
+        return await self.get(task.id)
 
     async def get(self, task_id: str) -> dict:
         row = await self.repo.get(task_id)

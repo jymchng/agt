@@ -41,13 +41,13 @@ class ConversationScroll(VerticalScroll):
             super().__init__()
             self.y = y
 
-    def watch_scroll_y(self, old: float, new: float) -> None:
+    def watch_scroll_y(self, old_value: float, new_value: float) -> None:
         """Post :class:`Scrolled` — the only hook Textual gives for this.
 
         Deliberately *not* debounced: the page's handlers are cheap (a set
         comparison and, at most, one widget update), and coalescing here would
         make the pill lag the scroll a frame behind.
         """
-        if old == new:
+        if old_value == new_value:
             return
-        self.post_message(self.Scrolled(float(new)))
+        self.post_message(self.Scrolled(float(new_value)))

@@ -29,8 +29,13 @@ import logging
 import signal
 from collections.abc import Callable, Iterable
 from contextlib import contextmanager
+from types import FrameType
+from typing import Any
 
 __all__ = ["RESTORE_SEQUENCES", "SignalRestorer", "restore_sequences"]
+
+#: A signal disposition as :func:`signal.getsignal` reports it.
+_Handler = Callable[[int, FrameType | None], Any] | int | None
 
 logger = logging.getLogger(__name__)
 
@@ -78,7 +83,7 @@ class SignalRestorer:
     def __init__(self, write: Callable[[str], None]) -> None:
         self._write = write
         self._installed: list[int] = []
-        self._previous: dict[int, object] = {}
+        self._previous: dict[int, _Handler] = {}
 
     def install(self, extra: Iterable[int] = ()) -> None:
         """Install the handlers (idempotent; a second call is a no-op)."""

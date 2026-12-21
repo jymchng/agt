@@ -31,7 +31,7 @@ import os
 from typing import ClassVar
 
 from rich.text import Text
-from textual.app import ComposeResult
+from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import VerticalScroll
 from textual.screen import Screen
@@ -89,14 +89,14 @@ class SettingsDialog(Screen):
 
     def __init__(
         self,
-        app_ref=None,
+        app_ref: App | None = None,
         *,
         tab: str = "Status",
         session_id: str | None = None,
         **kwargs,
     ) -> None:
         super().__init__(**kwargs)
-        self.agt_app = app_ref
+        self.agt_app: App | None = app_ref
         self.tab = tab if tab in TABS else "Status"
         self.session_id = session_id or None
         #: The rows currently painted, for tests and for ``on_resize``.
@@ -287,7 +287,7 @@ class SettingsDialog(Screen):
         """Switch to *tab*, reading what it needs (``/usage`` and ``/stats`` call this)."""
         self.tab = tab if tab in TABS else "Status"
         self._paint()
-        if self.tab == "Stats":
+        if self.tab == "Stats" and self.agt_app is not None:
             self.agt_app.run_worker(self.load_stats(), exclusive=False)
 
     def action_close(self) -> None:

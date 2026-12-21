@@ -147,12 +147,24 @@ def wasix() -> bool:
 
 
 class SpawnedProcess(Protocol):
-    """What a consumer needs from a child, whichever backend started it."""
+    """What a consumer needs from a child, whichever backend started it.
 
-    pid: int | None
-    returncode: int | None
-    stdout: asyncio.StreamReader | None
-    stderr: asyncio.StreamReader | None
+    The members are read-only properties: a property (as the asyncio wrapper
+    has for ``returncode``) cannot satisfy a writable attribute, and no
+    consumer writes to a child's pid or streams.
+    """
+
+    @property
+    def pid(self) -> int | None: ...
+
+    @property
+    def returncode(self) -> int | None: ...
+
+    @property
+    def stdout(self) -> asyncio.StreamReader | None: ...
+
+    @property
+    def stderr(self) -> asyncio.StreamReader | None: ...
 
     async def wait(self) -> int: ...
     def terminate(self) -> None: ...
@@ -168,13 +180,22 @@ class ProcessBackend(Protocol):
     #: says so rather than pretending the tree is gone.
     has_process_groups: bool
 
+    async def spawn(
+        self,
+        argv: list[str],
+        *,
+        cwd: str | None = None,
+        env: dict | None = None,
+        new_session: bool = True,
+    ) -> SpawnedProcess: ...
+
 
 class _AsyncioProcess:
     """The historic path: an ``asyncio.subprocess.Process``, unchanged."""
 
     def __init__(self, process: asyncio.subprocess.Process) -> None:
         self._process = process
-        self.pid = process.pid
+        self.pid: int | None = process.pid
         self.stdout = process.stdout
         self.stderr = process.stderr
 
@@ -204,7 +225,7 @@ class _ThreadProcess:
     def __init__(self, process: subprocess.Popen, loop: asyncio.AbstractEventLoop) -> None:
         self._process = process
         self._loop = loop
-        self.pid = process.pid
+        self.pid: int | None = process.pid
         self.stdout: asyncio.StreamReader | None = None
         self.stderr: asyncio.StreamReader | None = None
         self._threads: list[threading.Thread] = []

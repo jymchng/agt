@@ -15,6 +15,7 @@ the user sees why it stopped).
 from __future__ import annotations
 
 import asyncio
+import builtins
 import logging
 import time
 import uuid
@@ -194,7 +195,7 @@ class MonitorManager:
         lines = result.get("lines") or []
         return lines, result.get("next_offset", offset), result.get("status", "running")
 
-    async def _deliver(self, monitor_id: str, lines: list[str]) -> None:
+    async def _deliver(self, monitor_id: str, lines: builtins.list[str]) -> None:
         record = await self.get(monitor_id)
         if record is None:
             return
@@ -243,7 +244,9 @@ class MonitorManager:
     async def get(self, monitor_id: str) -> dict | None:
         return await self.runtime.db.fetch_one("SELECT * FROM monitors WHERE id = ?", (monitor_id,))
 
-    async def list(self, session_id: str | None = None, *, running_only: bool = False) -> list[dict]:
+    async def list(
+        self, session_id: str | None = None, *, running_only: bool = False
+    ) -> builtins.list[dict]:
         clauses, params = [], []
         if session_id:
             clauses.append("session_id = ?")

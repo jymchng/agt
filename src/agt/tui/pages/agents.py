@@ -22,7 +22,7 @@ from typing import ClassVar
 
 from rich.text import Text
 from textual.containers import Vertical
-from textual.widgets import Input, Static
+from textual.widgets import Input, Static, Tree
 
 from agt.tui.components.agent_tree import AgentTree
 from agt.tui.pages.base import PageBase
@@ -190,7 +190,7 @@ class AgentsPage(PageBase):
             self._open(data["id"])
 
     def action_open_agent(self) -> None:
-        tree = self.query_one("#agents-tree", AgentTree).query_one("#agent-tree")
+        tree = self.query_one("#agents-tree", AgentTree).query_one("#agent-tree", Tree)
         node = tree.cursor_node
         data = getattr(node, "data", None) or {}
         if data.get("id"):

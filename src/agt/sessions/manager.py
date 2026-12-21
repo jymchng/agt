@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import builtins
 import logging
 from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING
 
 from agt.events.models import (
     SESSION_COMPLETED,
@@ -21,6 +23,10 @@ from agt.sessions.models import (
     new_session_id,
     validate_session_transition,
 )
+
+if TYPE_CHECKING:
+    from agt.agents.orchestrator import AgentOrchestrator
+    from agt.persistence.repositories.conversations import ConversationRepository
 
 logger = logging.getLogger(__name__)
 
@@ -42,8 +48,8 @@ class SessionManager:
         self.tasks = tasks
         self.emitter = emitter
         # Injected at runtime assembly:
-        self.orchestrator = None  # AgentOrchestrator
-        self.conversations = None  # ConversationRepository
+        self.orchestrator: AgentOrchestrator | None = None
+        self.conversations: ConversationRepository | None = None
 
     async def create(
         self,
@@ -81,10 +87,10 @@ class SessionManager:
             await self.conversations.append(
                 session_id=session.id, agent_id=session.root_agent_id, role="user", content=prompt
             )
-            await self.orchestrator.deliver_prompt(session.root_agent_id, prompt)
-        row = await self.repo.get(session.id)
+            if self.orchestrator is not None:
+                await self.orchestrator.deliver_prompt(session.root_agent_id, prompt)
         logger.info("session %s (%s) created", session.id, name)
-        return row
+        return await self.get(session.id)
 
     async def get(self, session_id: str) -> dict:
         row = await self.repo.get(session_id)
@@ -133,7 +139,9 @@ class SessionManager:
     async def get_model(self, session_id: str) -> Session:
         return Session.from_row(await self.get(session_id))
 
-    async def list(self, statuses: list[str] | None = None) -> list[dict]:
+    async def list(
+        self, statuses: builtins.list[str] | None = None
+    ) -> builtins.list[dict]:
         return await self.repo.list_all(statuses)
 
     async def rename(self, session_id: str, name: str) -> dict:
@@ -216,7 +224,7 @@ class SessionManager:
             "last_activity": (conversation[-1]["created_at"] if conversation else row["updated_at"]),
         }
 
-    async def active_session_ids(self) -> list[str]:
+    async def active_session_ids(self) -> builtins.list[str]:
         rows = await self.repo.list_all(
             statuses=[SessionStatus.ACTIVE.value, SessionStatus.SUSPENDED.value]
         )

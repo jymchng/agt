@@ -15,6 +15,7 @@ Item kinds mirror Claude Code's transcript:
 
 from __future__ import annotations
 
+import builtins
 import json
 from dataclasses import dataclass, field
 from typing import Any
@@ -146,7 +147,7 @@ class ItemStore:
         include_hidden: bool = False,
         after_seq: int = 0,
         limit: int = 2000,
-    ) -> list[dict]:
+    ) -> builtins.list[dict]:
         sql = "SELECT * FROM conversation_items WHERE session_id = ? AND seq > ?"
         if not include_hidden:
             sql += " AND rewound_at IS NULL"

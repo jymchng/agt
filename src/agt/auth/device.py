@@ -200,7 +200,7 @@ def begin(*, send: Sender = post_json, client_id: str = CLIENT_ID, timeout: floa
     # keeps a numeric answer working too, and a nonsense value falls back.
     raw_interval = body.get("interval")
     try:
-        interval = float(raw_interval)  # type: ignore[arg-type]
+        interval = float(raw_interval) if raw_interval is not None else DEFAULT_INTERVAL
     except (TypeError, ValueError):
         interval = DEFAULT_INTERVAL
     if interval <= 0:

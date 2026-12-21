@@ -109,7 +109,7 @@ class _Span:
     start: int
     end: int
     text: str
-    style: str
+    style: str | Style
 
 
 def _spans(line: str) -> list[_Span]:
@@ -171,9 +171,9 @@ def _inline(line: str) -> Text:
     return out
 
 
-def _runs(text: Text) -> list[tuple[str, str | None]]:
+def _runs(text: Text) -> list[tuple[str, str | Style | None]]:
     """``(chunk, style)`` for the whole of *text*, unstyled gaps filled in."""
-    out: list[tuple[str, str | None]] = []
+    out: list[tuple[str, str | Style | None]] = []
     cursor = 0
     for span in sorted(text.spans, key=lambda sp: sp.start):
         if span.start > cursor:
@@ -204,8 +204,8 @@ def _wrap(text: Text, width: int, indent: str = "", first: str = "") -> list[Tex
         row.append_text(text)
         return [row]
 
-    words: list[list[tuple[str, str | None]]] = []
-    word: list[tuple[str, str | None]] = []
+    words: list[list[tuple[str, str | Style | None]]] = []
+    word: list[tuple[str, str | Style | None]] = []
     for chunk, chunk_style in _runs(text):
         for ch in chunk:
             if ch.isspace():

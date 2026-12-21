@@ -28,10 +28,13 @@ import logging
 import os
 import time
 from pathlib import Path
+from typing import cast
 
 from rich.text import Text
 from textual.app import App, ComposeResult, ScreenStackError
+from textual.binding import BindingType
 from textual.events import MouseScrollDown, MouseScrollUp
+from textual.widgets import Static
 
 from agt.tui.clipboard import copy_to_clipboard, copy_to_tmux_buffer
 from agt.tui.command_actions import CommandActions, argument_of
@@ -159,7 +162,10 @@ class AgtApp(App):
 
     TITLE = "agt"
     CSS = AGT_CSS
-    BINDINGS = GLOBAL_BINDINGS
+    #: The triples stay concrete for every reader (a test unpacks all three
+    #: fields); Textual's ``BINDINGS`` is invariant over the wider
+    #: ``BindingType`` union, so the list is widened only at the handover.
+    BINDINGS = cast("list[BindingType]", GLOBAL_BINDINGS)
     #: Textual binds ``ctrl+p`` to its own command palette with *priority*,
     #: which shadowed ours no matter what :data:`GLOBAL_BINDINGS` said: the key
     #: opened Textual's palette (``Keys``, ``Maximize``, ``Screenshot``…) and
@@ -395,7 +401,9 @@ class AgtApp(App):
         page, params = self.default_page, {}
         if connected and self.start_session:
             page, params = await self._landing_page()
-        await self.navigator.navigate(page, **params)
+        navigator = self.navigator
+        assert navigator is not None  # created in on_mount, before this worker
+        await navigator.navigate(page, **params)
 
     def _warn_if_stale_daemon(self) -> None:
         """Say so when the daemon predates this TUI.
@@ -406,7 +414,9 @@ class AgtApp(App):
         fix is the honest report, and it is only shown when the daemon actually
         says it lacks a route — never speculatively.
         """
-        missing = self.runtime.missing_methods(PARITY_METHODS)
+        runtime = self.runtime
+        assert runtime is not None  # this runs only after a successful connect
+        missing = runtime.missing_methods(PARITY_METHODS)
         if not missing:
             return
         self._notify(
@@ -418,8 +428,10 @@ class AgtApp(App):
     async def _landing_page(self) -> tuple[str, dict]:
         """Open a fresh session or ask before trusting its workspace."""
         workspace_path = str(Path.cwd().resolve())
+        runtime = self.runtime
+        assert runtime is not None  # called only after a successful connect
         try:
-            created = await self.runtime.request(
+            created = await runtime.request(
                 "session.create", {"name": "session", "workspace_path": workspace_path}
             )
         except Exception as exc:
@@ -432,8 +444,8 @@ class AgtApp(App):
                 self._notify("warning", f"workspace not trusted · {workspace_path}")
                 return self.default_page, {}
             try:
-                await self.runtime.request("trust.set", {"workspace_path": workspace_path})
-                created = await self.runtime.request(
+                await runtime.request("trust.set", {"workspace_path": workspace_path})
+                created = await runtime.request(
                     "session.create", {"name": "session", "workspace_path": workspace_path}
                 )
             except Exception as trust_exc:
@@ -913,6 +925,8 @@ class AgtApp(App):
                     continue
             rows = screen.query("#notice-row")
             for row in rows:
+                if not isinstance(row, Static):
+                    continue
                 try:
                     notice = self.state.notice
                     if notice is None:
@@ -922,10 +936,13 @@ class AgtApp(App):
                         row.styles.height = 0
                     else:
                         from agt.tui.notice import Notice as NoticeLine
+                        from agt.tui.notice import severity_of
 
                         row.styles.height = "auto"
                         row.update(
-                            NoticeLine(notice.severity, notice.message).render(self.size.width)
+                            NoticeLine(
+                                severity_of(notice.severity), notice.message
+                            ).render(self.size.width)
                         )
                 except Exception:
                     continue
@@ -1192,8 +1209,9 @@ class AgtApp(App):
             self._track_model(envelope)
             self._track_goal(envelope)
             screen = self.screen
-            if hasattr(screen, "on_runtime_event"):
-                await screen.on_runtime_event(envelope)
+            handler = getattr(screen, "on_runtime_event", None)
+            if callable(handler):
+                await handler(envelope)
             self._redraw_status()
         except Exception:
             logger.debug("event dispatch skipped during teardown", exc_info=True)
@@ -1216,7 +1234,9 @@ class AgtApp(App):
         # A command with a handler keeps it even when it also names a page
         # (/agents scopes its page to this session), so handlers win.
         if page and not actions.handles(name):
-            await self.navigator.navigate(page)
+            navigator = self.navigator
+            assert navigator is not None  # the app is running when a command is
+            await navigator.navigate(page)
             return
         await actions.run(CommandInfo("action", name, argument=argument_of(command)))
 
@@ -1265,7 +1285,9 @@ class AgtApp(App):
         self.cycle_permission_mode()
 
     def action_goto(self, page: str) -> None:
-        self.run_worker(self.navigator.navigate(page), exclusive=False)
+        navigator = self.navigator
+        assert navigator is not None  # the app is running when a key arrives
+        self.run_worker(navigator.navigate(page), exclusive=False)
 
     # ── Claude Code keys ─────────────────────────────────────────────────────
     def composer_interrupt(self, key: str) -> None:
@@ -1299,8 +1321,10 @@ class AgtApp(App):
             return
 
         async def run() -> None:
+            runtime = self.runtime
+            assert runtime is not None  # the app is running when a key arrives
             try:
-                result = await self.runtime.request(
+                result = await runtime.request(
                     "session.mode.cycle",
                     {"session_id": session_id, "allow_bypass": True},
                 )
@@ -1413,8 +1437,10 @@ class AgtApp(App):
             return
 
         async def run() -> None:
+            runtime = self.runtime
+            assert runtime is not None  # the app is running when a key arrives
             try:
-                result = await self.runtime.request("todos.get", {"session_id": session_id})
+                result = await runtime.request("todos.get", {"session_id": session_id})
             except Exception as exc:
                 self._notify("error", f"todos: {exc}")
                 return
@@ -1539,8 +1565,10 @@ class AgtApp(App):
             return
 
         async def run() -> None:
+            runtime = self.runtime
+            assert runtime is not None  # the app is running when a key arrives
             try:
-                await self.runtime.request("turn.cancel", {"session_id": session_id})
+                await runtime.request("turn.cancel", {"session_id": session_id})
                 self._notify("info", "Interrupted · What should the agent do instead?")
             except Exception as exc:  # pragma: no cover - daemon refusal
                 self._notify("error", f"interrupt failed: {exc}")

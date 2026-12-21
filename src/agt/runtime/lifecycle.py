@@ -9,7 +9,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import Protocol, cast
 
 from agt import __version__
 from agt.agents.delegation import DelegationService
@@ -65,6 +67,12 @@ from agt.turns.store import TurnStore
 from agt.workspaces.manager import WorkspaceManager
 
 logger = logging.getLogger(__name__)
+
+
+class _WorkspaceResolverSink(Protocol):
+    """The callback seam :class:`WorkspaceManager` reads back with ``getattr``."""
+
+    session_workspace_resolver: Callable[[str], Awaitable[str | None]]
 
 
 class Runtime:
@@ -155,15 +163,15 @@ class Runtime:
             cfg.broker,
             broker_repo,
             connection_provider=self._connection_provider,
-            event_emitter=self.dispatcher.emit,
+            event_emitter=self._emit_event,
         )
         self.supervisor = ProcessSupervisor(
             cfg.agents,
             processes_repo,
-            emitter=self.dispatcher.emit,
+            emitter=self._emit_event,
             monitor_enabled=self.monitor_enabled,
         )
-        self.agents = AgentManager(self.agents_repo, self.dispatcher.emit)
+        self.agents = AgentManager(self.agents_repo, self._emit_event)
         hierarchy = Hierarchy(self.agents_repo, cfg.agents)
         # Where this daemon listens. Decided before the orchestrator so every
         # spawned agent is told the right transport (a WASIX host has no Unix
@@ -177,33 +185,37 @@ class Runtime:
             self.agents,
             hierarchy,
             self.agents_repo,
-            self.dispatcher.emit,
+            self._emit_event,
             broker=self.broker,
             conversations=self.conversations,
             sessions=None,  # wired below (cycle)
             socket_path=str(cfg.runtime.socket_path),
             endpoint=self.endpoint,
         )
-        self.sessions = SessionManager(sessions_repo, self.agents_repo, tasks_repo, self.dispatcher.emit)
+        self.sessions = SessionManager(sessions_repo, self.agents_repo, tasks_repo, self._emit_event)
         self.sessions.orchestrator = self.orchestrator
         self.sessions.conversations = self.conversations
         self.orchestrator.sessions = self.sessions
-        self.tasks = TaskManager(tasks_repo, self.dispatcher.emit)
+        self.tasks = TaskManager(tasks_repo, self._emit_event)
         self.tasks.orchestrator = self.orchestrator
         self.tasks.agents = self.agents
         self.orchestrator.tasks = self.tasks
         self.permissions = PermissionManager(
-            permissions_repo, self.dispatcher.emit,
+            permissions_repo, self._emit_event,
             policy_overrides=cfg.permissions.model_dump(),
         )
-        self.workspaces = WorkspaceManager(workspaces_repo, cfg.workspaces, self.dispatcher.emit)
+        self.workspaces = WorkspaceManager(workspaces_repo, cfg.workspaces, self._emit_event)
         # The workspace manager resolves a session to its ``workspace_id`` row;
         # everything else needs the *path*. Two contracts, two methods.
-        self.workspaces.session_workspace_resolver = self._resolve_session_workspace_id
+        # The callback is injected through the seam agt.workspaces.manager
+        # reads back with ``getattr``; the cast names that seam's contract.
+        cast(_WorkspaceResolverSink, self.workspaces).session_workspace_resolver = (
+            self._resolve_session_workspace_id
+        )
         self.orchestrator.workspaces = self.workspaces
         self.tools = ToolExecutor(
             self.permissions,
-            self.dispatcher.emit,
+            self._emit_event,
             worktree_validator=self._validate_tool_path,
             default_timeout=30.0,
         )
@@ -212,23 +224,23 @@ class Runtime:
         # ── Claude Code parity services ─────────────────────────────────────
         self.turn_store = TurnStore(self.db)
         self.items = ItemStore(self.db)
-        self.modes = ModeService(self.db, self.dispatcher.emit)
+        self.modes = ModeService(self.db, self._emit_event)
         # The auto-compaction threshold is per session and read on demand, so
         # ``/autocompact`` lands on what ``/context`` reports from the same
         # stored row (CMD-12); the trigger itself is SESS-10.
         self.autocompact = AutocompactService(
-            self.db, lambda: self.config.model, self.dispatcher.emit
+            self.db, lambda: self.config.model, self._emit_event
         )
         # The model/effort choice is read per request by the turn engine, so
         # ``/model`` lands on the next request rather than the next daemon run.
         self.models = ModelService(
-            self.db, self.dispatcher.emit, config_model=lambda: self.config.model
+            self.db, self._emit_event, config_model=lambda: self.config.model
         )
-        self.grants = GrantService(self.db, self.dispatcher.emit)
-        self.todos = TodoService(self.db, self.dispatcher.emit)
-        self.questions = QuestionService(self.db, self.dispatcher.emit)
-        self.trust = TrustService(self.db, self.dispatcher.emit)
-        self.checkpoints = CheckpointService(self.db, self.dispatcher.emit)
+        self.grants = GrantService(self.db, self._emit_event)
+        self.todos = TodoService(self.db, self._emit_event)
+        self.questions = QuestionService(self.db, self._emit_event)
+        self.trust = TrustService(self.db, self._emit_event)
+        self.checkpoints = CheckpointService(self.db, self._emit_event)
         self.instructions = InstructionLoader(
             user_config_dir=Path(cfg.runtime.database_path).expanduser().parent,
             runtime=self,
@@ -359,6 +371,27 @@ class Runtime:
         return asyncio.get_running_loop().create_task(self.shutdown(self.config.runtime.shutdown_grace_seconds))
 
     # ------------------------------------------------------------ helpers
+    async def _emit_event(
+        self,
+        event_type: str,
+        *,
+        session_id: str | None = None,
+        agent_id: str | None = None,
+        **payload: object,
+    ) -> None:
+        """The dispatcher's ``emit`` narrowed to the ``Awaitable[None]`` subsystems expect.
+
+        Every subsystem that takes an emitter awaits it and ignores the result;
+        the dispatcher returns the persisted envelope. Discarding it in one
+        adapter keeps each subsystem's emitter contract honest instead of
+        widening it to ``object`` everywhere.
+        """
+        dispatcher = self.dispatcher
+        assert dispatcher is not None
+        await dispatcher.emit(
+            event_type, session_id=session_id, agent_id=agent_id, **payload
+        )
+
     def _connection_provider(self, connection_id: str):
         if self.ipc is None:
             return None
@@ -485,6 +518,7 @@ class Runtime:
 
     async def status(self) -> dict:
         assert self.sessions is not None and self.agents is not None and self.broker is not None
+        assert self.permissions is not None and self.db is not None
         session_rows = await self.sessions.list()
         agent_rows = await self.agents.list()
         active_agents = [a for a in agent_rows if self.agents.is_active_status(a["status"])]
@@ -512,6 +546,7 @@ class Runtime:
         monitors = await self.db.fetch_one(
             "SELECT COUNT(*) AS n FROM monitors WHERE state = 'running'"
         )
+        endpoint = getattr(self, "endpoint", None)
         return {
             "version": __version__,
             "protocol_version": 1,
@@ -549,7 +584,7 @@ class Runtime:
             # The endpoint the daemon really listens on: a TCP runtime has no
             # socket file, and a client that only knew ``socket_path`` would look
             # for one that does not exist.
-            "endpoint": getattr(self, "endpoint", None).describe() if getattr(self, "endpoint", None) else "",
+            "endpoint": endpoint.describe() if endpoint is not None else "",
             "database_path": str(self.config.runtime.database_path),
             **usage,
         }

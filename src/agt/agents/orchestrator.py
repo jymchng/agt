@@ -7,6 +7,7 @@ import logging
 import os
 import shlex
 from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING
 
 from agt.agents.definitions import load_definitions
 from agt.agents.hierarchy import Hierarchy
@@ -23,6 +24,10 @@ from agt.exceptions import (
 from agt.persistence.repositories.agents import AgentRepository
 from agt.processes.models import ProcessSpec
 from agt.processes.supervisor import ProcessSupervisor
+
+if TYPE_CHECKING:
+    from agt.broker import Broker
+    from agt.sessions.manager import SessionManager
 
 logger = logging.getLogger(__name__)
 
@@ -48,11 +53,11 @@ class AgentOrchestrator:
         agents_repo: AgentRepository,
         emitter: Emitter,
         *,
-        broker=None,          # agt.broker.Broker (injected)
+        broker: Broker | None = None,          # agt.broker.Broker (injected)
         workspaces=None,      # agt.workspaces.manager.WorkspaceManager (injected)
         conversations=None,   # ConversationRepository (injected)
         tasks=None,           # TaskManager (injected)
-        sessions=None,        # SessionManager (injected)
+        sessions: SessionManager | None = None,
         socket_path: str | None = None,
         endpoint=None,
     ) -> None:
@@ -313,6 +318,7 @@ class AgentOrchestrator:
                 role="agent" if sender_agent_id else "user",
                 content=content,
             )
+        assert self.broker is not None  # wired by the runtime
         result = await self.broker.publish(
             queue=inbox_queue(target_agent_id),
             payload={
@@ -407,6 +413,7 @@ class AgentOrchestrator:
     # ------------------------------------------------------------ control
     async def interrupt_agent(self, agent_id: str) -> dict:
         row = await self.agents.get(agent_id)
+        assert self.broker is not None  # wired by the runtime
         await self.broker.publish(
             queue=inbox_queue(agent_id),
             payload={"kind": "control", "command": "interrupt"},
@@ -418,6 +425,7 @@ class AgentOrchestrator:
 
     async def resume_agent(self, agent_id: str) -> dict:
         row = await self.agents.get(agent_id)
+        assert self.broker is not None  # wired by the runtime
         await self.broker.publish(
             queue=inbox_queue(agent_id),
             payload={"kind": "control", "command": "resume"},
@@ -450,6 +458,7 @@ class AgentOrchestrator:
         agents = await self.agents.list(session_id=session_id)
         if any(self.agents.is_active_status(agent["status"]) for agent in agents):
             return
+        assert self.sessions is not None  # wired by the runtime
         session = await self.sessions.get(session_id)
         roots = [a for a in agents if a["parent_id"] is None]
         model = (roots[-1].get("model") if roots else None) or self.default_model

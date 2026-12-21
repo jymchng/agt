@@ -20,6 +20,7 @@ import ssl
 import threading
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from typing import Any
 
 from agt.providers.base import ProviderError
@@ -40,6 +41,18 @@ _SLOT_POLL = 0.1
 
 class _Cancelled(Exception):
     """Raised inside the worker thread when the consumer stopped early."""
+
+
+class _StreamQueue(asyncio.Queue[str | None]):
+    """The line queue plus the worker controls its consumer uses.
+
+    :func:`stream_lines` sets both before returning the queue and
+    :func:`post_json_stream` reads them back; declaring them here keeps that
+    contract typed instead of hanging ad-hoc attributes off a bare queue.
+    """
+
+    _agt_cancel: threading.Event
+    _agt_release: Callable[[], None]
 
 
 def _status_error(status: int, body: bytes) -> ProviderError:
@@ -104,7 +117,7 @@ async def stream_lines(
     ``None``. A non-2xx reply arrives as a single ``__error__:<json>`` line so
     the consumer can raise in its own coroutine (and with its own traceback).
     """
-    queue: asyncio.Queue[str | None] = asyncio.Queue()
+    queue: _StreamQueue = _StreamQueue()
     loop = asyncio.get_running_loop()
     body = json.dumps(payload).encode("utf-8")
     merged = {"Content-Type": "application/json", "Accept": "text/event-stream", **(headers or {})}
@@ -153,8 +166,8 @@ async def stream_lines(
                 deliver(None)
 
     threading.Thread(target=worker, name="agt-provider-http", daemon=True).start()
-    queue._agt_cancel = cancel  # type: ignore[attr-defined]
-    queue._agt_release = release  # type: ignore[attr-defined]
+    queue._agt_cancel = cancel
+    queue._agt_release = release
     return queue
 
 

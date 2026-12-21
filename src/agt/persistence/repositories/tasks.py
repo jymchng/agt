@@ -64,7 +64,7 @@ class TaskRepository:
         rows = await self.db.fetch_all(
             f"SELECT * FROM tasks {where} ORDER BY created_at", tuple(params)
         )
-        return [self._decode(row) for row in rows]
+        return [decoded for row in rows if (decoded := self._decode(row)) is not None]
 
     async def update_fields(self, task_id: str, **fields: object) -> None:
         if not fields:

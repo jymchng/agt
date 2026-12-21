@@ -15,12 +15,20 @@ import logging
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Protocol
 
 from agt.utils import iso_now
 
 logger = logging.getLogger(__name__)
 
 __all__ = ["BASE_SYSTEM_PROMPT", "InstructionLoader"]
+
+
+class SessionWorkspaceResolver(Protocol):
+    """The runtime hook the prompt needs: a session's workspace path."""
+
+    async def _resolve_session_workspace(self, session_id: str) -> str | None: ...
+
 
 #: The base system prompt (Claude Code's structural equivalent, agt wording).
 BASE_SYSTEM_PROMPT = """\
@@ -83,7 +91,7 @@ class InstructionLoader:
     #: The runtime this loader belongs to, when there is one. It is only used to
     #: turn a ``session_id`` into a directory, which is what makes the
     #: session-scoped prompt see the session's own instructions and definitions.
-    runtime: object = None
+    runtime: SessionWorkspaceResolver | None = None
 
     # ── discovery ───────────────────────────────────────────────────────────
     def discover(self, workspace: str | None) -> list[InstructionFile]:
@@ -225,7 +233,7 @@ class InstructionLoader:
         agent: dict | None = None,
         session: dict | None = None,
         workspace: str | None = None,
-        runtime=None,
+        runtime: SessionWorkspaceResolver | None = None,
         skills: list[dict] | None = None,
     ) -> str:
         owner = runtime if runtime is not None else self.runtime

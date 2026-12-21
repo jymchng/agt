@@ -192,15 +192,19 @@ class ApiRouter:
         record.client_kind = conn.client_kind
         record.agent_id = conn.agent_id
         if conn.client_kind == KIND_AGENT:
+            # authenticate() binds an agent identity only when the hello carried
+            # one, so a KIND_AGENT connection always has it by now.
+            agent_id = conn.agent_id
+            assert agent_id is not None
             try:
                 context = await self.runtime.orchestrator.context_for(conn.agent_id)
             except Exception:
                 context = welcome["context"]
-            await self.runtime.broker.subscribe_queue(conn, inbox_queue(conn.agent_id))
+            await self.runtime.broker.subscribe_queue(conn, inbox_queue(agent_id))
             await self.runtime.supervisor.heartbeat(conn.agent_id, conn.process_instance_id)
             enriched = dict(welcome["context"])
             enriched.update(context)
-            enriched["inbox_queue"] = inbox_queue(conn.agent_id)
+            enriched["inbox_queue"] = inbox_queue(agent_id)
             welcome["context"] = enriched
             logger.info(
                 "agent %s context delivered (session=%s)",

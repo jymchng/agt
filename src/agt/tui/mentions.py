@@ -134,7 +134,7 @@ def _subsequence(needle: str, haystack: str) -> bool:
     return all(char in it for char in needle)
 
 
-def _rank(query: str, candidate: str) -> tuple[int, int] | None:
+def _rank(query: str, candidate: str) -> tuple[int, int, int] | None:
     """A sort key for *candidate* against *query*, or ``None`` when it misses.
 
     Prefix beats segment-prefix beats substring beats subsequence, and a

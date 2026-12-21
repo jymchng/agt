@@ -18,6 +18,7 @@ workspace. Each one is small and independent; the runtime wires them into
 
 from __future__ import annotations
 
+import builtins
 import json
 import time
 from collections.abc import Awaitable, Callable
@@ -200,7 +201,7 @@ class GrantService:
             )
         return row
 
-    async def list(self, session_id: str | None = None) -> list[dict]:
+    async def list(self, session_id: str | None = None) -> builtins.list[dict]:
         if session_id is None:
             rows = await self.db.fetch_all("SELECT * FROM session_grants ORDER BY created_at")
         else:
@@ -259,7 +260,7 @@ class TodoService:
         self.db = db
         self.emitter = emitter
 
-    async def replace(self, session_id: str, items: list[dict], *, owner_agent_id: str | None = None) -> list[dict]:
+    async def replace(self, session_id: str, items: builtins.list[dict], *, owner_agent_id: str | None = None) -> builtins.list[dict]:
         await self.db.execute("DELETE FROM todo_items WHERE session_id = ?", (session_id,))
         now = iso_now()
         rows: list[dict] = []
@@ -298,7 +299,7 @@ class TodoService:
             await self.emitter("todos.updated", session_id=session_id, todos=rows)
         return rows
 
-    async def list(self, session_id: str) -> list[dict]:
+    async def list(self, session_id: str) -> builtins.list[dict]:
         return await self.db.fetch_all(
             "SELECT * FROM todo_items WHERE session_id = ? ORDER BY position", (session_id,)
         )
@@ -494,7 +495,7 @@ class CheckpointService:
         prompt: str,
         item_id: str | None = None,
         turn_id: str | None = None,
-        files: list[str] | None = None,
+        files: builtins.list[str] | None = None,
     ) -> dict:
         checkpoint_id = new_id("ckpt")
         await self.db.execute(
@@ -531,7 +532,7 @@ class CheckpointService:
         )
         return {"path": str(resolved), "existed": existed}
 
-    async def list(self, session_id: str) -> list[dict]:
+    async def list(self, session_id: str) -> builtins.list[dict]:
         rows = await self.db.fetch_all(
             "SELECT * FROM checkpoints WHERE session_id = ? ORDER BY created_at", (session_id,)
         )

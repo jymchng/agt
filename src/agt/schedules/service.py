@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import logging
 from datetime import datetime, timedelta
 
@@ -183,7 +184,7 @@ class ScheduleService:
             "SELECT * FROM schedules WHERE id = ?", (schedule_id,)
         )
 
-    async def list(self, session_id: str | None = None) -> list[dict]:
+    async def list(self, session_id: str | None = None) -> builtins.list[dict]:
         rows = await self.runtime.db.fetch_all(
             "SELECT * FROM schedules"
             + (" WHERE session_id = ?" if session_id else "")

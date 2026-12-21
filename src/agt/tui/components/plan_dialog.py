@@ -26,6 +26,7 @@ about what the answer means.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from inspect import isawaitable
 from typing import ClassVar
 
 from rich.text import Text
@@ -188,8 +189,8 @@ class PlanDialog(Screen):
                 result = self._decide(decision)
             except Exception:
                 result = None
-            if hasattr(result, "__await__"):
-                self.run_worker(result, exclusive=False)  # type: ignore[arg-type]
+            if isawaitable(result):
+                self.run_worker(result, exclusive=False)
         self.dismiss(decision)
 
 
@@ -216,8 +217,17 @@ class RejectedPlanBox(Static):
     def rows(self, width: int) -> list[Text]:
         return rejected_plan_rows(self._plan, width, note=self._note, assistant=self._assistant)
 
+    def _body(self, width: int) -> Text:
+        """The rows as one renderable; ``Static`` takes text, not a list of it."""
+        body = Text()
+        for index, row in enumerate(self.rows(width)):
+            if index:
+                body.append("\n")
+            body.append_text(row)
+        return body
+
     def on_mount(self) -> None:
-        self.update(self.rows(self.size.width or 80))
+        self.update(self._body(self.size.width or 80))
 
     def on_resize(self) -> None:
-        self.update(self.rows(self.size.width or 80))
+        self.update(self._body(self.size.width or 80))

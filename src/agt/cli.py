@@ -1195,7 +1195,9 @@ def main(argv: list[str] | None = None) -> int:
     # ``agt "<prompt>"`` is Claude Code's positional prompt (LAUNCH-01): when
     # the first positional is not a subcommand name, it is a prompt, exactly
     # as ``agt -p "<prompt>"``.
-    suggestions = parser._subparsers._group_actions[0].choices if parser._subparsers else {}
+    suggestions = (
+        parser._subparsers._group_actions[0].choices if parser._subparsers else {}
+    ) or {}
     token = _first_positional(argv, parser)
     if token is not None and token not in suggestions:
         argv = [*argv[: argv.index(token)], "-p", " ".join(argv[argv.index(token):])]

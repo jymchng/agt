@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import logging
 from collections.abc import Awaitable, Callable
 
@@ -78,7 +79,7 @@ class AgentManager:
             definition=definition,
         )
         logger.info("agent %s (%s) created in session %s", agent.id, name, session_id)
-        return (await self.repo.get(agent.id))  # type: ignore[return-value]
+        return await self.get(agent.id)
 
     async def get(self, agent_id: str) -> dict:
         row = await self.repo.get(agent_id)
@@ -89,7 +90,9 @@ class AgentManager:
     async def get_model(self, agent_id: str) -> Agent:
         return Agent.from_row(await self.get(agent_id))
 
-    async def list(self, session_id: str | None = None, statuses: list[str] | None = None) -> list[dict]:
+    async def list(
+        self, session_id: str | None = None, statuses: builtins.list[str] | None = None
+    ) -> builtins.list[dict]:
         if session_id:
             rows = await self.repo.list_by_session(session_id)
             if statuses:
