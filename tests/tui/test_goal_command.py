@@ -40,6 +40,10 @@ class _App:
         self.runtime = client
         self.said: list[tuple[str, str]] = []
         self.screen = _Screen()
+        self.screens: list[object] = []
+
+    def push_screen(self, screen) -> None:
+        self.screens.append(screen)
 
 
 class _Transcript:
@@ -114,6 +118,8 @@ async def test_reporting_a_goal_does_not_start_a_turn():
     app = _App(client)
     await _actions(app)._do_goal("")
     assert [kind for kind, _ in client.requests] == ["goal.get"]
+    assert len(app.screens) == 1, "the status report is the Goal dialog"
+    assert app.screens[0].goal["condition"] == "ship it"
 
 
 async def test_clearing_a_goal_does_not_start_a_turn():

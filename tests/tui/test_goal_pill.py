@@ -192,3 +192,40 @@ async def test_a_paused_goal_does_not_age(tui_app) -> None:
     app._goal_painted_at = 0.0
     app._tick()
     assert app._goal_painted_at == 0.0
+
+
+def test_a_met_goal_is_worded_achieved() -> None:
+    """The record says ``met``; Claude Code's word for it is "achieved"."""
+    words = _footer(goal_state="met", goal_since=time.time() - 60)._goal_words()
+    assert words == "\u25ce /goal achieved"
+
+
+async def test_every_goal_transition_reaches_the_footer(tui_app) -> None:
+    """Met, blocked, paused and resumed are events too, not only set/clear."""
+    app, _pilot = tui_app
+    app.current_session_id = "session_goal_events"
+
+    def event(kind: str, **payload) -> None:
+        app._track_goal(
+            {"event_type": kind, "session_id": "session_goal_events", "payload": payload}
+        )
+
+    event("goal.set", condition="ship it", state="active", created_at="2026-12-06T00:00:00Z")
+    assert app.session_goal["state"] == "active"
+    assert app.session_goal["created_at"] == "2026-12-06T00:00:00Z"
+
+    event("goal.blocked", condition="ship it", state="blocked")
+    assert app.session_goal["state"] == "blocked"
+    assert app.status_state().goal_state == "blocked"
+
+    event("goal.resumed", condition="ship it", state="active")
+    assert app.session_goal["state"] == "active"
+
+    event("goal.met", condition="ship it", state="met")
+    assert app.session_goal["state"] == "met"
+
+    # An older daemon's event names mean the same thing.
+    event("goal.achieved", condition="ship it")
+    assert app.session_goal["state"] == "met"
+    event("goal.paused", condition="ship it")
+    assert app.session_goal["state"] == "paused"

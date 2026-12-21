@@ -395,7 +395,14 @@ async def test_goal_is_set_read_and_cleared_through_the_daemon(tui_app, runtime)
 
     await app.run_slash_command("/goal")
     await pilot.pause()
-    assert _notice(app) == "Goal (active): ship the parity work"
+    from agt.tui.components.goal_dialog import GoalDialog
+
+    dialog = app.screen
+    assert isinstance(dialog, GoalDialog), "bare /goal opens the Goal dialog"
+    assert dialog.goal["condition"] == "ship the parity work"
+    assert dialog.stats["turns"] >= 1
+    dialog.action_close()
+    await pilot.pause()
 
     await app.run_slash_command("/goal clear")
     await pilot.pause()

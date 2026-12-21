@@ -709,13 +709,14 @@ class AgtApp(App):
     def _track_goal(self, envelope: dict) -> None:
         """Keep the footer's goal segment in step with the daemon's record.
 
-        ``/goal``, ``/goal clear``, a client that clears it and the engine's own
-        evaluation all emit an event; following the event rather than the
-        command means the footer never shows a goal that has been cleared, and
-        never misses one set from another client (BG-26).
+        Every goal transition emits an event; following the event rather than
+        the command means the footer never shows a goal that has been cleared,
+        and never misses one set from another client (BG-26). The state is the
+        event's own when it carries one, so ``met``/``blocked`` land here the
+        same way ``active`` does.
         """
-        kind = envelope.get("event_type")
-        if kind not in {"goal.set", "goal.cleared", "goal.paused", "goal.achieved"}:
+        kind = str(envelope.get("event_type") or "")
+        if not kind.startswith("goal."):
             return
         if envelope.get("session_id") and envelope.get("session_id") != self.current_session_id:
             return
@@ -724,7 +725,16 @@ class AgtApp(App):
             return
         payload = envelope.get("payload") or {}
         condition = str(payload.get("condition") or "")
-        state = "achieved" if kind == "goal.achieved" else ("paused" if kind == "goal.paused" else "active")
+        state = str(payload.get("state") or "")
+        if not state:
+            state = {
+                "goal.met": "met",
+                "goal.achieved": "met",
+                "goal.blocked": "blocked",
+                "goal.paused": "paused",
+                "goal.resumed": "active",
+                "goal.set": "active",
+            }.get(kind, "active")
         self.session_goal = {
             # The record's own fields are kept where the event carries them and
             # filled from what we had otherwise: the *state* is the news, and a
@@ -733,6 +743,9 @@ class AgtApp(App):
             "condition": condition or self.session_goal.get("condition", ""),
             "state": state,
         }
+        for key in ("created_at", "updated_at", "attempts"):
+            if payload.get(key) is not None:
+                self.session_goal[key] = payload[key]
 
     def set_goal(self, goal: dict | None) -> None:
         """Public: a page publishes the goal it read for this session (BG-26)."""

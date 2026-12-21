@@ -298,7 +298,8 @@ class StatusLine:
         mark = glyphs().goal
         word = str(state.goal_state).strip().casefold()
         if word != "active":
-            return f"{mark} /goal {word}"
+            # The record says ``met``; Claude Code's word for it is "achieved".
+            return f"{mark} /goal {'achieved' if word == 'met' else word}"
         elapsed = goal_elapsed(state.goal_since)
         return f"{mark} /goal active{' (' + elapsed + ')' if elapsed else ''}"
 

@@ -1169,7 +1169,7 @@ class SessionPage(PageBase):
         # The footer's goal segment follows the daemon's record (BG-26); the
         # event says *that* it changed, the read says what it now is, so a
         # second client's /goal or /goal clear lands here too.
-        if envelope.get("event_type") in {"goal.set", "goal.cleared"}:
+        if str(envelope.get("event_type") or "").startswith("goal."):
             await self._publish_goal()
         if self._absorb_stream(envelope):
             return

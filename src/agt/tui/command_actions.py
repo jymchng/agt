@@ -35,6 +35,7 @@ from agt.tui.commands_data import (
     switch_theme,
 )
 from agt.tui.components.context_dialog import open_context_dialog
+from agt.tui.components.goal_dialog import GoalDialog
 from agt.tui.components.scroll_speed_dialog import describe
 from agt.tui.components.workspace_trust import WorkspaceTrustDialog
 from agt.tui.formatters import compact_token_count, context_percent
@@ -777,11 +778,12 @@ class CommandActions:
         engine_goal = None
         try:
             if not typed:
-                goal = (await self.client.request("goal.get", {"session_id": session_id}))["goal"]
+                result = await self.client.request("goal.get", {"session_id": session_id})
+                goal = result.get("goal")
                 if not goal:
                     self._say("No goal set. Use /goal <condition> to set one.")
                     return
-                self._say(f"Goal ({goal.get('state') or 'active'}): {goal.get('condition')}")
+                self.app.push_screen(GoalDialog(goal, result.get("stats")))
                 return
             if typed.lower() == "clear":
                 cleared = (

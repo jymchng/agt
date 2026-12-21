@@ -24,12 +24,15 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+from agt.tui.goal_prompt import goal_summary
+from agt.tui.theme import glyphs
 from agt.tui.transcript import Transcript
 
 __all__ = [
     "PLAN_KINDS",
     "SPOKEN_KINDS",
     "fill_transcript",
+    "goal_items",
     "plan_items",
     "spoken_items",
     "summaries_by_turn",
@@ -73,6 +76,20 @@ def plan_items(items: list[dict]) -> list[dict]:
         item
         for item in items
         if item.get("kind") in PLAN_KINDS and str(item.get("content") or "").strip()
+    ]
+
+
+def goal_items(items: list[dict]) -> list[dict]:
+    """The goal rows in the item log: the daemon's closing word on a goal.
+
+    Written when a goal is achieved or blocked (and never mid-loop), so they
+    are closing rows of the turns that ended it and are drawn after the
+    speech they close.
+    """
+    return [
+        item
+        for item in items
+        if item.get("kind") == "goal" and str(item.get("content") or "").strip()
     ]
 
 
@@ -136,7 +153,8 @@ def fill_transcript(
     rows = spoken_items(items)
     plans = plan_items(items)
     thinking = thinking_items(items)
-    if not rows and not plans and not thinking:
+    goals = goal_items(items)
+    if not rows and not plans and not thinking and not goals:
         return 0
     summaries = summaries_by_turn(items)
     known = agents or {}
@@ -201,7 +219,29 @@ def fill_transcript(
     for item in plans_by_turn.values():
         agent = known.get(str(item.get("agent_id") or "")) or {}
         _add_plan(transcript, item, str(agent.get("name") or "Claude"))
+    # The goal's closing rows. They are written at the end of the turn that
+    # ended the goal, so drawing them after the speech keeps the log's order.
+    for item in goals:
+        _add_goal(transcript, item)
     return len(rows)
+
+
+def _add_goal(transcript: Transcript, item: dict) -> None:
+    """Draw one goal item: achieved or blocked, with the daemon's summary."""
+    payload = item.get("payload") or {}
+    summary = goal_summary(payload)
+    suffix = f" ({summary})" if summary else ""
+    condition = str(payload.get("condition") or "")
+    if payload.get("blocked"):
+        transcript.add_notice(
+            "warning", f"{glyphs().fail} Goal blocked{suffix}", condition
+        )
+    elif (payload.get("verdict") or {}).get("met"):
+        transcript.add_notice(
+            "success", f"{glyphs().ok} Goal achieved{suffix}", condition
+        )
+    else:
+        transcript.add_notice("info", str(item.get("content") or "Goal updated"))
 
 
 def _add_plan(transcript: Transcript, item: dict, agent: str) -> None:
