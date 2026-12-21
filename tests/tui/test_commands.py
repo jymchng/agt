@@ -619,6 +619,7 @@ async def test_diff_requires_a_workspace_then_opens_it(tui_app, runtime, tmp_pat
     repo = make_git_workspace(tmp_path)
     try:
         workspace = await client.request("workspace.register", {"path": str(repo)})
+        await runtime.trust.trust(str(repo))
         created = await client.request(
             "session.create", {"name": "diff-me", "workspace_id": workspace["workspace"]["id"]}
         )

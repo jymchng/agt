@@ -233,6 +233,7 @@ async def test_a_custom_command_reaches_the_daemon_as_a_turn(client, runtime, tm
     from tests.fixtures.conftest import make_git_workspace
 
     workspace = make_git_workspace(tmp_path)
+    await runtime.trust.trust(str(workspace))
     _commands(workspace, "review.md", REVIEW)
     session = (
         await client.request(
@@ -249,6 +250,7 @@ async def test_the_route_is_session_scoped(client, runtime, tmp_path) -> None:
     from tests.fixtures.conftest import make_git_workspace
 
     workspace = make_git_workspace(tmp_path)
+    await runtime.trust.trust(str(workspace))
     _commands(workspace, "only-here.md", "x\n")
     session = (
         await client.request(
@@ -259,10 +261,11 @@ async def test_the_route_is_session_scoped(client, runtime, tmp_path) -> None:
     assert "only-here" in [row["name"] for row in result["commands"]]
 
 
-async def test_the_route_reports_a_broken_file_without_failing(client, tmp_path) -> None:
+async def test_the_route_reports_a_broken_file_without_failing(client, runtime, tmp_path) -> None:
     from tests.fixtures.conftest import make_git_workspace
 
     workspace = make_git_workspace(tmp_path)
+    await runtime.trust.trust(str(workspace))
     _commands(workspace, "broken.md", "---\ndescription: x\n---\n\n")
     session = (
         await client.request(
@@ -274,10 +277,11 @@ async def test_the_route_reports_a_broken_file_without_failing(client, tmp_path)
     assert result["diagnostics"]
 
 
-async def test_the_route_is_empty_for_a_workspace_without_commands(client, tmp_path) -> None:
+async def test_the_route_is_empty_for_a_workspace_without_commands(client, runtime, tmp_path) -> None:
     from tests.fixtures.conftest import make_git_workspace
 
     workspace = make_git_workspace(tmp_path)
+    await runtime.trust.trust(str(workspace))
     session = (
         await client.request(
             "session.create", {"name": "none", "workspace_path": str(workspace)}
