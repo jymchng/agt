@@ -92,6 +92,10 @@ The user asked for **100% parity with Claude Code according to the docs in
 14. **Versioning: always a patch bump.** Releases stay on the 0.1.x line
     (0.1.0 → 0.1.1 → 0.1.2): never a minor or major bump unless the owner
     explicitly says so.
+15. **The full test suite runs on CI, never on this machine.** Locally run
+    only the targeted files a change needs; `pytest tests` with the coverage
+    gate belongs to GitHub Actions. A full local run wastes the machine and
+    carries environment artefacts (TERM, NO_COLOR) that CI does not have.
 
 ## Ground rules for this repo
 
