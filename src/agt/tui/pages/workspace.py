@@ -87,10 +87,12 @@ def _diff_notes(result: dict) -> str:
 def _commit_line(entry: dict) -> str:
     """One commit as ``abc1234  2026-12-21  Jane Doe  subject``."""
     stamp = entry.get("timestamp")
-    try:
-        when = datetime.fromtimestamp(int(stamp)).strftime("%Y-%m-%d")
-    except (TypeError, ValueError, OSError, OverflowError):
-        when = ""
+    when = ""
+    if stamp is not None:
+        try:
+            when = datetime.fromtimestamp(int(stamp)).strftime("%Y-%m-%d")
+        except (TypeError, ValueError, OSError, OverflowError):
+            when = ""
     return "  ".join(
         part
         for part in (
