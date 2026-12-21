@@ -192,6 +192,7 @@ class AgtApp(App):
         scroll_speed: int = DEFAULT_SPEED,
         scroll_acceleration: bool = True,
         endpoint=None,
+        resume_session: str | None = None,
         **kwargs,
     ) -> None:
         super().__init__(**kwargs)
@@ -200,6 +201,11 @@ class AgtApp(App):
         #: ``None`` keeps the historic behaviour for every existing caller.
         self.endpoint = endpoint
         self.default_page = default_page
+        #: ``agt -r [SESSION]``: ``""`` opens the resume picker, a value resolves
+        #: to that session, and ``None`` is an ordinary launch (SESS-03). When it
+        #: is set no fresh session is created, because the user asked for an old
+        #: one.
+        self.resume_session = resume_session
         #: Launch into a fresh session (the ``agt`` entry point); tests navigate
         #: for themselves and stay on ``default_page``.
         self.start_session = start_session
@@ -409,6 +415,64 @@ class AgtApp(App):
         navigator = self.navigator
         assert navigator is not None  # created in on_mount, before this worker
         await navigator.navigate(page, **params)
+        if self.resume_session == "":
+            self.resume_session = None
+            self.call_after_refresh(self._open_resume_picker)
+        elif self.resume_session:
+            wanted, self.resume_session = self.resume_session, None
+            self.run_worker(self._resume_named(wanted), exclusive=False)
+
+    def _open_resume_picker(self) -> None:
+        """Open the ``/resume`` picker (``agt -r`` with no value)."""
+        from agt.tui.components.resume_picker import ResumePicker
+
+        row = self.state.sessions.get(self.current_session_id or "") or {}
+        self.push_screen(
+            ResumePicker(
+                self.runtime,
+                current_workspace_id=str(row.get("workspace_id") or ""),
+            ),
+            callback=self._resume_chosen,
+        )
+
+    async def _resume_named(self, wanted: str) -> None:
+        """``agt -r <id|name|prefix>``: open the session the user named.
+
+        Resolution is the same order as ``/resume`` and the headless CLI (exact
+        id, unique name, unique id prefix). An unknown name stays where it is
+        and says so: launching a fresh session instead would be a silent lie
+        about what ``-r`` did.
+        """
+        runtime = self.runtime
+        if runtime is None:
+            return
+        try:
+            listing = await runtime.request("session.list", {})
+        except Exception as exc:
+            self._notify("error", f"could not list sessions: {exc}")
+            return
+        rows = listing.get("sessions") or []
+        needle = wanted.strip().lower()
+        found = next((row for row in rows if str(row.get("id", "")).lower() == needle), None)
+        if found is None:
+            found = next((row for row in rows if str(row.get("name", "")).lower() == needle), None)
+        if found is None:
+            prefixed = [row for row in rows if str(row.get("id", "")).lower().startswith(needle)]
+            found = prefixed[0] if len(prefixed) == 1 else None
+        if found is None:
+            self._notify("warning", f"no session matching {wanted!r}")
+            return
+        navigator = self.navigator
+        if navigator is not None:
+            await navigator.navigate("session", session_id=found["id"])
+
+    async def _resume_chosen(self, choice: dict | None) -> None:
+        if not choice:
+            self._notify("info", "Resume cancelled")
+            return
+        navigator = self.navigator
+        if navigator is not None:
+            await navigator.navigate("session", session_id=choice["session_id"])
 
     def _warn_if_stale_daemon(self) -> None:
         """Say so when the daemon predates this TUI.
@@ -1652,18 +1716,20 @@ def run_tui(
     prompt_suggestions: bool = True,
     spell_check: bool = False,
     checker: str = "",
+    resume_session: str | None = None,
 ) -> int:
     """Blocking entry point for the TUI (used by ``agt attach`` and default ``agt``)."""
     app = AgtApp(
         socket_path,
         default_page=default_page,
         theme_name=theme_name,
-        start_session=True,
+        start_session=resume_session is None,
         motion=motion,
         glyphs_setting=glyphs_setting,
         scroll_speed=scroll_speed,
         scroll_acceleration=scroll_acceleration,
         endpoint=endpoint,
+        resume_session=resume_session,
     )
     # ``ui.progress = false`` turns the tab's OSC 9;4 indicator off (TERM-15);
     # it is read here so the setting is honoured without the app reading config.

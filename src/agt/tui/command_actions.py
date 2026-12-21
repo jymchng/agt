@@ -526,13 +526,22 @@ class CommandActions:
     async def _do_resume(self, argument: str) -> None:
         """``/resume [session]`` — the picker, or a named session.
 
-        Without an argument this opens the sessions page, which is agt's list of
-        sessions; with an argument (an id, an id prefix or a name) it resumes
-        that session and opens its page, which is the part of "resume" that has
-        a real backend.
+        Without an argument this opens Claude Code's `Resume session` picker
+        (SESS-03); with an argument (an id, an id prefix or a name) it resumes
+        that session and opens its page.
         """
         if not argument:
-            await self.app.navigator.navigate("sessions")
+            from agt.tui.components.resume_picker import ResumePicker
+
+            sessions = getattr(getattr(self.app, "state", None), "sessions", {}) or {}
+            current = sessions.get(current_session_id(self.app)) or {}
+            self.app.push_screen(
+                ResumePicker(
+                    self.client,
+                    current_workspace_id=str(current.get("workspace_id") or ""),
+                ),
+                callback=self._resumed,
+            )
             return
         row = await self._find_session(argument)
         if row is None:
@@ -541,6 +550,13 @@ class CommandActions:
         result = await resume_session(self.client, row["id"])
         self._say(result["message"], "success")
         await self.app.navigator.navigate("session", session_id=row["id"])
+
+    async def _resumed(self, choice: dict | None) -> None:
+        """The picker closed: open the chosen session, or say it was cancelled."""
+        if not choice:
+            self._say("Resume cancelled", "info")
+            return
+        await self.app.navigator.navigate("session", session_id=choice["session_id"])
 
     async def _find_session(self, wanted: str) -> dict | None:
         """Resolve an id, an id prefix or a session name to a ``session.list`` row."""

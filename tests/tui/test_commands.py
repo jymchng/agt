@@ -544,13 +544,20 @@ async def test_rename_renames_the_real_session(tui_app, runtime):
 
 
 async def test_resume_opens_a_named_session(tui_app, runtime):
-    """``/resume [session]`` attaches by name; with no argument it lists them."""
+    """``/resume [session]`` opens the picker, or attaches by name."""
+    from agt.tui.components.resume_picker import ResumePicker
+
     app, pilot = tui_app
     session_id, client = await _session_with_message(runtime, name="continue-me")
     try:
         await app.run_slash_command("/resume")
-        await pilot.pause()
-        assert app.screen.page_name == "sessions"
+        for _ in range(4):
+            await pilot.pause()
+        assert isinstance(app.screen, ResumePicker), "no argument opens the picker (SESS-03)"
+        await pilot.press("escape")
+        for _ in range(4):
+            await pilot.pause()
+        assert "Resume cancelled" in _notice(app)
         await app.run_slash_command("/resume continue-me")
         await pilot.pause()
         assert app.screen.page_name == "session"

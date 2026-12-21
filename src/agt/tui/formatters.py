@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import UTC, datetime
 
 __all__ = [
     "METER_CELLS",
@@ -11,9 +12,12 @@ __all__ = [
     "context_band",
     "context_percent",
     "cost_text",
+    "cut_cells",
     "fit_or_ellipsis",
+    "human_size",
     "meter_cells",
     "middle_truncate",
+    "relative_time",
     "short_model",
     "status_token",
     "wrap_display_text",
@@ -218,3 +222,50 @@ def cost_text(cost: float, status: str) -> str:
     if status not in {"authoritative", "estimated"}:
         return ""
     return f"{'~' if status == 'estimated' else ''}${cost:.2f}"
+
+
+def relative_time(value: str, *, now: datetime | None = None) -> str:
+    """``15 seconds ago`` for an ISO timestamp; ``""`` when it cannot be read.
+
+    The resume picker's age column (SESS-03). An unparseable or missing stamp
+    is omitted rather than guessed at, and a stamp slightly in the future (two
+    clocks disagreeing) reads ``just now`` instead of a negative age.
+    """
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    try:
+        then = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return ""
+    if then.tzinfo is None:
+        then = then.replace(tzinfo=UTC)
+    moment = now or datetime.now(UTC)
+    seconds = int((moment - then).total_seconds())
+    if seconds < 5:
+        return "just now"
+    if seconds < 60:
+        size, unit = seconds, "second"
+    elif seconds < 3600:
+        size, unit = seconds // 60, "minute"
+    elif seconds < 86400:
+        size, unit = seconds // 3600, "hour"
+    else:
+        size, unit = seconds // 86400, "day"
+    return f"{size} {unit}{'' if size == 1 else 's'} ago"
+
+
+def human_size(count: int) -> str:
+    """``23.1KB``, ``1.2MB``, ``812B`` -- a stored size in Claude Code's shape.
+
+    Decimal units and no space, exactly as the resume picker's reference line
+    writes them. A negative or missing count is ``0B``.
+    """
+    size = max(0, int(count or 0))
+    if size < 1000:
+        return f"{size}B"
+    if size < 1_000_000:
+        return f"{size / 1000:.1f}KB"
+    if size < 1_000_000_000:
+        return f"{size / 1_000_000:.1f}MB"
+    return f"{size / 1_000_000_000:.1f}GB"

@@ -82,8 +82,19 @@ Evidence: `tui/29-resume-picker`, `tui/52-resume-picker-with-sessions`.
 
 | Row | Status | Difference |
 |---|---|---|
-| SESS-03 | still open | Not the `Resume session` picker: no `⌕ Search…` field, no `15 seconds ago · main · 23.1KB` metadata, no empty state, no Space preview, no Ctrl+R rename, no Ctrl+A/Ctrl+B/Ctrl+W scopes and no footer hint. |
-| CMD-04 | still open | `/resume` lands on that sessions table, not the picker above. |
+| SESS-03 | still open | The `Resume session` picker now exists as `components/resume_picker.py` with search, workspace/worktree scope, recency order, per-row live state + outcome + model + goal, preview, rename and a checked resume; it is opened by `/resume` and `agt -r`. Remaining: `Ctrl+B` scopes by workspace rather than git branch, archived sessions have no filter, and attached clients are a count rather than per-client chips. |
+| CMD-04 | matches (fixed) | `/resume` with no argument opens the picker; with an id/name/prefix it resumes directly. `agt -r [session]` uses the same screen (`""` opens it, a value resolves in the TUI). Tests: `tests/tui/test_commands.py::test_resume_opens_a_named_session`, `tests/tui/test_resume_picker.py::test_enter_resumes_the_selected_session`, `::test_the_launch_flag_opens_the_picker`, `::test_the_launch_flag_resolves_a_named_session`. |
+
+### resume picker (`src/agt/tui/components/resume_picker.py`)
+
+Evidence: `tui/29-resume-picker`, `tui/52-resume-picker-with-sessions`.
+
+| Row | Status | Difference |
+|---|---|---|
+| SESS-03 | still open | Search (`⌕ Search…`, focused), two-line rows, empty state, Space preview, Ctrl+R rename, Ctrl+A/Ctrl+W scopes, Enter resume and Esc close are in. Ctrl+B is workspace scope, not branch; no archived filter; clients are counted. |
+| CMD-04 | matches (fixed) | As above. |
+| KEY-13 | still open | The picker has its own keys; there is no shared dialog key contract yet. |
+
 
 ### agents (`src/agt/tui/pages/agents.py`)
 

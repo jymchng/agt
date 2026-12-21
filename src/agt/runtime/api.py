@@ -26,6 +26,7 @@ from agt.ipc.protocol import KIND_AGENT, Frame
 from agt.runtime.registry import ClientRegistry
 from agt.runtime.reload import reload_config, set_config_value
 from agt.runtime.usage import stats_report, usage_report
+from agt.sessions.overview import SessionOverview
 from agt.sessions.parity import PERMISSION_MODES
 from agt.sessions.plans import plan_path_if_exists, write_plan_file
 from agt.turns.plan_flow import apply_plan_decision
@@ -46,6 +47,14 @@ class ApiRouter:
         self.runtime = runtime
         self.auth = AuthManager(runtime.supervisor)
         self.registry = ClientRegistry()
+        # The resume picker (SESS-03) and the sessions page read one enriched
+        # list: branch, last activity/outcome, model, goal phase and live state
+        # are joined here, in batch, rather than by each client.
+        self.session_overview = SessionOverview(
+            runtime.db,
+            turn_engine=getattr(runtime, "turn_engine", None),
+            registry=self.registry,
+        )
         self.started_at = time.monotonic()
         self._routes = {
             "runtime.hello": self._hello,
@@ -305,7 +314,7 @@ class ApiRouter:
     async def _session_list(self, conn: Connection, frame: Frame) -> dict:
         _ = conn
         sessions = await self.runtime.sessions.list(frame.payload.get("statuses"))
-        return {"sessions": sessions}
+        return {"sessions": await self.session_overview.enrich(sessions)}
 
     async def _session_get(self, conn: Connection, frame: Frame) -> dict:
         _ = conn

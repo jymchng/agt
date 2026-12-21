@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 88 | 179 | 148 | 4 | 20 | 439 |
+| all | 89 | 178 | 148 | 4 | 20 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -151,7 +151,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | CMD-01 | `/help` (`CommandActions._do_help`) and `?`/F1 (`AgtApp.action_help`) push… | done |
 | CMD-02 | `/clear` (and nothing else: `/new` is a separate action that navigates to the landing page) is… — It only hides what the page has already drawn: the runtime session, its conversation and… | partial |
 | CMD-03 | `/exit`, `/quit` and `/q` (aliases) call `AgtApp.exit()`; Ctrl+C twice or Ctrl+D twice within… | done |
-| CMD-04 | `/resume`, `/continue`, `/open`, `/project` and `/projects` all reach `CommandActions._do_continue`: without… — The destination is agt's sessions page (a `DataTable` with a name filter,… | partial |
+| CMD-04 | `/resume`, `/continue`, `/open`, `/project` and `/projects` reach `CommandActions._do_resume`: with no… | done |
 | CMD-05 | `/status` is `CommandActions._do_status`, which calls `agt.tui.pages.status.open_settings_dialog(app,… | done |
 | CMD-06 | `/model [model] [effort]` is `CommandActions._do_model`: with an argument it calls… | done |
 | CMD-07 | `/effort [level/auto]` is `CommandActions._do_effort`: with an argument `commands_data.switch_effort` sends… — Adapted: the levels are the daemon's rather than per-model capabilities (agt configures… | partial |
@@ -298,7 +298,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 |---|---|---|
 | SESS-01 | Sessions are daemon rows (`agt.sessions.manager.SessionManager`) with their turns, items, permission… — Replay is a rebuild, not a replay: the page re-reads the current message rows rather than… | partial |
 | SESS-02 | Several clients can attach to one session: `agt.ipc.server` accepts many connections, each subscribes to… — There are no roles: any connection may call any route (no editor/observer/approver split,… | partial |
-| SESS-03 | The session list exists: `session.list` returns every session with id, name, status, agent count and… — It is not the `Resume session` picker: no `⌕ Search…` field with focus, no `15 seconds… | partial |
+| SESS-03 | `agt.sessions.overview.SessionOverview` enriches every `session.list` row in batch: workspace path/name,… — Still open: `Ctrl+B` filters by workspace, not by git branch; archived sessions have no… | partial |
 | SESS-04 | No new-session form. `/new` (`CommandActions._do_new`) only navigates to the landing page… | gap |
 | SESS-05 | `session.fork` (`SessionManager.fork`) copies the session plus its conversation rows into a new session and… — There is no `/branch` command, no `--fork-session` flag and none of the wording… | partial |
 | SESS-06 | `session.rewind` (`_rewind` -> `CheckpointService.restore` with `files_only` control) can put the… — There is no rewind *to a prompt* that also puts the prompt text back into the composer:… | partial |

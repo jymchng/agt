@@ -319,7 +319,8 @@ def cmd_stop(args) -> int:
 
 
 def _launch_tui(socket_path: str, config=None, *, motion: str | None = None,
-                glyphs_choice: str | None = None, endpoint=None) -> int:
+                glyphs_choice: str | None = None, endpoint=None,
+                resume_session: str | None = None) -> int:
     """Start the TUI, passing the user's own display settings through.
 
     The TUI never reads configuration itself (the daemon owns state); the few
@@ -381,6 +382,7 @@ def _launch_tui(socket_path: str, config=None, *, motion: str | None = None,
         prompt_suggestions=prompt_suggestions,
         spell_check=spell_check,
         checker=checker,
+        resume_session=resume_session,
     )
 
 
@@ -620,6 +622,11 @@ def cmd_attach(args) -> int:
         if not ready:
             print("runtime did not become ready in time; see ~/.local/share/agt/daemon.out")
             return 1
+    # ``-r`` with no value is a request for the picker, not for "the most
+    # recent": a user at a terminal is choosing, and the headless shortcut
+    # (most recent) would silently open something they never saw. A value is
+    # resolved inside the TUI, where a miss can stay on screen and say so.
+    resume_session = getattr(args, "resume_session", None)
     if endpoint is not None:
         return _launch_tui(
             endpoint.address,
@@ -627,6 +634,7 @@ def cmd_attach(args) -> int:
             motion=_motion_from_args(args),
             glyphs_choice=getattr(args, "glyphs", None),
             endpoint=endpoint,
+            resume_session=resume_session,
         )
     socket_path = str(resolve_socket_path(socket_path))
     return _launch_tui(
@@ -634,6 +642,7 @@ def cmd_attach(args) -> int:
         config,
         motion=_motion_from_args(args),
         glyphs_choice=getattr(args, "glyphs", None),
+        resume_session=resume_session,
     )
 
 
