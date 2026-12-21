@@ -25,7 +25,6 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from agt.tui.goal_prompt import goal_summary
-from agt.tui.theme import glyphs
 from agt.tui.transcript import Transcript
 
 __all__ = [
@@ -233,13 +232,9 @@ def _add_goal(transcript: Transcript, item: dict) -> None:
     suffix = f" ({summary})" if summary else ""
     condition = str(payload.get("condition") or "")
     if payload.get("blocked"):
-        transcript.add_notice(
-            "warning", f"{glyphs().fail} Goal blocked{suffix}", condition
-        )
+        transcript.add_notice("warning", f"Goal blocked{suffix}", condition)
     elif (payload.get("verdict") or {}).get("met"):
-        transcript.add_notice(
-            "success", f"{glyphs().ok} Goal achieved{suffix}", condition
-        )
+        transcript.add_notice("success", f"Goal achieved{suffix}", condition)
     else:
         transcript.add_notice("info", str(item.get("content") or "Goal updated"))
 
