@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/example/agt/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/example/agt/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/example/agt/releases"><img alt="Version" src="https://img.shields.io/badge/version-0.1.0-bb9af7"></a>
-  <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-7aa2f7">
+  <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.14.5%2B-7aa2f7">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-9ece6a"></a>
   <a href="docs/tui-style-guide.md"><img alt="TUI: Textual" src="https://img.shields.io/badge/TUI-Textual-7dcfff"></a>
   <a href="https://docs.astral.sh/ruff/"><img alt="Lint: ruff" src="https://img.shields.io/badge/lint-ruff-e0af68"></a>
@@ -41,7 +41,7 @@ agents; the runtime keeps running in the background.
 
 ## Install
 
-Requires Python 3.12+.
+Requires Python 3.14.5+ (the floor CinderX supports).
 
 ```bash
 uv pip install -e ".[dev]"     # from a checkout

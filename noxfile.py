@@ -6,13 +6,13 @@ nox.options.default_venv_backend = "venv"
 nox.options.sessions = ["lint", "tests"]
 
 
-@nox.session(python="3.12")
+@nox.session(python="3.14")
 def lint(session):
     session.install("-e", ".[dev]")
     session.run("ruff", "check", "src", "tests")
 
 
-@nox.session(python="3.12")
+@nox.session(python="3.14")
 def tests(session):
     session.install("-e", ".[dev]")
     session.run(
@@ -26,7 +26,7 @@ def tests(session):
     )
 
 
-@nox.session(python="3.12", name="tests-fast")
+@nox.session(python="3.14", name="tests-fast")
 def tests_fast(session):
     """Run the suite without the coverage gate during development."""
     session.install("-e", ".[dev]")
