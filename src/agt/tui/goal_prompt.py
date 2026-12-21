@@ -99,7 +99,9 @@ def goal_summary(stats: dict | None) -> str:
     return " · ".join(parts)
 
 
-def goal_lines(goal: dict, stats: dict | None = None) -> list[tuple[str, str]]:
+def goal_lines(
+    goal: dict, stats: dict | None = None, reason: str = ""
+) -> list[tuple[str, str]]:
     """The dialog's rows as ``(text, palette token)``, in order."""
     state = (goal or {}).get("state")
     condition = str((goal or {}).get("condition") or "").strip()
@@ -111,6 +113,10 @@ def goal_lines(goal: dict, stats: dict | None = None) -> list[tuple[str, str]]:
     lines.append((state_words(state), state_token(state)))
     if condition:
         lines.append((f"  {condition}", "text"))
+    if reason and str(state or "").casefold() in {"paused", "blocked"}:
+        # A pause without its reason is a dead end; the daemon recorded why
+        # and this is where the user can read it.
+        lines.append((f"  {reason}", "warning"))
     lines.append(("", "muted"))
     lines.append(("/goal <condition> to set another goal", "muted"))
     lines.append(("", "muted"))

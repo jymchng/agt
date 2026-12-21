@@ -46,10 +46,13 @@ class GoalDialog(ModalScreen):
     GoalDialog #goal-text { height: auto; background: ansi_default; }
     """
 
-    def __init__(self, goal: dict, stats: dict | None = None, **kwargs) -> None:
+    def __init__(
+        self, goal: dict, stats: dict | None = None, reason: str = "", **kwargs
+    ) -> None:
         super().__init__(**kwargs)
         self.goal = dict(goal or {})
         self.stats = dict(stats or {})
+        self.reason = str(reason or "")
 
     def compose(self) -> ComposeResult:
         with Vertical(id="goal-box"):
@@ -57,7 +60,9 @@ class GoalDialog(ModalScreen):
 
     def render_text(self) -> Text:
         text = Text()
-        for index, (line, token) in enumerate(goal_lines(self.goal, self.stats)):
+        for index, (line, token) in enumerate(
+            goal_lines(self.goal, self.stats, self.reason)
+        ):
             if index:
                 text.append("\n")
             text.append(line, style=style(token, bold=index == 0))

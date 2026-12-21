@@ -119,3 +119,26 @@ def test_a_blocked_goal_item_is_drawn_as_a_warning():
     assert len(notices) == 1
     assert "Goal blocked" in notices[0].text
     assert notices[0].severity == "warning"
+
+
+def test_a_paused_goal_shows_why():
+    """A pause without its reason is a dead end; the daemon recorded why."""
+    texts = [
+        text
+        for text, _token in goal_lines(
+            {"condition": "x", "state": "paused"},
+            {},
+            "evaluation failed 3 times: judge unavailable",
+        )
+    ]
+    assert "  evaluation failed 3 times: judge unavailable" in texts
+
+
+def test_an_active_goal_does_not_repeat_an_old_reason():
+    texts = [
+        text
+        for text, _token in goal_lines(
+            {"condition": "x", "state": "active"}, {}, "an old verdict"
+        )
+    ]
+    assert not any("an old verdict" in text for text in texts)

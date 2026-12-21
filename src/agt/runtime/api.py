@@ -1355,6 +1355,7 @@ class ApiRouter:
         return {
             "goal": goal,
             "stats": await self.runtime.goals.stats(goal) if goal is not None else None,
+            "reason": await self.runtime.goals.reason(goal),
         }
 
     async def _goal_set(self, conn: Connection, frame: Frame) -> dict:

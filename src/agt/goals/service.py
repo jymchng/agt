@@ -36,9 +36,13 @@ logger = logging.getLogger(__name__)
 MAX_ATTEMPTS = 10
 
 #: How many evaluations in a row may fail before the goal is paused and the
-#: reason recorded. A provider outage should not spin forever, and a paused
-#: goal is visible (`/goal`) rather than silently stuck.
+#: reason recorded. Each failure before that is retried with backoff.
 MAX_EVALUATION_FAILURES = 3
+
+#: The first retry delay; it doubles for each failure after that. A transient
+#: provider error must not leave a goal active with nothing running, and a
+#: retry storm against a down endpoint must not either.
+RETRY_BASE_SECONDS = 2.0
 
 #: The most transcript text the evaluator is shown, in characters. A long
 #: session must not overflow the judge's context and take the goal down with it.
@@ -76,9 +80,19 @@ class GoalService:
         #: (never across a model call), so a clear cannot land between a
         #: verdict being accepted and its continuation being queued.
         self._locks: dict[str, asyncio.Lock] = {}
+        #: Pending retry of a failed judge call, one per session. Cancelled
+        #: when the goal is cleared or replaced (the retry would be about a
+        #: goal that no longer exists).
+        self._retries: dict[str, asyncio.Task] = {}
 
     def _lock(self, session_id: str) -> asyncio.Lock:
         return self._locks.setdefault(session_id, asyncio.Lock())
+
+    def _cancel_retry(self, session_id: str) -> None:
+        """Drop a pending judge retry; never cancels the task that is running it."""
+        task = self._retries.pop(session_id, None)
+        if task is not None and task is not asyncio.current_task() and not task.done():
+            task.cancel()
 
     # ── records ─────────────────────────────────────────────────────────────
     async def set(self, session_id: str, condition: str, *, replace: bool = True) -> dict:
@@ -97,6 +111,8 @@ class GoalService:
             raise ValueError("a goal needs a condition")
         if len(condition) > MAX_CONDITION_CHARS:
             raise ValueError(f"a goal may be at most {MAX_CONDITION_CHARS} characters")
+        # A retry for the previous goal must not fire against this one.
+        self._cancel_retry(session_id)
         now = iso_now()
         existing = await self.get(session_id)
         if existing is not None and not replace:
@@ -134,6 +150,7 @@ class GoalService:
             row = await self.get(session_id)
             if row is None:
                 return False
+            self._cancel_retry(session_id)
             await self.runtime.db.execute(
                 "DELETE FROM goals WHERE session_id = ?", (session_id,)
             )
@@ -206,11 +223,14 @@ class GoalService:
         try:
             try:
                 verdict = await self._judge(session_id, goal, engine)
-            except Exception as exc:  # provider hiccup: leave the goal alone
+            except Exception as exc:  # provider hiccup: retry, then pause
                 logger.debug("goal evaluation failed: %s", exc)
-                return await self._evaluation_failed(session_id, goal, str(exc))
+                return await self._evaluation_failed(session_id, goal, str(exc), engine)
 
             async with self._lock(session_id):
+                # This evaluation answered (or is about to); a retry scheduled
+                # for an earlier failure is no longer needed.
+                self._cancel_retry(session_id)
                 current = await self.get(session_id)
                 if (
                     current is None
@@ -289,8 +309,16 @@ class GoalService:
         finally:
             self._evaluating.discard(session_id)
 
-    async def _evaluation_failed(self, session_id: str, goal: dict, error: str) -> dict:
-        """Count a failed evaluation; pause the goal after too many in a row."""
+    async def _evaluation_failed(
+        self, session_id: str, goal: dict, error: str, engine: Any
+    ) -> dict:
+        """Count a failed evaluation; retry with backoff, then pause.
+
+        A single provider hiccup must not leave the goal active with nothing
+        running, and a down endpoint must not be hammered: the first failures
+        schedule a retry at an exponential delay, and the last one pauses the
+        goal with the reason recorded for ``/goal`` to show.
+        """
         async with self._lock(session_id):
             current = await self.get(session_id)
             if current is None or current["state"] != "active":
@@ -302,6 +330,9 @@ class GoalService:
             failures = int(previous.get("evaluation_failures") or 0) + 1
             record = json.dumps({"evaluation_failures": failures, "error": error[:400]})
             if failures >= MAX_EVALUATION_FAILURES:
+                # No retry: the goal stops here, and the reason is kept for
+                # ``/goal`` to show.
+                self._cancel_retry(session_id)
                 await self.runtime.db.execute(
                     "UPDATE goals SET state = 'paused', last_verdict = ?, updated_at = ?"
                     " WHERE session_id = ? AND state = 'active'",
@@ -325,7 +356,70 @@ class GoalService:
                 "UPDATE goals SET last_verdict = ?, updated_at = ? WHERE session_id = ?",
                 (record, iso_now(), session_id),
             )
-            return {"attempted": False, "reason": f"evaluation error: {error}"}
+            delay = RETRY_BASE_SECONDS * (2 ** (failures - 1))
+            self._schedule_retry(session_id, engine, delay, str(current["condition"]))
+            return {
+                "attempted": False,
+                "reason": f"evaluation error: {error}",
+                "retry_in": delay,
+            }
+
+    def _schedule_retry(
+        self, session_id: str, engine: Any, delay: float, condition: str
+    ) -> None:
+        """Retry a failed judge after *delay*, replacing any pending retry."""
+        self._cancel_retry(session_id)
+        task = asyncio.create_task(
+            self._retry_after(session_id, engine, delay, condition),
+            name=f"goal-retry-{session_id}",
+        )
+        self._retries[session_id] = task
+        task.add_done_callback(
+            lambda done, sid=session_id: self._retry_finished(sid, done)
+        )
+
+    def _retry_finished(self, session_id: str, task: asyncio.Task) -> None:
+        if self._retries.get(session_id) is task:
+            self._retries.pop(session_id, None)
+
+    async def _retry_after(
+        self, session_id: str, engine: Any, delay: float, condition: str
+    ) -> None:
+        try:
+            await asyncio.sleep(delay)
+            current = await self.get(session_id)
+            if (
+                current is None
+                or current["state"] != "active"
+                or current["condition"] != condition
+            ):
+                return
+            if await self._user_is_waiting(session_id) or await self._goal_turn_waiting(
+                session_id
+            ):
+                # A turn is queued or running; its own evaluation follows it.
+                return
+            await self.evaluate(session_id, engine=engine)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # never let a retry take the daemon down
+            logger.debug("goal retry failed", exc_info=True)
+
+    async def reason(self, goal: dict | None) -> str:
+        """Why a goal is paused or blocked, for the status dialog.
+
+        Empty for an active or achieved goal: its summary already says where it
+        stands, and an old verdict's reason would read as news.
+        """
+        if not goal or goal.get("state") not in {"paused", "blocked"}:
+            return ""
+        try:
+            record = json.loads(goal.get("last_verdict") or "{}")
+        except (TypeError, ValueError):
+            return ""
+        if not isinstance(record, dict):
+            return ""
+        return str(record.get("error") or record.get("reason") or "")
 
     async def _judge(self, session_id: str, goal: dict, engine: Any) -> dict:
         config = await engine.model_config_for(session_id)

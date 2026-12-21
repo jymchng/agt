@@ -163,8 +163,36 @@ async def test_the_attempt_limit_blocks_instead_of_spinning(runtime, monkeypatch
     assert '"blocked": true' in (blocked["payload"] or "")
 
 
-async def test_repeated_evaluation_failures_pause_the_goal(runtime):
+async def test_a_transient_judge_failure_is_retried(runtime, monkeypatch):
+    """One provider hiccup must not leave the goal active with nothing running."""
+    monkeypatch.setattr("agt.goals.service.RETRY_BASE_SECONDS", 0.01)
+    session_id, agent_id = await _session_with_agent(runtime)
+    provider = scripted(
+        [
+            [text("first answer")],
+            [error("judge hiccup")],
+            [text('{"met": false, "reason": "not yet", "next": "more"}')],
+            [text("more work")],
+            [text('{"met": true, "reason": "done"}')],
+        ]
+    )
+    runtime.turn_engine.provider_factory = lambda _config: provider
+    await runtime.goals.set(session_id, "the work is done")
+    await runtime.turn_engine.submit(session_id, "start", agent_id=agent_id)
+    await runtime.turn_engine.wait_idle(session_id)
+
+    assert await _wait_until(lambda: _state_is(runtime, session_id, "met")), (
+        f"the retry never ran; row={await _goal(runtime, session_id)}"
+    )
+    rows = await _turns(runtime, session_id)
+    assert [row["source"] for row in rows] == ["user", "goal"], rows
+
+
+async def test_repeated_evaluation_failures_pause_the_goal(runtime, monkeypatch):
     """A broken evaluator stops with a reason instead of retrying forever."""
+    # Long enough that the retries never fire during the test: the three
+    # failures come from the three user turns, deterministically.
+    monkeypatch.setattr("agt.goals.service.RETRY_BASE_SECONDS", 60.0)
     session_id, agent_id = await _session_with_agent(runtime)
     provider = scripted(
         [
@@ -185,6 +213,8 @@ async def test_repeated_evaluation_failures_pause_the_goal(runtime):
     assert await _wait_until(lambda: _state_is(runtime, session_id, "paused"))
     row = await _goal(runtime, session_id)
     assert "evaluation_failures" in (row["last_verdict"] or "")
+    reason = await runtime.goals.reason(row)
+    assert "judge unavailable" in reason
     rows = await _turns(runtime, session_id)
     assert [row["source"] for row in rows] == ["user", "user", "user"], (
         "a failed judge must not queue goal turns"

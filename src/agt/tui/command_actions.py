@@ -783,7 +783,7 @@ class CommandActions:
                 if not goal:
                     self._say("No goal set. Use /goal <condition> to set one.")
                     return
-                self.app.push_screen(GoalDialog(goal, result.get("stats")))
+                self.app.push_screen(GoalDialog(goal, result.get("stats"), result.get("reason") or ""))
                 return
             if typed.lower() == "clear":
                 cleared = (
