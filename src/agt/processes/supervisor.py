@@ -498,6 +498,15 @@ class ProcessSupervisor:
             if not _signal_group(process.pid, signal.SIGKILL):
                 process.kill()
             await process.wait()
+        # The OS process has exited, but its terminal status is written by the
+        # exit watcher, which wakes from the same ``process.wait()`` and may not
+        # have run yet. A caller that gets control back here is entitled to see
+        # the process stopped (tests and the restart policy both read it), so
+        # wait for that write instead of racing it. ``asyncio.wait`` never
+        # cancels the watcher and never raises its exception.
+        watcher = self._exit_watchers.get(instance_id)
+        if watcher is not None and watcher is not asyncio.current_task():
+            await asyncio.wait({watcher}, timeout=grace)
 
     async def terminate_agent(self, agent_id: str, *, grace: float = 10.0) -> None:
         instance_id = self.latest_by_agent.get(agent_id)
