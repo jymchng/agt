@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Mark } from "./brand";
 import { CopyButton, SiteHeader } from "./components";
 
 const repo = "https://github.com/jymchng/agt";
@@ -9,11 +10,6 @@ const navLinks = [
   { href: "#quickstart", label: "Quickstart" },
   { href: "/docs/", label: "Docs" },
 ];
-
-function Mark({ size = 26 }: { size?: number }) {
-  // The client's own mark, kept in its own colours.
-  return <img src="/brand/agt-mark.svg" width={size} height={size} alt="" aria-hidden="true" />;
-}
 
 function Ticker() {
   return (

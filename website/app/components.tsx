@@ -2,6 +2,8 @@
 
 import { useEffect, useId, useState } from "react";
 
+import { Mark } from "./brand";
+
 export type NavLink = { href: string; label: string };
 
 export function SiteHeader({
@@ -18,7 +20,7 @@ export function SiteHeader({
       <div className="wrap nav__bar">
         <a className="skip-link" href="#top">Skip to content</a>
         <a className="nav__logo" href={homeHref} aria-label="agt home">
-          <img src="/brand/agt-mark.svg" width={26} height={26} alt="" aria-hidden="true" />
+          <Mark size={26} />
           agt
         </a>
         <SiteNavigation links={links} cta={cta} />

@@ -1,11 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="agt">
   <title>agt</title>
-  <desc>The agt diamond, undetailed. For favicons and sizes below 32px.</desc>
+  <desc>Compact agt mark for favicons and sizes below 32px: the tree is chunkier so it survives the raster.</desc>
+  <style>
+    .agt-mark-ink { fill: #0a0d14; }
+    @media (prefers-color-scheme: dark) { .agt-mark-ink { fill: #ffffff; } }
+  </style>
   <defs>
-    <linearGradient id="agt-ink" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#7aa2f7"/>
-      <stop offset="1" stop-color="#bb9af7"/>
-    </linearGradient>
+    <mask id="agt-tree-solid" maskUnits="userSpaceOnUse" x="0" y="0" width="128" height="128">
+      <rect x="0" y="0" width="128" height="128" fill="#fff"/>
+      <g fill="#000">
+        <circle cx="64" cy="38" r="12"/>
+        <path d="M64 50V64" stroke="#000" stroke-width="16" stroke-linecap="round"/>
+        <path d="M46 80Q46 64 64 64Q82 64 82 80" fill="none" stroke="#000" stroke-width="16" stroke-linecap="round"/>
+        <circle cx="46" cy="86" r="11"/>
+        <circle cx="82" cy="86" r="11"/>
+      </g>
+    </mask>
   </defs>
-  <path d="M64 8L120 64L64 120L8 64Z" fill="url(#agt-ink)"/>
+  <rect class="agt-mark-ink" x="12" y="12" width="104" height="104" rx="32" fill="#4da2ff" mask="url(#agt-tree-solid)"/>
 </svg>

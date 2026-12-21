@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Mark } from "../brand";
 import { SiteHeader } from "../components";
 
 export const metadata: Metadata = {
@@ -22,7 +23,7 @@ export default function DocsLayout({ children }: Readonly<{ children: React.Reac
       <footer className="docs-footer">
         <div className="wrap docs-footer__bar">
           <Link prefetch={false} className="nav__logo" href="/#top" aria-label="agt home">
-            <img src="/brand/agt-mark.svg" width={20} height={20} alt="" aria-hidden="true" />
+            <Mark size={20} />
             agt
           </Link>
           <p>Docs are rendered from the repository&apos;s own docs/*.md at build time · MIT License</p>

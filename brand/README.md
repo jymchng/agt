@@ -1,41 +1,46 @@
 # agt brand mark
 
-The mark is the TUI's own agent marker: the `◆` diamond
-(`agt.tui.theme.UNICODE_GLYPHS.diamond`), with a three-node agent tree knocked
-out of it — one root agent branching to two leaf agents, the same shape the
-runtime builds and the Agent tree page draws.
+The mark is a rounded square with an **agent tree** cut out of it: one root
+agent branching to two leaves, the shape the runtime builds and the Agent tree
+page draws. The silhouette is the app-icon squircle; the interior is the
+runtime's own hierarchy.
 
-Colours are lifted from `agt.tui.theme` `_DARK`:
-`accent` `#7aa2f7` → `agent` `#bb9af7`, i.e. a UI accent gradient into the
-colour the TUI reserves for agents.
+## Colour and light/dark
 
-## Files
+The mark never assumes a background:
 
 | File | Use |
 | --- | --- |
-| `agt-mark.svg` | Primary. Gradient diamond, tree knocked out, transparent background. |
-| `agt-mark-mono.svg` | Single colour, `fill="currentColor"` — docs, badges, print. |
-| `agt-mark-solid.svg` | Undetailed diamond. Favicons and anything under 32px. |
-| `agt-mark.png` | 512×512 raster fallback. |
-| `agt-mark-24.png` | 24×24 favicon-size raster. |
+| `agt-mark.svg` | **Primary.** Adaptive ink: near-black on light, white on dark via `prefers-color-scheme`, with Electric Blue (`#4da2ff`) as the fallback for renderers that drop `<style>`. README, favicon. |
+| `agt-mark-mono.svg` | `fill="currentColor"`: inline use in a themed page. The website's React `Mark` follows its light/dark toggle this way. |
+| `agt-mark-color.svg` | Brand gradient, `#7aa2f7` → `#bb9af7`. Colour surfaces and raster icons. |
+| `agt-mark-solid.svg` | Compact geometry (chunkier tree, wider square) for favicons and anything under 32px. |
+| `agt-mark.png` | 512×512 raster of the colour mark. |
+| `agt-mark-24.png` | 24×24 raster of the compact colour mark. |
 
 ## Rules
 
-- Mind the safety margin: the tree clears the diamond edge by 7.4px at the
-  128-unit viewBox scale, which is what keeps the mark legible at 16px.
-- Below 32px use the solid variant. The tree fills in and the mark reads as a
-  blob otherwise.
+- Never ship a fixed dark ink on an unknown ground: use the adaptive, mono or
+  colour variant, in that order of preference.
+- The tree clears the square's edge by at least 18 units at the 128 viewBox
+  scale, which is what keeps the mark legible at 16px.
+- Below 32px use the solid variant; the detailed tree otherwise fills in.
 - Do not recolour outside the palette, add a background plate, or outline it.
+- The TUI keeps its compact `◆` marker (`agt.tui.theme` glyphs) as the
+  terminal's stand-in for the mark; it is a text glyph, not the logo file.
 
 ## Regenerating
 
-The SVGs are hand-written vector source; the PNGs are rasterised from the same
-geometry by `.scratch/render_mark.py` (stdlib only, no Pillow), and
-`.scratch/check_mark.py` asserts the knockouts stay inside the diamond and the
-branches stay attached to their nodes.
+The SVGs are hand-written vector source. The PNGs are rasterised from the SVG
+with headless Chrome (no image library is required):
 
 ```bash
-.venv/bin/python .scratch/check_mark.py
-.venv/bin/python .scratch/render_mark.py 512 brand/agt-mark.png
-.venv/bin/python .scratch/render_mark.py 24 brand/agt-mark-24.png
+chrome --headless --default-background-color=00000000 \
+  --screenshot=brand/agt-mark.png --window-size=512,512 render-512.html
+chrome --headless --default-background-color=00000000 \
+  --screenshot=brand/agt-mark-24.png --window-size=24,24 render-24.html
 ```
+
+where each render page embeds the SVG at the requested size. The website keeps
+its own copy at `website/public/brand/agt-mark.svg` (the favicon); its inline
+mark lives in `website/app/brand.tsx`.
