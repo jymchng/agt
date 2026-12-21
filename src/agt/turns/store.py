@@ -252,4 +252,3 @@ class TurnStore:
                 (session_id, source),
             )
         return [decoded for row in rows if (decoded := self._decode(row)) is not None]
-
