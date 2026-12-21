@@ -620,6 +620,17 @@ class Composer(Widget):
         # sessions do not copy the same sentence at each other.
         self._area.placeholder = self.placeholder()
 
+    def on_text_area_changed(self, event: TextArea.Changed) -> None:
+        """Keep the hint explicitly tied to whether the prompt has a draft.
+
+        The placeholder is an empty-state hint, not persistent composer chrome.
+        Clearing it while text exists also keeps it from reappearing over a
+        populated buffer if the TextArea is repainted after other state changes.
+        """
+        if event.text_area.id != "composer-input":
+            return
+        event.text_area.placeholder = "" if event.text_area.text else self.placeholder()
+
     def placeholder(self) -> str:
         """The placeholder for this composer right now.
 
