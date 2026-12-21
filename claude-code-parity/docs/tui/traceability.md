@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 82 | 185 | 148 | 4 | 20 | 439 |
+| all | 84 | 183 | 148 | 4 | 20 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -174,7 +174,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | CMD-24 | `/agents` is a navigation command (`agt.tui.commands.NAVIGATION["agents"] == "agents"`) that opens… — There is no `/list-agents` or `/peers` command and no session-scoped agent overview: the… | partial |
 | CMD-25 | `/subtask` does not exist in `agt.tui.commands.ACTIONS` and there is no handler for it. The model-side `Task`… | gap |
 | CMD-26 | `/btw` is `CommandActions._do_btw`, which refuses explicitly: `btw is unavailable: agt records every message… — There is no side-query channel in the daemon (every provider call persists into the… | gap |
-| CMD-27 | `/goal [clear/condition]` (`CommandActions._do_goal`) stores and reads goals through daemon… — The command description is “Set a goal and work toward it”; no-argument status and clear… | partial |
+| CMD-27 | `/goal [clear/condition]` (`CommandActions._do_goal`) stores and reads goals through daemon… | done |
 | CMD-28 | There is no `/loop` command. The daemon has `agt.schedules.service.ScheduleService` (`parse_cron`,… — No prompt is run now and then rescheduled, no `⎿ Scheduled <id> (Every minute, next run… | gap |
 | CMD-29 | A new daemon route `session.recap` (`ApiRouter._session_recap`) reads the session's item log and composes one… | done |
 | CMD-30 | There is no `/config` command. `config.get` and `config.reload` exist (`agt.runtime.api.ApiRouter`),… — No searchable settings list, no in-place toggles or enum cycling, no per-row storage… | gap |
@@ -352,7 +352,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | BG-22 | The scheduler is real: `agt.schedules.service` parses cron and interval specs (`parse_cron`,… — There is no `/loop` command (CMD-28) and no model tool for schedules: `/loop [interval]… | partial |
 | BG-23 | `ScheduleService.create` accepts a one-shot `when` spec (`_parse_when`), which is the primitive a… — There is no wake-up tool: `agt.turns.tools` has no `ScheduleWakeup` entry, so the model… | gap |
 | BG-24 | Not applicable: cloud scheduled tasks and `/schedule` routines need a hosted control plane. agt runs one… | n.a. |
-| BG-25 | The daemon has a real goal service:… — `/goal` (CMD-27) does not use it: the TUI command keeps its own `command_state["goals"]`… | partial |
+| BG-25 | `agt.goals.service.GoalService.set`/`get`/`clear`/`pause`/`evaluate`/`_judge`/`_parse_verdict`/`stats` stores… | done |
 | BG-26 | `StatusState.goal_state`/`goal_since` carry the daemon's own goal record; `StatusLine._goal_words` draws `◎… | done |
 
 ## 1.13 AGENT — subagents (child agents are child sessions)
