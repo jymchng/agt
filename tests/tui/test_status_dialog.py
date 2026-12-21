@@ -16,6 +16,8 @@ from __future__ import annotations
 import pytest
 from rich.cells import cell_len
 
+from agt import __version__
+
 from agt.tui.status_rows import (
     MODE_LABELS,
     NO_SESSION,
@@ -153,13 +155,13 @@ def test_status_tab_rows_are_in_claude_codes_order():
 
 def test_version_puts_agt_and_the_daemon_on_one_line():
     body = plain(status_rows(snapshot(), 80))
-    assert "Version: agt 0.1.0 (daemon 0.1.0)" in body
+    assert f"Version: agt {__version__} (daemon {__version__})" in body
 
 
 def test_version_says_unreachable_rather_than_inventing_a_daemon_version():
     snap = snapshot(daemon={"connected": False, "version": "", "socket": ""})
     body = plain(status_rows(snap, 80))
-    assert "Version: agt 0.1.0 (daemon unreachable)" in body
+    assert f"Version: agt {__version__} (daemon unreachable)" in body
     assert "Daemon: disconnected" in body
 
 
@@ -660,7 +662,7 @@ async def test_the_dialog_shows_the_open_sessions_real_rows(runtime, tui):
     body = _screen_text(app.screen)
     assert "Session name: status gate" in body
     assert "Session ID: " + session_id in body
-    assert "Version: agt 0.1.0 (daemon 0.1.0)" in body
+    assert f"Version: agt {__version__} (daemon {__version__})" in body
     assert "Permission mode: Default" in body
     assert "Daemon: connected" in body
     assert "←/→ to switch · Esc to close" in body
