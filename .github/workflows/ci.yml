@@ -20,6 +20,8 @@ jobs:
         run: uv pip install --system -e ".[dev]"
       - name: Ruff
         run: ruff check src tests
+      - name: Type check
+        run: uvx ty@1.5.0 check src/agt --python "$(command -v python)"
 
   test:
     runs-on: ubuntu-latest

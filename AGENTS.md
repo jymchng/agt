@@ -100,7 +100,8 @@ The user asked for **100% parity with Claude Code according to the docs in
 - No fabricated state: missing metrics are omitted, not shown as zero;
   unimplemented features are listed dimmed with the capability named.
 - Python 3.14.5+, Textual, Rich, pytest. `uvx ruff check src/ tests/` with the
-  configured glyph allow-list. Pass generous timeouts: the suite is **not** the
+  configured glyph allow-list, and `uvx ty check src/agt` for types (CI runs
+  both). Pass generous timeouts: the suite is **not** the
   9 minutes this file used to claim. **Measured end to end on 2026-12-06**
   (8 cores, nothing else running): **2568 collected, 2553 passed, 7 skipped, 0
   failed, in 29m36s** — budget 45 minutes and never read a slow TUI file as a
