@@ -26,11 +26,33 @@ project adheres to [Semantic Versioning](https://semver.org/).
   command matches, the rest of it is drawn dim after the cursor and Enter, Tab or
   `→` accepts it. A slash inside a word (`src/agt`, `a/b`, `https://…`) still
   offers nothing: that is a path, not a command.
+- The resume picker (SESS-03, CMD-04, LAUNCH-02): `/resume` and `agt -r` open a
+  searchable list of sessions ordered by recency, scoped by workspace or
+  worktree, with branch, model, live state, last outcome, goal phase, preview,
+  rename and a preflight before resuming. Its rows come from one daemon join
+  (`session.list`), not from the TUI guessing.
+- Queued input (COMP-28/29/30): queued prompts are echoed above the working
+  line (`⎿ Queued · ctrl+x ctrl+s to send now`), Up takes them back into the
+  draft, and Ctrl+X Ctrl+S or Ctrl+Enter delivers them to the running turn.
+  The daemon lists, takes back and delivers only the user's own queued prompts.
+- Screen parity with Claude Code: the tabbed help dialog (CMD-01, F1), hidden
+  aliases such as `/bashes` (CMD-23), the resume line printed on exit
+  (CMD-03/LAUNCH-13), Claude Code's Ctrl+C/Ctrl+D exit strings and window
+  (COMP-33), the composer growth cap as a share of the terminal (COMP-04),
+  expand hints on collapsed runs and truncated output (REND-02/07),
+  grapheme-aware truncation (TERM-26) and `Unknown command: /x` (CMD-49).
+- The website is rebuilt in the Slush design language, with the documentation as
+  part of the site (versioned snapshots under `/docs/<version>/<page>`, a version
+  switcher and an on-this-page rail) and a persisted light/dark toggle. The agt
+  mark is redesigned as a rounded-square app icon with the agent tree cut out,
+  with adaptive, mono, colour and compact variants for light and dark surfaces.
 
 ### Changed
 
 - The minimum supported Python is now **3.14.5**, the floor CinderX's wheels
   require; CI and the nox sessions run on 3.14.
+- CI runs the test job in parallel (`pytest-xdist`), and enforces `ty` on
+  `src/agt` beside Ruff.
 - The composer module's own description no longer says it is "an OpenCode-shaped
   prompt delimited by heavy bars" with a fixed-column menu — neither has been
   true since the Claude Code frame landed. A docstring that describes behaviour
@@ -44,6 +66,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
   running, so it was never started. A queued turn could also be started twice.
   The judge now resolves the session's real model, the queue is drained when a
   turn truly finishes, and one task per turn row is guaranteed.
+- `/cost` was resolved through the alias table before dispatch and silently ran
+  `/usage`, losing its price line; it keeps its own handler again.
+- `terminate_agent` could return while the process still read `stopping`: it now
+  awaits the exit watcher's terminal status write.
+- A queue read in flight during page teardown no longer touches a widget with no
+  active app.
 
 ## [0.1.0] - 2026-12-03
 
