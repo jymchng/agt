@@ -7,7 +7,6 @@ and a width too small to wrap at all.
 
 from __future__ import annotations
 
-import pytest
 from rich.cells import cell_len
 from rich.text import Text
 
@@ -36,12 +35,6 @@ def test_a_link_is_rendered_as_its_label_and_url():
     assert linked.spans[0].style.link == "https://example.test/x"
 
 
-@pytest.mark.xfail(
-    raises=TypeError,
-    strict=True,
-    reason="BUG: _spans reads match.group(8) for a strike match, but the strike "
-    "content is group 7 (group 8 is the link label), so '~~x~~' appends None",
-)
 def test_strike_is_rendered_as_struck_text():
     struck = markdown_rows("~~gone~~", 40)[0]
     assert struck.plain == "gone"

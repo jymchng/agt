@@ -563,6 +563,9 @@ class Composer(Widget):
         self.pastes = PasteCache()
         #: Every kill, so ``Ctrl+Y``/``Alt+Y`` can yank and yank-pop.
         self.kill_ring = KillRing()
+        #: Where the last yank landed (start, end, text), so Alt+Y can replace
+        #: it instead of appending a second copy.
+        self._yank_span: tuple[tuple[int, int], tuple[int, int], str] | None = None
         #: The one draft ``Ctrl+S`` is holding.
         self.stash = Stash()
         #: ``True`` between ``Ctrl+S`` and the next key: the stash hint is up.
@@ -1566,17 +1569,30 @@ class Composer(Widget):
             text = self.kill_ring.yank() if key == "ctrl+y" else self.kill_ring.yank_pop()
             if not text:
                 return
+            if key == "alt+y" and self._yank_span is not None:
+                start, end, previous = self._yank_span
+                # Emacs' yank-pop replaces the text just yanked. Only when it
+                # is still there untouched: any other edit since makes the
+                # span meaningless, and deleting it would lose the user's text.
+                if area.get_text_range(start, end) == previous:
+                    area.delete(start, end)
+                    area.move_cursor(start)
+                self._yank_span = None
+            start = area.cursor_location
             area.insert(text)
+            self._yank_span = (start, area.cursor_location, text)
             area.move_cursor(self._location_of(len(self.text)))
             self.refresh_menu()
             return
         start, end = self._kill_range(key)
         if start is None or end is None or start == end:
+            self._yank_span = None
             self.kill_ring.end_yank()
             return
         killed = area.get_text_range(start, end)
         area.delete(start, end)
         area.move_cursor(start)
+        self._yank_span = None
         self.kill_ring.push(killed)
         if key == "ctrl+u" and killed:
             # Claude Code's own hint: the killed text is on the ring.

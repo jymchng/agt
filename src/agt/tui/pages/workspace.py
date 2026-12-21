@@ -37,6 +37,7 @@ as a complete one.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import ClassVar
 
 from rich.text import Text
@@ -81,6 +82,25 @@ def _diff_notes(result: dict) -> str:
     if (result or {}).get("truncated"):
         notes.append("diff truncated by the daemon's size cap")
     return "; ".join(notes)
+
+
+def _commit_line(entry: dict) -> str:
+    """One commit as ``abc1234  2026-12-21  Jane Doe  subject``."""
+    stamp = entry.get("timestamp")
+    try:
+        when = datetime.fromtimestamp(int(stamp)).strftime("%Y-%m-%d")
+    except (TypeError, ValueError, OSError, OverflowError):
+        when = ""
+    return "  ".join(
+        part
+        for part in (
+            str(entry.get("hash") or ""),
+            when,
+            str(entry.get("author") or ""),
+            str(entry.get("subject") or ""),
+        )
+        if part
+    )
 
 
 class WorkspacePage(PageBase):
@@ -301,7 +321,14 @@ class WorkspacePage(PageBase):
         header.append(f"  {fit(path, max(8, self._width() - len(request_type) - 4))}", style=style("muted"))
         body.append_text(header)
         body.append("\n")
-        text = str(data or "")
+        if request_type == "workspace.log" and isinstance(data, list):
+            # The daemon returns commit dicts; str(list) drew a Python repr.
+            text = "\n".join(
+                _commit_line(entry) if isinstance(entry, dict) else str(entry)
+                for entry in data
+            )
+        else:
+            text = str(data or "")
         width = max(20, self._width() - 2)
         if request_type == "workspace.diff":
             # REND-08: a diff is numbered, banded and word-emphasised rather

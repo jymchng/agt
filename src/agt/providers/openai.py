@@ -22,6 +22,20 @@ from agt.providers.http import post_json_stream
 __all__ = ["OpenAIProvider"]
 
 
+def _field(block: Any, name: str, default: Any = "") -> Any:
+    """One field of a content block, whether it is a dict or an object.
+
+    ``getattr(block, name, block.get(name, default))`` looks equivalent but is
+    not: the default is evaluated eagerly, so a ``ContentBlock`` (which has no
+    ``.get``) raised AttributeError even when it carried the attribute. And a
+    plain dict lost every field read only through getattr.
+    """
+    value = getattr(block, name, None)
+    if value is None and isinstance(block, dict):
+        value = block.get(name)
+    return default if value is None else value
+
+
 class OpenAIProvider:
     """Streams one chat-completions call."""
 
@@ -74,26 +88,26 @@ class OpenAIProvider:
         tool_calls: list[dict[str, Any]] = []
         tool_results: list[dict[str, Any]] = []
         for block in content:
-            kind = getattr(block, "type", block.get("type") if isinstance(block, dict) else None)
+            kind = _field(block, "type", None)
             if kind == "text":
-                text_parts.append(getattr(block, "text", block.get("text", "")))
+                text_parts.append(str(_field(block, "text")))
             elif kind == "image":
                 images.append(
                     {
                         "type": "image_url",
                         "image_url": {
-                            "url": f"data:{getattr(block, 'media_type', '')};base64,{getattr(block, 'data', '')}"
+                            "url": f"data:{_field(block, 'media_type')};base64,{_field(block, 'data')}"
                         },
                     }
                 )
             elif kind == "tool_use":
                 tool_calls.append(
                     {
-                        "id": getattr(block, "id", ""),
+                        "id": _field(block, "id"),
                         "type": "function",
                         "function": {
-                            "name": getattr(block, "name", ""),
-                            "arguments": json.dumps(getattr(block, "input", {})),
+                            "name": _field(block, "name"),
+                            "arguments": json.dumps(_field(block, "input", {})),
                         },
                     }
                 )
@@ -101,8 +115,8 @@ class OpenAIProvider:
                 tool_results.append(
                     {
                         "role": "tool",
-                        "tool_call_id": getattr(block, "id", ""),
-                        "content": getattr(block, "content", ""),
+                        "tool_call_id": _field(block, "id"),
+                        "content": _field(block, "content"),
                     }
                 )
         out: list[dict[str, Any]] = []
@@ -110,7 +124,9 @@ class OpenAIProvider:
             parts: list[dict[str, Any]] = [{"type": "text", "text": "".join(text_parts)}] if text_parts else []
             parts.extend(images)
             out.append({"role": role, "content": parts})
-        elif text_parts or not tool_calls:
+        elif text_parts or not (tool_calls or tool_results):
+            # A message that is only tool results is not an assistant message:
+            # emitting an empty one before them was noise the API had to ignore.
             out.append({"role": role, "content": "".join(text_parts)})
         if tool_calls:
             out.append({"role": "assistant", "content": None, "tool_calls": tool_calls})

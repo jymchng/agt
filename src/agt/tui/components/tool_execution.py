@@ -53,7 +53,7 @@ _FALLBACK_WIDTH = 80
 
 
 def _verb(tool: str) -> str:
-    """The word that names the action: ``read_file`` → ``Read``, ``exec`` → ``Exec``."""
+    """The word that names the action: ``read_file`` → ``Read File``, ``exec`` → ``Exec``."""
     name = (tool or "").strip()
     if not name:
         return "Tool"

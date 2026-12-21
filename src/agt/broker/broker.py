@@ -230,8 +230,9 @@ class Broker:
                 },
             )
             if not conn.send(frame):
+                # _requeue counts the redelivery (or the dead letter); counting
+                # it here too incremented the stat twice for one failed send.
                 await self._requeue(message, increment=True)
-                self.stats_counters["redelivered"] += 1
                 break
             delivered += 1
             self.stats_counters["delivered"] += 1

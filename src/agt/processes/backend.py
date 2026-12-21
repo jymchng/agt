@@ -207,10 +207,16 @@ class _AsyncioProcess:
         return await self._process.wait()
 
     def terminate(self) -> None:
-        self._process.terminate()
+        try:
+            self._process.terminate()
+        except ProcessLookupError:  # the child already exited
+            pass
 
     def kill(self) -> None:
-        self._process.kill()
+        try:
+            self._process.kill()
+        except ProcessLookupError:  # the child already exited
+            pass
 
 
 class _ThreadProcess:

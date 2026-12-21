@@ -98,16 +98,11 @@ def test_messages_accept_a_plain_dict_text_block():
     assert OpenAIProvider._messages(message) == [{"role": "user", "content": "hi"}]
 
 
-@pytest.mark.xfail(
-    reason="bug: openai._messages evaluates block.get as getattr's default, so a"
-    " ContentBlock (no .get) raises AttributeError"
-)
 def test_messages_translate_a_content_block_text():
     message = {"role": "user", "content": [ContentBlock(type="text", text="look")]}
     assert OpenAIProvider._messages(message) == [{"role": "user", "content": "look"}]
 
 
-@pytest.mark.xfail(reason="bug: same eager default breaks image blocks held as ContentBlock")
 def test_messages_translate_images_into_content_parts():
     message = {
         "role": "user",
@@ -127,7 +122,6 @@ def test_messages_translate_images_into_content_parts():
     ]
 
 
-@pytest.mark.xfail(reason="bug: dict blocks lose id/name/input because only getattr is read")
 def test_messages_accept_plain_dict_tool_blocks():
     message = {
         "role": "assistant",
@@ -138,9 +132,6 @@ def test_messages_accept_plain_dict_tool_blocks():
     assert out[0]["tool_calls"][0]["function"]["name"] == "t"
 
 
-@pytest.mark.xfail(
-    reason="bug: a tool_result-only message also appends an empty assistant text message"
-)
 def test_messages_with_only_tool_results_do_not_emit_an_empty_assistant():
     block = ContentBlock(type="tool_result", id="c", content="r")
     out = OpenAIProvider._messages({"role": "user", "content": [block]})

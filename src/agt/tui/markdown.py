@@ -116,8 +116,8 @@ def _spans(line: str) -> list[_Span]:
     """The styled spans of one line, in order, non-overlapping.
 
     Nested emphasis (``**a *b* c**``) is flattened: the outer span wins and the
-    inner markers are dropped, because a terminal has no way to show bold-italic
-    *nesting* that reads better than one weight.
+    inner markers stay as literal text, because a terminal has no way to show
+    bold-italic *nesting* that reads better than one weight.
     """
     out: list[_Span] = []
     consumed = 0
@@ -138,7 +138,7 @@ def _spans(line: str) -> list[_Span]:
         elif code:
             out.append(_Span(match.start(), match.end(), match.group(6), style("accent")))
         elif strike:
-            out.append(_Span(match.start(), match.end(), match.group(8), style("muted", strike=True)))
+            out.append(_Span(match.start(), match.end(), match.group(7), style("muted", strike=True)))
         elif link:
             # "text (url)": the row asks for a readable fallback, and a bare URL
             # in place of a label loses the sentence's meaning. The same span

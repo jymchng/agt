@@ -338,7 +338,9 @@ async def start_background_shell(
     return {
         "process_id": instance.instance_id,
         "os_pid": instance.os_pid,
-        "status": ProcessStatus.RUNNING.value,
+        # The real status: a command that already exited must not be reported
+        # as running, or the footer counts a shell that is gone.
+        "status": instance.status.value,
     }
 
 

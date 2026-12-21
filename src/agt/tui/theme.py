@@ -711,10 +711,9 @@ def terminal_has_truecolor(env: Mapping[str, str] | None = None) -> bool:
     instead (:attr:`agt.tui.state.store.UIState.truecolor`), because Textual has
     already done this detection against the real output stream.
 
-    Absent evidence, this says *yes*: the TUI's default themes are 24-bit RGB
-    for every token, so a terminal that does not understand them is already
-    degrading on its own, and falsely claiming true colour only costs a fade
-    that cannot be seen.
+    Absent evidence, this says *no*: writing 24-bit escapes at a terminal that
+    never claimed to understand them is the riskier mistake, and a caller with
+    a real console (the TUI) asks Textual's own detection instead.
     """
     import os
 

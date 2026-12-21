@@ -216,6 +216,5 @@ def test_guest_argv_strips_only_a_leading_interpreter():
 #: at index 7 a name like ``python3.13`` still has its dot (``.13``), so a
 #: versioned interpreter is never stripped. Reported as a bug; this pins the
 #: documented intent so the fix cannot go unnoticed.
-@pytest.mark.xfail(reason="bug: _is_python slices at 7 instead of 8 for python3.N")
 def test_guest_argv_strips_a_versioned_interpreter():
     assert sandbox.guest_argv(["python3.13", "script.py"]) == ["script.py"]

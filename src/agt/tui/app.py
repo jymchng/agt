@@ -1630,7 +1630,9 @@ class AgtApp(App):
         return getattr(self.screen, "composer", None)
 
     def _turn_is_running(self) -> bool:
-        return bool(getattr(self, "turn_running", False))
+        # ``turn_running`` is a method: booleans of the bound method itself
+        # were always true, so Esc/Ctrl+C never cleared the draft.
+        return self.turn_running()
 
     def exit_line(self) -> str:
         """What to print once the terminal is restored (LAUNCH-13, CMD-03).

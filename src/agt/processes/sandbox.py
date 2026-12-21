@@ -296,5 +296,5 @@ def guest_argv(argv: list[str]) -> list[str]:
 def _is_python(executable: str) -> bool:
     name = os.path.basename(executable).lower()
     return name in {"python", "python3"} or (
-        name.startswith("python3.") and name[7:].isdigit()
+        name.startswith("python3.") and name[len("python3.") :].isdigit()
     )

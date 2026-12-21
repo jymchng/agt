@@ -198,8 +198,9 @@ async def test_try_deliver_requeues_when_the_send_fails(broker):
     queue = broker.queues.get("jobs")
     assert len(queue.pending) == 1
     assert queue.pending[0].retries == 1
-    # Counted twice: ``try_deliver`` and ``_requeue`` both increment it.
-    assert broker.stats_counters["redelivered"] == 2
+    # One failed send is one redelivery: ``_requeue`` is the only place that
+    # counts it.
+    assert broker.stats_counters["redelivered"] == 1
 
 
 async def test_try_deliver_expires_a_pending_message(broker):

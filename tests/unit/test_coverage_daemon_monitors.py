@@ -307,18 +307,19 @@ async def test_deliver_trims_to_the_per_event_cap(runtime, monkeypatch):
     await manager.stop(record["id"])
 
 
-@pytest.mark.xfail(
-    reason="bug: a relative deadline is stored as wall-clock but _pump compares it"
-    " with time.monotonic(), so a future deadline expires immediately"
-)
 async def test_a_future_deadline_does_not_expire_immediately(runtime, fast_batch):
     manager = MonitorManager(runtime)
     runtime.supervisor.responses = [{"lines": [], "next_offset": 0, "status": "running"}] * 50
     record = await manager.start(
         session_id="s1", agent_id=None, description="long", process_id="proc_1", deadline=60
     )
-    await _await_task(manager, record["id"])
-    assert (await manager.get(record["id"]))["state"] != "expired"
+    try:
+        # Let the pump iterate several times: a 60 s deadline compared against
+        # the monotonic clock expired on its very first pass.
+        await asyncio.sleep(0.1)
+        assert (await manager.get(record["id"]))["state"] == "running"
+    finally:
+        await manager.stop(record["id"])
 
 
 async def test_deliver_for_a_missing_monitor_does_nothing(runtime):

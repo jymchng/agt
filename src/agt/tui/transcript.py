@@ -305,16 +305,6 @@ def _duration_text(duration_ms: float | None) -> str:
     return f"{seconds:.1f}s" if seconds < 60 else compact_duration(seconds)
 
 
-def _clock(timestamp: float) -> str:
-    """The local wall-clock time of *timestamp* as ``HH:MM``, or ``""`` when unknown."""
-    if not timestamp:
-        return ""
-    try:
-        return time.strftime("%H:%M", time.localtime(float(timestamp)))
-    except (TypeError, ValueError, OSError):
-        return ""
-
-
 def _cut(text: str, room: int) -> str:
     """*text* in at most *room* cells, ended with the glyph set's ellipsis."""
     if room <= 0:
@@ -997,8 +987,10 @@ def _diff_line(gutter: int, number: int, marker: str, text: str, *, width: int) 
     body = str(text).rstrip()
     field = _diff_number_width(number)
     # The five leading blanks are the row's own indent, then the number field,
-    # then the text: ``      10         8,`` is five, then ``:>8``, then text.
-    room = max(1, width - 5 - field)
+    # then a space, then the marker cell on a changed line, then the text:
+    # ``      10 +       8,`` is five, ``:>8``, one, the marker, the text.
+    prefix = gutter + field + 1 + (1 if marker != " " else 0)
+    room = max(1, width - prefix)
     if len(body) > room:
         body = body[: max(1, room - 1)] + "…"
     row = Text(" " * gutter)

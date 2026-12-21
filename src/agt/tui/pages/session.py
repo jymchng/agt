@@ -42,6 +42,7 @@ from textual.widgets import Static
 from agt.tui.commands import resolve_command
 from agt.tui.components.composer import Composer
 from agt.tui.follow import follows, pill_text
+from agt.tui.formatters import cut_cells
 from agt.tui.items import fill_transcript
 from agt.tui.live_tail import LiveTails, LiveTailTicker
 from agt.tui.mentions import route_mention, unknown_mention_at_start
@@ -250,10 +251,13 @@ class SessionPage(PageBase):
             width = 80
         room = max(1, width - 2)
 
-        def cut(text: str) -> str:
-            if cell_len(text) <= room:
+        def cut(text: str, limit: int | None = None) -> str:
+            available = room if limit is None else max(0, limit)
+            if cell_len(text) <= available:
                 return text
-            return text[: max(1, room - 1)].rstrip() + g.ellipsis
+            if available <= 1:
+                return ""
+            return cut_cells(text, available - 1).rstrip() + g.ellipsis
 
         status = getattr(getattr(self.agt_app, "state", None), "runtime_status", None) or {}
         model = str(getattr(self.agt_app, "session_model", "") or status.get("model") or "")
@@ -264,12 +268,15 @@ class SessionPage(PageBase):
         row = Text(no_wrap=True, overflow="crop")
         row.append(g.diamond, style=style("agent"))
         row.append(" ")
-        row.append(cut(name), style=style("text", bold=True))
+        name_text = cut(name)
+        row.append(name_text, style=style("text", bold=True))
         # The model is secondary to the session's name, so it follows it at the
-        # subtle weight rather than competing with it.
-        tail = cut(f" · {identity}") if identity else ""
-        if tail.strip(" ·"):
-            row.append(tail, style=style("subtle"))
+        # subtle weight and only with the room the name left - cutting both
+        # against the whole width let the pair overflow.
+        if identity:
+            tail = cut(f" · {identity}", room - cell_len(name_text))
+            if tail.strip(" ·"):
+                row.append(tail, style=style("subtle"))
         if self._workspace_path:
             row.append("\n")
             row.append(cut(self._workspace_path), style=style("subtle"))

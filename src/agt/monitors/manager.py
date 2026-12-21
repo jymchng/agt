@@ -150,11 +150,16 @@ class MonitorManager:
     # ── the pump ────────────────────────────────────────────────────────────
     async def _pump(self, monitor_id: str, process_id: str | None, deadline: float | None) -> None:
         stop = self._stop[monitor_id]
+        # ``deadline`` is a duration in seconds (``start(deadline=60)`` is what
+        # ``iso_now_at`` turns into the stored timestamp), so it is converted
+        # once onto the monotonic clock the loop already reads. Comparing the
+        # raw number with ``time.monotonic()`` expired every monitor at once.
+        expires_at = time.monotonic() + deadline if deadline is not None else None
         offset = 0
         batch: list[str] = []
         try:
             while not stop.is_set():
-                if deadline is not None and time.monotonic() >= deadline:
+                if expires_at is not None and time.monotonic() >= expires_at:
                     if batch:
                         await self._deliver(monitor_id, batch)
                     await self._end(monitor_id, "expired", "deadline expired")
