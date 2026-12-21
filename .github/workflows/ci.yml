@@ -39,7 +39,7 @@ jobs:
           XDG_RUNTIME_DIR: /tmp/agt-runtime
         run: |
           mkdir -p /tmp/agt-runtime
-          pytest tests -q --cov=src/agt --cov-report=term-missing --cov-fail-under=90
+          pytest tests -q -n auto --cov=src/agt --cov-report=term-missing --cov-fail-under=90
       - name: Upload coverage report
         if: always()
         uses: actions/upload-artifact@v4
