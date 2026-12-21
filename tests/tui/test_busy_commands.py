@@ -104,7 +104,7 @@ async def test_an_unknown_command_is_still_answered_while_busy() -> None:
 
     actions._run_template = no_templates  # type: ignore[attr-defined]
     await actions.run(CommandInfo("action", "not-a-command"))
-    assert "unknown command" in _last(app)
+    assert _last(app) == "Unknown command: /not-a-command"
 
 
 async def test_the_gate_reads_the_apps_answer_not_its_own(tui_app) -> None:

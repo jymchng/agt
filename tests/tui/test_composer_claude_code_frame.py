@@ -156,3 +156,20 @@ async def test_the_band_tint_comes_from_the_user_bg_token() -> None:
     assert tinted, "the echo is tinted"
     assert tinted[0].triplet == expected.triplet
     assert expected.type is ColorType.TRUECOLOR
+
+
+async def test_the_prompt_growth_cap_is_a_share_of_the_terminal() -> None:
+    """COMP-04/D16: ``max(3, rows/3)`` rows, not a fixed eight.
+
+    The cap is set on resize, so a tall terminal lets a long prompt grow and a
+    short one keeps at least three rows. Eight was right only at 24 rows.
+    """
+    async with _mounted(80, height=60) as (app, _pilot):
+        area = app.query_one("#composer-input")
+        assert area.styles.max_height.value == 20
+    async with _mounted(80, height=24) as (app, _pilot):
+        area = app.query_one("#composer-input")
+        assert area.styles.max_height.value == 8
+    async with _mounted(80, height=9) as (app, _pilot):
+        area = app.query_one("#composer-input")
+        assert area.styles.max_height.value == 3, "three rows is the floor"

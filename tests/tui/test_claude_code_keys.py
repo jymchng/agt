@@ -204,3 +204,37 @@ async def test_ctrl_d_requires_a_second_press_to_exit(tui_app, monkeypatch):
     app.action_quit_confirm_d()
     await pilot.pause()
     assert exits == [True]
+
+
+async def test_ctrl_d_in_the_composer_deletes_with_text_and_arms_when_empty(
+    tui_app, monkeypatch
+):
+    """COMP-33: delete-right with text, ``Press Ctrl-D again to exit`` empty.
+
+    TextArea binds Ctrl+D to delete-right and would swallow the exit key, so
+    the composer forwards the empty case itself. Both halves are asserted: a
+    fix that only forwarded would stop deleting, and one that only deleted
+    would make the footer's exit hint false while the prompt had focus.
+    """
+    from agt.tui.components.composer import _PromptArea
+
+    app, pilot = tui_app
+    composer = app._focused_composer()
+    if composer is None:
+        pytest.skip("the landing page has no composer")
+    exits = []
+    monkeypatch.setattr(app, "exit", lambda *args, **kwargs: exits.append(True))
+    composer.set_text("abc")
+    area = composer.query_one(_PromptArea)
+    area.move_cursor((0, 0))
+    composer.focus()
+    await pilot.press("ctrl+d")
+    await pilot.pause()
+    assert composer.text == "bc", "Ctrl+D with text must delete the character under the cursor"
+    assert exits == []
+
+    composer.set_text("")
+    await pilot.press("ctrl+d")
+    await pilot.pause()
+    assert app._ctrl_d_armed_until > 0
+    assert exits == []

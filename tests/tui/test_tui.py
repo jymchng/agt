@@ -36,6 +36,20 @@ async def test_back_navigation(tui_app):
     assert app.screen.page_name == "home"
 
 
+async def test_the_exit_line_names_the_way_back(tui_app):
+    """LAUNCH-13/CMD-03: detaching leaves one line naming the resume command."""
+    app, _pilot = tui_app
+    app.current_session_id = "ses_0123456789abcdef"
+    app.turn_running = False
+    assert app.exit_line() == "Resume this session with: agt --resume ses_0123456789abcdef"
+    # A turn that survives the detach is called out; the daemon keeps running it.
+    app.turn_running = True
+    assert app.exit_line().endswith("(still running)")
+    # No session, no line: there is nothing to resume.
+    app.current_session_id = None
+    assert app.exit_line() == ""
+
+
 async def test_sessions_page_lists_created_session(tui_app, runtime):
     app, pilot = tui_app
     client = RuntimeClient(str(runtime.config.runtime.socket_path))

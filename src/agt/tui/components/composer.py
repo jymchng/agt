@@ -191,6 +191,21 @@ class _PromptArea(TextArea):
                 event.prevent_default()
                 composer.stash_or_restore()
                 return
+            if key == "ctrl+d":
+                # COMP-33: with text, Ctrl+D is the editor's delete-right (what
+                # TextArea binds it to); on an empty prompt it is the exit key.
+                # TextArea would swallow it in both cases, so the empty case is
+                # forwarded here or the footer's "twice to exit" would be false
+                # whenever the composer had focus.
+                if self.text:
+                    await super()._on_key(event)
+                    return
+                event.stop()
+                event.prevent_default()
+                quit_handler = getattr(self.app, "action_quit_confirm_d", None)
+                if quit_handler is not None:
+                    quit_handler()
+                return
             composer.clear_toast_on_key(key)
         if (
             composer is not None
@@ -556,6 +571,7 @@ class Composer(Widget):
 
     def on_mount(self) -> None:
         self._redraw_frame()
+        self._cap_input_height()
         # COMP-24: the empty prompt's example rotates by session seed, so two
         # sessions do not copy the same sentence at each other.
         self._area.placeholder = self.placeholder()
@@ -575,6 +591,22 @@ class Composer(Widget):
 
     def on_resize(self) -> None:
         self._redraw_frame()
+        self._cap_input_height()
+
+    def _cap_input_height(self) -> None:
+        """Grow the prompt to ``max(3, rows/3)`` rows, then scroll inside it.
+
+        COMP-04/D16: the cap is a share of the terminal, not a constant. Eight
+        rows was the old fixed cap: correct on a 24-row terminal and far too
+        small on a tall one, where a long prompt started scrolling while half
+        the screen was empty. Three rows is the floor, so the prompt never
+        collapses to a single line on a short terminal.
+        """
+        try:
+            rows = self.app.size.height
+            self.query_one("#composer-input").styles.max_height = max(3, rows // 3)
+        except Exception:  # not mounted yet, or tearing down
+            return
 
     # ── the frame ────────────────────────────────────────────────────────────
 

@@ -28,6 +28,7 @@ from textual.screen import Screen
 from textual.widgets import Static
 
 from agt.tui.components.status_bar import StatusBar
+from agt.tui.formatters import cut_cells
 from agt.tui.minimum_size import too_small_text
 from agt.tui.theme import glyphs, style
 
@@ -81,12 +82,12 @@ def rule(title: str = "", *, width: int = 0, note: str = "", token: str = "muted
     title_room = max(0, width - fixed - (note_room + 2 if note else 0) - 1)
     if note and cell_len(note) > max(4, (width - fixed) // 2):
         # The note never eats more than half the row.
-        note = note[: max(1, (width - fixed) // 2 - 1 - cell_len(ellipsis))] + ellipsis
+        note = cut_cells(note, max(1, (width - fixed) // 2 - 1 - cell_len(ellipsis))) + ellipsis
         note_room = cell_len(note)
         title_room = max(0, width - fixed - (note_room + 2) - 1)
     if title and cell_len(title) > title_room:
         keep = max(0, title_room - cell_len(ellipsis))
-        title = title[:keep].rstrip() + ellipsis if keep else ""
+        title = cut_cells(title, keep).rstrip() + ellipsis if keep else ""
     note_part = f" {note} " if note else ""
     head = f"{g.rule}{g.rule} {title} " if title else ""
     fill = max(0, width - cell_len(head) - cell_len(note_part) - cell_len(g.rule))

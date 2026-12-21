@@ -38,7 +38,7 @@ from textual.widgets import Static
 
 from agt.tui.clipboard import copy_to_clipboard, copy_to_tmux_buffer
 from agt.tui.command_actions import CommandActions, argument_of
-from agt.tui.commands import NAVIGATION, CommandInfo
+from agt.tui.commands import NAVIGATION, CommandInfo, resolve_alias
 from agt.tui.components.command_palette import CommandPalette
 from agt.tui.components.help_dialog import HelpDialog
 from agt.tui.components.status_bar import StatusBar
@@ -109,6 +109,9 @@ GLOBAL_BINDINGS = [
     ("ctrl+l", "redraw", "Redraw"),
     ("ctrl+z", "suspend", "Suspend"),
     ("question_mark", "help", "Shortcuts"),  # printable "?"
+    # F1 is Claude Code's other way into /help (CMD-01); it is the one F-key
+    # that is not a page jump, because the help dialog is not a page.
+    ("f1", "help", "Help"),
     # Page jumps stay on F-keys: Claude Code has no equivalent and the palette
     # is the `/` menu, so there is nothing for Ctrl+P to open.
     ("f2", "goto('home')", "Home"),
@@ -141,8 +144,10 @@ NOTICE_SECONDS = 6.0
 #: §2.1): 5 s for the kill-ring hint, and "until the next key" for the stash and
 #: paste hints, which the composer retires itself.
 TOAST_SECONDS = 5.0
-#: How long a first Ctrl+C stays armed before it is forgotten.
-QUIT_CONFIRM_SECONDS = 4.0
+#: How long a first Ctrl+C stays armed before it is forgotten. Claude
+#: Code's window is short (0.8 s, COMP-33): the second press is a reflex, not a
+#: decision, and a long arm would exit on a Ctrl+C the user meant as "stop".
+QUIT_CONFIRM_SECONDS = 0.8
 #: How often the status line's spinner advances while work runs.
 SPINNER_SECONDS = 0.12
 
@@ -1229,6 +1234,10 @@ class AgtApp(App):
         composer's menu cannot drift apart from what actually runs.
         """
         name = command.lstrip("/").split(" ")[0].strip().lower()
+        # A hidden alias is still the command it stands for (CMD-23):
+        # ``/bashes`` must open the tasks page exactly as ``/tasks`` does, and
+        # resolving only inside the action handlers left it as "unknown".
+        name = resolve_alias(name)
         actions = CommandActions(self)
         page = NAVIGATION.get(name)
         # A command with a handler keeps it even when it also names a page
@@ -1266,7 +1275,7 @@ class AgtApp(App):
             return
         self._quit_armed = True
         self._quit_armed_until = now + QUIT_CONFIRM_SECONDS
-        self._notify("warning", "press ctrl+c again to exit (agents keep running)")
+        self._notify("warning", "Press Ctrl-C again to exit")
 
     def action_quit_confirm_d(self) -> None:
         """Ctrl+D exits only after a second press in the confirmation window."""
@@ -1275,7 +1284,7 @@ class AgtApp(App):
             self.exit()
             return
         self._ctrl_d_armed_until = now + QUIT_CONFIRM_SECONDS
-        self._notify("warning", "press ctrl+d again to exit (agents keep running)")
+        self._notify("warning", "Press Ctrl-D again to exit")
 
     def action_interrupt(self) -> None:
         """Esc: interrupt the running turn."""
@@ -1559,6 +1568,26 @@ class AgtApp(App):
     def _turn_is_running(self) -> bool:
         return bool(getattr(self, "turn_running", False))
 
+    def exit_line(self) -> str:
+        """What to print once the terminal is restored (LAUNCH-13, CMD-03).
+
+        Claude Code leaves one line naming the way back in:
+        ``Resume this session with: claude --model <m> --resume <id>``. agt
+        detaches rather than stopping the session, so the same line is the
+        whole truth here too, with ``(still running)`` when a turn was active
+        at exit (the turn keeps going in the daemon).
+
+        Empty when no session was open: there is nothing to resume, and a
+        made-up id would be worse than no line.
+        """
+        session_id = self.current_session_id
+        if not session_id:
+            return ""
+        line = f"Resume this session with: agt --resume {session_id}"
+        if self._turn_is_running():
+            line += " (still running)"
+        return line
+
     def request_interrupt(self, session_id: str | None) -> None:
         """Ask the daemon to interrupt the running turn (Esc)."""
         if not session_id:
@@ -1651,4 +1680,10 @@ def run_tui(
     app.spell_check = spell_check
     app.checker = checker
     app.run()
+    # The exit line is printed only after Textual has restored the terminal
+    # (LAUNCH-13): written while the alternate screen is up it would be erased
+    # with it. It names the session the user just detached from, not the daemon.
+    line = app.exit_line()
+    if line:
+        print(line)
     return 0

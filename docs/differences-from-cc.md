@@ -59,3 +59,40 @@ and `tests/tui/test_footer_claude_code.py::test_auto_mode_draws_the_capture_s_fo
   agt does **not** draw that row: an option promising a classifier decision
   that never runs is worse than a missing one. `auto` stays reachable with
   Shift+Tab (`tests/tui/test_permission_actions.py::test_no_option_offers_auto_mode`).
+
+## Leaving the session
+
+### Exiting never offers to stop the work
+
+**Claude Code.** Ctrl+C twice (or Ctrl+D twice, or `/exit`) on a session with
+background shells, monitors or agents can open a choice: `Exit and stop tasks` /
+`Move to background and exit` / `Stay` (`STANCE-02`, capture `cc/12`).
+
+**agt.** There is no such dialog. Exit always detaches: the daemon keeps the
+session, its turns, its shells, monitors and agents, and the TUI prints one line
+naming the way back (`Resume this session with: agt --resume <id>`, with
+`(still running)` while a turn is active).
+
+**Why.** The work belongs to the daemon, not to the client that happens to be
+attached: killing it on exit would make closing a terminal the one way to lose a
+running agent, and agt's whole multi-client model says a session outlives every
+client. A dialog whose only destructive option exists for the reference's
+single-client case would add a way to lose work that agt does not need.
+
+## Rendering
+
+### One interactive renderer, plus a linear mode
+
+**Claude Code.** Ships a classic inline renderer (output stays in the terminal's
+scrollback) and a fullscreen alternate-screen renderer, selectable with
+`/tui`.
+
+**agt.** Has one interactive renderer, Textual fullscreen on the alternate
+screen, plus a separate append-only linear mode for screen readers,
+`TERM=dumb` and non-TTY output. There is no classic interactive renderer.
+
+**Why.** Classic duplicates the transcript in scrollback on every resize and
+reprint (the reason Claude Code itself made fullscreen the default), and agt's
+transcript is daemon-owned and rebuilt, not appended. Linear mode covers the
+cases classic exists for without a second layout engine to keep in sync
+(`STANCE-15`, `TERM-02`).

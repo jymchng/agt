@@ -114,6 +114,38 @@ def short_model(label: str, default_provider: str = "anthropic") -> str:
     return name if provider in ("", default_provider) else f"{provider}/{name}"
 
 
+def cut_cells(text: str, room: int, *, from_end: bool = False) -> str:
+    """*text* cut to *room* terminal cells without splitting a grapheme.
+
+    Rich measures display cells, but slicing by code point can still split a
+    grapheme (a base letter from its combining accent, one component of a ZWJ
+    emoji). ``split_graphemes`` is the grapheme-aware primitive: it returns
+    ``(spans, count)`` where each span is ``(start, end, cell_width)``. A
+    grapheme wider than the room left is dropped whole rather than halved, so
+    the result never exceeds *room* cells.
+
+    *from_end* keeps the tail instead of the head, which is what a path's last
+    segment wants.
+    """
+    from rich.cells import split_graphemes
+
+    if room <= 0:
+        return ""
+    spans, _count = split_graphemes(text)
+    if from_end:
+        spans = list(spans)[::-1]
+    out: list[str] = []
+    used = 0
+    for start, end, size in spans:
+        if used + size > room:
+            break
+        out.append(text[start:end])
+        used += size
+    if from_end:
+        out.reverse()
+    return "".join(out)
+
+
 def fit_or_ellipsis(text: str, width: int) -> str:
     """*text* cut to *width* cells, marked with the theme's ellipsis when cut.
 
@@ -129,32 +161,16 @@ def fit_or_ellipsis(text: str, width: int) -> str:
         return ""
     if cell_len(text) <= width:
         return text
-    ellipsis = glyphs().ellipsis
-    room = max(1, width - cell_len(ellipsis))
-    out: list[str] = []
-    used = 0
-    # Rich measures display cells, but slicing by code point can still split
-    # a grapheme (e.g. a base letter from its combining accent). Keep each
-    # grapheme intact while respecting its terminal-cell width.
-    #
-    # ``split_graphemes`` returns ``(spans, count)`` where each span is
-    # ``(start, end, cell_width)``; this is the grapheme-aware primitive. An
-    # earlier version wrote ``Text(text).divide``, which is a *method* taking
-    # explicit offsets — never an iterator — so every caller that had to cut a
-    # string raised ``TypeError: 'method' object is not iterable``.
-    from rich.cells import split_graphemes
-
-    spans, _count = split_graphemes(text)
-    for start, end, size in spans:
-        if used + size > room:
-            break
-        out.append(text[start:end])
-        used += size
-    return "".join(out) + ellipsis
+    return cut_cells(text, max(1, width - cell_len(glyphs().ellipsis))) + glyphs().ellipsis
 
 
 def middle_truncate(text: str, room: int) -> str:
-    """*text* cut to *room* cells, keeping its start and its last path segment."""
+    """*text* cut to *room* cells, keeping its start and its last path segment.
+
+    Both cuts are grapheme- and cell-aware (:func:`cut_cells`): a CJK path or an
+    emoji in the head is never split in half, which would leave a lone surrogate
+    half or a broken accent on screen (TERM-26).
+    """
     from rich.cells import cell_len
 
     from agt.tui.theme import glyphs
@@ -166,9 +182,9 @@ def middle_truncate(text: str, room: int) -> str:
     head, separator, tail = text.rpartition("/")
     last = f"{separator}{tail}" if separator else text
     if cell_len(last) + cell_len(ellipsis) >= room:
-        return ellipsis + last[-(room - cell_len(ellipsis)) :]
+        return ellipsis + cut_cells(last, max(0, room - cell_len(ellipsis)), from_end=True)
     keep = room - cell_len(last) - cell_len(ellipsis)
-    return head[:keep] + ellipsis + last if head else last[:room]
+    return cut_cells(head, keep) + ellipsis + last if head else cut_cells(text, room)
 
 
 def context_percent(tokens: int, window: int) -> int | None:

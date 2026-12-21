@@ -12,7 +12,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | Priority | done | partial | gap | planned | n.a. | total |
 |---|---|---|---|---|---|---|
-| all | 84 | 183 | 148 | 4 | 20 | 439 |
+| all | 88 | 179 | 148 | 4 | 20 | 439 |
 
 ## 1.1 ARCH — cross-cutting rules
 
@@ -49,7 +49,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | LAUNCH-10 | Not implemented: there is no `--safe-mode`, `--bare` or `--restricted` flag, and no session or config switch… | gap |
 | LAUNCH-11 | `agt.workspaces.worktrees.WorktreeManager.create_for_agent` creates a linked worktree and the runtime… — The launcher flag is missing: there is no `-w/--worktree` on `agt`, and `session.create`… | partial |
 | LAUNCH-12 | No `--bg`: `agt.cli.build_parser` has no such flag. The closest paths are `agt -p "<prompt>"` (which runs a… | gap |
-| LAUNCH-13 | `/exit` and `/quit` (and `/q`) call `AgtApp.exit()` without touching the runtime; Ctrl+C clears the draft and… — Missing: the exit line. Nothing prints `Resume this session with: agt --resume <id>`… | partial |
+| LAUNCH-13 | `run_tui` prints `AgtApp.exit_line()` after Textual restores the terminal: `Resume this session with: agt… | done |
 | LAUNCH-14 | Exit only detaches: `AgtApp.exit()` and `on_unmount` leave agents, processes and monitors to the daemon, and… — The exit line that would count what keeps running does not exist (LAUNCH-13), so the user… | partial |
 | LAUNCH-15 | Daemon-side: `ProcessSupervisor` keeps process rows across a client exit and `Runtime.start` marks running… — The TUI has no explicit `interrupted`/`failed` row for daemon-lost work: the tasks page… | partial |
 | LAUNCH-16 | No first-run onboarding. `agt attach`/`agt` go straight to `run_tui`, which builds `AgtApp(socket_path,… | gap |
@@ -89,7 +89,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | TERM-23 | Nothing in agt depends on tmux: the TUI talks to `agt.ipc` over a Unix socket, the clipboard uses… | done |
 | TERM-24 | Not implemented (opt-in `/tmux` managed mode). Impact: none for users who do not want it. Remaining:… | gap |
 | TERM-25 | `agt.tui.sanitize.sanitize` is the one sanitiser: a scanner, not a pattern, because the escape shapes differ… | done |
-| TERM-26 | Transcript._cut now uses Rich cell widths and split_graphemes, so truncated transcript labels retain whole… — Covered: transcript `_cut` and tool-result `first_line_cut` preserve grapheme clusters… | partial |
+| TERM-26 | Transcript._cut now uses Rich cell widths and split_graphemes, so truncated transcript labels retain whole… — Covered: transcript `_cut`, tool-result `first_line_cut`,… | partial |
 
 ## 1.4 A11Y — accessibility and motion
 
@@ -99,7 +99,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | A11Y-02 | `AgtApp.__init__` resolves the theme through `agt.tui.theme.resolve_theme` instead of loading a name, so the… | done |
 | A11Y-03 | Only one piece exists: `StatusState.screen_reader` makes `agt.tui.statusline.StatusLine.render` emit… — There is no screen-reader mode: no ``--ax-screen-reader`` flag in `agt.cli`, no… | gap |
 | A11Y-04 | Colour is never the only carrier: `agt.tui.transcript.tool_row` draws ``●``/``✗`` plus a verb; notices and… | done |
-| A11Y-05 | Every page action has a key: `AgtApp.GLOBAL_BINDINGS` (escape, ctrl+c, ctrl+d, shift+tab, ctrl+o, ctrl+t,… — The help surface is not generated from the registries:… | partial |
+| A11Y-05 | Every page action has a key: `AgtApp.GLOBAL_BINDINGS` (escape, ctrl+c, ctrl+d, shift+tab, ctrl+o, ctrl+t,… — The help surface now comes from the registries: the General tab from `agt.tui.shortcuts`… | partial |
 | A11Y-06 | Narrow layouts are handled per surface rather than by wrapping: `StatusLine.render` drops segments from the… — There is no designed narrow mode: below 80 columns the help modal is a fixed 56-column… | partial |
 
 ## 1.5 COMP — composer
@@ -109,7 +109,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | COMP-01 | `agt.tui.components.composer._PromptArea._on_key` takes ``enter`` before Textual's `TextArea` can insert a… | done |
 | COMP-02 | The prompt is a Textual `TextArea` (`#composer-input`), so editing comes from Textual's own bindings:… — This is Textual's editor, not Claude Code's Emacs layer: Alt+B/Alt+F/Alt+D are unbound,… | partial |
 | COMP-03 | `agt/tui/composer_text.py::KillRing` keeps every kill (bounded at 60, repeats coalesced); `Composer.edit_key`… | done |
-| COMP-04 | `Composer.DEFAULT_CSS` and `_redraw_frame` draw the OpenCode frame: a heavy ``┃`` gutter column, blank gutter… — The row describes Claude Code's two full-width rules around a ``❯ `` prompt; agt draws… | partial |
+| COMP-04 | `Composer` draws Claude Code's frame itself: a full-width rule above the prompt (`#composer-rule-top`), a `❯`… — The frame and the height rule are done. Still open: the 2-column continuation indent for… | partial |
 | COMP-05 | `Composer.history_up`/`history_down` (also bound to ``ctrl+p``/``ctrl+n`` on the Composer and… — History is per composer instance and lives only in memory: `Composer.history` is a plain… | partial |
 | COMP-06 | `Composer.open_history_search` pushes `agt.tui.components.history_search.HistorySearch`, a modal with an… — It is a modal, not Claude Code's inline ``search prompts: <query>`` footer with the match… | partial |
 | COMP-07 | `Composer.stash_or_restore` (bound to `ctrl+s` in `_PromptArea._on_key`; `ctrl+s` no longer submits) holds… | done |
@@ -138,7 +138,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | COMP-30 | Steering exists in the daemon: `TurnEngine.steer` parks the text in ``pending_inputs`` and emits… — Nothing in the TUI triggers it: there is no ``ctrl+x ctrl+s`` chord or Ctrl+Enter… | partial |
 | COMP-31 | A prompt queued while a turn runs is delivered by the running turn at its next tool boundary:… — The delivery is a bare user message, not Claude Code's ``The user sent a new message… | partial |
 | COMP-32 | Esc while a turn runs reaches the daemon: `AgtApp.composer_interrupt` → `request_interrupt` → `turn.cancel`… — Whether a turn is running is guessed from `AgtApp._turn_is_running`, which reads a… | partial |
-| COMP-33 | Ctrl+C on an empty prompt arms exit: `action_quit_confirm` shows ``press ctrl+c again to exit (agents keep… — The wording and the window differ from Claude Code (``Press Ctrl-C again to exit``, 0.8… | partial |
+| COMP-33 | Ctrl+C on an empty prompt arms exit: `action_quit_confirm` shows `Press Ctrl-C again to exit`, and a second… | done |
 | COMP-34 | The session page says whose it is in its own header row (`SessionPage.title_row`: `◆ <session name> · agt… — The title is still *above* the transcript, not right-aligned in the composer's top rule —… | partial |
 | COMP-35 | `agt.tui.statusline.StatusLine` composes the footer from state: the mode pill (``⏸ manual mode on``/``⏵⏵… — The hints are not fully state-driven: the ``hint`` field is a constant `SHORTCUTS_HINT`,… | partial |
 | COMP-36 | No queued-message selection: `Composer.history_up` has one meaning, and there is no ``AGT_KB_COHESION_FIXES``… | gap |
@@ -148,9 +148,9 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 
 | ID | Feature | Status |
 |---|---|---|
-| CMD-01 | `/help` is in `agt.tui.commands.ACTIONS` and `agt.tui.command_actions.CommandActions._do_help` calls… — It is not Claude Code's tabbed help: no `General · Commands · Custom commands` tabs, no… | partial |
+| CMD-01 | `/help` (`CommandActions._do_help`) and `?`/F1 (`AgtApp.action_help`) push… | done |
 | CMD-02 | `/clear` (and nothing else: `/new` is a separate action that navigates to the landing page) is… — It only hides what the page has already drawn: the runtime session, its conversation and… | partial |
-| CMD-03 | `/exit`, `/quit` and `/q` all map to `CommandActions._do_exit`/`_do_quit`/`_do_q`, each calling… — Exit is a plain detach with no exit line naming the session and no STANCE-02 choice… | partial |
+| CMD-03 | `/exit`, `/quit` and `/q` (aliases) call `AgtApp.exit()`; Ctrl+C twice or Ctrl+D twice within… | done |
 | CMD-04 | `/resume`, `/continue`, `/open`, `/project` and `/projects` all reach `CommandActions._do_continue`: without… — The destination is agt's sessions page (a `DataTable` with a name filter,… | partial |
 | CMD-05 | `/status` is `CommandActions._do_status`, which calls `agt.tui.pages.status.open_settings_dialog(app,… | done |
 | CMD-06 | `/model [model] [effort]` is `CommandActions._do_model`: with an argument it calls… | done |
@@ -170,7 +170,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | CMD-20 | `/export [path]` (`CommandActions._do_export`) reads `session.get` and `session.messages`, then writes a… — The output is markdown, not text wrapped near 80 columns, and there is no dialog offering… | partial |
 | CMD-21 | `/copy` (`CommandActions._do_copy`) reads `session.messages`, takes the last non-user message and copies its… — There is no `N` argument (the Nth-latest reply), no markdown-source extraction, no… | partial |
 | CMD-22 | `/diff` (`CommandActions._do_diff`) resolves the session's workspace through `session.get` + `workspace.list`… — There is no `Uncommitted changes (git diff HEAD)` dialog, no `N files changed` header, no… | partial |
-| CMD-23 | `/tasks` is not a command in `agt.tui.commands.ACTIONS`; the tasks view is the `tasks` page… — There is no `/tasks` or `/bashes` command, so it cannot be opened while a turn runs by… | partial |
+| CMD-23 | `/tasks` is in `agt.tui.commands.ACTIONS` and in `NAVIGATION` (the `tasks` page), and `/bashes` is a hidden… — The command opens agt's tasks page while a turn runs (navigation bypasses the turn gate).… | partial |
 | CMD-24 | `/agents` is a navigation command (`agt.tui.commands.NAVIGATION["agents"] == "agents"`) that opens… — There is no `/list-agents` or `/peers` command and no session-scoped agent overview: the… | partial |
 | CMD-25 | `/subtask` does not exist in `agt.tui.commands.ACTIONS` and there is no handler for it. The model-side `Task`… | gap |
 | CMD-26 | `/btw` is `CommandActions._do_btw`, which refuses explicitly: `btw is unavailable: agt records every message… — There is no side-query channel in the daemon (every provider call persists into the… | gap |
@@ -196,7 +196,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | CMD-46 | `agt.tui.templates` reads `.agt/commands/*.md` (then `~/.config/agt/commands`), with subdirectories… | done |
 | CMD-47 | There is no MCP client (CMD-39), so MCP prompts cannot become commands. EXT-11 delegates here and has nothing… | gap |
 | CMD-48 | Skill stacking (`/a /b text`) is impossible because skills are not loaded at all (CMD-37). EXT-06 is… | gap |
-| CMD-49 | An unknown `/name` is answered locally by `CommandActions.run` (`unknown command /<name> — type / to see the… — The wording is agt's, not Claude Code's `● Unknown command: /x`, and it is a notice row… | partial |
+| CMD-49 | An unknown `/name` is answered locally by `CommandActions.run` with Claude Code's wording, `Unknown command:… — The wording is Claude Code's now, but the answer is agt's notice row rather than a… | partial |
 | CMD-50 | What exists is the `/` menu: `agt.tui.commands.suggestions` feeds both the composer's inline menu and… — None of the row's requirements hold. There is no *key* to open it: `GLOBAL_BINDINGS` has… | gap |
 | CMD-51 | Command availability is not gated by turn state: `CommandActions.run` has no busy check, so every command… | gap |
 | CMD-52 | Not applicable: agt's dialogs leave no transcript line. `HelpDialog`, `CommandPalette` and the pickers are… | n.a. |
@@ -222,7 +222,7 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | KEY-11 | There is no `command:<name>` binding form: a key cannot be bound to a slash command, because bindings are… | gap |
 | KEY-12 | Reserved keys cannot be rebound because *nothing* can be rebound: there is no keybindings file (CFG-05) and… | gap |
 | KEY-13 | Dialog keys exist per widget: `Picker` (the palette, sessions/model/theme lists) handles up/down/enter/escape… — No common dialog contract: there are no tabs (`Tab`/`Right`, `Shift+Tab`/`Left`), no… | partial |
-| KEY-14 | One source for the `/` menu and the palette: `agt.tui.commands.PALETTE_COMMANDS` is derived from `NAVIGATION`… — The help modal is not generated from that registry — `HelpDialog` is two hard-coded lines… | partial |
+| KEY-14 | One source for the `/` menu and the palette: `agt.tui.commands.PALETTE_COMMANDS` is derived from `NAVIGATION`… — The help dialog is now generated from both registries (the shortcut list and the command… | partial |
 | KEY-15 | No effort keys. `GLOBAL_BINDINGS` (`agt.tui.app`) and the composer's own bindings… | gap |
 | KEY-16 | There is no vim mode: no NORMAL/INSERT modes, no count or operator state, no motions and no edge behaviour… | gap |
 
@@ -231,12 +231,12 @@ JSON and run `.venv/bin/python claude-code-parity/docs/tui/traceability.py --wri
 | ID | Feature | Status |
 |---|---|---|
 | REND-01 | One bottom-anchored transcript column, no sidebar and no permanent panel: `agt.tui.pages.session.SessionPage`… — There is no dialogs-replace-the-composer mechanism (COMP-31): permission prompts are a… | partial |
-| REND-02 | `agt.tui.transcript.user_band` draws the user message inside the composer's heavy `┃` gutter with a blank bar… — The grammar is OpenCode's, not Claude Code's: the user message is a `┃` band with no `❯ `… | partial |
+| REND-02 | `agt.tui.transcript.user_band` draws the user message inside the composer's heavy `┃` gutter with a blank bar… — The grammar is now Claude Code's: `❯` on a full-width user band with a 2-column… | partial |
 | REND-03 | `agt.tui.markdown` renders the answer subset answers actually use: ATX headings (bold, dimmer with depth),… — No table renderer (it needs a column solver; misaligned output would be worse than… | partial |
 | REND-04 | `agt.tui.syntax` is the lexer and `agt.tui.markdown._code_row` is its one caller: a fenced block tagged with… | done |
 | REND-05 | Streaming reaches the TUI as `agt.events` envelopes. `SessionPage._absorb_stream` appends each `turn.delta`… | done |
-| REND-06 | `agt.tui.components.tool_execution` renders one row per tool event: `_tool_line` builds `<glyph> Name(args)`… — The glyphs and strings are OpenCode's, not Claude Code's: no `⎿` hanging result marker,… | partial |
-| REND-07 | `agt.tui.components.tool_execution._output_lines` caps a preview at six lines and `_detail_line` wraps the… — There is no `… +N lines (ctrl+o to expand)` string, no per-item Enter/click expansion, no… | partial |
+| REND-06 | `agt.tui.components.tool_execution` renders one row per tool event: `_tool_line` builds `<glyph> Name(args)`… — The CC vocabulary is in place and asserted literally by tests/tui/test_tool_result.py: `●… | partial |
+| REND-07 | `agt.tui.components.tool_execution._output_lines` caps a preview at six lines and `_detail_line` wraps the… — The expand hint is done for truncated shell output. Still missing: per-item Enter/click… | partial |
 | REND-08 | `agt.tui.diff` is the one diff renderer: `render_diff(text, width) -> list[Text]` parses unified diff text… | done |
 | REND-09 | `agt.tui.transcript.summary_row(commands, thoughts, *, reads, writes, seconds, width)` collapses a run of… — The settled line is done and verified live in tmux 2026-12-07 (`● Ran 1 shell command`,… | partial |
 | REND-10 | `agt.tui.live_tail` is the whole live tail: `live_rows()` draws the block from the buffered lines, the… | done |

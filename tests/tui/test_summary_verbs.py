@@ -68,8 +68,8 @@ def test_a_run_names_what_it_did_in_words():
 
 def test_a_shell_call_is_named_a_shell_command():
     """``Ran 1 command`` claimed a generic command where the reference names it."""
-    assert summary_row(commands=1).plain == "  Ran 1 shell command"
-    assert summary_row(commands=6).plain == "  Ran 6 shell commands"
+    assert summary_row(commands=1).plain == "  Ran 1 shell command (ctrl+o to expand)"
+    assert summary_row(commands=6).plain == "  Ran 6 shell commands (ctrl+o to expand)"
 
 
 def test_a_delegated_call_is_named_an_agent_not_a_shell_command():
@@ -80,12 +80,12 @@ def test_a_delegated_call_is_named_an_agent_not_a_shell_command():
     read for. The child's own prompt and answer were correct; only the summary
     lied.
     """
-    assert summary_row(agents=1).plain == "  Ran 1 agent"
-    assert summary_row(agents=2).plain == "  Ran 2 agents"
+    assert summary_row(agents=1).plain == "  Ran 1 agent (ctrl+o to expand)"
+    assert summary_row(agents=2).plain == "  Ran 2 agents (ctrl+o to expand)"
     transcript = Transcript()
     transcript.add_tool("Task", "what is 2+2")
     rows = [row.plain for row in transcript.render(80)]
-    assert any(row.strip() == "Ran 1 agent" for row in rows), rows
+    assert any(row.strip() == "Ran 1 agent (ctrl+o to expand)" for row in rows), rows
     assert not any("shell command" in row for row in rows), rows
 
 
@@ -106,18 +106,27 @@ def test_each_part_is_pluralised_on_its_own():
 def test_a_duration_leads_the_line_the_way_the_reference_writes_it():
     """``Thought for 7s, ran 1 shell command`` — the reference's own example."""
     row = summary_row(commands=1, seconds=7).plain
-    assert row == "  Thought for 7s, ran 1 shell command"
+    assert row == "  Thought for 7s, ran 1 shell command (ctrl+o to expand)"
 
 
 def test_the_shell_clause_is_last_and_the_first_clause_is_capitalised():
     """Order and case from the research table, not from the call order."""
     row = summary_row(commands=2, reads=3, writes=1, seconds=8).plain
-    assert row == "  Thought for 8s, read 3 files, wrote 1 file, ran 2 shell commands"
+    assert row == (
+        "  Thought for 8s, read 3 files, wrote 1 file, ran 2 shell commands"
+        " (ctrl+o to expand)"
+    )
 
 
 def test_a_zero_count_is_dropped_rather_than_printed():
     row = summary_row(commands=1).plain
-    assert row == "  Ran 1 shell command"
+    assert row == "  Ran 1 shell command (ctrl+o to expand)"
+
+
+def test_the_expand_hint_is_dropped_when_there_is_nothing_to_expand():
+    """The hint names Ctrl+O, so it is drawn only where that key expands a run."""
+    assert summary_row(commands=1, expandable=False).plain == "  Ran 1 shell command"
+    assert summary_row().plain == "  ", "an empty run has no hint either"
 
 
 def test_a_thoughts_count_does_not_repeat_the_duration():

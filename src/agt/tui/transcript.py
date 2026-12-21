@@ -433,6 +433,7 @@ def summary_row(
     agents: int = 0,
     seconds: float | None = None,
     width: int = 0,
+    expandable: bool = True,
 ) -> Text:
     """``  Ran 1 shell command``: collapsed activity, in Claude Code's words.
 
@@ -495,6 +496,13 @@ def summary_row(
     body = ", ".join(clauses)
     if body:
         body = body[0].upper() + body[1:]
+    if body and expandable:
+        # Claude Code ends every collapsed run with this hint
+        # (``Thought for 25s, read 2 files (ctrl+o to expand)``): the row is a
+        # summary, and the key that shows the calls it stands for is what makes
+        # it safe to hide them. Not drawn in the detailed view (no summary is),
+        # so the hint never advertises a key that would do nothing.
+        body += " (ctrl+o to expand)"
     # The glyph is a two-column *blank*, not nothing: the row has to line up
     # under the tool rows above it, which start with ``● ``.
     row.append("  ", style=style("muted"))
@@ -982,7 +990,7 @@ def _diff_number_width(number: int) -> int:
     return max(DIFF_NUMBER_WIDTH, len(str(abs(number))))
 
 
-def _elision(gutter: int, count: int) -> Text:
+def _elision(gutter: int, count: int, *, hint: bool = False) -> Text:
     """``     … +12 lines`` between hunks, so a reader knows what is missing.
 
     Claude Code's exact wording and shape, from the live 2026-12-07 capture of a
@@ -990,10 +998,16 @@ def _elision(gutter: int, count: int) -> Text:
     (``'     … +6 lines (ctrl+o to expand)'``). The ``+`` matters: without it a
     reader cannot tell whether the number counts what is left or what was shown.
     agt drew ``⋯ 12 more lines`` in its own words.
+
+    *hint* adds the ``(ctrl+o to expand)`` tail. The reference shows it on a
+    truncated shell result, where Ctrl+O really does reveal the rest, and not
+    on a file's own content; the caller knows which case it is drawing.
     """
     g = glyphs()
     row = Text(" " * gutter)
     row.append(f"{g.ellipsis} +{count} {'line' if count == 1 else 'lines'}", style=style("subtle"))
+    if hint:
+        row.append(" (ctrl+o to expand)", style=style("subtle"))
     return row
 
 
@@ -1014,6 +1028,7 @@ def _output_rows(output: str, *, width: int, ok: bool, skip_first: bool = False)
         if not lines:
             return []
     shown = lines[:OUTPUT_ROWS] if ok else lines[-OUTPUT_ROWS:]
+    hidden = len(lines) - len(shown)
     pieces = [row for line in shown for row in _wrap_plain(line, width - 2)]
     if not pieces:
         return []
@@ -1033,6 +1048,12 @@ def _output_rows(output: str, *, width: int, ok: bool, skip_first: bool = False)
         if not ok and index == len(pieces) - 1:
             row.stylize(style("danger"), len(gutter))
         rows.append(row)
+    if hidden > 0:
+        # The reference's own tail on a truncated shell result
+        # (``… +19 lines (ctrl+o to expand)``): the cap is stated, and the key
+        # that lifts it is named, so a short transcript is never mistaken for
+        # the whole output.
+        rows.append(_elision(len(RESULT_BODY), hidden, hint=True))
     return rows
 
 

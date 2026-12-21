@@ -17,7 +17,6 @@ import pytest
 from rich.cells import cell_len
 
 from agt import __version__
-
 from agt.tui.status_rows import (
     MODE_LABELS,
     NO_SESSION,

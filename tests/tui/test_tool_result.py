@@ -310,3 +310,19 @@ def test_first_line_cut_keeps_emoji_graphemes_whole():
 
     family = "👨‍👩‍👧‍👦"
     assert first_line_cut(f"x{family}yz", width=3) == "x…"
+
+
+def test_a_truncated_shell_result_says_how_much_is_missing_and_the_key() -> None:
+    """REND-07: ``… +N lines (ctrl+o to expand)``, as the reference draws it.
+
+    The cap is six rows; without the elision row a reader sees six lines and
+    has no way to know the command printed more.
+    """
+    output = "\n".join(f"row {n}" for n in range(1, 13))
+    rows = [row.plain for row in tool_row("Bash", "seq 12", output=output, width=70)]
+    assert any(
+        row.strip().startswith("… +") and row.endswith("(ctrl+o to expand)") for row in rows
+    ), rows
+    elision = next(row for row in rows if "ctrl+o to expand" in row)
+    # Twelve lines, the first quoted by the lead row and six drawn: five left.
+    assert "+5 lines" in elision

@@ -391,7 +391,9 @@ async def test_help_opens_the_shortcut_panel(tui):
         assert line.strip() in screen, line
     assert "to cycle permission modes" in screen
     assert "to see the full transcript" in screen
-    assert "ok enter" in screen
+    # Claude Code's tab row and key hints, not a generic "ok enter" footer.
+    assert "General" in screen and "Commands" in screen and "Custom commands" in screen
+    assert "to switch" in screen and "Esc to close" in screen
     # It is a modal, not a page.
     assert from_dialog(app)
     assert not hasattr(app.screen, "page_name")

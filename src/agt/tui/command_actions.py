@@ -191,7 +191,7 @@ class CommandActions:
             # is the prompt, with what the user typed substituted in (CMD-46).
             if await self._run_template(name, command.argument):
                 return
-            self._say(f"unknown command /{command.name} — type / to see the commands", "warning")
+            self._say(f"Unknown command: /{command.name}", "warning")
             return
         try:
             await handler(command.argument)

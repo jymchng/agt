@@ -156,10 +156,10 @@
     "tests": ""
   },
   "LAUNCH-13": {
-    "impl": "`/exit` and `/quit` (and `/q`) call `AgtApp.exit()` without touching the runtime; Ctrl+C clears the draft and arms the exit for `QUIT_CONFIRM_SECONDS` (4 s) before a second press quits, and Ctrl+D is bound to the same `quit_confirm` action; `on_unmount` never stops the daemon.",
-    "notes": "Missing: the exit line. Nothing prints `Resume this session with: agt --resume <id>` (that flag does not exist), no `(still running)` suffix is added, and Ctrl+D is bound but the double-press behaviour is only exercised for Ctrl+C.",
-    "status": "partial",
-    "tests": "tests/tui/test_claude_code_keys.py::test_ctrl_c_twice_on_an_empty_draft_arms_the_exit, tests/tui/test_claude_code_keys.py::test_the_claude_code_keys_are_bound"
+    "impl": "`run_tui` prints `AgtApp.exit_line()` after Textual restores the terminal: `Resume this session with: agt --resume <id>`, with ` (still running)` when a turn was active. `/exit`, `/quit`, Ctrl+C twice and Ctrl+D twice all leave through `AgtApp.exit()`; the session and its work stay in the daemon.",
+    "notes": "The model flag of Claude Code's line is not printed: agt's resume path takes the session id, and the model is session state. STANCE-02's stop/background choice is deliberately not built.",
+    "status": "done",
+    "tests": "tests/tui/test_tui.py::test_the_exit_line_names_the_way_back"
   },
   "LAUNCH-14": {
     "impl": "Exit only detaches: `AgtApp.exit()` and `on_unmount` leave agents, processes and monitors to the daemon, and there is no stop-tasks guard anywhere in the TUI.",
@@ -367,9 +367,9 @@
   },
   "TERM-26": {
     "impl": "Transcript._cut now uses Rich cell widths and split_graphemes, so truncated transcript labels retain whole combining sequences and ZWJ emoji clusters. `tool_result.first_line_cut` now applies the same cell-width and grapheme-boundary rules to tool result summaries.",
-    "notes": "Covered: transcript `_cut` and tool-result `first_line_cut` preserve grapheme clusters and fit terminal-cell widths. Remaining: other truncation paths (including `middle_truncate` and `pages/base.rule`) still need review for grapheme-safe slicing; there is no exhaustive CJK/emoji/combining-mark coverage across every surface.",
+    "notes": "Covered: transcript `_cut`, tool-result `first_line_cut`, `formatters.cut_cells`/`fit_or_ellipsis`/`middle_truncate` and `pages/base.rule` all cut by terminal cell and whole grapheme cluster (CJK, combining marks, ZWJ emoji). Still to review: every remaining ad-hoc slice in the TUI (composer ghost text and menu rows are the ones not yet asserted) for the same rule.",
     "status": "partial",
-    "tests": "tests/tui/test_working_meter.py::test_working_row_drops_the_right_half_before_the_label, tests/tui/test_transcript_unicode_cut.py::test_cut_does_not_split_combining_character, tests/tui/test_transcript_unicode_cut.py::test_cut_does_not_split_zwj_emoji, tests/tui/test_tool_result.py::test_first_line_cut_uses_terminal_cells_for_cjk, tests/tui/test_tool_result.py::test_first_line_cut_keeps_emoji_graphemes_whole"
+    "tests": "tests/tui/test_transcript_unicode_cut.py, tests/tui/test_cell_cuts.py"
   },
   "A11Y-01": {
     "impl": "`ui.motion` is `full` | `reduced` | `off` (`agt.config.models.Motion`, validated), and `AGT_TUI_REDUCED_MOTION` lowers it for one shell — it can only lower, so a user who wrote `off` is not talked back up (`agt.tui.motion.level_from_config`). The level is read through one module so every renderer asks the same question: `still_marks()` freezes the tool spinner to one braille cell (`Transcript.tool_row`) and the working meter to its frame-0 run (`WorkingMeter.meter_cells_at`); `ticks()` gates the app's frame advance so `off` self-repaints only when something else changes; `pulses()` gates colour breathing. `AgtApp(motion=…)` applies the level before the first paint, and `--motion`/`--reduced-motion` override the file per launch (`agt.cli._add_display_flags`, `_launch_tui`).",
@@ -397,9 +397,9 @@
   },
   "A11Y-05": {
     "impl": "Every page action has a key: `AgtApp.GLOBAL_BINDINGS` (escape, ctrl+c, ctrl+d, shift+tab, ctrl+o, ctrl+t, ctrl+r, ctrl+g, alt+p, ``?``, f2–f10) plus per-page `BINDINGS` on `PageBase` subclasses (`agt/tui/pages/*.py`), and everything a page can do is also a ``/`` command in `agt.tui.commands.ACTIONS` or a page in ``NAVIGATION``, listable with ``/`` and the palette.",
-    "notes": "The help surface is not generated from the registries: `agt.tui.components.help_dialog.HELP_BODY` is two hard-coded lines pointing at the ``/`` menu (KEY-14), so a key that exists is not listed anywhere. Mouse support is Textual's default (clicks focus widgets; nothing implements click-to-expand or click-to-copy), and no test asserts \"every action is reachable from the keyboard\".",
+    "notes": "The help surface now comes from the registries: the General tab from `agt.tui.shortcuts` and the Commands tab from `agt.tui.commands`, so an existing key or command is listed (the tabbed form is CMD-01). Still open: user key overrides and `unavailable` markers (KEY-14), click-to-expand/click-to-copy, and an explicit test that every action is reachable from the keyboard.",
     "status": "partial",
-    "tests": "tests/tui/test_commands.py::test_help_surface_lists_every_command, tests/tui/test_pages_coverage.py::test_help_opens_the_shortcut_panel, tests/tui/test_pages_coverage.py::test_question_mark_opens_help, tests/tui/test_tui.py::test_navigation_to_all_pages"
+    "tests": "tests/tui/test_shortcuts.py::test_help_has_claude_code_s_three_tabs, tests/tui/test_shortcuts.py::test_the_commands_tab_lists_every_slash_command, tests/tui/test_shortcuts.py::test_every_advertised_binding_action_exists"
   },
   "A11Y-06": {
     "impl": "Narrow layouts are handled per surface rather than by wrapping: `StatusLine.render` drops segments from the right until the row fits (and cuts the mode pill itself at two columns), `agt.tui.transcript.tool_row` truncates with an ellipsis, `agt.tui.components.composer.Composer.menu_row` crops the description column, and `agt.tui.pages.base.rule` shrinks headings to the width they have. `agt.tui.components.working_meter.working_row` still drops its right half before its label, though no page draws the marquee any more.",
@@ -426,10 +426,10 @@
     "notes": ""
   },
   "COMP-04": {
-    "impl": "`Composer.DEFAULT_CSS` and `_redraw_frame` draw the OpenCode frame: a heavy ``┃`` gutter column, blank gutter rows above and below the prompt, a metadata row (``Safe · model · effort``) and a ``╹▀▀▀…`` foot edge. The prompt grows with its content (`#composer-input { height: 1; max-height: 8 }`) and the whole composer is capped at ``max-height: 60%`` of its parent, so it can never push the footer off screen.",
-    "notes": "The row describes Claude Code's two full-width rules around a ``❯ `` prompt; agt draws OpenCode's one-sided gutter instead (a deliberate visual choice, not a rule), and the idle composer is taller than three rows because of the metadata and foot rows. The growth cap is a fixed 8 rows, not ``max(3, rows/3)``, there is no 2-column continuation indent (TextArea wraps at column 0), and nothing scrolls the interior: past 8 rows the caret can leave the visible box. Draft persistence across screens works (the widget stays mounted), but nothing tests it.",
+    "impl": "`Composer` draws Claude Code's frame itself: a full-width rule above the prompt (`#composer-rule-top`), a `❯` lead (`#composer-lead`), the `_PromptArea` and an argument hint, then a second rule (`#composer-rule-bottom`). The prompt grows with its content, and `Composer._cap_input_height` sets `#composer-input`'s max-height to `max(3, rows/3)` on mount and on every resize (D16): it grows on a tall terminal, never drops below three rows, then scrolls inside. The whole composer is capped at 60% of its parent so it cannot push the footer off screen.",
+    "notes": "The frame and the height rule are done. Still open: the 2-column continuation indent for wrapped lines (TextArea wraps at column 0 of the input, which is already past the `❯`), and an exact-row assertion for the 3-row idle composer.",
     "status": "partial",
-    "tests": "tests/tui/test_tui.py::test_session_page_shows_only_the_conversation, tests/tui/test_tui.py::test_terminal_resize"
+    "tests": "tests/tui/test_composer_claude_code_frame.py::test_the_prompt_is_fenced_by_two_full_width_rules, tests/tui/test_composer_claude_code_frame.py::test_the_prompt_growth_cap_is_a_share_of_the_terminal"
   },
   "COMP-05": {
     "impl": "`Composer.history_up`/`history_down` (also bound to ``ctrl+p``/``ctrl+n`` on the Composer and ``ctrl+up``/``ctrl+down`` in `on_key`) walk a `Composer.history` list of the prompts sent in this composer; `submit` appends to it, and walking back past the newest entry restores an empty draft.",
@@ -534,10 +534,10 @@
     "tests": "tests/tui/test_emoji.py, tests/tui/test_emoji.py::test_typing_a_shortcode_opens_the_popup, tests/tui/test_emoji.py::test_tab_inserts_the_highlighted_emoji"
   },
   "COMP-22": {
-    "impl": "`agt.tui.shortcuts` holds one registry of `Shortcut(key, what, action|command|composer)`; `HelpDialog` renders it (the `?` binding, `/help`, and the panel `show_help` opens) in two columns at >=80 columns and one column below, from `panel_rows(width)`, with `esc to close` on the title row and `ok enter` on the foot. `HELP_BODY` is the registry's single-column form, so the dialog and anything else that reads it cannot disagree. Only keys that work appear: a test walks every entry against `GLOBAL_BINDINGS`, `AgtApp`'s `action_*` methods and `commands.ACTIONS`/`NAVIGATION`, and fails on any claim the app cannot back.",
-    "notes": "Verified live in tmux 2026-12-06: `?` on the home page drew the two-column panel (15 rows, `/`...`ctrl+s` left, `ctrl+g`...`/keybindings` right, `esc to close` right-aligned, `ok enter` centred), `q` closed it, and at 72 columns the panel was the single list the row asks for. Three of Claude Code's lines are deliberately absent because they would be lies here: `ctrl+v to paste images` (no image input, COMP-10), `ctrl+shift+_ to undo` (no draft-undo stack; rewind is `/rewind`), `ctrl+x ctrl+k` (no stop-every-worker key). Shell mode's `!` is absent too: the composer does not route a `!` line to `session.shell` in this build. `esc` is listed as one key where Claude Code lists `esc esc`, because Esc clears the draft and a second Esc interrupts: the same two steps, with the wording a user needs.",
+    "impl": "`agt.tui.shortcuts` holds one registry of `Shortcut(key, what, action|command|composer)`; `HelpDialog` renders it (the `?` binding, `/help`, F1 and the panel `show_help` opens) in two columns at >=80 columns and one column below, from `panel_rows(width)`, inside the General tab of the tabbed help (CMD-01). `HELP_BODY` is the registry's single-column form, so the dialog and anything else that reads it cannot disagree. Only keys that work appear: a test walks every entry against `GLOBAL_BINDINGS`, `AgtApp`'s `action_*` methods and `commands.ACTIONS`/`NAVIGATION`, and fails on any claim the app cannot back.",
+    "notes": "Verified live in tmux 2026-12-06: `?` on the home page drew the two-column panel (15 rows, `/`...`ctrl+s` left, `ctrl+g`...`/keybindings` right), `q` closed it, and at 72 columns the panel was the single list the row asks for. Three of Claude Code's lines are deliberately absent because they would be lies here: `ctrl+v to paste images` (no image input, COMP-10), `ctrl+shift+_ to undo` (no draft-undo stack; rewind is `/rewind`), `ctrl+x ctrl+k` (no stop-every-worker key). Shell mode's `!` is absent too: the composer does not route a `!` line to `session.shell` in this build. `esc` is listed as one key where Claude Code lists `esc esc`, because Esc clears the draft and a second Esc interrupts: the same two steps, with the wording a user needs. The foot now carries `←/→ to switch · Esc to close` instead of `ok enter`, matching the tabbed dialog.",
     "status": "done",
-    "tests": "tests/tui/test_shortcuts.py::test_every_entry_names_exactly_one_source tests/tui/test_shortcuts.py::test_every_advertised_binding_action_exists tests/tui/test_shortcuts.py::test_every_advertised_command_exists tests/tui/test_shortcuts.py::test_the_panel_does_not_advertise_what_agt_cannot_do tests/tui/test_shortcuts.py::test_the_panel_is_two_columns_at_a_normal_width tests/tui/test_shortcuts.py::test_the_panel_is_one_column_below_eighty tests/tui/test_shortcuts.py::test_both_columns_are_padded_to_the_same_width tests/tui/test_shortcuts.py::test_every_line_is_a_key_then_its_words tests/tui/test_shortcuts.py::test_the_idle_footer_advertises_the_same_panel tests/tui/test_shortcuts.py::test_pressing_question_mark_opens_the_panel tests/tui/test_shortcuts.py::test_the_panel_lists_the_keys_the_app_has tests/tui/test_pages_coverage.py::test_help_opens_the_shortcut_panel"
+    "tests": "tests/tui/test_shortcuts.py::test_every_entry_names_exactly_one_source tests/tui/test_shortcuts.py::test_every_advertised_binding_action_exists tests/tui/test_shortcuts.py::test_every_advertised_command_exists tests/tui/test_shortcuts.py::test_the_panel_does_not_advertise_what_agt_cannot_do tests/tui/test_shortcuts.py::test_the_panel_is_two_columns_at_a_normal_width tests/tui/test_shortcuts.py::test_the_panel_is_one_column_below_eighty tests/tui/test_shortcuts.py::test_both_columns_are_padded_to_the_same_width tests/tui/test_shortcuts.py::test_every_line_is_a_key_then_its_words tests/tui/test_shortcuts.py::test_the_idle_footer_advertises_the_same_panel tests/tui/test_shortcuts.py::test_pressing_question_mark_opens_the_panel tests/tui/test_shortcuts.py::test_the_panel_lists_the_keys_the_app_has tests/tui/test_pages_coverage.py::test_help_opens_the_shortcut_panel tests/tui/test_shortcuts.py::test_help_has_claude_code_s_three_tabs tests/tui/test_shortcuts.py::test_escape_closes_the_help_dialog"
   },
   "COMP-23": {
     "impl": "Ctrl+G opens the draft in ``$VISUAL``/``$EDITOR``: `AgtApp.action_edit_prompt` → `_edit_in_editor`, which writes the text to a temp file, runs the editor inside `self.suspend()` (terminal restored) and puts the saved text back in the composer.",
@@ -600,10 +600,10 @@
     "tests": ""
   },
   "COMP-33": {
-    "impl": "Ctrl+C on an empty prompt arms exit: `action_quit_confirm` shows ``press ctrl+c again to exit (agents keep running)`` and a second press within `QUIT_CONFIRM_SECONDS` (4 s) calls `App.exit`. Ctrl+D is bound to the same action in `GLOBAL_BINDINGS`. With text, Ctrl+C clears the draft first.",
-    "notes": "The wording and the window differ from Claude Code (``Press Ctrl-C again to exit``, 0.8 s), Ctrl+D does not delete the character under the cursor when the prompt has text (the app-level binding fires before the `TextArea`'s own ``ctrl+d``→delete-right in some orders), and Ctrl+C inside the prompt is forwarded so the app owns it. Exiting detaches: `on_unmount` closes the client and leaves the runtime running.",
-    "status": "partial",
-    "tests": "tests/tui/test_claude_code_keys.py::test_ctrl_c_twice_on_an_empty_draft_arms_the_exit, tests/tui/test_claude_code_keys.py::test_ctrl_c_clears_the_draft_before_arming_exit, tests/tui/test_claude_code_keys.py::test_the_claude_code_keys_are_bound"
+    "impl": "Ctrl+C on an empty prompt arms exit: `action_quit_confirm` shows `Press Ctrl-C again to exit`, and a second press within `QUIT_CONFIRM_SECONDS` (0.8 s) calls `App.exit`. Ctrl+D is the exit key only on an empty prompt: `_PromptArea._on_key` forwards it to `action_quit_confirm_d` (`Press Ctrl-D again to exit`) when the draft is empty and otherwise lets TextArea's own delete-right run. With text, Ctrl+C clears the draft first.",
+    "notes": "The 0.8 s window and both strings are Claude Code's. Exiting detaches; the daemon keeps running.",
+    "status": "done",
+    "tests": "tests/tui/test_claude_code_keys.py::test_ctrl_c_clears_the_draft_before_arming_exit, tests/tui/test_claude_code_keys.py::test_ctrl_c_twice_on_an_empty_draft_arms_the_exit, tests/tui/test_claude_code_keys.py::test_ctrl_d_requires_a_second_press_to_exit, tests/tui/test_claude_code_keys.py::test_ctrl_d_in_the_composer_deletes_with_text_and_arms_when_empty"
   },
   "COMP-34": {
     "impl": "The session page says whose it is in its own header row (`SessionPage.title_row`: `◆ <session name> · agt v<version> <provider>:<model>`, agt's brand mark rather than a Claude Code title rule, with the working directory on the second row) and the mode in the footer pill.",
@@ -630,10 +630,10 @@
     "tests": ""
   },
   "CMD-01": {
-    "impl": "`/help` is in `agt.tui.commands.ACTIONS` and `agt.tui.command_actions.CommandActions._do_help` calls `AgtApp.show_help()`, which pushes `agt.tui.components.help_dialog.HelpDialog`; `?` on an empty composer lands in the same place (`_PromptArea._on_key`). The modal is OpenCode's: two centred lines, `Use / to see all available commands,` / `or press ? for shortcuts.`, keys `esc`/`enter`/`question_mark`, fixed width 56.",
-    "notes": "It is not Claude Code's tabbed help: no `General · Commands · Custom commands` tabs, no arrow-key tab switching, no shortcut columns, no docs link, no scrolling command list with `↓ N more`, so content is not generated from the command registry (KEY-14). The palette (`agt.tui.components.command_palette.CommandPalette`, opened by `/` in the composer) lists every command and is the nearest thing to the `Commands` tab.",
-    "status": "partial",
-    "tests": "tests/tui/test_pages_coverage.py::test_help_opens_the_shortcut_panel, tests/tui/test_pages_coverage.py::test_question_mark_opens_help, tests/tui/test_commands.py::test_help_surface_lists_every_command"
+    "impl": "`/help` (`CommandActions._do_help`) and `?`/F1 (`AgtApp.action_help`) push `agt.tui.components.help_dialog.HelpDialog`, Claude Code's tabbed help: the tab row `Help General Commands Custom commands` with the active tab in the accent, the intro line, the shortcut columns from `agt.tui.shortcuts.panel_rows`, `For more help: https://github.com/agt/agt`, and the hints `←/→ to switch · Esc to close` (`↓ to navigate` on the Commands tab). Left/Right switch tabs and wrap; Up/Down/PageUp/PageDown scroll the Commands tab.",
+    "notes": "The Commands tab is generated from `agt.tui.commands.suggestions` (the same registry as the `/` menu) as two-line `/name` + description entries with `↓ N more` / `↑ N more`; the Custom commands tab lists the workspace's own templates from `agt.tui.templates.load_templates`. F1 is in `GLOBAL_BINDINGS`. The docs link is agt's project page, not Claude Code's docs site.",
+    "status": "done",
+    "tests": "tests/tui/test_shortcuts.py::test_help_has_claude_code_s_three_tabs, tests/tui/test_shortcuts.py::test_the_commands_tab_lists_every_slash_command, tests/tui/test_shortcuts.py::test_the_commands_tab_scrolls_with_a_more_marker, tests/tui/test_shortcuts.py::test_the_custom_commands_tab_shows_project_templates, tests/tui/test_shortcuts.py::test_escape_closes_the_help_dialog, tests/tui/test_pages_coverage.py::test_help_opens_the_shortcut_panel"
   },
   "CMD-02": {
     "impl": "`/clear` (and nothing else: `/new` is a separate action that navigates to the landing page) is `CommandActions._do_clear`, which calls the page's `clear_transcript()` (`agt.tui.pages.session.SessionPage.clear_transcript`) and answers `session cleared`.",
@@ -642,10 +642,10 @@
     "tests": "tests/tui/test_commands.py::test_clear_hides_the_transcript"
   },
   "CMD-03": {
-    "impl": "`/exit`, `/quit` and `/q` all map to `CommandActions._do_exit`/`_do_quit`/`_do_q`, each calling `AgtApp.exit()`. The same path is reached by Ctrl+C twice or Ctrl+D twice (`AgtApp.action_quit_confirm`, `QUIT_CONFIRM_SECONDS = 4.0`) and by the global bindings in `AgtApp.GLOBAL_BINDINGS`.",
-    "notes": "Exit is a plain detach with no exit line naming the session and no STANCE-02 choice (`Exit and stop tasks` / `Move to background and exit` / `Stay`); nothing offers to keep background work. The session does survive because it is daemon state, but the TUI does not say so.",
-    "status": "partial",
-    "tests": "tests/tui/test_claude_code_keys.py::test_ctrl_c_twice_on_an_empty_draft_arms_the_exit, tests/tui/test_claude_code_keys.py::test_ctrl_c_clears_the_draft_before_arming_exit"
+    "impl": "`/exit`, `/quit` and `/q` (aliases) call `AgtApp.exit()`; Ctrl+C twice or Ctrl+D twice within `QUIT_CONFIRM_SECONDS = 0.8` do the same. `run_tui` prints `AgtApp.exit_line()` after Textual restores the terminal: `Resume this session with: agt --resume <id>`, plus `(still running)` when a turn was active.",
+    "notes": "Exit only detaches: the daemon and its work keep running. Claude Code's `Exit and stop tasks` / `Move to background and exit` / `Stay` dialog is deliberately not built (STANCE-02; the divergence is recorded in docs/differences-from-cc.md as a difference avoided by construction).",
+    "status": "done",
+    "tests": "tests/tui/test_tui.py::test_the_exit_line_names_the_way_back, tests/tui/test_claude_code_keys.py::test_ctrl_c_twice_on_an_empty_draft_arms_the_exit"
   },
   "CMD-04": {
     "impl": "`/resume`, `/continue`, `/open`, `/project` and `/projects` all reach `CommandActions._do_continue`: without an argument it navigates to the `sessions` page; with an id, id prefix or name it resolves the row through `_find_session` (`session.list`), calls `resume_session` -> `session.resume` and navigates to `session`.",
@@ -762,10 +762,10 @@
     "tests": "tests/tui/test_commands.py::test_diff_requires_a_workspace_then_opens_it, tests/tui/test_commands.py::test_diff_without_a_workspace_says_so, tests/tui/test_commands_backends.py::test_review_reports_uncommitted_a_commit_and_a_branch"
   },
   "CMD-23": {
-    "impl": "`/tasks` is not a command in `agt.tui.commands.ACTIONS`; the tasks view is the `tasks` page (`agt.tui.pages.tasks.TasksPage`, F5) with a `task` detail page (`agt.tui.pages.task.TaskPage`) built on `task.list`/`task.get`.",
-    "notes": "There is no `/tasks` or `/bashes` command, so it cannot be opened while a turn runs by typing one; the page exists and does list and stop tasks.",
+    "impl": "`/tasks` is in `agt.tui.commands.ACTIONS` and in `NAVIGATION` (the `tasks` page), and `/bashes` is a hidden alias of it (`ALIASES`); `AgtApp.run_slash_command` resolves the alias before the page lookup, so both spellings open `agt.tui.pages.tasks.TasksPage` (F5), whose rows open `TaskPage` on `task.list`/`task.get`.",
+    "notes": "The command opens agt's tasks page while a turn runs (navigation bypasses the turn gate). The page is not yet Claude Code's `Background` dialog (BG-03: no `Shells · Monitors · Background agents` grouping and no `Earlier in this session (N)` group).",
     "status": "partial",
-    "tests": "tests/tui/test_pages_coverage.py::test_tasks_and_task_pages, tests/tui/test_pages_coverage.py::test_task_page_cancel_action"
+    "tests": "tests/tui/test_commands.py::test_a_hidden_alias_opens_the_page_it_stands_for, tests/tui/test_pages_coverage.py::test_tasks_and_task_pages, tests/tui/test_pages_coverage.py::test_task_page_cancel_action"
   },
   "CMD-24": {
     "impl": "`/agents` is a navigation command (`agt.tui.commands.NAVIGATION[\"agents\"] == \"agents\"`) that opens `agt.tui.pages.agents.AgentsPage`: a hierarchy-wide summary (`N agents · N running · N waiting`) and a tree from `agent.list` rendered by `agt.tui.components.agent_tree.AgentTree`, with a name/role/status filter and Enter to open a node.",
@@ -918,10 +918,10 @@
     "tests": ""
   },
   "CMD-49": {
-    "impl": "An unknown `/name` is answered locally by `CommandActions.run` (`unknown command /<name> — type / to see the commands`) and never reaches the turn path; `agt.tui.commands.resolve_command` resolves any leading-slash token to an action, so it is not sent as chat either. `suggestions()`/`resolve_command` provide completion and a did-you-mean suggestion in the composer menu.",
-    "notes": "The wording is agt's, not Claude Code's `● Unknown command: /x`, and it is a notice row rather than a transcript bullet. There is no separate no-contact assertion beyond the two tests below (which pin that the message is never forwarded).",
+    "impl": "An unknown `/name` is answered locally by `CommandActions.run` with Claude Code's wording, `Unknown command: /<name>`, and never reaches the turn path; `agt.tui.commands.resolve_command` resolves any leading-slash token to an action, so it is not sent as chat either.",
+    "notes": "The wording is Claude Code's now, but the answer is agt's notice row rather than a transcript bullet (D17: no local-only transcript entries). The no-contact half is fully covered by the two tests.",
     "status": "partial",
-    "tests": "tests/tui/test_commands.py::test_unknown_command_is_answered_and_never_sent_to_the_agent, tests/tui/test_commands.py::test_unknown_command_resolves_to_an_action_not_chat"
+    "tests": "tests/tui/test_commands.py::test_unknown_command_is_answered_and_never_sent_to_the_agent, tests/tui/test_commands.py::test_unknown_command_resolves_to_an_action_not_chat, tests/tui/test_busy_commands.py::test_an_unknown_command_is_still_answered_while_busy"
   },
   "CMD-50": {
     "status": "gap",
@@ -1045,7 +1045,7 @@
   },
   "KEY-14": {
     "impl": "One source for the `/` menu and the palette: `agt.tui.commands.PALETTE_COMMANDS` is derived from `NAVIGATION` + `ACTIONS` and read by `CommandPalette` and by the composer's slash menu; `test_help_surface_lists_every_command` and `test_every_advertised_command_is_in_the_slash_menu` pin the agreement.",
-    "notes": "The help modal is not generated from that registry — `HelpDialog` is two hard-coded lines — so F1/`?` does not list commands or keys, and there are no user overrides or `unavailable` markers to carry.",
+    "notes": "The help dialog is now generated from both registries (the shortcut list and the command list, plus project templates on their own tab), so F1/`?`/`/help` list the keys and commands the build has. Still missing: user overrides and `unavailable` markers to carry.",
     "status": "partial",
     "tests": "tests/tui/test_commands.py::test_help_surface_lists_every_command, tests/tui/test_commands.py::test_every_advertised_command_is_in_the_slash_menu"
   },
@@ -1068,10 +1068,10 @@
     "tests": "tests/tui/test_tui.py::test_session_page_shows_only_the_conversation, tests/tui/test_tui.py::test_navigation_to_all_pages"
   },
   "REND-02": {
-    "impl": "`agt.tui.transcript.user_band` draws the user message inside the composer's heavy `┃` gutter with a blank bar row above and below (`_bar_row`), keeping the first four lines when the message exceeds `USER_BAND_LINES = 12` and ending in `[+N more lines]`; `_answer_rows`/`Transcript.render_entry` draw the answer at `INDENT = 3` columns with no role label, and `agt.tui.notice.Notice` supplies a severity bullet (`●` for info) for system notices.",
-    "notes": "The grammar is OpenCode's, not Claude Code's: the user message is a `┃` band with no `❯ ` prefix, the assistant message has no `● ` bullet (it is an indented paragraph under a `+ N commands, M thoughts` summary) and assistant metadata is a `Build · model · 22.8s · 123.8 tok/s` row that Claude Code does not have. Nothing marks a message another client sent.",
+    "impl": "`agt.tui.transcript.user_band` draws the user message inside the composer's heavy `┃` gutter with a blank bar row above and below (`_bar_row`), keeping the first four lines when the message exceeds `USER_BAND_LINES = 12` and ending in `[+N more lines]`; `_answer_rows`/`Transcript.render_entry` draw the answer at `INDENT = 3` columns with no role label, and `agt.tui.notice.Notice` supplies a severity bullet (`●` for info) for system notices. The collapsed run ends with Claude Code's ` (ctrl+o to expand)` hint (`transcript.summary_row`).",
+    "notes": "The grammar is now Claude Code's: `❯` on a full-width user band with a 2-column continuation indent, `●` for an answer, a 2-column answer inset, blank rows between blocks and no role labels or boxes. The old OpenCode metadata footer is only drawn for `header` entries (the agent page), not under an ordinary answer. Still missing: a marker on a message another client sent (it needs a client id on the item, SESS-02).",
     "status": "partial",
-    "tests": ""
+    "tests": " tests/tui/test_summary_verbs.py::test_the_expand_hint_is_dropped_when_there_is_nothing_to_expand"
   },
   "REND-03": {
     "impl": "`agt.tui.markdown` renders the answer subset answers actually use: ATX headings (bold, dimmer with depth), paragraphs, bullets and ordered lists with continuation lines aligned under the text, fenced code kept verbatim and dim, blockquotes, and inline bold/italic/code/strike/links. `Transcript` renders agent and header entries through it via `_answer_rows`. Tables, images and HTML fall through as their source text.",
@@ -1093,15 +1093,15 @@
   },
   "REND-06": {
     "impl": "`agt.tui.components.tool_execution` renders one row per tool event: `_tool_line` builds `<glyph> Name(args)` with the name in bold and a status-coloured marker, `_detail_line` hangs the result under it, `_output_lines` caps the preview and `_duration_text` prints `12 ms`/`1.2s`. `agt.tui.transcript.tool_row`/`_verb` do the plain-text equivalent for the transcript, and `agt.tui.components.working_meter` supplies the running-tool spinner (`test_a_running_tool_row_spins_instead_of_a_bullet`).",
-    "notes": "The glyphs and strings are OpenCode's, not Claude Code's: no `⎿` hanging result marker, no `● Update(<file>)`/`● Write(<file>)` names, no `⎿ Added N lines`/`⎿ Wrote N lines to <file>`, no `⎿ Error: Exit code N`, `⎿ Not run · rejected`, `⎿ Waiting…`/`⎿ Running…` or `⎿ Running in the background (↓ to manage)`, and no numbered edit diff with 3 context lines. The six result states are not distinct: `_tool_line` knows only a few tokens.",
+    "notes": "The CC vocabulary is in place and asserted literally by tests/tui/test_tool_result.py: `● Update(file)`/`● Write(file)`/`● Bash(...)` headers, `⎿ Added N lines`, `⎿ Wrote N lines to <file>`, numbered diffs with 3 context lines, `⎿ Error: Exit code N`, `⎿ Waiting…`, `⎿ Running… (9s · timeout 30s)`, `⎿ Running in the background (↓ to manage)`, `⎿ Not run · rejected`. Still open: a rejected *edit* drops its diff (the requirement keeps it), the interrupted state waits on COMP-32, and a long header is truncated to one row rather than cut to two with `…`.",
     "status": "partial",
-    "tests": "tests/tui/test_tool_spinner.py::test_a_running_tool_row_spins_instead_of_a_bullet, tests/tui/test_tool_spinner.py::test_a_failed_tool_row_never_spins"
+    "tests": "tests/tui/test_tool_result.py, tests/tui/test_tool_spinner.py"
   },
   "REND-07": {
-    "impl": "`agt.tui.components.tool_execution._output_lines` caps a preview at six lines and `_detail_line` wraps the tail; `agt.tui.transcript._output_rows` cuts output to the preview with `_cut`. The detailed flag (`AgtApp.detailed_transcript`, Ctrl+O) is passed down so more rows are shown.",
-    "notes": "There is no `… +N lines (ctrl+o to expand)` string, no per-item Enter/click expansion, no fetch-on-demand from the daemon and no output cap/artifact: the preview is all the client has, because the daemon keeps only `output_lines` head/tail on the event (`_head_lines`). BG-08 is unimplemented.",
+    "impl": "`agt.tui.components.tool_execution._output_lines` caps a preview at six lines and `_detail_line` wraps the tail; `agt.tui.transcript._output_rows` cuts output to the preview with `_cut`. The detailed flag (`AgtApp.detailed_transcript`, Ctrl+O) is passed down so more rows are shown. `agt.tui.transcript._output_rows` now appends `… +N lines (ctrl+o to expand)` when it truncates a shell result, and `_elision` carries the same tail on request.",
+    "notes": "The expand hint is done for truncated shell output. Still missing: per-item Enter/click expansion, fetch-on-demand from the daemon, and an output cap/artifact: the preview is all the client has, because the daemon keeps only `output_lines` head/tail on the event (`_head_lines`). BG-08 is unimplemented.",
     "status": "partial",
-    "tests": ""
+    "tests": "tests/tui/test_tool_result.py::test_a_truncated_shell_result_says_how_much_is_missing_and_the_key"
   },
   "REND-08": {
     "impl": "`agt.tui.diff` is the one diff renderer: `render_diff(text, width) -> list[Text]` parses unified diff text (`diff --git`, `---`/`+++`, `@@ -a,b +c,d @@`, ` `/`+`/`-` bodies, `\\ No newline at end of file`, or a bare hunk with no header) and `is_unified_diff(text)` lets a caller tell a diff from a log. Each row carries two dim right-aligned number columns sized from the largest number in the file (`2  - ...` / `  2 + ...` / `1 1   ...`, deleted blanks the new column and added the old), the `+`/`-` marker in `diff_add`/`diff_del` on a filled `diff_add_bg`/`diff_del_bg` band, dim `@@ ... @@` hunk rows, and the three raw file-header lines collapsed into one muted bold `◆ path` row. Word-level emphasis: `difflib.SequenceMatcher` with a 0.5 ratio over each removed/added pair, spans grown to whole words, painted with the new `diff_add_word_bg`/`diff_del_word_bg` palette tokens (under the ANSI/NO_COLOR palettes, whose diff backgrounds are `none`, the emphasis becomes an underline so the marker alone carries the meaning). Long lines wrap to the width and continuation rows carry no number; no row exceeds the width at any width from 1 to 200. Bounded syntax colour: a single-line comment/string scanner keyed off the file extension in the header (comments in `subtle`, string literals in `info`), with no keyword tokeniser and no multi-line construct tracking. `agt.tui.pages.workspace.WorkspacePage._show` sends a `workspace.diff` reply through `render_diff` (and `workspace.status`/`workspace.log` through the old plain path), keeping `_EMPTY_DIFF` and the `r`/`s`/`l` keys.",

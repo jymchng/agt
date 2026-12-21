@@ -141,3 +141,104 @@ async def test_the_panel_lists_the_keys_the_app_has(tui_app) -> None:
     rendered = str(body.render())
     for line in shortcut_lines():
         assert line.split("  ")[0] in rendered, line
+
+
+async def test_help_has_claude_code_s_three_tabs(tui_app) -> None:
+    """CMD-01: ``General · Commands · Custom commands``, switched with arrows."""
+    from agt.tui.components.help_dialog import TABS, HelpDialog
+
+    app, pilot = tui_app
+    app.show_help()
+    for _ in range(4):
+        await pilot.pause()
+    dialog = app.screen
+    assert isinstance(dialog, HelpDialog)
+    assert dialog._tab == 0
+    await pilot.press("right")
+    assert dialog._tab == 1
+    await pilot.press("right")
+    assert dialog._tab == 2
+    # Wraps, and left goes back through the same ring.
+    await pilot.press("right")
+    assert dialog._tab == 0
+    await pilot.press("left")
+    assert dialog._tab == len(TABS) - 1
+
+
+async def test_the_commands_tab_lists_every_slash_command(tui_app) -> None:
+    """CMD-01/CMD-53: the tab is generated from the command registry."""
+    from agt.tui.commands import suggestions
+
+    app, pilot = tui_app
+    app.show_help()
+    for _ in range(4):
+        await pilot.pause()
+    await pilot.press("right")
+    for _ in range(2):
+        await pilot.pause()
+    dialog = app.screen
+    body = str(dialog.query_one("#help-body").render())
+    # The registry is the source: every command is in the tab's list, and the
+    # rows drawn are its first window (the rest are behind ``↓ N more``).
+    listed = dialog._commands()
+    assert [row[0] for row in listed] == sorted(
+        suggestion.syntax for suggestion in suggestions("")
+    )
+    for _name, _description in listed[: dialog._entry_rows()]:
+        assert _name in body, _name
+
+
+async def test_the_commands_tab_scrolls_with_a_more_marker(tui_app) -> None:
+    """CMD-01: ``↓ N more`` when the list does not fit, and Down moves it."""
+    app, pilot = tui_app
+    app.show_help()
+    for _ in range(4):
+        await pilot.pause()
+    await pilot.press("right")
+    dialog = app.screen
+    entries = len(dialog._commands())
+    assert entries > dialog._entry_rows(), "the fixture terminal must not fit every command"
+    assert "more" in str(dialog.query_one("#help-body").render())
+    await pilot.press("down")
+    assert dialog._offset == 1
+    await pilot.press("up")
+    assert dialog._offset == 0
+
+
+async def test_the_custom_commands_tab_shows_project_templates(tui_app, monkeypatch) -> None:
+    """CMD-01: a project command appears in its own tab, not only in ``/``."""
+    from agt.tui import templates
+    from agt.tui.components import help_dialog
+
+    found = templates.TemplateSet(
+        templates={
+            "deploy": templates.CommandTemplate(
+                name="deploy", body="ship it", description="Ship the app", source="project"
+            )
+        }
+    )
+    monkeypatch.setattr(help_dialog, "load_templates", lambda *a, **k: found)
+    app, pilot = tui_app
+    app.show_help()
+    for _ in range(4):
+        await pilot.pause()
+    await pilot.press("right", "right")
+    for _ in range(2):
+        await pilot.pause()
+    body = str(app.screen.query_one("#help-body").render())
+    assert "/deploy" in body
+    assert "Ship the app" in body
+
+
+async def test_escape_closes_the_help_dialog(tui_app) -> None:
+    from agt.tui.components.help_dialog import HelpDialog
+
+    app, pilot = tui_app
+    app.show_help()
+    for _ in range(4):
+        await pilot.pause()
+    assert isinstance(app.screen, HelpDialog)
+    await pilot.press("escape")
+    for _ in range(4):
+        await pilot.pause()
+    assert not isinstance(app.screen, HelpDialog)

@@ -311,6 +311,20 @@ def _notice(app) -> str:
     return notice.message if notice is not None else ""
 
 
+async def test_a_hidden_alias_opens_the_page_it_stands_for(tui_app):
+    """CMD-23: ``/bashes`` is ``/tasks``, so it opens the tasks page too.
+
+    The alias table is what makes the two spellings one command; resolving it
+    only inside the action handlers meant the navigation lookup saw ``bashes``,
+    found no page, and answered "unknown command".
+    """
+    app, pilot = tui_app
+    await app.run_slash_command("/bashes")
+    for _ in range(4):
+        await pilot.pause()
+    assert app.screen.page_name == "tasks"
+
+
 async def test_slash_commands_answer_on_the_notice_row(tui_app):
     app, pilot = tui_app
     from agt.tui.pages.status import SettingsDialog
@@ -479,7 +493,7 @@ async def test_unknown_command_is_answered_and_never_sent_to_the_agent(tui_app, 
         composer.submit()
         for _ in range(6):
             await pilot.pause()
-        assert "unknown command /totally-unknown" in _notice(app)
+        assert _notice(app) == "Unknown command: /totally-unknown"
         messages = await client.request("session.messages", {"session_id": session_id})
         assert messages["messages"] == [], "a slash command reached the agent as chat"
     finally:
