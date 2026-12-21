@@ -31,6 +31,7 @@ __all__ = [
     "parse_command",
     "resolve_alias",
     "resolve_command",
+    "resolve_command_name",
     "suggestions",
 ]
 
@@ -268,6 +269,19 @@ def resolve_alias(name: str) -> str:
     return ALIASES.get(name.lower(), name.lower())
 
 
+def resolve_command_name(name: str) -> str:
+    """The command a typed name *runs*, hidden aliases included.
+
+    ``/cost`` is the one alias that keeps its own handler: it shares
+    ``/usage``'s vocabulary but reports a price, and folding it into the usage
+    display would silently drop that. Everything else resolves as usual.
+    """
+    lowered = name.lower()
+    if lowered == "cost":
+        return lowered
+    return resolve_alias(lowered)
+
+
 def resolve_command(text: str) -> CommandInfo | None:
     """Resolve a prompt into a command, or ``None`` when it should reach the agent.
 
@@ -283,7 +297,7 @@ def resolve_command(text: str) -> CommandInfo | None:
     typed, argument = parsed
     if typed in NAVIGATION:
         return CommandInfo("navigate", typed, target=NAVIGATION[typed], argument=argument)
-    return CommandInfo("action", resolve_alias(typed), argument=argument)
+    return CommandInfo("action", resolve_command_name(typed), argument=argument)
 
 
 class CommandSuggestion:

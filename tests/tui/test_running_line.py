@@ -401,7 +401,10 @@ async def test_the_line_sits_above_the_composer_not_in_the_scrollback(tui_app) -
     app, pilot = tui_app
     page = await _session_page(app, pilot)
     ids = [widget.id for widget in page.query_one("#session-body", Vertical).children]
-    assert ids.index("running-line") == ids.index("conversation") + 1
+    # The queued prompts have their own slot above the spinner (COMP-28), so the
+    # live line is one below the queue, and both are above the composer.
+    assert ids.index("queued-line") == ids.index("conversation") + 1
+    assert ids.index("running-line") == ids.index("queued-line") + 1
     assert ids.index("session-composer") > ids.index("running-line")
 
 

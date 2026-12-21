@@ -743,7 +743,13 @@ class SessionPage(PageBase):
         self._queued = list(reply.get("queued") or [])
         if self.composer is not None:
             self.composer.set_queued(len(self._queued))
-        self._paint_queued_line(max(20, self.size.width or 0))
+        try:
+            width = max(20, self.size.width or 0)
+        except Exception:
+            # The page can be torn down while the queue read is in flight; a
+            # widget with no active app has no size to paint into.
+            return
+        self._paint_queued_line(width)
 
     def _paint_queued_line(self, width: int) -> None:
         """Draw the queued prompts and their hint into the slot above the spinner."""

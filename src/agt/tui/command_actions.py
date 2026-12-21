@@ -24,7 +24,7 @@ from pathlib import Path
 
 from agt import __version__
 from agt.tui.clipboard import copy_to_clipboard
-from agt.tui.commands import NAVIGATION, CommandInfo, resolve_alias
+from agt.tui.commands import NAVIGATION, CommandInfo, resolve_command_name
 from agt.tui.commands_data import (
     list_themes,
     load_model_state,
@@ -173,7 +173,8 @@ class CommandActions:
         """
         # ``/cost`` shares command vocabulary with ``/usage``, but has its own
         # honest display: stored-text estimates are not a monetary price.
-        name = command.name if command.name == "cost" else resolve_alias(command.name)
+        # ``resolve_command_name`` keeps that one exception in one place.
+        name = resolve_command_name(command.name)
         if name != command.name:
             command = CommandInfo(command.kind, name, target=command.target, argument=command.argument)
         # An unknown name is answered as unknown whether or not a turn runs:
@@ -259,7 +260,7 @@ class CommandActions:
 
     def handles(self, name: str) -> bool:
         """Whether *name* is backed by a handler here (it wins over navigation)."""
-        return self._handler(resolve_alias(name)) is not None
+        return self._handler(resolve_command_name(name)) is not None
 
     # ── help and navigation ──────────────────────────────────────────────────
 

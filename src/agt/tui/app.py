@@ -38,7 +38,7 @@ from textual.widgets import Static
 
 from agt.tui.clipboard import copy_to_clipboard, copy_to_tmux_buffer
 from agt.tui.command_actions import CommandActions, argument_of
-from agt.tui.commands import NAVIGATION, CommandInfo, resolve_alias
+from agt.tui.commands import NAVIGATION, CommandInfo, resolve_command_name
 from agt.tui.components.command_palette import CommandPalette
 from agt.tui.components.help_dialog import HelpDialog
 from agt.tui.components.status_bar import StatusBar
@@ -1301,7 +1301,7 @@ class AgtApp(App):
         # A hidden alias is still the command it stands for (CMD-23):
         # ``/bashes`` must open the tasks page exactly as ``/tasks`` does, and
         # resolving only inside the action handlers left it as "unknown".
-        name = resolve_alias(name)
+        name = resolve_command_name(name)
         actions = CommandActions(self)
         page = NAVIGATION.get(name)
         # A command with a handler keeps it even when it also names a page

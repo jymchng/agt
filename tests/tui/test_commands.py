@@ -180,7 +180,9 @@ def test_hidden_aliases_resolve_without_being_listed():
         assert resolve_alias(alias) == canonical
         command = resolve_command(f"/{alias} with an argument")
         assert command is not None
-        assert command.name == canonical
+        # ``/cost`` is the one alias with a handler of its own: the same
+        # vocabulary as /usage, a different (price) display.
+        assert command.name == ("cost" if alias == "cost" else canonical)
         assert command.argument == "with an argument"
 
 

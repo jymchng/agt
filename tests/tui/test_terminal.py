@@ -354,6 +354,9 @@ def test_the_launch_path_passes_the_users_display_settings(monkeypatch):
         # spelling with no dictionary or a dictionary nobody asked for.
         "spell_check": False,
         "checker": "",
+        # The launch target of the resume picker: None means "start a fresh
+        # session"; an id or an empty string opens the picker.
+        "resume_session": None,
     }
 
 
