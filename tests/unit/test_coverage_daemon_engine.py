@@ -19,6 +19,7 @@ from agt.turns.engine import (
     _usage_fields,
 )
 from agt.turns.tools import subject_for
+from agt.workspaces.worktrees import WorktreeManager
 
 
 # ── pure helpers ─────────────────────────────────────────────────────────
@@ -234,6 +235,7 @@ async def test_snapshot_files_only_for_editing_tools(tmp_path):
         return str(tmp_path)
 
     runtime._resolve_session_workspace = resolve
+    runtime._validate_tool_path = WorktreeManager.validate_within_workspace
     read_tool = SimpleNamespace(edits_files=False)
     edit_tool = SimpleNamespace(edits_files=True)
     await engine._snapshot_files("s1", {"prompt": "p", "id": "t1"}, read_tool, {"file_path": "a"})
@@ -245,9 +247,15 @@ async def test_snapshot_files_only_for_editing_tools(tmp_path):
     )
     assert created[-1]["files"] == [str(tmp_path / "a.py")]
     await engine._snapshot_files(
+        "s1", {"prompt": "p", "id": "t1"}, edit_tool, {"path": str(tmp_path / "b.py")}
+    )
+    assert created[-1]["files"] == [str(tmp_path / "b.py")]
+    # The tool is refused a path outside the workspace; a rewind must not have it.
+    before = len(created)
+    await engine._snapshot_files(
         "s1", {"prompt": "p", "id": "t1"}, edit_tool, {"path": "/absolute/a.py"}
     )
-    assert created[-1]["files"] == ["/absolute/a.py"]
+    assert len(created) == before
 
     async def no_root(session_id):
         return None
