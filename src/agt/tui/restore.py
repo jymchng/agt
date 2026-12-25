@@ -32,6 +32,8 @@ from contextlib import contextmanager
 from types import FrameType
 from typing import Any
 
+from agt.plugins import registry
+
 __all__ = ["RESTORE_SEQUENCES", "SignalRestorer", "restore_sequences"]
 
 #: A signal disposition as :func:`signal.getsignal` reports it.
@@ -59,10 +61,16 @@ RESTORE_SEQUENCES: tuple[tuple[str, str], ...] = (
     ("title", "\x1b]0;\x07"),
 )
 
+#: The same, for a plugin that puts the terminal in a mode of its own to add how
+#: to leave it. Read when the restore happens.
+RESTORES = registry(
+    "tui.terminal.restore", dict(RESTORE_SEQUENCES), "Written when the TUI gives the terminal back: name -> sequence."
+)
+
 
 def restore_sequences() -> str:
     """Every byte sequence a restore writes, in order."""
-    return "".join(sequence for _name, sequence in RESTORE_SEQUENCES)
+    return "".join(RESTORES.values())
 
 
 class SignalRestorer:

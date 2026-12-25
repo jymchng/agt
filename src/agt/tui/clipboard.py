@@ -16,6 +16,8 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 
+from agt.plugins import points
+
 __all__ = [
     "CLIPBOARD_TOOLS",
     "TmuxCopy",
@@ -36,6 +38,11 @@ CLIPBOARD_TOOLS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 
+COPY = points.declare(
+    "tui.clipboard.copy", "around", "Copy text: (call_next, text, *, timeout) -> (copied, message)."
+)
+
+
 def find_clipboard_tool() -> tuple[str, tuple[str, ...]] | None:
     """The first available clipboard helper and its arguments, or ``None``."""
     for name, args in CLIPBOARD_TOOLS:
@@ -45,6 +52,11 @@ def find_clipboard_tool() -> tuple[str, tuple[str, ...]] | None:
 
 
 def copy_to_clipboard(text: str, *, timeout: float = 5.0) -> tuple[bool, str]:
+    """Copy *text*; return ``(ok, message)``. Plugins may take it over."""
+    return points.call(COPY, _copy_to_clipboard, text, timeout=timeout)
+
+
+def _copy_to_clipboard(text: str, *, timeout: float = 5.0) -> tuple[bool, str]:
     """Copy *text*; return ``(ok, message)`` where the message says which tool ran.
 
     Failures are reported, never raised: ``/copy`` is a convenience, and losing

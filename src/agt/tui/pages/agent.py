@@ -425,6 +425,10 @@ class AgentPage(PageBase):
         self._redraw_transcript()
 
     async def _send_message(self, text: str) -> None:
+        prompt = await self.prompt_to_send(text)
+        if prompt is None:
+            return
+        text = prompt
         # Commands win over chat here too; "@name rest" addresses another agent
         # in the same session, so this page can reach a peer, not just itself.
         # The app settles commands centrally, so a handler (which may scope its

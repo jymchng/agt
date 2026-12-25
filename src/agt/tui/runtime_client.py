@@ -8,8 +8,13 @@ from collections.abc import Awaitable, Callable
 
 from agt.ipc.client import RuntimeClient
 from agt.ipc.protocol import PUSH_EVENT
+from agt.plugins import points
 
 logger = logging.getLogger(__name__)
+
+REQUEST = points.declare(
+    "tui.request", "around", "One request to the daemon: async (call_next, method, payload, *, timeout) -> reply."
+)
 
 EventCallback = Callable[[dict], Awaitable[None]]
 ConnectionCallback = Callable[[bool], None]
@@ -119,6 +124,9 @@ class TuiRuntimeClient:
                 logger.debug("reconnect attempt failed", exc_info=True)
 
     async def request(self, request_type: str, payload: dict | None = None, timeout: float = 30.0) -> dict:
+        return await points.call(REQUEST, self._request, request_type, payload, timeout=timeout)
+
+    async def _request(self, request_type: str, payload: dict | None = None, *, timeout: float = 30.0) -> dict:
         if self.client is None or not self.client.connected:
             raise ConnectionError("runtime client is not connected")
         return await self.client.request(request_type, payload, timeout=timeout)
