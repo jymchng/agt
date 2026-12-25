@@ -37,7 +37,10 @@ from textual.containers import Vertical
 from textual.screen import Screen
 from textual.widgets import Static
 
+from agt.plugins import registry
 from agt.tui.commands import suggestions
+from agt.tui.components.dialog_keys import DialogKeys
+from agt.tui.parts import Section, as_rows, report, say, sections
 from agt.tui.shortcuts import NARROW_WIDTH, panel_rows, shortcut_lines
 from agt.tui.templates import load_templates
 from agt.tui.theme import glyphs, style
@@ -64,8 +67,10 @@ INTRO = (
 )
 
 
-class HelpDialog(Screen):
+class HelpDialog(DialogKeys, Screen):
     """The tabbed help panel behind ``?`` and ``/help``."""
+
+    component_name = "tui.help_dialog"
 
     BINDINGS: ClassVar[list] = [
         ("escape", "close", "Close"),
@@ -164,26 +169,37 @@ class HelpDialog(Screen):
         del width
         title = Text()
         title.append("Help", style=style("text"))
-        for index, name in enumerate(TABS):
+        for name in self._tabs():
             title.append(" ")
-            if index == self._tab:
+            if name == self._tab_name():
                 title.append(name, style=style("accent", bold=True))
             else:
                 title.append(name, style=style("muted"))
         return title
 
     def _body(self, width: int) -> Text:
-        if self._tab == 1:
-            return self._commands_body(width)
-        if self._tab == 2:
-            return self._custom_body(width)
-        return self._general_body(width)
+        name = self._tab_name()
+        section = dict(sections(HELP_TABS)).get(name)
+        own = _OWN_TABS.get(name)
+        if section is not None and section is not own:
+            try:
+                return Text("\n").join(as_rows(section.render(self, width), width))
+            except Exception as exc:
+                report(HELP_TABS, name, exc)
+        return own.render(self, width) if own is not None else Text("")
+
+    def _tabs(self) -> list[str]:
+        return [name for name, _section in sections(HELP_TABS)] or [TABS[0]]
+
+    def _tab_name(self) -> str:
+        names = self._tabs()
+        return names[self._tab % len(names)]
 
     def _general_body(self, width: int) -> Text:
         """The intro, the shortcut columns and the more-help line."""
         body = Text()
         body.append("\n")
-        for line in _wrap(INTRO, max(20, width - 4)):
+        for line in _wrap(say(INTRO, "dialog"), max(20, width - 4)):
             body.append("  ")
             body.append(line, style=style("text"))
             body.append("\n")
@@ -275,7 +291,7 @@ class HelpDialog(Screen):
     def _foot(self, width: int) -> Text:
         """The key hints, in Claude Code's order, centred."""
         g = glyphs()
-        if self._tab == 1:
+        if self._tab_name() == "Commands":
             label = f"{g.down} to navigate {g.sep} {g.left}/{g.right} to switch {g.sep} Esc to close"
         else:
             label = f"{g.left}/{g.right} to switch {g.sep} Esc to close"
@@ -294,13 +310,13 @@ class HelpDialog(Screen):
     # ── keys ────────────────────────────────────────────────────────────────
 
     def action_tab(self, delta: int) -> None:
-        self._tab = (self._tab + delta) % len(TABS)
-        if self._tab == 1:
+        self._tab = (self._tab + delta) % len(self._tabs())
+        if self._tab_name() == "Commands":
             self._offset = 0
         self._paint()
 
     def action_scroll(self, delta: int) -> None:
-        if self._tab != 1:
+        if self._tab_name() != "Commands":
             return
         entries = self._commands()
         max_offset = max(0, len(entries) - self._entry_rows())
@@ -309,6 +325,16 @@ class HelpDialog(Screen):
 
     def action_close(self) -> None:
         self.dismiss()
+
+
+_OWN_TABS: dict[str, Section] = {
+    "General": Section(0, HelpDialog._general_body),
+    "Commands": Section(10, HelpDialog._commands_body),
+    "Custom commands": Section(20, HelpDialog._custom_body),
+}
+HELP_TABS = registry(
+    "tui.help.tabs", _OWN_TABS, "Tab of the help dialog → Section(order, fn(dialog, width) -> rows)."
+)
 
 
 def _wrap(text: str, width: int) -> list[str]:

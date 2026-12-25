@@ -9,8 +9,11 @@ from textual.containers import Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, Static
 
+from agt.tui.components.dialog_keys import DialogKeys
 
-class WorkspaceTrustDialog(ModalScreen[bool]):
+
+class WorkspaceTrustDialog(DialogKeys, ModalScreen[bool]):
+    component_name = "tui.trust_dialog"
     BINDINGS: ClassVar[list] = [("escape", "decline", "Continue without trusting")]
     DEFAULT_CSS = """
     WorkspaceTrustDialog { align: center middle; background: ansi_default 40%; }

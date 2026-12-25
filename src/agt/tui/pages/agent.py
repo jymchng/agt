@@ -51,6 +51,7 @@ from agt.tui.components.composer import Composer
 from agt.tui.items import fill_transcript
 from agt.tui.mentions import route_mention, unknown_mention_at_start
 from agt.tui.pages.base import PageBase, rule
+from agt.tui.parts import construct
 from agt.tui.theme import glyphs, style
 from agt.tui.transcript import Transcript
 from agt.tui.widgets import kv_rows
@@ -162,7 +163,7 @@ class AgentPage(PageBase):
             yield Static(rule("children", width=0), id="agent-children-head", classes="section")
             yield DataTable(id="agent-children")
             yield Static("", id="agent-error")
-            yield Composer(target_label="this agent", id="agent-composer")
+            yield construct("tui.composer", Composer, target_label="this agent", id="agent-composer")
         yield from self.compose_dock()
 
     async def on_mount(self) -> None:

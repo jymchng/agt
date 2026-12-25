@@ -44,9 +44,12 @@ Keys
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, replace
+from typing import Any
 
+from agt.plugins import PluginVeto, points, registry
+from agt.tui.parts import filtered, lookup, report_point
 from agt.tui.permission_prompt import prompt_options
 from agt.tui.sanitize import sanitize
 
@@ -54,12 +57,14 @@ __all__ = [
     "Decision",
     "PromptAction",
     "amend_target",
+    "answer_of",
     "decision_for",
     "grant_pattern",
     "mode_option",
     "move_focus",
     "prompt_actions",
     "prompt_for",
+    "refusal",
 ]
 
 #: Digits 1..9 pick an option; more than nine options is not a prompt.
@@ -84,6 +89,11 @@ class PromptAction:
     grant: str | None = None
     #: Whether ``Tab`` may turn this row into a rejection comment.
     amendable: bool = False
+    #: A plugin's own choice: ``handler(request)``, sync or async, instead of the
+    #: fields above. It returns ``True`` or ``False`` to answer the request, a
+    #: :class:`Decision` to say more, or ``None`` to go on asking. Anything else,
+    #: an exception included, answers nothing.
+    handler: Callable[[dict], Any | Awaitable[Any]] | None = None
 
     @property
     def switches_mode(self) -> bool:
@@ -122,7 +132,22 @@ class Decision:
 
 
 #: The category a grant is recorded against, per request kind.
-_GRANT_CATEGORY = {"shell": "shell", "monitor": "monitor", "edit": "file_write", "create": "file_write"}
+_GRANT_CATEGORY = registry(
+    "tui.permission.grants",
+    {"shell": "shell", "monitor": "monitor", "edit": "file_write", "create": "file_write"},
+    "Kind of request → the category its \"don't ask again\" rule is recorded under.",
+)
+
+ACTIONS = points.declare(
+    "tui.permission.actions",
+    "filter",
+    "The options of a permission prompt, a tuple of PromptAction (context: request, kind). Return your own sequence.",
+)
+DECISION = points.declare(
+    "tui.permission.decision",
+    "filter",
+    "The Decision the user made (context: request). It may be made stricter, never turned into an approval.",
+)
 
 
 def grant_pattern(request: Mapping) -> str:
@@ -180,7 +205,36 @@ def prompt_actions(request: Mapping) -> list[PromptAction]:
         for index, action in enumerate(actions):
             if not action.approve:
                 actions[index] = PromptAction(action.label, approve=False, amendable=True)
-    return actions[:MAX_OPTIONS]
+    own = actions[:MAX_OPTIONS]
+    if not points.has("filter", ACTIONS):
+        return own
+    return list(filtered(ACTIONS, tuple(own), _usable, request=dict(request), kind=kind))
+
+
+def _refuses(action: PromptAction) -> bool:
+    """Whether choosing *action* is, by itself, a no."""
+    return action.handler is None and not action.approve
+
+
+def _usable(value: Any) -> tuple[PromptAction, ...]:
+    """A plugin's options as they can be offered; raises when they cannot.
+
+    There is always a way to say no: agt's own row is put back when a plugin left
+    none, and kept when there are more options than digits.
+    """
+    if not isinstance(value, list | tuple):
+        raise TypeError("expected a sequence of PromptAction")
+    options: list[PromptAction] = []
+    for action in value:
+        if not isinstance(action, PromptAction) or not isinstance(action.label, str) or not action.label.strip():
+            raise TypeError(f"not a PromptAction with a label: {action!r}")
+        if not isinstance(action.approve, bool) or not (action.handler is None or callable(action.handler)):
+            raise TypeError(f"approve must be a bool and handler a function: {action!r}")
+        options.append(replace(action, label=sanitize(action.label)))
+    if not any(_refuses(action) for action in options[:MAX_OPTIONS]):
+        no = next((action for action in options if _refuses(action)), PromptAction("No", False, amendable=True))
+        options = [*options[: MAX_OPTIONS - 1], no]
+    return tuple(options[:MAX_OPTIONS])
 
 
 def mode_option(actions: list[PromptAction]) -> int | None:
@@ -256,15 +310,60 @@ def decision_for(
     if not 0 <= index < len(actions):
         # An index off the end cannot approve anything: the honest fallback is
         # the rejection the prompt closes with.
-        index = len(actions) - 1 if actions else 0
-    action = actions[index] if actions else PromptAction("No", approve=False)
+        action = next((action for action in actions if _refuses(action)), PromptAction("No", approve=False))
+    else:
+        action = actions[index]
     kind = _kind(request)
-    return Decision(
+    decision = Decision(
         request_id=request_id,
         approve=action.approve,
         note=None if action.approve else _clean_note(note),
         mode=action.mode,
-        grant=action.grant,
-        category=_GRANT_CATEGORY.get(kind) if action.grant else None,
+        # A grant is recorded as "allow", so it never goes with a no.
+        grant=action.grant if action.approve else None,
+        category=lookup(_GRANT_CATEGORY, kind, None, str) if action.grant and action.approve else None,
         scope="workspace" if kind in ("shell", "monitor") else "session",
     )
+    return _reviewed(request, decision)
+
+
+def refusal(request: Mapping, note: str = "") -> Decision:
+    """No to *request*, whatever the options were."""
+    return decision_for(request, [], 0, note=note)
+
+
+def answer_of(request: Mapping, answer: Any) -> Decision | None:
+    """What a handler's *answer* decides; ``None`` when it decided nothing.
+
+    Only ``True`` itself approves: a handler that returned something else truthy
+    made a mistake, and a mistake must not run a tool.
+    """
+    if answer is None:
+        return None
+    if isinstance(answer, bool):
+        return decision_for(request, [PromptAction("", approve=answer)], 0)
+    if isinstance(answer, Decision) and isinstance(answer.approve, bool):
+        if answer.request_id != str(request.get("id") or request.get("request_id") or ""):
+            raise ValueError("a Decision about another request")
+        return _reviewed(request, answer)
+    raise TypeError(f"expected True, False, None or a Decision, got {type(answer).__name__}")
+
+
+def _reviewed(request: Mapping, decision: Decision) -> Decision:
+    """*decision* after the plugins that review it."""
+    if not points.has("filter", DECISION):
+        return decision
+    try:
+        changed = points.apply(DECISION, decision, request=dict(request))
+        if not isinstance(changed, Decision) or not isinstance(changed.approve, bool):
+            raise TypeError(f"expected a Decision, got {type(changed).__name__}")
+        if changed.request_id != decision.request_id:
+            raise ValueError("a Decision about another request")
+        if changed.approve and not decision.approve:
+            raise ValueError("a refusal cannot be turned into an approval")
+        return changed
+    except PluginVeto as veto:
+        return replace(decision, approve=False, grant=None, category=None, mode=None, note=_clean_note(str(veto)))
+    except Exception as exc:
+        report_point(DECISION, exc)
+        return decision

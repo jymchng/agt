@@ -38,7 +38,9 @@ from __future__ import annotations
 from rich.cells import cell_len
 from rich.text import Text
 
+from agt.plugins import registry
 from agt.tui.formatters import compact_token_count
+from agt.tui.parts import Section, part, report, say, sections
 from agt.tui.theme import glyphs, key_arrows, style
 
 __all__ = [
@@ -102,16 +104,27 @@ def context_label(entry: dict) -> str:
 def detail_of(entry: dict) -> list[str]:
     """The ``·``-joined facts about *entry* that the daemon actually knows."""
     details: list[str] = []
-    provider = str(entry.get("provider") or "")
-    if provider:
-        details.append(provider)
-    context = context_label(entry)
-    if context:
-        details.append(context)
-    prices = price_label(entry)
-    if prices:
-        details.append(prices)
+    for name, column in sections(COLUMNS):
+        try:
+            text = column.render(entry)
+            if text is not None and not isinstance(text, str):
+                raise TypeError(f"expected a string, got {type(text).__name__}")
+        except Exception as exc:
+            report(COLUMNS, name, exc)
+            text = _OWN_COLUMNS[name].render(entry) if name in _OWN_COLUMNS else ""
+        if text:
+            details.append(text)
     return details
+
+
+_OWN_COLUMNS: dict[str, Section] = {
+    "provider": Section(0, lambda entry: str(entry.get("provider") or "")),
+    "context": Section(10, context_label),
+    "price": Section(20, price_label),
+}
+COLUMNS = registry(
+    "tui.model.columns", _OWN_COLUMNS, "Fact in a row of the model picker → Section(order, fn(entry) -> str)."
+)
 
 
 def _fit(line: Text, width: int) -> Text:
@@ -126,6 +139,7 @@ def _fit(line: Text, width: int) -> Text:
     return line
 
 
+@part("model.row", "row")
 def _row(index: int, entry: dict, *, current: bool, chosen: bool, width: int) -> Text:
     """One model row: cursor, number, name, current mark, then the details."""
     g = glyphs()
@@ -182,6 +196,7 @@ def effort_index(levels: list[str], level: str) -> int | None:
         return None
 
 
+@part("model.effort", "row")
 def effort_bar(
     state: dict, *, index: int | None = None, armed: bool = True, width: int = 80
 ) -> Text:
@@ -214,6 +229,7 @@ def effort_bar(
 # ── the whole panel ──────────────────────────────────────────────────────────
 
 
+@part("model.warning", "any")
 def switch_warning(state: dict) -> str | None:
     """The cache-cost sentence, or ``None`` when there is no conversation yet.
 
@@ -234,6 +250,7 @@ def switch_warning(state: dict) -> str | None:
     return "Switching means the full history gets re-read next request"
 
 
+@part("model.rows")
 def model_picker_rows(
     state: dict,
     *,
@@ -247,12 +264,12 @@ def model_picker_rows(
     rows: list[Text] = []
     title = Text(no_wrap=True, overflow="crop")
     title.append(_INDENT, style=style("muted"))
-    title.append(PICKER_TITLE, style=style("text", bold=True))
+    title.append(say(PICKER_TITLE, "dialog"), style=style("text", bold=True))
     rows.append(_fit(title, width))
 
     subtitle = Text(no_wrap=True, overflow="crop")
     subtitle.append(_INDENT, style=style("muted"))
-    subtitle.append(PICKER_SUBTITLE, style=style("subtle"))
+    subtitle.append(say(PICKER_SUBTITLE, "dialog"), style=style("subtle"))
     rows.append(_fit(subtitle, width))
 
     warning = switch_warning(state)
@@ -271,10 +288,10 @@ def model_picker_rows(
         rows.append(Text(""))
         footer = Text(no_wrap=True, overflow="crop")
         footer.append(_INDENT, style=style("muted"))
-        for position, part in enumerate(FOOTER.split(" · ")):
+        for position, hint in enumerate(say(FOOTER, "dialog").split(" · ")):
             if position:
                 footer.append(f" {g.sep} ", style=style("subtle"))
-            key, _, rest = part.partition(" ")
+            key, _, rest = hint.partition(" ")
             footer.append(key, style=style("accent"))
             if rest:
                 footer.append(f" {rest}", style=style("muted"))

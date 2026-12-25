@@ -31,6 +31,7 @@ from agt.plugins import PluginVeto, points
 from agt.tui.components.status_bar import StatusBar
 from agt.tui.formatters import cut_cells
 from agt.tui.minimum_size import too_small_text
+from agt.tui.parts import construct
 from agt.tui.theme import glyphs, style
 
 __all__ = ["PageBase", "fit_width", "rule"]
@@ -165,7 +166,7 @@ class PageBase(Screen):
             dock.styles.dock = "bottom"
             dock.styles.height = "auto"
             yield Static("", id="notice-row")
-            yield StatusBar(self.agt_app.status_state() if self.agt_app else None)
+            yield construct("tui.status_bar", StatusBar, self.agt_app.status_state() if self.agt_app else None)
         # Last, so it paints over the frame when it has to (TERM-11).
         yield Static("", id="too-small-notice")
 

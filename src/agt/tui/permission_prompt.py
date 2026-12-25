@@ -47,14 +47,16 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 
 from rich.cells import cell_len
 from rich.console import Console
 from rich.text import Text
 
+from agt.plugins import registry
 from agt.tui.formatters import compact_duration
+from agt.tui.parts import as_rows, lookup, part, report
 from agt.tui.sanitize import sanitize
 from agt.tui.theme import glyphs, style
 
@@ -190,6 +192,9 @@ def _kind(request: Mapping) -> str:
     ``shell``, ``monitor``, ``edit``, ``create``, ``mcp`` or ``tool``.
     """
     operation = _operation(request)
+    assigned = lookup(KINDS, operation, "", str)
+    if assigned:
+        return assigned
     lowered = operation.lower()
     args = _args(request)
     if _is_mcp(request):
@@ -211,14 +216,30 @@ def _kind(request: Mapping) -> str:
     return "tool"
 
 
-_TITLES = {
-    "shell": "Bash command",
-    "monitor": "Monitor",
-    "edit": "Edit file",
-    "create": "Create file",
-    "mcp": "Tool use",
-    "tool": "Tool use",
-}
+KINDS = registry(
+    "tui.permission.kinds",
+    {},
+    "Tool name → the kind of request it is prompted as: shell, monitor, edit, create, mcp, tool, or a new one.",
+)
+
+TITLES = registry(
+    "tui.permission.titles",
+    {
+        "shell": "Bash command",
+        "monitor": "Monitor",
+        "edit": "Edit file",
+        "create": "Create file",
+        "mcp": "Tool use",
+        "tool": "Tool use",
+    },
+    "Kind of request → the title of its prompt.",
+)
+
+SUBJECTS = registry(
+    "tui.permission.subjects",
+    {},
+    "Tool name, kind or * → fn(request, width) -> rows: what the user is asked to approve.",
+)
 
 
 def _agent_name(agents: Mapping | None, agent_id: str) -> str:
@@ -246,13 +267,14 @@ def _is_child(request: Mapping, agents: Mapping | None) -> bool:
     return isinstance(entry, Mapping) and bool(entry.get("parent_id"))
 
 
+@part("permission.title", "text")
 def prompt_title(request: Mapping, agents: Mapping | None = None) -> str:
     """The title line's words (requirement item 1).
 
     ``Bash command`` / ``Edit file`` / ``Create file`` / ``Tool use`` /
     ``Monitor``, plus ``· from the <name> agent`` when a child asks.
     """
-    title = _TITLES[_kind(request)]
+    title = lookup(TITLES, _kind(request), "Tool use", str)
     if not _is_child(request, agents):
         return title
     agent_id = str(request.get("agent_id") or "")
@@ -260,6 +282,7 @@ def prompt_title(request: Mapping, agents: Mapping | None = None) -> str:
     return f"{title} \u00b7 from the {name} agent"
 
 
+@part("permission.intent", "text")
 def prompt_intent(request: Mapping) -> str:
     """The tool call's one-line intent (requirement item 2), or ``""``.
 
@@ -274,6 +297,7 @@ def prompt_intent(request: Mapping) -> str:
     return ""
 
 
+@part("permission.reason", "text")
 def prompt_reason(request: Mapping, *, kind: str | None = None) -> str:
     """The reason line (requirement item 4), or ``""`` when there is none.
 
@@ -296,6 +320,7 @@ def prompt_reason(request: Mapping, *, kind: str | None = None) -> str:
     return ""
 
 
+@part("permission.question", "text")
 def prompt_question(request: Mapping) -> str:
     """The question (requirement item 5), in Claude Code's words."""
     kind = _kind(request)
@@ -510,9 +535,40 @@ def _generic_subject(request: Mapping, width: int) -> list[Text]:
     return rows
 
 
+def _plugin_subject(request: Mapping, kind: str, width: int) -> list[Text]:
+    """The subject as a plugin draws it; ``[]`` for agt's own.
+
+    An empty answer is not an answer: the user must see what they approve. Rows
+    wider than the prompt are folded, never cut, for the same reason.
+    """
+    console = Console(width=width, color_system=None, force_terminal=False)
+    for key in (_operation(request), kind, "*"):
+        if key not in SUBJECTS._layers:
+            continue
+        try:
+            rows = [
+                piece
+                for row in as_rows(SUBJECTS.resolve(key)(dict(request), width), width)
+                for piece in (row.wrap(console, width, overflow="fold") if cell_len(row.plain) > width else [row])
+            ]
+            if any(row.plain.strip() for row in rows):
+                return rows
+            raise ValueError("drew nothing")
+        except KeyError as exc:
+            if key in SUBJECTS:
+                report(SUBJECTS, key, exc)
+        except Exception as exc:
+            report(SUBJECTS, key, exc)
+    return []
+
+
 def _subject(request: Mapping, width: int) -> list[Text]:
     """The exact subject of the request, chosen by operation."""
     kind = _kind(request)
+    if SUBJECTS._layers:
+        rows = _plugin_subject(request, kind, width)
+        if rows:
+            return rows
     args = _args(request)
     if kind in ("shell", "monitor"):
         # A Monitor request is a command too: the prompt shows the command it
@@ -569,6 +625,7 @@ def _as_datetime(value) -> datetime | None:
     return None
 
 
+@part("permission.meta", "text")
 def _meta_text(request: Mapping, agents: Mapping | None, now: datetime | None, clients: Iterable) -> str:
     """The agt-only line under the options: requester, risk, expiry, clients.
 
@@ -595,6 +652,7 @@ def _meta_text(request: Mapping, agents: Mapping | None, now: datetime | None, c
 # ── the whole prompt ─────────────────────────────────────────────────────────
 
 
+@part("permission.rows")
 def prompt_rows(
     request: Mapping,
     width: int,
@@ -604,6 +662,7 @@ def prompt_rows(
     now: datetime | None = None,
     clients: Iterable[str] = (),
     amend: str | None = None,
+    options: Sequence[str] | None = None,
 ) -> list[Text]:
     """A pending request as the rows of the approval prompt (PERM-01).
 
@@ -614,7 +673,9 @@ def prompt_rows(
     *now* is injected so the expiry countdown is testable. *amend*, when not
     ``None``, is the rejection comment being typed: the focused option's row
     becomes that text after ``No,`` so the user sees the note they are about to
-    send (capture ``19-deny-with-comment.txt``).
+    send (capture ``19-deny-with-comment.txt``). *options* are the labels of the
+    actions the caller will carry out, when it holds them; drawing exactly those
+    is what keeps a row and its effect from ever disagreeing.
     """
     width = max(1, width)
     rows: list[Text] = []
@@ -641,7 +702,7 @@ def prompt_rows(
 
     rows.extend(_text_row(_padded(prompt_question(request), width=width), "text"))
 
-    for index, label in enumerate(prompt_options(request)):
+    for index, label in enumerate(prompt_options(request) if options is None else options):
         number = f"{index + 1}. "
         marker = glyphs().prompt if index == focused else " "
         first = f"{marker} {number}"

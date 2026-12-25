@@ -23,6 +23,7 @@ from textual.widgets import DataTable, Input, Static
 from agt.tui.components.workspace_trust import WorkspaceTrustDialog
 from agt.tui.formatters import middle_truncate
 from agt.tui.pages.base import PageBase
+from agt.tui.parts import construct
 from agt.tui.theme import glyphs, style
 
 __all__ = ["SessionsPage"]
@@ -196,7 +197,9 @@ class SessionsPage(PageBase):
                     raise
                 details = getattr(exc, "details", None) or {}
                 workspace_path = str(details.get("workspace_path") or workspace_path)
-                if not await self.agt_app.push_screen_wait(WorkspaceTrustDialog(workspace_path)):
+                if not await self.agt_app.push_screen_wait(
+                    construct("tui.trust_dialog", WorkspaceTrustDialog, workspace_path)
+                ):
                     self._safe_notify(f"workspace not trusted · {workspace_path}", "warning")
                     return
                 await self.client.request("trust.set", {"workspace_path": workspace_path})

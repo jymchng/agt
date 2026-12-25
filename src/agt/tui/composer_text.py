@@ -30,6 +30,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from agt.tui.parts import declare_limit, limit
+
 __all__ = [
     "PASTE_CHAR_THRESHOLD",
     "PASTE_LINE_THRESHOLD",
@@ -50,8 +52,8 @@ __all__ = [
 
 #: Claude Code's documented collapse threshold: a paste over this many
 #: characters *or* this many lines becomes one ``[Pasted text …]`` token.
-PASTE_CHAR_THRESHOLD = 800
-PASTE_LINE_THRESHOLD = 3
+PASTE_CHAR_THRESHOLD = declare_limit("composer.paste_characters", 800)
+PASTE_LINE_THRESHOLD = declare_limit("composer.paste_lines", 3)
 
 #: The characters a paste may carry that must never reach the model. Grouped by
 #: what they do, because the notice says how many were removed, not why:
@@ -131,7 +133,8 @@ def collapse_pasted(text: str, number: int) -> PastedText | None:
         return None
     carries_newline = text.endswith("\n")
     body = text[:-1] if carries_newline else text
-    if len(body) <= PASTE_CHAR_THRESHOLD and body.count("\n") + 1 <= PASTE_LINE_THRESHOLD:
+    characters = limit("composer.paste_characters", PASTE_CHAR_THRESHOLD)
+    if len(body) <= characters and body.count("\n") + 1 <= limit("composer.paste_lines", PASTE_LINE_THRESHOLD):
         return None
     return PastedText(number=number, text=body, trailing_newline=carries_newline)
 
