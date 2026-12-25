@@ -173,6 +173,33 @@ def test_patching_a_constant_follows_renamed_imports_only(plugin):
     assert listing.MAX_ENTRIES == api_module.MAX_LISTING_ENTRIES == original
 
 
+def test_a_patch_to_none_restores_without_touching_other_nones(plugin):
+    import agt.runtime.api as api_module
+    import agt.tui.theme as theme
+    import agt.utils as utils
+
+    original = utils.iso_now
+    nones = [(m, k) for m in (api_module, theme, utils) for k, v in vars(m).items() if v is None]
+    record = plugin(lambda api: api.patch("agt.utils:iso_now", None))
+    assert api_module.iso_now is None
+    host.unload(record.name)
+    assert api_module.iso_now is original
+    assert all(vars(module)[key] is None for module, key in nones)
+
+
+def test_patching_an_imported_name_changes_only_that_module(plugin):
+    from pathlib import Path as real
+
+    import agt.config.models as models
+    import agt.config.paths as paths
+
+    record = plugin(lambda api: api.patch("agt.config.paths:Path", "mine"))
+    assert paths.Path == "mine"
+    assert models.Path is real
+    host.unload(record.name)
+    assert paths.Path is real
+
+
 def test_methods_static_methods_enums_and_inherited_names(plugin):
     from agt.config.models import Motion
     from agt.plugins.points import Points

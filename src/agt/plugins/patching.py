@@ -61,6 +61,8 @@ class _Target:
     original: Any = _ABSENT
     current: Any = _ABSENT
     applied: bool = False
+    #: ``(namespace, key)`` of every copy that follows this symbol.
+    copies: list[tuple[dict[Any, Any], Any]] = field(default_factory=list)
 
 
 def _split(target: str) -> tuple[str, tuple[str, ...]]:
@@ -216,39 +218,60 @@ class Patcher:
         entry.applied = True
         entry.current = value
         if holder is module and previous is not _ABSENT and previous is not value:
-            self._rebind(entry.module, name, previous, value)
+            self._rebind(entry, previous, value)
 
-    def _rebind(self, source: str, name: str, old: Any, new: Any) -> None:
-        """Point every alias of *old* in a loaded agt module at *new*."""
-        prefix = self.namespace + "."
+    def _rebind(self, entry: _Target, old: Any, new: Any) -> None:
+        """Point every copy of this module-level symbol at *new*.
+
+        Copies are recorded when found and only those are touched afterwards:
+        the value a plugin put there (``None``, ``True``) may be anywhere, so
+        looking for it again would be guessing.
+        """
+        name = entry.path[0]
         modules = [
             (key, module)
             for key, module in list(sys.modules.items())
-            if isinstance(module, ModuleType) and (key == self.namespace or key.startswith(prefix))
+            if isinstance(module, ModuleType) and (key == self.namespace or key.startswith(self.namespace + "."))
         ]
-        if isinstance(old, (type, FunctionType)):
+        known = {(id(space), key) for space, key in entry.copies}
+
+        def found(space: dict[Any, Any], key: Any) -> None:
+            if (id(space), key) not in known:
+                known.add((id(space), key))
+                entry.copies.append((space, key))
+
+        # What this module *defines* is one object wherever it was copied to,
+        # under any name. A name it only imported (``Path``) belongs to
+        # everyone, and a constant (``64``) is shared by coincidence; for those,
+        # the import statements say who copied it from here.
+        original = entry.original
+        if (
+            old is original
+            and isinstance(original, (type, FunctionType))
+            and original.__module__ == entry.module
+            and original.__name__ == name
+        ):
             for key, module in modules:
-                space = vars(module)
-                for alias, value in list(space.items()):
-                    if value is old and (key, alias) != (source, name):
-                        space[alias] = new
-                    elif type(value) is dict:
-                        for item, held in list(value.items()):
-                            if held is old and not alias.startswith("__"):
-                                value[item] = new
-            return
-        # Identity proves nothing for a constant (``64`` is one object
-        # everywhere), so the import statements are what say who copied it.
-        pending = [(source, name)]
+                for alias, value in vars(module).items():
+                    if value is old and (key, alias) != (entry.module, name):
+                        found(vars(module), alias)
+                    elif type(value) is dict and not alias.startswith("__"):
+                        for item, held in value.items():
+                            if held is old:
+                                found(value, item)
+        pending = [(entry.module, name)]
         seen = set(pending)
         while pending:
-            origin, original_name = pending.pop()
+            source, exported = pending.pop()
             for key, module in modules:
-                for alias in _aliases(module, origin, original_name):
+                for alias in _aliases(module, source, exported):
                     if (key, alias) not in seen and vars(module).get(alias, _ABSENT) is old:
-                        vars(module)[alias] = new
+                        found(vars(module), alias)
                         seen.add((key, alias))
                         pending.append((key, alias))
+        for space, key in entry.copies:
+            if space.get(key, _ABSENT) is old:
+                space[key] = new
 
     def _sync_finder(self) -> None:
         wanted = bool(self._targets)
@@ -292,8 +315,13 @@ def _aliases(module: ModuleType, origin: str, name: str) -> list[str]:
         except (OSError, TypeError, SyntaxError):
             return []
         package = module.__name__ if hasattr(module, "__path__") else module.__name__.rpartition(".")[0]
-        for node in ast.walk(tree):
+        pending: list[ast.AST] = [tree]
+        while pending:
+            node = pending.pop()
             if not isinstance(node, ast.ImportFrom):
+                # An import inside a function reads the live symbol each time.
+                if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.expr)):
+                    pending.extend(ast.iter_child_nodes(node))
                 continue
             source = node.module or ""
             if node.level:
