@@ -38,8 +38,9 @@ repository. To use it, add its path to `[plugins] paths`. A file or directory
 that every user on the machine can write to is refused.
 
 `agt --no-plugins` (or `AGT_NO_PLUGINS=1`) starts without any plugin. It is read
-before plugins load, so it always works. An already running daemon keeps the
-plugins it started with: stop it first.
+before plugins load, so it always works. A running daemon stays as it was started,
+with plugins or without: `agt stop` it first. When the daemon and the `agt` that
+connects to it differ in this, `agt` says so.
 
 ## Configuration
 

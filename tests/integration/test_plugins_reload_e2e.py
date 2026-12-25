@@ -89,6 +89,7 @@ class Agt:
         self.directory = directory
         self.socket = directory / "agt.sock"
         self.daemon: subprocess.Popen | None = None
+        self.said = ""
 
     @staticmethod
     def _argv(*argv: str) -> list[str]:
@@ -106,6 +107,7 @@ class Agt:
             text=True,
             timeout=PATIENCE,
         )
+        self.said = done.stderr
         print(*argv, "->", done.returncode, done.stdout, done.stderr)  # shown if the test fails
         return done.returncode, done.stdout
 
@@ -187,6 +189,9 @@ async def test_an_edited_plugin_reaches_every_process(agt):
         assert await agt.run("greet") == (0, "cli says two\n")
         assert await agt.run("-p", "hi") == (0, "tool says two\n")
 
+        code, _status = await agt.run("--no-plugins", "status")
+        assert code == 0 and "not in effect in the running daemon (2 plugin(s) active)" in agt.said
+
         # A file that is not Python fails alone.
         (plugins / "broken.py").write_text("def activate(api:\n")
         code, said = await agt.run("plugins", "reload")
@@ -210,7 +215,10 @@ async def test_an_edited_plugin_reaches_every_process(agt):
         code, said = await agt.run("--no-plugins", "--help")
         assert code == 0 and "says hello" not in said
         code, said = await agt.run("--no-plugins", "plugins", "reload")
-        assert code == 1 and "started without plugins" in said, said
+        assert code == 1 and "plugins are off in this daemon" in said, said
+        # Another agt, with plugins, finds that daemon still running.
+        code, _status = await agt.run("status")
+        assert code == 0 and agt.said.count("plugins are off in the running daemon") == 1
     finally:
         await client.close()
     assert (agt.directory / "seen").read_text() == before

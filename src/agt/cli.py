@@ -26,7 +26,7 @@ from agt.config.paths import config_file_path, resolve_socket_path, socket_candi
 from agt.exceptions import AgtError, NotFoundError
 from agt.headless import FORMATS
 from agt.ipc.client import RuntimeClient
-from agt.plugins import NO_PLUGINS_ENV, bootstrap, build, points, registry
+from agt.plugins import NO_PLUGINS_ENV, bootstrap, build, plugins_differ, points, registry
 
 CONNECT_TIMEOUT = 3.0
 
@@ -81,7 +81,7 @@ def _client(config_path: str | None = None) -> RuntimeClient:
     return build("cli.client", RuntimeClient, str(resolve_socket_path(config.runtime.socket_path)))
 
 
-async def _with_client(config_path, handler):
+async def _with_client(config_path, handler, *, plugin_notice: bool = True):
     client = _client(config_path)
     try:
         await client.connect(client_kind="cli", capabilities={"tool": "cli"})
@@ -102,6 +102,9 @@ async def _with_client(config_path, handler):
         print("hint: start the runtime with 'agt daemon' or run 'agt'", file=sys.stderr)
         raise SystemExit(1) from None
     try:
+        difference = plugins_differ((getattr(client, "welcome", None) or {}).get("plugins")) if plugin_notice else ""
+        if difference:
+            print(f"note: {difference}", file=sys.stderr)
         return await handler(client)
     finally:
         await client.close()
@@ -360,7 +363,7 @@ def cmd_stop(args) -> int:
         print("runtime shutdown requested")
         return 0
 
-    return asyncio.run(_with_client(args.config, handler))
+    return asyncio.run(_with_client(args.config, handler, plugin_notice=False))
 
 
 def _launch_tui(socket_path: str, config=None, *, motion: str | None = None,

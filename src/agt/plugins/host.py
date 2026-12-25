@@ -44,6 +44,7 @@ __all__ = [
     "PluginHost",
     "bootstrap",
     "host",
+    "plugins_differ",
 ]
 
 logger = logging.getLogger(__name__)
@@ -463,6 +464,24 @@ def _load_file(name: str, file: Path) -> ModuleType:
 
 #: The process-wide host.
 host = PluginHost()
+
+
+def plugins_differ(daemon: object) -> str:
+    """What to tell a user whose client and daemon disagree about plugins, or ``""``.
+
+    *daemon* is what the daemon said of itself when the client connected. One
+    that is too old to say, or a side with no plugin to miss, is no difference.
+    """
+    if not isinstance(daemon, Mapping):
+        return ""
+    if host.enabled and daemon.get("enabled") is False and any(map(host.is_active, host.plugins)):
+        return "plugins are off in the running daemon; to use them there, run agt stop and start agt again"
+    if not host.enabled and daemon.get("active"):
+        return (
+            f"--no-plugins is not in effect in the running daemon ({daemon['active']} plugin(s) active);"
+            " run agt stop and start agt --no-plugins again"
+        )
+    return ""
 
 
 def bootstrap(config_path: str | None = None, *, enabled: bool = True, process: str = "cli") -> PluginHost:

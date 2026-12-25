@@ -74,7 +74,8 @@ Rules:
 → {"type": "runtime.hello", "payload": {"client_kind": "tui|cli|agent",
    "agent_id": "...", "process_instance_id": "...", "capabilities": {}}}
 ← {"type": "response", "payload": {"runtime_id": "rt_...", "version": "0.1.0",
-   "protocol_version": 1, "client_kind": "...", "context": {...}}}
+   "protocol_version": 1, "plugins": {"enabled": true, "active": 2},
+   "client_kind": "...", "context": {...}}}
 ```
 
 Agents must supply `agent_id` and `process_instance_id`. The runtime

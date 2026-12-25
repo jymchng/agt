@@ -367,7 +367,7 @@ async def test_reload_of_a_daemon_without_plugins(client, user_plugin, monkeypat
     user_plugin("p", "def activate(api): pass")
     bootstrap()
     report = await client.request("plugins.reload")
-    assert not report["reloaded"] and report["plugins"] == [] and "without plugins" in report["message"]
+    assert not report["reloaded"] and report["plugins"] == [] and "agt stop" in report["message"]
 
 
 async def test_points_lists_every_seam_and_its_owners(client, plugin):

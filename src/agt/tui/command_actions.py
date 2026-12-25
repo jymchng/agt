@@ -1554,8 +1554,8 @@ class CommandActions:
             return
         host.reload()
         daemon, why = await self._daemon_plugins("plugins.reload")
-        if daemon and not daemon.get("reloaded", True):
-            daemon, why = {}, str(daemon.get("message") or "it did not say why")
+        if daemon and daemon.get("enabled") is False:
+            daemon, why = {}, "plugins are off there; run agt stop and start agt again to use them"
         rows = merge_plugins([plugin.as_dict() for plugin in host.plugins.values()], daemon.get("plugins"))
         failed = [row["name"] for row in rows if "failed" in (row["state"], row["daemon_state"])]
         active = sum("active" in (row["state"], row["daemon_state"]) for row in rows)

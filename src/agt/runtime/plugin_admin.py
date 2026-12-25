@@ -12,12 +12,17 @@ from agt.persistence.plugin_data import apply_plugin_migrations
 from agt.plugins import host, patcher, points, registries
 from agt.plugins.components import outdated_components
 
-__all__ = ["list_plugins", "plugin_points", "reload_plugins"]
+__all__ = ["list_plugins", "plugin_points", "plugin_summary", "reload_plugins"]
 
 #: Components of these families are built once, when the daemon starts…
 _BUILT_ONCE = ("runtime.", "broker.", "processes.", "ipc.", "workspace.")
 #: …except these, which are built whenever one is needed.
 _BUILT_OFTEN = {"ipc.connection", "runtime.plugin_store"}
+
+
+def plugin_summary() -> dict:
+    """What every client is told when it connects, so that it can say when it differs."""
+    return {"enabled": host.enabled, "active": sum(map(host.is_active, host.plugins))}
 
 
 def list_plugins() -> dict:
@@ -84,7 +89,7 @@ async def reload_plugins(runtime: Any) -> dict:
     active = [plugin.name for plugin in host.plugins.values() if plugin.state == "active"]
     failed = [plugin.name for plugin in host.plugins.values() if plugin.state == "failed"]
     if not host.enabled:
-        result["message"] = "this daemon was started without plugins; restart it to use them"
+        result["message"] = "plugins are off in this daemon; to use them, run agt stop and start agt again"
     else:
         result["message"] = f"{len(active)} plugin(s) active" + (
             f", {len(failed)} failed: {', '.join(failed)}" if failed else ""
