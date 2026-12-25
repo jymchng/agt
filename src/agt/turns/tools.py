@@ -702,7 +702,9 @@ async def _grep(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     line_chars = limit("grep_line_chars", 200)
     hits: list[str] = []
     for candidate, readable in _files_under(ctx, root):
-        if any(part.startswith(".") and part not in {".", ".."} for part in candidate.parts):
+        # Hidden is judged below the root: the workspace may itself be in a
+        # dot-directory, and a hidden root was asked for by name.
+        if any(part.startswith(".") for part in candidate.relative_to(root).parts):
             continue
         try:
             text = readable.read_text(errors="replace")
