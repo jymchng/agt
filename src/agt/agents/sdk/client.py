@@ -90,7 +90,7 @@ class AgentClient:
         # An agent is an agt process like any other, so the user's plugins run in
         # it too (``agt --no-plugins`` arrives through the environment). In a
         # process that has loaded them already this does nothing.
-        bootstrap(os.environ.get("AGT_CONFIG") or None)
+        bootstrap(os.environ.get("AGT_CONFIG") or None, process="agent")
         self.socket_path = socket_path or os.environ.get("AGT_SOCKET_PATH") or ""
         self.agent_id = agent_id or os.environ.get("AGT_AGENT_ID") or ""
         self.process_instance_id = process_instance_id or os.environ.get("AGT_PROCESS_INSTANCE_ID") or ""

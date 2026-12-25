@@ -14,7 +14,7 @@ Textual, so any module may import it.
 from typing import TYPE_CHECKING, Any
 
 from agt.plugins.components import build, component
-from agt.plugins.host import NO_PLUGINS_ENV, Plugin, PluginAPI, PluginHost, bootstrap, host
+from agt.plugins.host import NO_PLUGINS_ENV, Plugin, PluginAPI, PluginHost, bootstrap, host, plugins_differ
 from agt.plugins.points import NONE, PluginVeto, points
 from agt.plugins.registry import Registry, registries, registry
 
@@ -35,6 +35,7 @@ __all__ = [
     "component",
     "host",
     "patcher",
+    "plugins_differ",
     "points",
     "registries",
     "registry",

@@ -17,13 +17,31 @@ from typing import Any
 from agt.plugins.points import PluginVeto, points
 from agt.plugins.registry import BASE_OWNER, registry
 
-__all__ = ["COMPONENTS", "build", "component"]
+__all__ = ["COMPONENTS", "build", "component", "outdated_components"]
 
 COMPONENTS = registry("components", doc="Factories agt constructs its own parts with.")
 
 BUILT = points.declare(
     "component.built", "filter", "A component was just constructed (context: name). Return a stand-in to swap it."
 )
+
+
+#: Name -> the plugin layers its factory had when it was last built here.
+_built_from: dict[str, tuple[int, ...]] = {}
+
+
+def _layers(name: str) -> tuple[int, ...]:
+    return tuple(layer.seq for layer in COMPONENTS._layers.get(name, ()))
+
+
+def outdated_components() -> list[str]:
+    """The components built in this process before a plugin changed how.
+
+    Loading a plugin again counts: its class is a new one. What was built once
+    stays as it is until the process starts again; what is built per use is
+    listed too, and it is the caller who knows which is which.
+    """
+    return sorted(name for name, layers in _built_from.items() if layers != _layers(name))
 
 
 def component(name: str, default: Callable[..., Any]) -> Callable[..., Any]:
@@ -47,6 +65,7 @@ def build(name: str, default: Callable[..., Any], /, *args: Any, **kwargs: Any) 
     the error is the caller's, as it would be without plugins.
     """
     factory = component(name, default)
+    _built_from[name] = _layers(name)
     try:
         built = factory(*args, **kwargs)
     except PluginVeto:

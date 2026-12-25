@@ -18,6 +18,7 @@ the way back from a plugin that breaks startup.
 from __future__ import annotations
 
 import importlib
+import importlib.machinery
 import importlib.metadata
 import importlib.util
 import logging
@@ -42,6 +43,7 @@ __all__ = [
     "PluginHost",
     "bootstrap",
     "host",
+    "plugins_differ",
 ]
 
 logger = logging.getLogger(__name__)
@@ -118,11 +120,13 @@ class BoundRegistry(Mapping[str, Any]):
 class PluginAPI:
     """What ``activate(api)`` receives. Everything done through it is undone on unload."""
 
-    def __init__(self, plugin: Plugin, config: Mapping[str, Any]) -> None:
+    def __init__(self, plugin: Plugin, config: Mapping[str, Any], *, process: str = "cli") -> None:
         self.name = plugin.name
         #: This plugin's ``[plugins.settings.<name>]`` table.
         self.config = dict(config)
         self.log = logging.getLogger(f"agt.plugins.{plugin.name}")
+        #: Which agt process this is: ``cli``, ``daemon``, ``tui`` or ``agent``.
+        self.process = process
         self._priority = plugin.priority
         self._undo: list[Callable[[], None]] = []
 
@@ -210,6 +214,7 @@ class PluginHost:
         self.plugins: dict[str, Plugin] = {}
         self.booted = False
         self.enabled = True
+        self.process = "cli"
         #: Discovery problems that belong to no plugin (a missing path, …).
         self.problems: list[str] = []
         self._config_path: str | None = None
@@ -283,13 +288,14 @@ class PluginHost:
         offer(Plugin(name, str(path), lambda: _load_file(name, file)))
 
     # ── lifecycle ────────────────────────────────────────────────────────────
-    def boot(self, config_path: str | None = None, *, enabled: bool = True) -> None:
+    def boot(self, config_path: str | None = None, *, enabled: bool = True, process: str = "cli") -> None:
         """Load every plugin once per process; later calls do nothing."""
         if self.booted:
             return
         self.booted = True
         self._config_path = config_path
         self.enabled = enabled
+        self.process = process
         if enabled:
             self._load_all()
 
@@ -305,6 +311,7 @@ class PluginHost:
         """Forget everything, as in a process that never booted (tests)."""
         self._unload_all()
         self.booted, self.enabled, self._config_path, self.problems = False, True, None, []
+        self.process = "cli"
 
     def _load_all(self) -> None:
         section = self._section()
@@ -370,7 +377,7 @@ class PluginHost:
         if missing:
             self._fail(plugin, RuntimeError("requires a plugin that is not active: " + ", ".join(missing)))
             return False
-        api = plugin.api = PluginAPI(plugin, options or {})
+        api = plugin.api = PluginAPI(plugin, options or {}, process=self.process)
         try:
             plugin.module.activate(api)
         except (Exception, SystemExit) as exc:
@@ -426,10 +433,21 @@ class PluginHost:
             del plugin.errors[:-MAX_ERRORS]
 
 
+class _SourceLoader(importlib.machinery.SourceFileLoader):
+    """Always compiles the file as it is now.
+
+    Python's bytecode cache tells versions apart by size and by the second they
+    were written, so a small edit followed by a reload could load the old code.
+    """
+
+    def get_code(self, fullname: str) -> Any:
+        return self.source_to_code(self.get_data(self.path), self.path)
+
+
 def _load_file(name: str, file: Path) -> ModuleType:
     full = _MODULE_PREFIX + name
     spec = importlib.util.spec_from_file_location(
-        full, file, submodule_search_locations=[str(file.parent)] if file.name == "__init__.py" else None
+        full, file, loader=_SourceLoader(full, str(file)), submodule_search_locations=[str(file.parent)] if file.name == "__init__.py" else None
     )
     if spec is None or spec.loader is None:
         raise ImportError(f"cannot load {file}")
@@ -448,12 +466,31 @@ def _load_file(name: str, file: Path) -> ModuleType:
 host = PluginHost()
 
 
-def bootstrap(config_path: str | None = None, *, enabled: bool = True) -> PluginHost:
+def plugins_differ(daemon: object) -> str:
+    """What to tell a user whose client and daemon disagree about plugins, or ``""``.
+
+    *daemon* is what the daemon said of itself when the client connected. One
+    that is too old to say, or a side with no plugin to miss, is no difference.
+    """
+    if not isinstance(daemon, Mapping):
+        return ""
+    if host.enabled and daemon.get("enabled") is False and any(map(host.is_active, host.plugins)):
+        return "plugins are off in the running daemon; to use them there, run agt stop and start agt again"
+    if not host.enabled and daemon.get("active"):
+        return (
+            f"--no-plugins is not in effect in the running daemon ({daemon['active']} plugin(s) active);"
+            " run agt stop and start agt --no-plugins again"
+        )
+    return ""
+
+
+def bootstrap(config_path: str | None = None, *, enabled: bool = True, process: str = "cli") -> PluginHost:
     """Load the user's plugins, before agt imports or builds anything else.
 
     Every agt process calls this first thing. ``AGT_NO_PLUGINS`` wins, and is how
-    ``--no-plugins`` reaches the daemon and the agents it spawns.
+    ``--no-plugins`` reaches the daemon and the agents it spawns. *process* is
+    what plugins read as ``api.process``.
     """
     off = os.environ.get(NO_PLUGINS_ENV, "") not in ("", "0")
-    host.boot(config_path, enabled=enabled and not off)
+    host.boot(config_path, enabled=enabled and not off, process=process)
     return host

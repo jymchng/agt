@@ -135,6 +135,7 @@ def activate(api):
 ## `/plugin` and `/reload-plugins`
 
 `/plugin` lists every plugin with its state, version and errors, in the TUI and in
-the daemon. `/reload-plugins` (or `/plugin reload`) reads the files again in both.
-A daemon that cannot list or reload its plugins is named as such, and only the
-TUI's are reloaded: stop that daemon to load the new code into it.
+the daemon. `/reload-plugins` (or `/plugin reload`) reads the files again in both,
+names the parts that still need a restart, and opens the list when a plugin fails.
+When the daemon cannot reload its plugins the notice says why, and only the TUI's
+are reloaded.

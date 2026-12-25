@@ -38,8 +38,9 @@ repository. To use it, add its path to `[plugins] paths`. A file or directory
 that every user on the machine can write to is refused.
 
 `agt --no-plugins` (or `AGT_NO_PLUGINS=1`) starts without any plugin. It is read
-before plugins load, so it always works. An already running daemon keeps the
-plugins it started with: stop it first.
+before plugins load, so it always works. A running daemon stays as it was started,
+with plugins or without: `agt stop` it first. When the daemon and the `agt` that
+connects to it differ in this, `agt` says so.
 
 ## Configuration
 
@@ -142,17 +143,43 @@ patch the class rather than the instance.
 
 `api` also has `name`, `config`, `log`, and `own(undo)` to run your own cleanup.
 
+`api.process` is the kind of agt process the plugin is in. Each one loads the
+plugin for itself:
+
+| Value | Process |
+| --- | --- |
+| `"cli"` | an `agt` subcommand, `agt -p`, `agt --help` |
+| `"tui"` | `agt` or `agt attach` |
+| `"daemon"` | `agt daemon`, also when the TUI or `agt -p` starts it |
+| `"agent"` | an agent built on `agt.agents.sdk` |
+
+```python
+def activate(api):
+    if api.process == "daemon":
+        start_my_server()
+```
+
+Tables, points and components need no such check: one that belongs to another
+process is never used.
+
 ## Commands
 
 | Command | Does |
 | --- | --- |
 | `agt plugins new <name>` | writes a working plugin to start from |
 | `agt plugins list` | the plugins found, their state and their errors |
+| `agt plugins reload` | loads the running daemon's plugins again |
 | `agt plugins points` | everything a plugin can change by name, and who changed it |
 | `agt --no-plugins` | starts without them |
 
-A part the daemon builds when it starts (a *component* such as `workspace.git`)
-changes when the daemon is started again; everything else changes on reload.
+`/reload-plugins` in the TUI reloads both the TUI's plugins and the daemon's.
+`agt plugins reload` reloads the daemon's; an open TUI keeps its own until
+`/reload-plugins`, and an agent that is already running keeps its own until it
+ends. An agent cannot ask for a reload.
+
+A part that is built when its process starts (a *component* such as
+`workspace.git` or `tui.app`) changes when that process is started again; both
+commands name those. Everything else changes on reload.
 
 ## Areas
 

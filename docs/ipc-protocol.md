@@ -74,7 +74,8 @@ Rules:
 → {"type": "runtime.hello", "payload": {"client_kind": "tui|cli|agent",
    "agent_id": "...", "process_instance_id": "...", "capabilities": {}}}
 ← {"type": "response", "payload": {"runtime_id": "rt_...", "version": "0.1.0",
-   "protocol_version": 1, "client_kind": "...", "context": {...}}}
+   "protocol_version": 1, "plugins": {"enabled": true, "active": 2},
+   "client_kind": "...", "context": {...}}}
 ```
 
 Agents must supply `agent_id` and `process_instance_id`. The runtime
@@ -143,8 +144,8 @@ queue at hello.
 | `broker.ack` / `nack` / `reject` | `{delivery_id, ...}` | delivery state |
 | `broker.status` / `queues` / `inspect` / `drain` | — | broker introspection |
 | `config.get` | — | effective configuration |
-| `plugins.list` | — | the daemon's plugins: `{enabled, plugins: [{name, source, state, version, description, requires, priority, error, errors}], problems}` |
-| `plugins.reload` | — (client connections only) | unloads and loads every plugin of the daemon; the `plugins.list` answer plus `{reloaded, message, restart_required: [component]}` |
+| `plugins.list` | — | the daemon's plugins: `{enabled, plugins: [{name, source, state, version, description, requires, priority, error, errors}], problems, restart_required: [component]}` |
+| `plugins.reload` | — (client connections only) | unloads and loads every plugin of the daemon; the `plugins.list` answer plus `{reloaded, message}` |
 | `plugins.points` | — | `{points: [{name, kind, doc, declared, handlers: [plugin]}], registries: [{name, doc, entries: [{key, owners, present}]}], patches: [{target, owners, applied}]}` |
 | `ping` | — | `{server_time}` |
 
