@@ -41,7 +41,8 @@ def _clients_only(api: Any, conn: Any, frame: Frame) -> None:
     The plan approval (PLAN-04) is one: an agent connection that answered it
     would be approving its own plan. Reloading plugins is another: it runs
     whatever code is in the plugin directory now, with the user's authority and
-    outside every permission check.
+    outside every permission check. So is letting a project's instructions pull
+    in files from outside it.
     """
     if conn.client_kind == KIND_AGENT or conn.agent_id:
         raise AuthorizationError(f"{frame.type} is reserved for client connections")
@@ -58,6 +59,7 @@ RULES = registry(
         "tool.execute": _agents_only,
         "session.plan.decide": _clients_only,
         "plugins.reload": _clients_only,
+        "instructions.external.decide": _clients_only,
     },
     "Who may call an IPC method: method or pattern -> rule(api, conn, frame), which raises to refuse.",
 )

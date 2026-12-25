@@ -453,7 +453,7 @@ this page.
 | `config.deferred_sections` | Config sections a reload applies to what is started afterwards (the keys). | `agents`, `broker`, `workspaces` | `agt.runtime.reload` |
 | `config.live_sections` | Config sections a reload applies at once (the keys). | `model`, `notifications`, `ui` | `agt.runtime.reload` |
 | `config.writable_tables` | Config tables ``config.set`` may write (the keys). | `model`, `notifications`, `ui` | `agt.runtime.reload` |
-| `ipc.authorization` | Who may call an IPC method: method or pattern -> rule(api, conn, frame), which raises to refuse. | `*`, `agent.complete`, `agent.fail`, `agent.heartbeat`, `agent.progress`, `plugins.reload`, `session.plan.decide`, `tool.execute` | `agt.runtime.authorization` |
+| `ipc.authorization` | Who may call an IPC method: method or pattern -> rule(api, conn, frame), which raises to refuse. | `*`, `agent.complete`, `agent.fail`, `agent.heartbeat`, `agent.progress`, `instructions.external.decide`, `plugins.reload`, `session.plan.decide`, `tool.execute` | `agt.runtime.authorization` |
 | `ipc.methods` | IPC methods: request type -> ``async def handler(api, conn, frame) -> dict`` (``api.runtime``). | many | `agt.runtime.api` |
 | `runtime.limits` | Seconds the runtime waits: task scheduler sweep, tool default timeout, service cancellation. | `scheduler_interval`, `service_grace`, `tool_timeout` | `agt.runtime.lifecycle` |
 | `runtime.services` | Background services of the daemon: name -> ``async def service(runtime)``. | none of agt's own | `agt.runtime.services` |
@@ -618,6 +618,7 @@ this page.
 | `todos.replace` | around | (service, session_id, items, *, owner_agent_id) -> rows: write the checklist. | `agt.sessions.parity` |
 | `trust.check` | around | (service, workspace_path) -> bool: may agt work here? | `agt.sessions.parity` |
 | `trust.decide` | around | (service, record_id, decision) -> row: answer a trust record. | `agt.sessions.parity` |
+| `trust.external_imports` | around | (service, workspace_path) -> approved, declined or pending: may a project's instruction files load others from outside it? | `agt.sessions.parity` |
 | `trust.grant` | around | (service, workspace_path, *, by): trust a workspace. | `agt.sessions.parity` |
 | `trust.path` | around | (workspace_path) -> str: the identity a workspace is trusted under. | `agt.sessions.parity` |
 | `trust.revoke` | around | (service, workspace_path): stop trusting a workspace. | `agt.sessions.parity` |
@@ -837,6 +838,7 @@ this page.
 | --- | --- | --- |
 | `tui.composer_input` | `_PromptArea` | `agt.tui.components.composer` |
 | `tui.context_dialog` | `ContextDialog` | `agt.tui.components.context_dialog` |
+| `tui.external_imports_dialog` | `ExternalImportsDialog` | `agt.tui.components.external_imports` |
 | `tui.history_search` | `HistorySearch` | `agt.tui.components.composer` |
 | `tui.status_line` | `StatusLine` | `agt.tui.components.status_bar` |
 

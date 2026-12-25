@@ -44,6 +44,7 @@ from agt.tui.commands_data import (
     switch_theme,
 )
 from agt.tui.components.context_dialog import open_context_dialog
+from agt.tui.components.external_imports import ask_external_imports
 from agt.tui.components.goal_dialog import GoalDialog
 from agt.tui.components.plugins_dialog import PluginsDialog, merge_plugins
 from agt.tui.components.scroll_speed_dialog import describe
@@ -1444,15 +1445,20 @@ class CommandActions:
         searched = self._searched_line(result)
         return f"no skills found — {searched}; add <dir>/<name>/SKILL.md to create one"
 
-    async def _do_memory(self, _argument: str) -> None:
+    async def _do_memory(self, argument: str) -> None:
         """``/memory`` — the instruction files the runtime actually loaded.
 
         ``instructions.list`` discovers CLAUDE.md/AGENTS.md (and their local and
         rule-directory variants) up the workspace chain plus the user-level
         files, and it is the same list that feeds the system prompt, so this is
         the file set in force rather than a guess at where they might live.
+
+        ``/memory external`` asks again about the files outside the project.
         """
         session_id = current_session_id(self.app)
+        if argument.strip() == "external":
+            await self._memory_external(session_id)
+            return
         try:
             listing = (
                 await self.client.request(
@@ -1463,10 +1469,30 @@ class CommandActions:
             self._say(f"memory failed: {exc}", "error")
             return
         if not listing:
-            self._say("no CLAUDE.md or AGENTS.md files loaded")
+            self._say(f"no CLAUDE.md or AGENTS.md files loaded{await self._not_loaded(session_id)}")
             return
         paths = [str(row.get("path") or "") for row in listing]
-        self._say(f"{len(paths)} memory file(s): {', '.join(paths[:3])}")
+        self._say(f"{len(paths)} memory file(s): {', '.join(paths[:3])}{await self._not_loaded(session_id)}")
+
+    async def _not_loaded(self, session_id: str) -> str:
+        """The files outside the project that the user has not approved."""
+        try:
+            report = await self.client.request("instructions.external", {"session_id": session_id})
+        except Exception:  # an older daemon, or no workspace: nothing to add
+            return ""
+        if not report["files"] or report["decision"] == "approved":
+            return ""
+        return f" · {len(report['files'])} outside the project not loaded · /memory external"
+
+    async def _memory_external(self, session_id: str) -> None:
+        report = await ask_external_imports(self.app, self.client, again=True, session_id=session_id)
+        if report is None:
+            self._say("could not ask about external instruction files", "error")
+        elif not report["files"]:
+            self._say("this project names no instruction files outside it")
+        else:
+            state = "load" if report["decision"] == "approved" else "do not load"
+            self._say(f"{len(report['files'])} instruction file(s) outside the project {state}")
 
     async def _do_list_agents(self, _argument: str) -> None:
         """``/list-agents`` — the agents in this session, with their state."""

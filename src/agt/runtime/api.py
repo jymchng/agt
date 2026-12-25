@@ -10,6 +10,7 @@ import json
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import asdict
 
 from agt import PROTOCOL_VERSION, __version__
 from agt.agents.definitions import load_definitions
@@ -1408,10 +1409,11 @@ class ApiRouter:
         workspace = frame.payload.get("workspace")
         if workspace is None and session_id:
             workspace = await self.runtime._resolve_session_workspace(session_id)
-        files = self.runtime.instructions.discover(workspace)
+        files = await self.runtime.instructions.load(workspace, self.runtime)
         self.runtime.instructions.loaded = files
         memories = self.runtime.instructions.memory_files(workspace)
         self.runtime.instructions.memory = memories
+        diagnostics = list(self.runtime.instructions.diagnostics)
         return {
             "instructions": self.runtime.instructions.listing(),
             "system_prompt": await self.runtime.instructions.system_prompt(
@@ -1419,8 +1421,39 @@ class ApiRouter:
                 workspace=workspace,
                 runtime=self.runtime,
             ),
-            "diagnostics": list(self.runtime.instructions.diagnostics),
+            "diagnostics": diagnostics,
         }
+
+    async def _external_target(self, frame: Frame) -> str:
+        """The project a request is about, by ``workspace_path`` or ``session_id``."""
+        path = frame.payload.get("workspace_path")
+        if not path:
+            path = await self.runtime._resolve_session_workspace(self._require(frame.payload, "session_id"))
+        if not path:
+            raise NotFoundError("the session has no workspace")
+        return str(path)
+
+    async def _instructions_external(self, conn: Connection, frame: Frame) -> dict:
+        """What a project's instruction files name outside it, and the user's answer."""
+        _ = conn
+        path = await self._external_target(frame)
+        await self.runtime.instructions.load(path, self.runtime)
+        files = [asdict(item) for item in self.runtime.instructions.external]
+        return {
+            "workspace_path": path,
+            "decision": await self.runtime.trust.external_imports(path),
+            "files": files,
+        }
+
+    async def _instructions_external_decide(self, conn: Connection, frame: Frame) -> dict:
+        approve = frame.payload.get("approve")
+        if not isinstance(approve, bool):
+            raise ProtocolError("approve must be true or false")
+        report = await self._instructions_external(conn, frame)
+        report["decision"] = await self.runtime.trust.decide_external_imports(
+            report["workspace_path"], approve=approve, files=report["files"]
+        )
+        return report
 
     # ------------------------------------------------------------ skills
     async def _skills_list(self, conn: Connection, frame: Frame) -> dict:
@@ -1742,6 +1775,8 @@ METHODS = registry(
         "trust.status": _method("_trust_status"),
         "trust.set": _method("_trust_set"),
         "instructions.list": _method("_instructions_list"),
+        "instructions.external": _method("_instructions_external"),
+        "instructions.external.decide": _method("_instructions_external_decide"),
         "skills.list": _method("_skills_list"),
         "skills.reload": _method("_skills_reload"),
     },
