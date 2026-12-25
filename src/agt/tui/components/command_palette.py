@@ -30,6 +30,7 @@ menu and ``/help`` cannot disagree about what exists.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, ClassVar, cast
 
 from agt.tui.commands import PALETTE_COMMANDS
@@ -82,7 +83,7 @@ class CommandPalette(Picker):
     #: The palette's vocabulary. Not ``COMMANDS``: ``Screen`` already declares
     #: that name for Textual's command-palette providers, and overriding it with
     #: rows would break the built-in palette's provider loading.
-    ENTRIES: ClassVar[list[tuple[str, str]]] = PALETTE_COMMANDS
+    ENTRIES: ClassVar[Sequence[tuple[str, str]]] = PALETTE_COMMANDS
 
     def __init__(self, app_ref=None, **kwargs) -> None:
         super().__init__(

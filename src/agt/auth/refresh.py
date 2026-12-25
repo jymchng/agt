@@ -29,8 +29,9 @@ from agt.auth.credentials import (
     ChatGPTSession,
     session_from_token_response,
 )
-from agt.auth.device import CLIENT_ID, SCOPE, TOKEN_URL
+from agt.auth.device import SETTINGS
 from agt.auth.http import TransportError, post_form
+from agt.plugins import points
 
 __all__ = [
     "DEAD_REFRESH_CODES",
@@ -55,6 +56,11 @@ DEAD_REFRESH_CODES: frozenset[str] = frozenset(
 )
 
 
+AUTH_REFRESH = points.declare(
+    "auth.refresh", "around", "Renew a sign-in: (session, send=, url=, timeout=, now=) -> RefreshOutcome. Runs in a thread."
+)
+
+
 @dataclass(frozen=True)
 class RefreshOutcome:
     """What one refresh attempt means.
@@ -75,7 +81,7 @@ def is_dead_refresh_code(code: str) -> bool:
     return code in DEAD_REFRESH_CODES
 
 
-def refresh_body(refresh_token: str, *, client_id: str = CLIENT_ID, scope: str = SCOPE) -> dict[str, str]:
+def refresh_body(refresh_token: str, *, client_id: str | None = None, scope: str | None = None) -> dict[str, str]:
     """The form fields of a refresh.
 
     The scope is repeated because the Codex CLI does; the endpoint does not
@@ -86,8 +92,8 @@ def refresh_body(refresh_token: str, *, client_id: str = CLIENT_ID, scope: str =
     return {
         "grant_type": "refresh_token",
         "refresh_token": refresh_token,
-        "client_id": client_id,
-        "scope": scope,
+        "client_id": client_id or SETTINGS["client_id"],
+        "scope": scope or SETTINGS["scope"],
     }
 
 
@@ -124,7 +130,7 @@ def refresh(
     session: ChatGPTSession,
     *,
     send: Any = post_form,
-    url: str = TOKEN_URL,
+    url: str | None = None,
     timeout: float = 30.0,
     now: float | None = None,
 ) -> RefreshOutcome:
@@ -134,6 +140,12 @@ def refresh(
     "who can change the credential" stays one place
     (:func:`agt.auth.credentials.store_session`).
     """
+    return points.call(AUTH_REFRESH, _refresh, session, send=send, url=url, timeout=timeout, now=now)
+
+
+def _refresh(
+    session: ChatGPTSession, *, send: Any, url: str | None, timeout: float, now: float | None
+) -> RefreshOutcome:
     if not session.refresh_token:
         return RefreshOutcome(
             "reauthenticate",
@@ -142,10 +154,10 @@ def refresh(
                 "Sign in again."
             ),
         )
-    client_id = session.client_id or CLIENT_ID
+    client_id = session.client_id or SETTINGS["client_id"]
     try:
         status, body = send(
-            url, refresh_body(session.refresh_token, client_id=client_id), timeout=timeout
+            url or SETTINGS["token_url"], refresh_body(session.refresh_token, client_id=client_id), timeout=timeout
         )
     except TransportError as exc:
         return RefreshOutcome("retry", reason=f"could not reach the token endpoint ({exc})")

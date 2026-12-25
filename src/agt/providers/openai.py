@@ -16,8 +16,9 @@ import json
 from collections.abc import AsyncIterator
 from typing import Any
 
-from agt.providers.base import ModelConfig, ProviderError, Request, StreamEvent, Usage
-from agt.providers.http import post_json_stream
+from agt.plugins import registry
+from agt.providers.base import ModelConfig, ProviderError, Request, StreamEvent, Usage, with_api_key
+from agt.providers.http import post_json_stream, provider_error
 
 __all__ = ["OpenAIProvider"]
 
@@ -134,6 +135,7 @@ class OpenAIProvider:
         return out
 
     async def stream(self, request: Request) -> AsyncIterator[StreamEvent]:
+        self.config = await with_api_key(self.config)
         url = self._url()
         payload = self.payload(request)
         tool_buffers: dict[int, dict[str, Any]] = {}
@@ -185,7 +187,7 @@ class OpenAIProvider:
                     if finish:
                         stop_reason = _map_finish(finish)
                 if chunk.get("error"):
-                    raise ProviderError(f"provider error: {chunk['error']}", retryable=True)
+                    raise provider_error(ProviderError(f"provider error: {chunk['error']}", retryable=True), data)
         except ProviderError:
             raise
         for buffer in tool_buffers.values():
@@ -202,14 +204,21 @@ class OpenAIProvider:
         yield StreamEvent(kind="done", stop_reason=stop_reason or "end_turn")
 
 
-def _map_finish(reason: str) -> str:
-    return {
+FINISH_REASONS = registry(
+    "provider.openai.finish_reasons",
+    {
         "stop": "end_turn",
         "length": "max_tokens",
         "tool_calls": "tool_use",
         "function_call": "tool_use",
         "content_filter": "refusal",
-    }.get(reason, reason)
+    },
+    "A chat-completions finish_reason -> agt's stop reason.",
+)
+
+
+def _map_finish(reason: str) -> str:
+    return FINISH_REASONS.get(reason, reason)
 
 
 def _parse_json(raw: str) -> dict[str, Any]:

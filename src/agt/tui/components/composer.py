@@ -68,9 +68,11 @@ from agt.tui.composer_text import (
 )
 from agt.tui.emoji import complete, expand_token, opens_menu, substitute, token_at
 from agt.tui.mentions import (
+    COMPLETION_SOURCES,
     Mention,
-    agents_mention,
-    definitions_mention,
+    MentionContext,
+    collect_completions,
+    collect_mentions,
     file_entries_mention,
     files_mention,
     mention_token,
@@ -973,6 +975,15 @@ class Composer(Widget):
         accepting a row replaces only that token, not the whole prompt: mid-prompt
         completion that wiped the sentence around it would be worse than none.
         """
+        # A plugin's completion source has a trigger of its own, and goes first.
+        offered = collect_completions(self.text, self._cursor(), self) if COMPLETION_SOURCES else None
+        if offered is not None:
+            self._menu_start, self._menu_rows = offered
+            self._menu_kind = "mention"
+            self._menu_index = min(self._menu_index, len(self._menu_rows) - 1)
+            self._paint_menu()
+            self._paint_ghost()
+            return
         # An emoji shortcode (COMP-21) is checked first: a prompt may mention a
         # file *and* then type ``:ta``, and the colon under the caret is what the
         # user is filtering.
@@ -1013,11 +1024,9 @@ class Composer(Widget):
                 file_rows = []
             else:
                 file_rows = files_mention(self._workspace or None, query)
-            rows = [
-                *agents_mention(self._agents, query),
-                *definitions_mention(self._definitions, query),
-                *file_rows,
-            ]
+            rows = collect_mentions(
+                query, MentionContext(self._agents, self._definitions, file_rows, composer=self)
+            )
             self._menu_start = start
             self._menu_kind = "mention"
             if not rows:

@@ -16,12 +16,13 @@ import asyncio
 import logging
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from agt.broker.acknowledgements import AckManager
-from agt.broker.consumers import ConsumerRegistry
+from agt.broker.consumers import Consumer, ConsumerRegistry
 from agt.broker.dead_letter import DeadLetterEmitter, DeadLetterHandler
 from agt.broker.producers import Producer
-from agt.broker.queues import Message, MessageState, QueueManager, dlq_name
+from agt.broker.queues import Message, MessageState, Queue, QueueManager, dlq_name
 from agt.broker.router import Router
 from agt.config.models import BrokerSection
 from agt.exceptions import BrokerError, NotFoundError
@@ -29,9 +30,29 @@ from agt.ipc.connection import Connection
 from agt.ipc.messages import new_frame
 from agt.ipc.protocol import PUSH_DELIVER
 from agt.persistence.repositories.broker import BrokerRepository
+from agt.plugins import build, points
 from agt.utils import iso_now
 
 logger = logging.getLogger(__name__)
+
+PUBLISH = points.declare("broker.publish", "around", "A message is published: the keywords of Broker.publish.")
+DELIVER = points.declare(
+    "broker.deliver",
+    "around",
+    "A message is handed to a consumer: (message, consumer, connection, queue) -> bool; False requeues it.",
+)
+SELECT = points.declare(
+    "broker.select_consumer", "around", "Which consumer gets the next message: (queue_name) -> Consumer | None."
+)
+FANOUT = points.declare(
+    "broker.fanout", "around", "A topic message goes to its subscribers: (topic, message_id, payload, sender)."
+)
+SETTLE = points.declare(
+    "broker.settle", "around", "A delivery is settled: ('ack' | 'nack' | 'reject', delivery_id, **options)."
+)
+EXHAUSTED = points.declare(
+    "broker.exhausted", "filter", "Is a message out of retries, so it is dead-lettered (context: message)."
+)
 
 
 def _iso_in(seconds: float) -> str:
@@ -52,7 +73,9 @@ class Broker:
     ) -> None:
         self.settings = settings
         self.repo = repo
-        self.queues = QueueManager(
+        self.queues = build(
+            "broker.queues",
+            QueueManager,
             repo,
             {
                 "capacity": settings.default_queue_capacity,
@@ -60,11 +83,11 @@ class Broker:
                 "max_retries": settings.max_retries,
             },
         )
-        self.producer = Producer(self.queues, repo, settings.max_message_size)
-        self.consumers = ConsumerRegistry()
-        self.router = Router()
-        self.acks = AckManager(repo)
-        self.dead_letter = DeadLetterHandler(self.publish, event_emitter)
+        self.producer = build("broker.producer", Producer, self.queues, repo, settings.max_message_size)
+        self.consumers = build("broker.consumers", ConsumerRegistry)
+        self.router = build("broker.router", Router)
+        self.acks = build("broker.acks", AckManager, repo)
+        self.dead_letter = build("broker.dead_letter", DeadLetterHandler, self.publish, event_emitter)
         self._connection_provider = connection_provider or (lambda _cid: None)
         self._sweep_task: asyncio.Task | None = None
         self._running = False
@@ -111,7 +134,9 @@ class Broker:
         force: bool = False,
     ) -> dict:
         """Publish a message to a queue (durable) and/or a topic (fan-out)."""
-        result = await self.producer.publish(
+        return await points.call(
+            PUBLISH,
+            self._publish,
             queue=queue,
             topic=topic,
             payload=payload,
@@ -124,14 +149,19 @@ class Broker:
             wait_timeout=wait_timeout,
             force=force,
         )
+
+    async def _publish(
+        self, *, payload: dict, sender_agent_id: str | None = None, **options: Any
+    ) -> dict:
+        result = await self.producer.publish(payload=payload, sender_agent_id=sender_agent_id, **options)
         self.stats_counters["published"] += 1
         queue_name = result.get("queue")
         if queue_name and not result.get("duplicate"):
             await self.try_deliver(queue_name)
         topic_name = result.get("topic")
         if topic_name:
-            self._fanout_topic(
-                topic_name, result["message_id"], payload, sender_agent_id
+            points.call(
+                FANOUT, self._fanout_topic, topic_name, result["message_id"], payload, sender_agent_id
             )
         return result
 
@@ -201,7 +231,7 @@ class Broker:
                 queue.pending.popleft()
                 await self._expire_message(message)
                 continue
-            consumer = self.consumers.next_consumer(queue_name)
+            consumer = points.call(SELECT, self.consumers.next_consumer, queue_name)
             if consumer is None:
                 break
             conn = self._connection_provider(consumer.connection_id)
@@ -209,27 +239,14 @@ class Broker:
                 self.consumers.unregister(consumer.consumer_tag)
                 continue
             queue.pending.popleft()
-            delivery = await self.acks.start_delivery(
-                message, consumer, queue.visibility_timeout
-            )
-            frame = new_frame(
-                PUSH_DELIVER,
-                {
-                    "delivery_id": delivery.delivery_id,
-                    "queue": message.queue,
-                    "consumer_tag": consumer.consumer_tag,
-                    "message": {
-                        "message_id": message.message_id,
-                        "payload": message.payload,
-                        "correlation_id": message.correlation_id,
-                        "sender_agent_id": message.sender_agent_id,
-                        "created_at": message.created_at,
-                        "retries": message.retries,
-                        "durable": message.durable,
-                    },
-                },
-            )
-            if not conn.send(frame):
+            try:
+                sent = await points.call(DELIVER, self._deliver, message, consumer, conn, queue)
+            except Exception:
+                # The message left the queue and nothing holds it any more.
+                self.acks.forget(message)
+                queue.pending.appendleft(message)
+                raise
+            if not sent:
                 # _requeue counts the redelivery (or the dead letter); counting
                 # it here too incremented the stat twice for one failed send.
                 await self._requeue(message, increment=True)
@@ -238,11 +255,35 @@ class Broker:
             self.stats_counters["delivered"] += 1
         return delivered
 
+    async def _deliver(self, message: Message, consumer: Consumer, conn: Connection, queue: Queue) -> bool:
+        """Mark *message* in flight and push it; False when the connection overflows."""
+        delivery = await self.acks.start_delivery(
+            message, consumer, queue.visibility_timeout
+        )
+        frame = new_frame(
+            PUSH_DELIVER,
+            {
+                "delivery_id": delivery.delivery_id,
+                "queue": message.queue,
+                "consumer_tag": consumer.consumer_tag,
+                "message": {
+                    "message_id": message.message_id,
+                    "payload": message.payload,
+                    "correlation_id": message.correlation_id,
+                    "sender_agent_id": message.sender_agent_id,
+                    "created_at": message.created_at,
+                    "retries": message.retries,
+                    "durable": message.durable,
+                },
+            },
+        )
+        return conn.send(frame)
+
     async def _requeue(self, message: Message, *, increment: bool) -> bool:
         """Return a message to pending (or dead-letter when exhausted)."""
         if increment:
             message.retries += 1
-        if message.retries > message.max_retries:
+        if points.apply(EXHAUSTED, message.retries > message.max_retries, message=message):
             message.state = MessageState.DEAD
             await self.dead_letter.dead_letter(message, "max retries exceeded")
             self.stats_counters["dead_lettered"] += 1
@@ -263,6 +304,21 @@ class Broker:
 
     # ------------------------------------------------------------ ack paths
     async def ack(self, delivery_id: str) -> dict:
+        return await self._settle("ack", delivery_id)
+
+    async def nack(self, delivery_id: str, *, requeue: bool = True) -> dict:
+        return await self._settle("nack", delivery_id, requeue=requeue)
+
+    async def reject(self, delivery_id: str, reason: str = "") -> dict:
+        return await self._settle("reject", delivery_id, reason=reason)
+
+    async def _settle(self, action: str, delivery_id: str, **options: Any) -> dict:
+        def settle(action: str, delivery_id: str, **options: Any) -> Any:
+            return {"ack": self._ack, "nack": self._nack, "reject": self._reject}[action](delivery_id, **options)
+
+        return await points.call(SETTLE, settle, action, delivery_id, **options)
+
+    async def _ack(self, delivery_id: str) -> dict:
         ok = await self.acks.ack(delivery_id)
         if not ok:
             raise NotFoundError(f"delivery {delivery_id!r} not in flight")
@@ -271,7 +327,7 @@ class Broker:
             queue.notify_space()
         return {"delivery_id": delivery_id, "acked": True}
 
-    async def nack(self, delivery_id: str, *, requeue: bool = True) -> dict:
+    async def _nack(self, delivery_id: str, *, requeue: bool = True) -> dict:
         delivery = self.acks.inflight.pop(delivery_id, None)
         if delivery is None:
             raise NotFoundError(f"delivery {delivery_id!r} not in flight")
@@ -290,7 +346,7 @@ class Broker:
             await self.try_deliver(message.queue)
         return {"delivery_id": delivery_id, "requeued": requeued}
 
-    async def reject(self, delivery_id: str, reason: str = "") -> dict:
+    async def _reject(self, delivery_id: str, *, reason: str = "") -> dict:
         message = await self.acks.abandon(delivery_id)
         if message is None:
             raise NotFoundError(f"delivery {delivery_id!r} not in flight")

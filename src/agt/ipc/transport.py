@@ -24,12 +24,18 @@ from __future__ import annotations
 import asyncio
 import os
 import secrets
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
+
+from agt.plugins import points, registry
 
 __all__ = [
     "DEFAULT_TCP_HOST",
+    "TRANSPORTS",
     "Endpoint",
+    "Transport",
     "TransportError",
     "connect_stream",
     "endpoint_from_config",
@@ -38,6 +44,10 @@ __all__ = [
     "token_path",
     "write_token",
 ]
+
+ENDPOINT = points.declare(
+    "ipc.endpoint", "filter", "Where the daemon listens and its clients connect (context: section, ``[runtime]``)."
+)
 
 #: Loopback only: the daemon is not a public service, and the token protects it
 #: from other local users rather than from the network.
@@ -67,7 +77,8 @@ class Endpoint:
 
     @property
     def requires_token(self) -> bool:
-        return self.kind == "tcp"
+        transport = TRANSPORTS.get(self.kind)
+        return transport is None or transport.requires_token
 
     def describe(self) -> str:
         """How the endpoint reads in an error message or the status route."""
@@ -90,11 +101,22 @@ def endpoint_from_config(runtime_section) -> Endpoint:
     the database, which is the one path the daemon and every local client can
     derive without being told a port.
     """
-    transport = str(getattr(runtime_section, "transport", "unix") or "unix").lower()
-    if transport == "unix":
-        return Endpoint("unix", str(Path(runtime_section.socket_path).expanduser()))
-    if transport != "tcp":
-        raise TransportError(f"unknown IPC transport {transport!r}; expected unix or tcp")
+    return points.apply(ENDPOINT, _endpoint_from_config(runtime_section), section=runtime_section)
+
+
+def _endpoint_from_config(runtime_section) -> Endpoint:
+    kind = str(getattr(runtime_section, "transport", "unix") or "unix").lower()
+    transport = TRANSPORTS.get(kind)
+    if transport is None:
+        raise TransportError(f"unknown IPC transport {kind!r}; expected {' or '.join(TRANSPORTS)}")
+    return transport.endpoint(runtime_section)
+
+
+def _unix_endpoint(runtime_section) -> Endpoint:
+    return Endpoint("unix", str(Path(runtime_section.socket_path).expanduser()))
+
+
+def _tcp_endpoint(runtime_section) -> Endpoint:
     host = str(getattr(runtime_section, "tcp_host", DEFAULT_TCP_HOST) or DEFAULT_TCP_HOST)
     port = int(getattr(runtime_section, "tcp_port", 0) or 0)
     if not port:
@@ -150,13 +172,7 @@ def read_token(path: Path) -> str:
 async def connect_stream(endpoint: Endpoint, *, limit: int) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
     """Open the stream for *endpoint*, or raise :class:`TransportError`."""
     try:
-        if endpoint.kind == "unix":
-            return await asyncio.open_unix_connection(endpoint.address, limit=limit)
-        reader, writer = await asyncio.wait_for(
-            asyncio.open_connection(endpoint.host, endpoint.port, limit=limit),
-            timeout=CONNECT_TIMEOUT,
-        )
-        return reader, writer
+        return await _transport(endpoint).connect(endpoint, limit)
     except (FileNotFoundError, ConnectionError, OSError, TimeoutError) as exc:
         raise TransportError(f"cannot connect to runtime at {endpoint.describe()}: {exc}") from exc
 
@@ -164,8 +180,55 @@ async def connect_stream(endpoint: Endpoint, *, limit: int) -> tuple[asyncio.Str
 async def start_server(endpoint: Endpoint, handler, *, limit: int) -> asyncio.Server:
     """Start serving *handler* on *endpoint*, or raise :class:`TransportError`."""
     try:
-        if endpoint.kind == "unix":
-            return await asyncio.start_unix_server(handler, path=endpoint.address, limit=limit)
-        return await asyncio.start_server(handler, endpoint.host, endpoint.port, limit=limit)
+        return await _transport(endpoint).serve(endpoint, handler, limit)
     except OSError as exc:
         raise TransportError(f"cannot listen on {endpoint.describe()}: {exc}") from exc
+
+
+def _transport(endpoint: Endpoint) -> Transport:
+    transport = TRANSPORTS.get(endpoint.kind)
+    if transport is None:
+        raise TransportError(f"unknown IPC transport {endpoint.kind!r}")
+    return transport
+
+
+async def _connect_unix(endpoint: Endpoint, limit: int) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+    return await asyncio.open_unix_connection(endpoint.address, limit=limit)
+
+
+async def _serve_unix(endpoint: Endpoint, handler, limit: int) -> asyncio.Server:
+    return await asyncio.start_unix_server(handler, path=endpoint.address, limit=limit)
+
+
+async def _connect_tcp(endpoint: Endpoint, limit: int) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+    return await asyncio.wait_for(
+        asyncio.open_connection(endpoint.host, endpoint.port, limit=limit),
+        timeout=registry("ipc.limits").get("connect_timeout", CONNECT_TIMEOUT),
+    )
+
+
+async def _serve_tcp(endpoint: Endpoint, handler, limit: int) -> asyncio.Server:
+    return await asyncio.start_server(handler, endpoint.host, endpoint.port, limit=limit)
+
+
+@dataclass(frozen=True)
+class Transport:
+    """How one endpoint kind is described, connected to and served."""
+
+    #: ``[runtime]`` section -> :class:`Endpoint`.
+    endpoint: Callable[[Any], Endpoint]
+    connect: Callable[[Endpoint, int], Awaitable[tuple[asyncio.StreamReader, asyncio.StreamWriter]]]
+    serve: Callable[[Endpoint, Any, int], Awaitable[asyncio.Server]]
+    #: Whether a client must present the runtime's token. Only a transport whose
+    #: kernel names its peer may say no.
+    requires_token: bool = True
+
+
+TRANSPORTS = registry(
+    "ipc.transports",
+    {
+        "unix": Transport(_unix_endpoint, _connect_unix, _serve_unix, requires_token=False),
+        "tcp": Transport(_tcp_endpoint, _connect_tcp, _serve_tcp),
+    },
+    "IPC transports, by the name ``[runtime] transport`` uses: kind -> agt.ipc.transport.Transport.",
+)

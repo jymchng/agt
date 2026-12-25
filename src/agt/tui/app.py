@@ -36,6 +36,7 @@ from textual.binding import BindingType
 from textual.events import MouseScrollDown, MouseScrollUp
 from textual.widgets import Static
 
+from agt.plugins import PluginVeto, build, points
 from agt.tui.clipboard import copy_to_clipboard, copy_to_tmux_buffer
 from agt.tui.command_actions import CommandActions, argument_of
 from agt.tui.commands import NAVIGATION, CommandInfo, resolve_command_name
@@ -92,6 +93,10 @@ from agt.tui.theme import (
 )
 
 logger = logging.getLogger(__name__)
+
+COMMAND_RUN = points.declare(
+    "tui.command.run", "around", "Settle one slash command: (call_next, app, text), text being '/name argument'."
+)
 
 GLOBAL_BINDINGS = [
     # Claude Code's global keys, exactly (AGENTS.md ruling 6).
@@ -1297,12 +1302,25 @@ class AgtApp(App):
         :mod:`agt.tui.command_actions`, so the palette, the help surface and the
         composer's menu cannot drift apart from what actually runs.
         """
+        try:
+            await points.call(COMMAND_RUN, type(self)._settle_command, self, command)
+        except PluginVeto as veto:
+            self._notify("warning", str(veto) or f"{command.split(' ')[0]} was refused by a plugin")
+        except Exception as exc:
+            # Only a plugin's around handler gets here: agt's own handlers
+            # report their failures, and a worker that raises ends the app.
+            if not points.has("around", COMMAND_RUN):
+                raise
+            logger.warning("slash command %s failed", command, exc_info=True)
+            self._notify("error", f"{command.split(' ')[0]}: {exc}")
+
+    async def _settle_command(self, command: str) -> None:
         name = command.lstrip("/").split(" ")[0].strip().lower()
         # A hidden alias is still the command it stands for (CMD-23):
         # ``/bashes`` must open the tasks page exactly as ``/tasks`` does, and
         # resolving only inside the action handlers left it as "unknown".
         name = resolve_command_name(name)
-        actions = CommandActions(self)
+        actions = build("tui.command_actions", CommandActions, self)
         page = NAVIGATION.get(name)
         # A command with a handler keeps it even when it also names a page
         # (/agents scopes its page to this session), so handlers win.
@@ -1622,7 +1640,7 @@ class AgtApp(App):
     async def _open_models_page(self) -> None:
         from agt.tui.command_actions import CommandActions
 
-        actions = CommandActions(self)
+        actions = build("tui.command_actions", CommandActions, self)
         await actions.run(CommandInfo("action", "model", argument=""))
 
     def _focused_composer(self):

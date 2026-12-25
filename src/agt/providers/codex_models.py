@@ -24,12 +24,12 @@ from __future__ import annotations
 
 import json
 import logging
-import ssl
 import urllib.error
-import urllib.request
 from typing import Any
 
+from agt.plugins import points, registry
 from agt.providers.base import ProviderError
+from agt.providers.http import open_url, prepare_request, request_object
 
 __all__ = ["CLIENT_VERSION", "KNOWN_MODELS", "discover", "pick_default", "public_models"]
 
@@ -41,12 +41,19 @@ CLIENT_VERSION = "0.174.0"
 
 #: Last-resort names, measured working on a ``plus`` plan on 2026-12-06. Only
 #: used when discovery is unavailable; the order is the endpoint's own priority.
-KNOWN_MODELS: tuple[str, ...] = (
-    "gpt-6.2-sol",
-    "gpt-6.1-sol",
-    "gpt-6-sol",
-    "gpt-6-luna",
-    "gpt-5.6-luna",
+KNOWN_MODELS = registry(
+    "models.chatgpt",
+    dict.fromkeys(("gpt-6.2-sol", "gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-luna"), True),
+    "ChatGPT model names offered when the plan's own catalogue cannot be read (the values are unused).",
+)
+
+DISCOVERED = points.declare(
+    "models.discovered",
+    "filter",
+    "The names a ChatGPT plan offers, or None when they could not be read (context: base_url).",
+)
+DEFAULT_MODEL = points.declare(
+    "models.default", "filter", "The model a ChatGPT request will name (context: configured, available)."
 )
 
 _CACHE: dict[str, list[dict[str, Any]]] = {}
@@ -78,14 +85,15 @@ def public_models(base_url: str, credential: Any, *, timeout: float = 20.0) -> l
     if cached is not None:
         return cached
 
-    request = urllib.request.Request(_catalogue_url(base_url), method="GET")
-    request.add_header("Authorization", f"Bearer {credential.access_token}")
-    request.add_header("chatgpt-account-id", credential.account_id)
-    request.add_header("Accept", "application/json")
-    request.add_header("User-Agent", f"codex-cli/{CLIENT_VERSION}")
-    context = ssl.create_default_context()
+    headers = {
+        "Authorization": f"Bearer {credential.access_token}",
+        "chatgpt-account-id": credential.account_id,
+        "Accept": "application/json",
+        "User-Agent": f"codex-cli/{CLIENT_VERSION}",
+    }
+    spec = prepare_request(_catalogue_url(base_url), None, headers, timeout)
     try:
-        with urllib.request.urlopen(request, timeout=timeout, context=context) as response:
+        with open_url(request_object(spec), spec.timeout) as response:
             body = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         detail = ""
@@ -125,7 +133,7 @@ def discover(base_url: str, credential: Any, *, timeout: float = 20.0) -> list[s
         entries = public_models(base_url, credential, timeout=timeout)
     except ProviderError as exc:
         logger.info("model discovery unavailable, keeping the configured model: %s", exc)
-        return None
+        return points.apply(DISCOVERED, None, base_url=base_url)
     slugs = [
         str(entry["slug"])
         for entry in entries
@@ -133,7 +141,7 @@ def discover(base_url: str, credential: Any, *, timeout: float = 20.0) -> list[s
         # that the endpoint accepts but that are not offered to a user.
         if str(entry.get("visibility") or "list") != "hide"
     ]
-    return slugs or None
+    return points.apply(DISCOVERED, slugs or None, base_url=base_url)
 
 
 def pick_default(configured: str, available: list[str]) -> str:
@@ -143,6 +151,5 @@ def pick_default(configured: str, available: list[str]) -> str:
     rather than failing every turn with "model not supported", agt uses the
     catalogue's own first choice and says which one it picked.
     """
-    if not available or configured in available:
-        return configured
-    return available[0]
+    chosen = configured if not available or configured in available else available[0]
+    return points.apply(DEFAULT_MODEL, chosen, configured=configured, available=available)

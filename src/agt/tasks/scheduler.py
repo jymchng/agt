@@ -5,7 +5,14 @@ from __future__ import annotations
 import asyncio
 import logging
 
+from agt.plugins import points
+
 logger = logging.getLogger(__name__)
+
+TASKS = points.declare("scheduler.tasks", "filter", "The ready tasks of one sweep, in assignment order.")
+PICK = points.declare(
+    "scheduler.pick", "around", "Which idle agent takes a task: (idle, task) -> agent, or None to leave it waiting."
+)
 
 
 class TaskScheduler:
@@ -48,7 +55,7 @@ class TaskScheduler:
     async def sweep(self) -> int:
         """Assign ready tasks without an agent; returns number assigned."""
         assigned = 0
-        ready = await self.tasks.list_all(status="ready")
+        ready = await points.apply_async(TASKS, await self.tasks.list_all(status="ready"))
         for row in ready:
             if row.get("agent_id"):
                 continue
@@ -59,10 +66,17 @@ class TaskScheduler:
             ]
             if not idle:
                 continue
-            agent = idle[self._rr_index % len(idle)]
-            self._rr_index += 1
+            agent = points.call(PICK, self._pick, idle, row)
+            if agent is None:
+                continue
             await self.tasks.assign(row["id"], agent["id"])
             assigned += 1
         if assigned:
             logger.info("scheduler assigned %d ready task(s)", assigned)
         return assigned
+
+    def _pick(self, idle: list[dict], task: dict) -> dict | None:
+        """Round-robin over the session's idle agents."""
+        agent = idle[self._rr_index % len(idle)]
+        self._rr_index += 1
+        return agent

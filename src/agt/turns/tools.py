@@ -12,6 +12,10 @@ Execution itself is deliberately thin: each handler takes the already-resolved
 arguments and the calling agent's sandbox root, and returns a
 :class:`ToolResult`. Permission checks, transcript rows and usage accounting
 live in the engine so a new tool cannot forget them.
+
+Everything here is open to plugins (``docs/plugins/tools.md``): the tools are
+the ``tools`` registry, each run goes through :func:`run_tool`, each shell
+command through :func:`run_shell` or :func:`start_background_shell`.
 """
 
 from __future__ import annotations
@@ -23,12 +27,13 @@ import logging
 import os
 import re
 import signal
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from collections.abc import Awaitable, Callable, Iterator, Mapping
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from agt.exceptions import NotFoundError, PathSafetyError, ProtocolError
+from agt.plugins import points, registry
 from agt.processes.backend import spawn
 from agt.utils import truncate
 
@@ -36,6 +41,7 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "BUILTIN_TOOLS",
+    "LIMITS",
     "READ_ONLY_COMMANDS",
     "TOOL_CATEGORIES",
     "ToolContext",
@@ -43,13 +49,18 @@ __all__ = [
     "ToolSpecEntry",
     "get_tool",
     "is_read_only_command",
+    "limit",
     "run_shell",
+    "run_tool",
+    "shell_argv",
     "start_background_shell",
     "tool_specs",
 ]
 
 MAX_OUTPUT = 64 * 1024
 MAX_TIMEOUT = 600.0
+#: How long a foreground command runs when the model names no timeout.
+DEFAULT_TIMEOUT = 120.0
 
 #: How much of a written file travels on ``tool.execution.completed`` so the
 #: transcript can draw the numbered preview under the row. Claude Code shows
@@ -66,6 +77,61 @@ PREVIEW_MAX_CHARS = 8192
 #: ``agt.tui.background_shell`` builds the same row from the glyph set; the two
 #: are kept in step by ``tests/tui/test_background_shell.py``.
 BACKGROUND_ROW = "Running in the background (↓ to manage)"
+
+LIMITS = registry(
+    "tools.limits",
+    {
+        "output_chars": MAX_OUTPUT,
+        "timeout": DEFAULT_TIMEOUT,
+        "timeout_max": MAX_TIMEOUT,
+        "preview_chars": PREVIEW_MAX_CHARS,
+        "read_lines": 2000,
+        "glob_results": 500,
+        "grep_results": 250,
+        "grep_line_chars": 200,
+    },
+    "Sizes and timeouts of the model tools, read on every call.",
+)
+
+SPEC = points.declare(
+    "tool.spec", "filter", "A tool as offered, authorised and run (a ToolSpecEntry; context: name)."
+)
+RESOLVE = points.declare("tool.resolve", "around", "(name) -> ToolSpecEntry: find the tool the model called.")
+ARGS = points.declare(
+    "tool.args",
+    "filter",
+    "The arguments of a call, before hooks and permissions see them (context: tool, session_id, agent, turn).",
+)
+EXECUTE = points.declare(
+    "tool.execute", "around", "(tool, args, ctx) -> ToolResult: run one authorised tool call."
+)
+RESULT = points.declare("tool.result", "filter", "The ToolResult of a call (context: tool, args, ctx).")
+READ_ONLY = points.declare(
+    "tool.command.read_only", "around", "(command) -> bool: may a shell command run without asking?"
+)
+SHELL_ARGV = points.declare(
+    "tool.shell.argv", "around", "(command, *, cwd, background) -> argv that runs a shell string."
+)
+SHELL_SPAWN = points.declare(
+    "tool.shell.spawn", "around", "(argv, *, cwd, new_session) -> process: start a foreground command."
+)
+SHELL_KILL = points.declare("tool.shell.kill", "around", "(process): stop a command and its children.")
+SHELL_RUN = points.declare(
+    "tool.shell.run", "around", "(command, *, cwd, timeout, emit) -> ToolResult: run a command and wait."
+)
+SHELL_BACKGROUND = points.declare(
+    "tool.shell.background",
+    "around",
+    "(runtime, *, session_id, agent_id, command, description, cwd) -> dict: start a background command.",
+)
+
+
+def limit(name: str, default: Any) -> Any:
+    """The limit in effect; *default* is agt's own, read from its constant now."""
+    try:
+        return LIMITS.resolve(name, default)
+    except KeyError:
+        return default
 
 
 @dataclass
@@ -191,6 +257,10 @@ async def _drain_stream(
 
 
 def _kill_tree(process) -> None:
+    points.call(SHELL_KILL, _kill_process_group, process)
+
+
+def _kill_process_group(process) -> None:
     """Kill *process* and, where the platform has process groups, its children.
 
     :func:`_bash` starts the shell in its own session (``start_new_session``),
@@ -208,9 +278,12 @@ def _kill_tree(process) -> None:
     killpg = getattr(os, "killpg", None)
     if killpg is not None and get_backend().has_process_groups:
         try:
-            killpg(os.getpgid(process.pid), signal.SIGKILL)
-            return
-        except (ProcessLookupError, PermissionError, OSError):
+            group = os.getpgid(process.pid)
+            # A plugin's launcher may not have given the child its own group.
+            if group != os.getpgrp():
+                killpg(group, signal.SIGKILL)
+                return
+        except (ProcessLookupError, PermissionError, OSError, TypeError):
             pass
     try:
         process.kill()
@@ -278,7 +351,40 @@ async def _bash_background(command: str, args: dict[str, Any], ctx: ToolContext)
     )
 
 
+def shell_argv(command: str, *, cwd: str | None = None, background: bool = False) -> list[str]:
+    """The argv that runs *command*, a shell string."""
+    return points.call(SHELL_ARGV, _shell_argv, command, cwd=cwd, background=background)
+
+
+def _shell_argv(command: str, *, cwd: str | None, background: bool) -> list[str]:
+    _ = cwd
+    shell = "/bin/sh" if background else (os.environ.get("SHELL") or "/bin/sh")
+    return [shell, "-c", command]
+
+
 async def start_background_shell(
+    runtime: Any,
+    *,
+    session_id: str,
+    agent_id: str,
+    command: str,
+    description: str = "",
+    cwd: str | None = None,
+) -> dict:
+    """Start *command* as a managed process owned by *session_id* (BG-01)."""
+    return await points.call(
+        SHELL_BACKGROUND,
+        _start_background_shell,
+        runtime,
+        session_id=session_id,
+        agent_id=agent_id,
+        command=command,
+        description=description,
+        cwd=cwd,
+    )
+
+
+async def _start_background_shell(
     runtime: Any,
     *,
     session_id: str,
@@ -306,7 +412,7 @@ async def start_background_shell(
     spec = ProcessSpec(
         agent_id=agent_id,
         session_id=session_id,
-        argv=["/bin/sh", "-c", command],
+        argv=shell_argv(command, cwd=cwd, background=True),
         cwd=cwd,
         # A background shell runs once; restarting it would run the command
         # twice, which is never what the model asked for.
@@ -348,7 +454,7 @@ async def run_shell(
     command: str,
     *,
     cwd: str | None = None,
-    timeout: float = 120.0,
+    timeout: float | None = None,
     emit: Callable[[str], Awaitable[None]] | None = None,
 ) -> ToolResult:
     """Run *command* and return its result, streaming each line to *emit*.
@@ -368,14 +474,24 @@ async def run_shell(
     command = command.strip()
     if not command:
         raise ProtocolError("a shell command must not be empty")
-    timeout = min(float(timeout), MAX_TIMEOUT)
+    if timeout is None:
+        timeout = limit("timeout", DEFAULT_TIMEOUT)
+    timeout = min(float(timeout), limit("timeout_max", MAX_TIMEOUT))
+    return await points.call(SHELL_RUN, _run_shell, command, cwd=cwd, timeout=timeout, emit=emit)
+
+
+async def _run_shell(
+    command: str,
+    *,
+    cwd: str | None,
+    timeout: float,
+    emit: Callable[[str], Awaitable[None]] | None,
+) -> ToolResult:
     # A shell string is run by the platform shell, through the process backend
     # so WASIX (no ``start_new_session``, no asyncio pipe transports) can run
     # commands at all (agt.processes.backend).
-    process = await spawn(
-        [os.environ.get("SHELL") or "/bin/sh", "-c", command],
-        cwd=cwd,
-        new_session=True,
+    process = await points.call(
+        SHELL_SPAWN, spawn, shell_argv(command, cwd=cwd), cwd=cwd, new_session=True
     )
     assert process.stdout is not None and process.stderr is not None
     # stdout and stderr share one ordered buffer: the reader that got there
@@ -428,14 +544,15 @@ async def run_shell(
         return ToolResult(content=f"Error: command timed out after {timeout}s", is_error=True)
 
     body = "\n".join(chunks)
+    max_output = limit("output_chars", MAX_OUTPUT)
     if process.returncode not in (0, None):
         return ToolResult(
-            content=truncate(f"{body}\nError: Exit code {process.returncode}", MAX_OUTPUT),
+            content=truncate(f"{body}\nError: Exit code {process.returncode}", max_output),
             is_error=True,
             data={"exit_code": process.returncode},
         )
     return ToolResult(
-        content=truncate(body or "(no output)", MAX_OUTPUT),
+        content=truncate(body or "(no output)", max_output),
         data={"exit_code": 0, "stdout_lines": counts["stdout"]},
     )
 
@@ -463,7 +580,7 @@ async def _bash(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         # This is a *branch of the same tool*, after the engine's permission
         # check, so a background start follows the shell rules identically.
         return await _bash_background(command, args, ctx)
-    timeout = float(args.get("timeout", 120.0) or 120.0)
+    timeout = float(args.get("timeout") or limit("timeout", DEFAULT_TIMEOUT))
     return await run_shell(
         command, cwd=ctx.sandbox_root or None, timeout=timeout, emit=ctx.emit_output
     )
@@ -474,14 +591,14 @@ async def _read(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     if not path.is_file():
         raise NotFoundError(f"file {args.get('file_path') or args.get('path')!r} not found")
     offset = int(args.get("offset", 0) or 0)
-    limit = int(args.get("limit", 2000) or 2000)
+    count = int(args.get("limit") or limit("read_lines", 2000))
     lines = path.read_text(errors="replace").splitlines()
-    chunk = lines[offset : offset + limit]
+    chunk = lines[offset : offset + count]
     numbered = "\n".join(f"{index + offset + 1}\t{line}" for index, line in enumerate(chunk))
     more = len(lines) - (offset + len(chunk))
     tail = f"\n… +{more} lines" if more > 0 else ""
     return ToolResult(
-        content=truncate(numbered + tail, MAX_OUTPUT),
+        content=truncate(numbered + tail, limit("output_chars", MAX_OUTPUT)),
         data={"path": str(path), "lines": len(chunk), "total_lines": len(lines)},
     )
 
@@ -507,7 +624,7 @@ async def _write(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     # preview is what the model *sent* even if a later edit changed the file.
     # Bounded because a whole-file write of a large file would put megabytes on
     # the event stream and fill the screen with lines nobody can scan.
-    if len(content) <= PREVIEW_MAX_CHARS:
+    if len(content) <= limit("preview_chars", PREVIEW_MAX_CHARS):
         data["preview"] = {"after": content}
     return ToolResult(
         content=f"{verb} {count} lines to {path.name}",
@@ -552,7 +669,7 @@ async def _glob(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     matches = sorted(str(p.relative_to(ctx.path("."))) for p in root.rglob("*") if p.is_file())
     hits = [m for m in matches if fnmatch.fnmatch(m, pattern) or fnmatch.fnmatch(Path(m).name, pattern)]
     return ToolResult(
-        content="\n".join(hits[:500]) or "(no matches)",
+        content="\n".join(hits[: limit("glob_results", 500)]) or "(no matches)",
         data={"count": len(hits)},
     )
 
@@ -566,7 +683,8 @@ async def _grep(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     except re.error:
         regex = re.compile(re.escape(pattern))
     root = ctx.path(str(args.get("path", ".") or "."))
-    limit = int(args.get("head_limit", 250) or 250)
+    max_hits = int(args.get("head_limit") or limit("grep_results", 250))
+    line_chars = limit("grep_line_chars", 200)
     hits: list[str] = []
     for candidate in sorted(root.rglob("*")):
         if not candidate.is_file():
@@ -579,10 +697,10 @@ async def _grep(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
             continue
         for number, line in enumerate(text.splitlines(), start=1):
             if regex.search(line):
-                hits.append(f"{candidate.relative_to(root)}:{number}:{line[:200]}")
-                if len(hits) >= limit:
+                hits.append(f"{candidate.relative_to(root)}:{number}:{line[:line_chars]}")
+                if len(hits) >= max_hits:
                     break
-        if len(hits) >= limit:
+        if len(hits) >= max_hits:
             break
     return ToolResult(content="\n".join(hits) or "(no matches)", data={"count": len(hits)})
 
@@ -736,22 +854,30 @@ async def _exit_plan_mode(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
 
 #: Shell commands that are safe to run while planning. Claude Code allows a
 #: read-only allow-list in plan mode; anything not matching is refused.
-READ_ONLY_COMMANDS = (
-    "ls", "cat", "head", "tail", "wc", "grep", "rg", "find", "fd", "file",
-    "stat", "pwd", "echo", "which", "type", "du", "df", "tree", "jq", "sort",
-    "uniq", "cut", "diff", "sed -n", "git status", "git diff", "git log",
-    "git show", "git branch", "git rev-parse", "git blame", "git ls-files",
-    "pytest --collect-only", "python --version", "node --version",
+READ_ONLY_COMMANDS = registry(
+    "tools.read_only_commands",
+    dict.fromkeys((
+        "ls", "cat", "head", "tail", "wc", "grep", "rg", "find", "fd", "file",
+        "stat", "pwd", "echo", "which", "type", "du", "df", "tree", "jq", "sort",
+        "uniq", "cut", "diff", "sed -n", "git status", "git diff", "git log",
+        "git show", "git branch", "git rev-parse", "git blame", "git ls-files",
+        "pytest --collect-only", "python --version", "node --version",
+    ), True),
+    "Leading words of the shell commands that never ask; only the keys count.",
 )
 #: Command fragments that make a shell command unsafe even with a safe verb.
-_UNSAFE_FRAGMENTS = (
-    ">", ">>", "|&", "&&", "||", ";", "`", "$(",
-    " rm ", " mv ", " cp ", " dd ", " tee ", " chmod ", " chown ", " mkdir ",
-    " touch ", " truncate ", " install ", " ln ", " sudo ", " su ", " kill ",
-    " pkill ", " shutdown ", " reboot ", " systemctl ", " service ",
-    " git commit", " git push", " git checkout", " git reset", " git clean",
-    " git merge", " git rebase", " git apply", " git stash", " npm install",
-    " pip install", " apt", " brew",
+_UNSAFE_FRAGMENTS = registry(
+    "tools.unsafe_fragments",
+    dict.fromkeys((
+        ">", ">>", "|&", "&&", "||", ";", "`", "$(",
+        " rm ", " mv ", " cp ", " dd ", " tee ", " chmod ", " chown ", " mkdir ",
+        " touch ", " truncate ", " install ", " ln ", " sudo ", " su ", " kill ",
+        " pkill ", " shutdown ", " reboot ", " systemctl ", " service ",
+        " git commit", " git push", " git checkout", " git reset", " git clean",
+        " git merge", " git rebase", " git apply", " git stash", " npm install",
+        " pip install", " apt", " brew",
+    ), True),
+    "Fragments that make any shell command unsafe; only the keys count.",
 )
 
 
@@ -761,6 +887,10 @@ def is_read_only_command(command: str) -> bool:
     Deliberately conservative: one unsafe fragment, or a leading verb outside
     the allow-list, is enough to refuse. False positives only cost a prompt.
     """
+    return bool(points.call(READ_ONLY, _is_read_only_command, command))
+
+
+def _is_read_only_command(command: str) -> bool:
     text = " ".join(str(command or "").split())
     if not text:
         return False
@@ -770,275 +900,305 @@ def is_read_only_command(command: str) -> bool:
     return any(text == allowed or text.startswith(allowed + " ") for allowed in READ_ONLY_COMMANDS)
 
 
-BUILTIN_TOOLS: dict[str, ToolSpecEntry] = {
-    "Bash": ToolSpecEntry(
-        name="Bash",
-        description=(
-            "Run a shell command in the session's workspace and return its output. "
-            "State persists between calls (same working directory, same environment). "
-            "Pass run_in_background to start a long-running command as a managed "
-            "background process instead of waiting for it."
-        ),
-        input_schema={
-            "type": "object",
-            "properties": {
-                "command": {"type": "string", "description": "The command to run"},
-                "timeout": {"type": "number", "description": "Timeout in seconds (max 600)"},
-                "description": {"type": "string", "description": "A short description of the command"},
-                "run_in_background": {
-                    "type": "boolean",
-                    "description": (
-                        "Start the command as a managed background process and return "
-                        "at once with its process id"
-                    ),
-                },
-            },
-            "required": ["command"],
-        },
-        category="shell",
-        handler=_bash,
-    ),
-    "Read": ToolSpecEntry(
-        name="Read",
-        description="Read a file from the workspace, with line numbers.",
-        input_schema={
-            "type": "object",
-            "properties": {
-                "file_path": {"type": "string"},
-                "offset": {"type": "integer"},
-                "limit": {"type": "integer"},
-            },
-            "required": ["file_path"],
-        },
-        category=None,
-        handler=_read,
-        mutating=False,
-    ),
-    "Write": ToolSpecEntry(
-        name="Write",
-        description="Write a whole file to the workspace (creates parent directories).",
-        input_schema={
-            "type": "object",
-            "properties": {"file_path": {"type": "string"}, "content": {"type": "string"}},
-            "required": ["file_path", "content"],
-        },
-        category="file_write",
-        handler=_write,
-        edits_files=True,
-    ),
-    "Edit": ToolSpecEntry(
-        name="Edit",
-        description="Replace an exact string in a file with another string.",
-        input_schema={
-            "type": "object",
-            "properties": {
-                "file_path": {"type": "string"},
-                "old_string": {"type": "string"},
-                "new_string": {"type": "string"},
-                "replace_all": {"type": "boolean"},
-            },
-            "required": ["file_path", "old_string", "new_string"],
-        },
-        category="file_write",
-        handler=_edit,
-        edits_files=True,
-    ),
-    "Glob": ToolSpecEntry(
-        name="Glob",
-        description="List files whose path matches a glob pattern.",
-        input_schema={
-            "type": "object",
-            "properties": {"pattern": {"type": "string"}, "path": {"type": "string"}},
-            "required": ["pattern"],
-        },
-        category=None,
-        handler=_glob,
-        mutating=False,
-    ),
-    "Grep": ToolSpecEntry(
-        name="Grep",
-        description="Search the workspace for a regular expression and return matching lines.",
-        input_schema={
-            "type": "object",
-            "properties": {
-                "pattern": {"type": "string"},
-                "path": {"type": "string"},
-                "head_limit": {"type": "integer"},
-            },
-            "required": ["pattern"],
-        },
-        category=None,
-        handler=_grep,
-        mutating=False,
-    ),
-    "TodoWrite": ToolSpecEntry(
-        name="TodoWrite",
-        description="Replace the session's todo checklist with the given items.",
-        input_schema={
-            "type": "object",
-            "properties": {
-                "todos": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "subject": {"type": "string"},
-                            "activeForm": {"type": "string"},
-                            "status": {"type": "string", "enum": ["pending", "in_progress", "completed"]},
-                        },
-                        "required": ["subject", "status"],
+BUILTIN_TOOLS = registry(
+    "tools",
+    {
+        "Bash": ToolSpecEntry(
+            name="Bash",
+            description=(
+                "Run a shell command in the session's workspace and return its output. "
+                "State persists between calls (same working directory, same environment). "
+                "Pass run_in_background to start a long-running command as a managed "
+                "background process instead of waiting for it."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "command": {"type": "string", "description": "The command to run"},
+                    "timeout": {"type": "number", "description": "Timeout in seconds (max 600)"},
+                    "description": {"type": "string", "description": "A short description of the command"},
+                    "run_in_background": {
+                        "type": "boolean",
+                        "description": (
+                            "Start the command as a managed background process and return "
+                            "at once with its process id"
+                        ),
                     },
-                }
+                },
+                "required": ["command"],
             },
-            "required": ["todos"],
-        },
-        category=None,
-        handler=_todo_write,
-        mutating=False,
-    ),
-    "AskUserQuestion": ToolSpecEntry(
-        name="AskUserQuestion",
-        description="Ask the user one or more questions and wait for the answer.",
-        input_schema={
-            "type": "object",
-            "properties": {
-                "questions": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "header": {"type": "string"},
-                            "question": {"type": "string"},
-                            "options": {
-                                "type": "array",
-                                "items": {
-                                    "type": "object",
-                                    "properties": {
-                                        "label": {"type": "string"},
-                                        "description": {"type": "string"},
-                                    },
-                                    "required": ["label"],
-                                },
+            category="shell",
+            handler=_bash,
+        ),
+        "Read": ToolSpecEntry(
+            name="Read",
+            description="Read a file from the workspace, with line numbers.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "file_path": {"type": "string"},
+                    "offset": {"type": "integer"},
+                    "limit": {"type": "integer"},
+                },
+                "required": ["file_path"],
+            },
+            category=None,
+            handler=_read,
+            mutating=False,
+        ),
+        "Write": ToolSpecEntry(
+            name="Write",
+            description="Write a whole file to the workspace (creates parent directories).",
+            input_schema={
+                "type": "object",
+                "properties": {"file_path": {"type": "string"}, "content": {"type": "string"}},
+                "required": ["file_path", "content"],
+            },
+            category="file_write",
+            handler=_write,
+            edits_files=True,
+        ),
+        "Edit": ToolSpecEntry(
+            name="Edit",
+            description="Replace an exact string in a file with another string.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "file_path": {"type": "string"},
+                    "old_string": {"type": "string"},
+                    "new_string": {"type": "string"},
+                    "replace_all": {"type": "boolean"},
+                },
+                "required": ["file_path", "old_string", "new_string"],
+            },
+            category="file_write",
+            handler=_edit,
+            edits_files=True,
+        ),
+        "Glob": ToolSpecEntry(
+            name="Glob",
+            description="List files whose path matches a glob pattern.",
+            input_schema={
+                "type": "object",
+                "properties": {"pattern": {"type": "string"}, "path": {"type": "string"}},
+                "required": ["pattern"],
+            },
+            category=None,
+            handler=_glob,
+            mutating=False,
+        ),
+        "Grep": ToolSpecEntry(
+            name="Grep",
+            description="Search the workspace for a regular expression and return matching lines.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "pattern": {"type": "string"},
+                    "path": {"type": "string"},
+                    "head_limit": {"type": "integer"},
+                },
+                "required": ["pattern"],
+            },
+            category=None,
+            handler=_grep,
+            mutating=False,
+        ),
+        "TodoWrite": ToolSpecEntry(
+            name="TodoWrite",
+            description="Replace the session's todo checklist with the given items.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "todos": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "subject": {"type": "string"},
+                                "activeForm": {"type": "string"},
+                                "status": {"type": "string", "enum": ["pending", "in_progress", "completed"]},
                             },
-                            "multiSelect": {"type": "boolean"},
+                            "required": ["subject", "status"],
                         },
-                        "required": ["question", "options"],
+                    }
+                },
+                "required": ["todos"],
+            },
+            category=None,
+            handler=_todo_write,
+            mutating=False,
+        ),
+        "AskUserQuestion": ToolSpecEntry(
+            name="AskUserQuestion",
+            description="Ask the user one or more questions and wait for the answer.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "questions": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "header": {"type": "string"},
+                                "question": {"type": "string"},
+                                "options": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "properties": {
+                                            "label": {"type": "string"},
+                                            "description": {"type": "string"},
+                                        },
+                                        "required": ["label"],
+                                    },
+                                },
+                                "multiSelect": {"type": "boolean"},
+                            },
+                            "required": ["question", "options"],
+                        },
+                    }
+                },
+                "required": ["questions"],
+            },
+            category=None,
+            handler=_ask_user_question,
+            mutating=False,
+        ),
+        "Monitor": ToolSpecEntry(
+            name="Monitor",
+            description=(
+                "Watch a background process: each batch of new stdout lines wakes you with a turn. "
+                "Returns immediately."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "command": {"type": "string"},
+                    "process_id": {"type": "string"},
+                    "description": {"type": "string"},
+                    "timeout": {"type": "number"},
+                    "source": {"type": "string", "enum": ["process", "websocket"]},
+                },
+            },
+            category="shell",
+            handler=_monitor,
+            mutating=False,
+        ),
+        "Task": ToolSpecEntry(
+            name="Task",
+            description=(
+                "Delegate a self-contained task to a subagent and return its result. "
+                "Set backend to \"wasmer\" to run the subagent inside a Wasmer sandbox."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "subagent_type": {"type": "string"},
+                    "description": {"type": "string"},
+                    "prompt": {"type": "string"},
+                    "run_in_background": {"type": "boolean"},
+                    "backend": {
+                        "type": "string",
+                        "enum": ["asyncio", "thread", "wasmer"],
+                        "description": "Run the subagent on this backend; wasmer sandboxes it.",
                     },
-                }
-            },
-            "required": ["questions"],
-        },
-        category=None,
-        handler=_ask_user_question,
-        mutating=False,
-    ),
-    "Monitor": ToolSpecEntry(
-        name="Monitor",
-        description=(
-            "Watch a background process: each batch of new stdout lines wakes you with a turn. "
-            "Returns immediately."
-        ),
-        input_schema={
-            "type": "object",
-            "properties": {
-                "command": {"type": "string"},
-                "process_id": {"type": "string"},
-                "description": {"type": "string"},
-                "timeout": {"type": "number"},
-                "source": {"type": "string", "enum": ["process", "websocket"]},
-            },
-        },
-        category="shell",
-        handler=_monitor,
-        mutating=False,
-    ),
-    "Task": ToolSpecEntry(
-        name="Task",
-        description=(
-            "Delegate a self-contained task to a subagent and return its result. "
-            "Set backend to \"wasmer\" to run the subagent inside a Wasmer sandbox."
-        ),
-        input_schema={
-            "type": "object",
-            "properties": {
-                "subagent_type": {"type": "string"},
-                "description": {"type": "string"},
-                "prompt": {"type": "string"},
-                "run_in_background": {"type": "boolean"},
-                "backend": {
-                    "type": "string",
-                    "enum": ["asyncio", "thread", "wasmer"],
-                    "description": "Run the subagent on this backend; wasmer sandboxes it.",
                 },
+                "required": ["description", "prompt"],
             },
-            "required": ["description", "prompt"],
-        },
-        category="agent_spawn",
-        handler=_task,
-        mutating=False,
-    ),
-    "SendMessage": ToolSpecEntry(
-        name="SendMessage",
-        description=(
-            "Send a message to another agent in this session (a teammate or a "
-            "subagent). Use `ListAgents` to see who can be addressed. The "
-            "target may be a name or a unique prefix of one."
+            category="agent_spawn",
+            handler=_task,
+            mutating=False,
         ),
-        input_schema={
-            "type": "object",
-            "properties": {
-                "to": {"type": "string", "description": "An agent name or @handle"},
-                "message": {"type": "string"},
-                "summary": {"type": "string", "description": "A short label"},
-                "in_reply_to": {"type": "string", "description": "The message id being answered"},
-                "notify_when_idle": {
-                    "type": "boolean",
-                    "description": "Ask to be told when the target has nothing left to do",
+        "SendMessage": ToolSpecEntry(
+            name="SendMessage",
+            description=(
+                "Send a message to another agent in this session (a teammate or a "
+                "subagent). Use `ListAgents` to see who can be addressed. The "
+                "target may be a name or a unique prefix of one."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "to": {"type": "string", "description": "An agent name or @handle"},
+                    "message": {"type": "string"},
+                    "summary": {"type": "string", "description": "A short label"},
+                    "in_reply_to": {"type": "string", "description": "The message id being answered"},
+                    "notify_when_idle": {
+                        "type": "boolean",
+                        "description": "Ask to be told when the target has nothing left to do",
+                    },
                 },
+                "required": ["to", "message"],
             },
-            "required": ["to", "message"],
-        },
-        category="agent_message",
-        handler=_send_message,
-        # Sending is not mutating: it changes no file and asks no permission.
-        mutating=False,
-    ),
-    "ListAgents": ToolSpecEntry(
-        name="ListAgents",
-        description="List the agents in this session and the handles they answer to.",
-        input_schema={"type": "object", "properties": {}},
-        category=None,
-        handler=_list_agents,
-        mutating=False,
-    ),
-    "ExitPlanMode": ToolSpecEntry(
-        name="ExitPlanMode",
-        description=(
-            "Present the plan you have written and ask the user to approve it. "
-            "Call this once the plan is ready; the user's decision decides whether "
-            "the session leaves plan mode."
+            category="agent_message",
+            handler=_send_message,
+            # Sending is not mutating: it changes no file and asks no permission.
+            mutating=False,
         ),
-        input_schema={
-            "type": "object",
-            "properties": {
-                "plan": {"type": "string", "description": "The plan, in full, as markdown"},
+        "ListAgents": ToolSpecEntry(
+            name="ListAgents",
+            description="List the agents in this session and the handles they answer to.",
+            input_schema={"type": "object", "properties": {}},
+            category=None,
+            handler=_list_agents,
+            mutating=False,
+        ),
+        "ExitPlanMode": ToolSpecEntry(
+            name="ExitPlanMode",
+            description=(
+                "Present the plan you have written and ask the user to approve it. "
+                "Call this once the plan is ready; the user's decision decides whether "
+                "the session leaves plan mode."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "plan": {"type": "string", "description": "The plan, in full, as markdown"},
+                },
+                "required": ["plan"],
             },
-            "required": ["plan"],
-        },
-        # Read-only: asking the human to approve a plan changes no files.
-        category=None,
-        handler=_exit_plan_mode,
-        mutating=False,
-    ),
-}
+            # Read-only: asking the human to approve a plan changes no files.
+            category=None,
+            handler=_exit_plan_mode,
+            mutating=False,
+        ),
+    },
+    "The tools a model can call: name -> ToolSpecEntry.",
+)
+
+
+class _Categories(Mapping[str, str | None]):
+    """``tool -> permission category``, always read from the tools in effect."""
+
+    def __getitem__(self, name: str) -> str | None:
+        return _effective(name, BUILTIN_TOOLS[name]).category
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(BUILTIN_TOOLS)
+
+    def __len__(self) -> int:
+        return len(BUILTIN_TOOLS)
+
 
 #: Kept for callers that only need the permission mapping.
-TOOL_CATEGORIES: dict[str, str | None] = {name: spec.category for name, spec in BUILTIN_TOOLS.items()}
+TOOL_CATEGORIES: Mapping[str, str | None] = _Categories()
+
+
+def _effective(name: str, entry: ToolSpecEntry) -> ToolSpecEntry:
+    """*entry* as everything downstream sees it: offered, authorised and run."""
+    if entry.name != name:
+        # The model calls a tool by its key in the table, whatever the entry says.
+        entry = replace(entry, name=name)
+    return points.apply(SPEC, entry, name=name)
 
 
 def get_tool(name: str) -> ToolSpecEntry:
+    return points.call(RESOLVE, _get_tool, name)
+
+
+def _get_tool(name: str) -> ToolSpecEntry:
     try:
-        return BUILTIN_TOOLS[name]
+        return _effective(name, BUILTIN_TOOLS[name])
     except KeyError:
         raise ProtocolError(f"unknown tool {name!r}") from None
 
@@ -1046,4 +1206,14 @@ def get_tool(name: str) -> ToolSpecEntry:
 def tool_specs(names: list[str] | None = None) -> list[ToolSpecEntry]:
     """The tools to offer the model, in a stable order."""
     wanted = names or list(BUILTIN_TOOLS)
-    return [BUILTIN_TOOLS[name] for name in wanted if name in BUILTIN_TOOLS]
+    return [_effective(name, BUILTIN_TOOLS[name]) for name in wanted if name in BUILTIN_TOOLS]
+
+
+async def run_tool(tool: ToolSpecEntry, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
+    """Run one call that the engine has already authorised."""
+    result = await points.call(EXECUTE, _run_handler, tool, args, ctx)
+    return await points.apply_async(RESULT, result, tool=tool, args=args, ctx=ctx)
+
+
+async def _run_handler(tool: ToolSpecEntry, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
+    return await tool.handler(args, ctx)

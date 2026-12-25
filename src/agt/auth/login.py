@@ -40,8 +40,14 @@ from agt.auth.credentials import (
     session_path,
     store_session,
 )
+from agt.plugins import points
 
 __all__ = ["describe_session", "login", "logout", "status"]
+
+LOGIN = points.declare(
+    "auth.login", "around", "The whole ChatGPT sign-in: (**collaborators, out=) -> ChatGPTSession. Runs in a thread in the TUI."
+)
+LOGOUT = points.declare("auth.logout", "around", "The ChatGPT sign-out: (out=) -> whether a session was removed.")
 
 
 def describe_session(session: ChatGPTSession) -> str:
@@ -80,6 +86,21 @@ def login(
     while this package was being written. Resolving here keeps the injection
     point where a reader expects it.
     """
+    return points.call(
+        LOGIN, _login, out=out, pause=pause, now=now, begin=begin, poll=poll, store=store, max_polls=max_polls
+    )
+
+
+def _login(
+    *,
+    out: Callable[[str], None] | None = None,
+    pause: Callable[[float], None] | None = None,
+    now: Callable[[], float] | None = None,
+    begin: Callable[..., device.DeviceCodeChallenge] | None = None,
+    poll: Callable[..., device.DevicePoll] | None = None,
+    store: Callable[[ChatGPTSession], object] | None = None,
+    max_polls: int | None = None,
+) -> ChatGPTSession:
     write = out or (lambda line: print(line, file=sys.stdout))
     wait = pause or time.sleep
     clock = now or time.time
@@ -131,6 +152,10 @@ def login(
 
 def logout(*, out: Callable[[str], None] | None = None) -> bool:
     """Remove the stored session; return whether one was there."""
+    return points.call(LOGOUT, _logout, out=out)
+
+
+def _logout(*, out: Callable[[str], None] | None = None) -> bool:
     write = out or (lambda line: print(line, file=sys.stdout))
     removed = clear_session()
     if removed:

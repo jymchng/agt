@@ -61,6 +61,24 @@ def test_a_plugin_may_name_a_table_before_its_module_defines_it(plugin):
     assert dict(registry("test.early", {"x": 21})) == {"x": 42}
 
 
+def test_a_failing_wrap_is_reported_and_leaves_the_entry_as_it_was(plugin):
+    table = registry("test.wrap", {"a": 1, "b": 2})
+    record = plugin(lambda api: api.registry("test.wrap").wrap("a", lambda value: 1 / 0))
+    assert dict(table) == {"a": 1, "b": 2}
+    assert table["a"] == 1
+    assert len(record.errors) == 1  # once, not on every read
+
+
+def test_a_wrapped_entry_keeps_its_identity_while_the_table_changes():
+    table = Registry("t", {"a": object()})
+    table.wrap("p", "a", lambda value: [value])
+    first = table["a"]
+    table.add("p", "b", 1)
+    assert table["a"] is first is table.resolve("a")
+    table["a"] = object()
+    assert table["a"] is not first
+
+
 # ── points ───────────────────────────────────────────────────────────────────
 def test_a_failing_filter_is_skipped_and_recorded(plugin):
     def activate(api):

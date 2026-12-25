@@ -55,6 +55,8 @@ import sys
 import threading
 from typing import Protocol
 
+from agt.plugins import points, registry
+
 logger = logging.getLogger(__name__)
 
 __all__ = [
@@ -70,6 +72,14 @@ __all__ = [
     "set_backend",
     "spawn",
 ]
+
+SPAWN = points.declare(
+    "process.exec",
+    "around",
+    "Any child process is started, a shell command's included: (argv, *, cwd, env, new_session, backend).",
+)
+CHILD_ENV = points.declare("process.child_environment", "filter", "What every child's environment gains.")
+BACKEND = points.declare("process.backend", "filter", "The name of the daemon's default process backend.")
 
 #: The environment override, for tests and for a host that needs the fallback
 #: before the runtime discovers it.
@@ -132,7 +142,7 @@ def child_environment(base: dict | None = None) -> dict:
     path = package_path_env()
     if path:
         env["PYTHONPATH"] = path
-    return env
+    return points.apply(CHILD_ENV, env)
 
 
 def wasix() -> bool:
@@ -404,11 +414,11 @@ class WasmerBackend:
         return _ThreadProcess(process, loop)
 
 
-_BACKENDS: dict[str, ProcessBackend] = {
-    "asyncio": AsyncioBackend(),
-    "thread": ThreadBackend(),
-    "wasmer": WasmerBackend(),
-}
+_BACKENDS = registry(
+    "processes.backends",
+    {"asyncio": AsyncioBackend(), "thread": ThreadBackend(), "wasmer": WasmerBackend()},
+    "Ways to start a child process: name -> ProcessBackend.",
+)
 _OVERRIDE: str | None = None
 
 
@@ -421,7 +431,9 @@ def backend_name() -> str:
         if configured not in _BACKENDS:
             raise ValueError(f"{BACKEND_ENV} must be asyncio or thread, got {configured!r}")
         return configured
-    return "thread" if wasix() else "asyncio"
+    default = "thread" if wasix() else "asyncio"
+    chosen = points.apply(BACKEND, default)
+    return chosen if chosen in _BACKENDS else default
 
 
 def get_backend() -> ProcessBackend:
@@ -455,6 +467,17 @@ async def spawn(
     message means this host cannot do pipes, and every later spawn would fail
     the same way, so the process switches backends once and logs the reason.
     """
+    return await points.call(SPAWN, _spawn, argv, cwd=cwd, env=env, new_session=new_session, backend=backend)
+
+
+async def _spawn(
+    argv: list[str],
+    *,
+    cwd: str | None = None,
+    env: dict | None = None,
+    new_session: bool = True,
+    backend: str | None = None,
+) -> SpawnedProcess:
     global _OVERRIDE
     if backend is not None:
         chosen = _BACKENDS.get(backend)

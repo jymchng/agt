@@ -28,62 +28,97 @@ apply, not a label the wire ignores.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from typing import Any
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
 
 from agt.exceptions import NotFoundError, ProtocolError
+from agt.plugins import points, registry
+from agt.providers.models import MODELS, PUBLIC_FACTS
 from agt.utils import iso_now
 
 __all__ = [
+    "EFFORTS",
     "EFFORT_AUTO",
     "EFFORT_DESCRIPTIONS",
     "EFFORT_LEVELS",
     "EFFORT_THINKING_BUDGETS",
+    "Effort",
     "ModelService",
     "effort_display",
+    "effort_levels",
     "effort_thinking_budget",
     "normalize_effort",
 ]
 
 Emitter = Callable[..., Awaitable[None]]
 
-#: The levels Claude Code offers, in ascending order (``EF §2``).
-EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 #: "Use the default effort level for your model".
 EFFORT_AUTO = "auto"
 
-#: What one level means, in Claude Code's own words (``/effort`` lists these).
-EFFORT_DESCRIPTIONS = {
-    "low": "Quick answers, less thinking",
-    "medium": "Balanced thinking for everyday tasks",
-    "high": "Deeper thinking for harder problems",
-    "xhigh": "Long, thorough reasoning",
-    "max": "The most thinking the model offers",
-    EFFORT_AUTO: "Use the default effort level for your model",
-}
 
-#: The extended-thinking budget each level sends, in tokens (``0`` = thinking
-#: off). This is the one knob both wire protocols have for "think harder".
-EFFORT_THINKING_BUDGETS = {
-    "low": 0,
-    "medium": 2_048,
-    "high": 8_192,
-    "xhigh": 16_384,
-    "max": 32_768,
-}
+@dataclass(frozen=True)
+class Effort:
+    """One effort level a person can pick."""
 
-_EFFORT_ALIASES = {
-    "": EFFORT_AUTO,
-    "default": EFFORT_AUTO,
-    "auto": EFFORT_AUTO,
-    "low": "low",
-    "medium": "medium",
-    "med": "medium",
-    "high": "high",
-    "xhigh": "xhigh",
-    "x-high": "xhigh",
-    "extra-high": "xhigh",
-    "max": "max",
-}
+    #: Extended-thinking tokens the level sends (``0`` = thinking off). This is
+    #: the one knob both wire protocols have for "think harder".
+    budget: int
+    #: What it means, in Claude Code's own words (``/effort`` lists these).
+    description: str = ""
+    #: How the model picker writes it; the name, capitalised, when empty.
+    label: str = ""
+    #: Other spellings of the name.
+    aliases: tuple[str, ...] = ()
+
+
+#: The levels Claude Code offers (``EF §2``).
+EFFORTS = registry(
+    "model.efforts",
+    {
+        "low": Effort(0, "Quick answers, less thinking"),
+        "medium": Effort(2_048, "Balanced thinking for everyday tasks", aliases=("med",)),
+        "high": Effort(8_192, "Deeper thinking for harder problems"),
+        "xhigh": Effort(16_384, "Long, thorough reasoning", label="xHigh", aliases=("x-high", "extra-high")),
+        "max": Effort(32_768, "The most thinking the model offers"),
+    },
+    "Effort level -> Effort(budget, description, label, aliases); offered in ascending budget.",
+)
+
+AUTO_DESCRIPTION = "Use the default effort level for your model"
+
+CATALOGUE = points.declare(
+    "models.catalogue", "filter", "The models the daemon knows, as the picker and /model see them (a list of dicts)."
+)
+RESOLVE = points.declare(
+    "models.resolve",
+    "filter",
+    "The model and effort the next request uses, and their sources (context: session_id). Asked before every request.",
+)
+SET = points.declare(
+    "models.set", "around", "Change the model or effort: (session_id, model=, effort=, scope=, by=) -> what changed."
+)
+
+if TYPE_CHECKING:
+    EFFORT_LEVELS: tuple[str, ...]
+    EFFORT_DESCRIPTIONS: dict[str, str]
+    EFFORT_THINKING_BUDGETS: dict[str, int]
+
+
+def effort_levels() -> tuple[str, ...]:
+    """The level names, least thinking first."""
+    return tuple(sorted(EFFORTS, key=lambda name: EFFORTS[name].budget))
+
+
+def __getattr__(name: str) -> Any:
+    """The tables :data:`EFFORTS` replaced, derived from it whenever they are read."""
+    if name == "EFFORT_LEVELS":
+        return effort_levels()
+    if name == "EFFORT_DESCRIPTIONS":
+        return {**{key: EFFORTS[key].description for key in effort_levels()}, EFFORT_AUTO: AUTO_DESCRIPTION}
+    if name == "EFFORT_THINKING_BUDGETS":
+        return {key: EFFORTS[key].budget for key in effort_levels()}
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 _SCOPE_SESSION = "session"
 _SCOPE_USER = "user"
@@ -92,23 +127,26 @@ _SCOPE_USER = "user"
 def normalize_effort(value: str | None) -> str:
     """Canonical level for a user spelling; ``ProtocolError`` when unknown."""
     key = (value or "").strip().lower()
-    alias = _EFFORT_ALIASES.get(key)
-    if alias is None:
-        raise ProtocolError(
-            f"unknown effort level {value!r}; expected one of"
-            f" {', '.join(EFFORT_LEVELS)}, {EFFORT_AUTO}",
-            details={"code": "unknown_effort", "levels": [*EFFORT_LEVELS, EFFORT_AUTO]},
-        )
-    return alias
+    if key in ("", "default", EFFORT_AUTO):
+        return EFFORT_AUTO
+    if key in EFFORTS:
+        return key
+    for name, effort in EFFORTS.items():
+        if key in effort.aliases:
+            return name
+    levels = effort_levels()
+    raise ProtocolError(
+        f"unknown effort level {value!r}; expected one of {', '.join(levels)}, {EFFORT_AUTO}",
+        details={"code": "unknown_effort", "levels": [*levels, EFFORT_AUTO]},
+    )
 
 
 def effort_display(level: str) -> str:
     """``xhigh`` → ``xHigh``: the capitalisation the model picker draws."""
     if level == EFFORT_AUTO:
         return "Auto"
-    if level == "xhigh":
-        return "xHigh"
-    return level.capitalize()
+    effort = EFFORTS.get(level)
+    return effort.label if effort is not None and effort.label else level.capitalize()
 
 
 def effort_thinking_budget(level: str, *, configured: int | None = None) -> int | None:
@@ -116,8 +154,7 @@ def effort_thinking_budget(level: str, *, configured: int | None = None) -> int 
     canonical = normalize_effort(level)
     if canonical == EFFORT_AUTO:
         return configured or None
-    budget = EFFORT_THINKING_BUDGETS[canonical]
-    return budget or None
+    return EFFORTS[canonical].budget or None
 
 
 class ModelService:
@@ -195,12 +232,16 @@ class ModelService:
             (default["effort"], "user"),
             (self.configured_effort(), "config"),
         )
-        return {
-            "session_id": session_id,
-            "model": model or "",
-            "effort": normalize_effort(effort),
-            "source": {"model": model_source, "effort": effort_source},
-        }
+        return await points.apply_async(
+            RESOLVE,
+            {
+                "session_id": session_id,
+                "model": model or "",
+                "effort": normalize_effort(effort),
+                "source": {"model": model_source, "effort": effort_source},
+            },
+            session_id=session_id,
+        )
 
     @staticmethod
     def _pick(*candidates: tuple[str | None, str]) -> tuple[str, str]:
@@ -216,7 +257,8 @@ class ModelService:
 
         An Anthropic- or OpenAI-compatible endpoint has no discovery API, so the
         catalogue is what the daemon actually holds: ``[model] name``, the names
-        in ``[model] available``, and any model an agent row is using. Provider,
+        in ``[model] available``, those in the ``models`` table (plugins), and
+        any model an agent row is using. Provider,
         context window and prices are known for the *configured* model only —
         the ``[model]`` block describes one model — so the other rows omit them
         rather than inventing figures (ARCH-04).
@@ -229,6 +271,7 @@ class ModelService:
             text = str(name).strip()
             if text and text not in known:
                 known.append(text)
+        known.extend(name for name in MODELS if name not in known)
         rows = await self.db.fetch_all("SELECT DISTINCT model FROM agents WHERE model IS NOT NULL")
         in_use: dict[str, int] = {}
         agent_rows = await self.db.fetch_all(
@@ -247,7 +290,7 @@ class ModelService:
             if name != configured:
                 entry["source"] = "available" if name in {
                     str(x).strip() for x in (getattr(section, "available", []) or [])
-                } else "agent"
+                } else "plugin" if name in MODELS else "agent"
             if name == configured:
                 if getattr(section, "context_window", None):
                     entry["context_window"] = int(section.context_window)
@@ -258,10 +301,12 @@ class ModelService:
                     "cache_write_price": section.cache_write_price,
                 }
                 entry.update({key: float(value) for key, value in prices.items() if value is not None})
+            facts = MODELS.get(name) or {}
+            entry.update({key: facts[key] for key in PUBLIC_FACTS if facts.get(key) is not None})
             if in_use.get(name):
                 entry["agents"] = in_use[name]
             entries.append(entry)
-        return entries
+        return await points.apply_async(CATALOGUE, entries)
 
     async def conversation(self, session_id: str) -> dict:
         """What a model change costs: how much history would be re-read.
@@ -299,7 +344,7 @@ class ModelService:
             "models": await self.catalogue(),
             "current": current,
             "default": default,
-            "levels": list(EFFORT_LEVELS),
+            "levels": list(effort_levels()),
             "auto": EFFORT_AUTO,
             "conversation": conversation,
         }
@@ -323,6 +368,17 @@ class ModelService:
         the person pressing it: reporting a save while the session kept an older
         ``s`` choice would read as a no-op.
         """
+        return await points.call(SET, self._set, session_id, model=model, effort=effort, scope=scope, by=by)
+
+    async def _set(
+        self,
+        session_id: str | None = None,
+        *,
+        model: str | None = None,
+        effort: str | None = None,
+        scope: str = _SCOPE_SESSION,
+        by: str = "user",
+    ) -> dict:
         if scope not in {_SCOPE_SESSION, _SCOPE_USER}:
             raise ProtocolError(f"unknown model scope {scope!r}; expected session or user")
         if model is None and effort is None:

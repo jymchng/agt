@@ -15,6 +15,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
+from agt.plugins.points import points
+
+LOGGING = points.declare(
+    "logging.setup", "around", "agt configures its logging: (level, log_file). Add handlers after call_next."
+)
+
 _LOG_FORMAT = "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
 
 
@@ -61,6 +67,10 @@ def setup_logging(
     Sensitive data must never be logged; callers are responsible for the
     content they pass, this function only configures formatting.
     """
+    points.call(LOGGING, _setup_logging, level, log_file)
+
+
+def _setup_logging(level: str, log_file: str | Path | None) -> None:
     root = logging.getLogger("agt")
     root.setLevel(getattr(logging, level.upper(), logging.INFO))
     root.handlers.clear()

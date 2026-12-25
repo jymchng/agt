@@ -14,6 +14,8 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMappin
 from dataclasses import dataclass
 from typing import Any
 
+from agt.plugins.points import points
+
 __all__ = ["BASE_OWNER", "Registry", "registries", "registry"]
 
 #: The owner name of everything agt itself puts in a registry.
@@ -29,6 +31,22 @@ class _Layer:
     value: Any
     priority: int
     seq: int
+    #: The last value a wrap was given, and what it made of it. An unchanged
+    #: value is not wrapped again, so what is looked up twice is one object.
+    given: Any = None
+    made: Any = _MISSING
+
+    def wrap(self, value: Any, where: str) -> Any:
+        if self.made is _MISSING or self.given is not value:
+            try:
+                made = self.value(value)
+            except Exception as exc:
+                # The entry stays as it was below this plugin: one bad wrapper
+                # must not make the whole table unreadable.
+                points.report(self.owner, where, exc)
+                made = value
+            self.given, self.made = value, made
+        return self.made
 
 
 class Registry[V](MutableMapping[str, V]):
@@ -60,7 +78,7 @@ class Registry[V](MutableMapping[str, V]):
                 elif layer.kind == "remove":
                     value = _MISSING
                 elif value is not _MISSING:
-                    value = layer.value(value)
+                    value = layer.wrap(value, f"{self.name}[{key}]")
         if value is _MISSING:
             raise KeyError(key)
         return value

@@ -22,6 +22,7 @@ from agt.events.models import (
 )
 from agt.exceptions import AgentIdentityError, NotFoundError, ProcessError
 from agt.persistence.repositories.processes import ProcessRepository
+from agt.plugins import PluginVeto, build, points, registry
 from agt.processes.backend import child_environment, get_backend, spawn
 from agt.processes.models import (
     ProcessExitKind,
@@ -37,6 +38,35 @@ from agt.utils import iso_now
 logger = logging.getLogger(__name__)
 
 OUTPUT_BUFFER_LINES = 200
+
+LIMITS = registry(
+    "processes.limits",
+    {"liveness_interval": 5.0, "stuck_grace": 5.0},
+    "Seconds between liveness checks (at most) and to stop a silent process; output_lines kept per process.",
+)
+
+SPAWN = points.declare(
+    "process.spawn", "around", "A supervised process is spawned: (spec, *, parent_instance_id) -> ProcessInstance."
+)
+SPEC = points.declare("process.spec", "filter", "The ProcessSpec about to be spawned (context: parent_instance_id).")
+ENVIRONMENT = points.declare(
+    "process.environment", "filter", "The full environment of a supervised process (context: spec, instance)."
+)
+OUTPUT = points.declare(
+    "process.output", "filter", "One captured output line; PluginVeto discards it (context: instance, stream)."
+)
+RESTART = points.declare(
+    "process.restart",
+    "filter",
+    "Seconds until an exited process restarts; NONE for never (context: instance, kind, attempt).",
+)
+TERMINATE = points.declare(
+    "process.terminate", "around", "A process is stopped: (instance_id, *, grace, explicit)."
+)
+
+
+def _output_lines() -> int:
+    return LIMITS.get("output_lines", OUTPUT_BUFFER_LINES)
 
 
 def _signal_group(pid: int | None, sig: int) -> bool:
@@ -86,7 +116,9 @@ class ProcessSupervisor:
         self.settings = settings
         self.repo = repo
         self.emitter = emitter
-        self.restart_calc = RestartCalculator(
+        self.restart_calc = build(
+            "processes.restart_calculator",
+            RestartCalculator,
             max_attempts=settings.restart_max_attempts,
             backoff_base=settings.restart_backoff_base,
             backoff_max=settings.restart_backoff_max,
@@ -140,6 +172,10 @@ class ProcessSupervisor:
     # ------------------------------------------------------------ spawning
     async def spawn(self, spec: ProcessSpec, *, parent_instance_id: str | None = None) -> ProcessInstance:
         """Spawn a process asynchronously; does not block the event loop."""
+        return await points.call(SPAWN, self._spawn, spec, parent_instance_id=parent_instance_id)
+
+    async def _spawn(self, spec: ProcessSpec, *, parent_instance_id: str | None = None) -> ProcessInstance:
+        spec = await points.apply_async(SPEC, spec, parent_instance_id=parent_instance_id)
         instance = ProcessInstance(
             agent_id=spec.agent_id,
             session_id=spec.session_id,
@@ -172,6 +208,7 @@ class ProcessSupervisor:
         env.update(spec.env)
         env.setdefault("PYTHONUNBUFFERED", "1")
         env["AGT_PROCESS_INSTANCE_ID"] = instance.instance_id
+        env = await points.apply_async(ENVIRONMENT, env, spec=spec, instance=instance)
         try:
             # The mechanism is a backend, not a direct asyncio call: WASIX has
             # no ``start_new_session`` and no asyncio pipe transports, so a
@@ -245,8 +282,12 @@ class ProcessSupervisor:
             if not line:
                 break
             text = line.decode(errors="replace").rstrip()
+            try:
+                text = points.apply(OUTPUT, text, instance=instance, stream=name)
+            except PluginVeto:
+                continue
             instance.output_buffer.append(f"[{name}] {text}")
-            del instance.output_buffer[:-OUTPUT_BUFFER_LINES]
+            del instance.output_buffer[: -_output_lines()]
             logger.debug("agent %s %s: %s", instance.agent_id, name, text[:500])
 
     # ------------------------------------------------------------ registration
@@ -395,23 +436,12 @@ class ProcessSupervisor:
     async def _maybe_restart(self, instance: ProcessInstance, kind: ProcessExitKind) -> None:
         if self._stopping:
             return
-        if not instance.heartbeats:
-            # A background shell or a monitor script is not restarted: it ran
-            # once, it finished, and its exit code is its answer (BG-01).
-            return
-        completed_ok = instance.agent_id in self._completed_agents
-        policy = RestartPolicy(self._policy_for(instance.agent_id, instance))
         attempts = instance.restart_count
-        if not self.restart_calc.should_restart(
-            policy,
-            exit_kind=kind,
-            exit_code=instance.exit_code,
-            explicitly_stopped=kind is ProcessExitKind.EXPLICIT,
-            completed_ok=completed_ok,
-            attempts=attempts,
-        ):
+        delay = points.apply(
+            RESTART, self._restart_delay(instance, kind), instance=instance, kind=kind, attempt=attempts + 1
+        )
+        if delay is None:
             return
-        delay = self.restart_calc.backoff_delay(attempts + 1)
         instance.status = ProcessStatus.RESTARTING
         self._sync_status(instance)
         record = RestartRecord(
@@ -430,6 +460,24 @@ class ProcessSupervisor:
         task = asyncio.get_running_loop().create_task(self._restart_later(instance, delay))
         self._restart_tasks[instance.agent_id] = task
 
+    def _restart_delay(self, instance: ProcessInstance, kind: ProcessExitKind) -> float | None:
+        """Seconds until *instance* restarts, or ``None`` when it does not."""
+        if not instance.heartbeats:
+            # A background shell or a monitor script is not restarted: it ran
+            # once, it finished, and its exit code is its answer (BG-01).
+            return None
+        attempts = instance.restart_count
+        if not self.restart_calc.should_restart(
+            RestartPolicy(self._policy_for(instance.agent_id, instance)),
+            exit_kind=kind,
+            exit_code=instance.exit_code,
+            explicitly_stopped=kind is ProcessExitKind.EXPLICIT,
+            completed_ok=instance.agent_id in self._completed_agents,
+            attempts=attempts,
+        ):
+            return None
+        return self.restart_calc.backoff_delay(attempts + 1)
+
     async def _restart_later(self, instance: ProcessInstance, delay: float) -> None:
         await asyncio.sleep(delay)
         self._restart_tasks.pop(instance.agent_id, None)
@@ -440,6 +488,7 @@ class ProcessSupervisor:
             session_id=instance.session_id or "",
             argv=instance.argv,
             restart_policy=self._policy_for(instance.agent_id, instance),
+            kind=instance.kind,
         )
         new_instance = await self.spawn(spec, parent_instance_id=instance.instance_id)
         new_instance.restart_count = instance.restart_count + 1
@@ -473,6 +522,9 @@ class ProcessSupervisor:
 
     # ------------------------------------------------------------ termination
     async def terminate_instance(self, instance_id: str, *, grace: float = 10.0, explicit: bool = True) -> None:
+        await points.call(TERMINATE, self._terminate, instance_id, grace=grace, explicit=explicit)
+
+    async def _terminate(self, instance_id: str, *, grace: float, explicit: bool) -> None:
         instance = self.instances.get(instance_id)
         if instance is None:
             raise NotFoundError(f"process instance {instance_id!r} not found")
@@ -529,7 +581,7 @@ class ProcessSupervisor:
     async def _monitor_loop(self) -> None:
         """Detect missed heartbeats and startup that never registers."""
         while True:
-            await asyncio.sleep(min(self.settings.heartbeat_interval, 5.0))
+            await asyncio.sleep(min(self.settings.heartbeat_interval, LIMITS["liveness_interval"]))
             await self.check_heartbeats()
 
     async def check_heartbeats(self) -> None:
@@ -553,7 +605,7 @@ class ProcessSupervisor:
                     instance.agent_id,
                     stale_for,
                 )
-                await self.terminate_instance(instance.instance_id, grace=5.0, explicit=False)
+                await self.terminate_instance(instance.instance_id, grace=LIMITS["stuck_grace"], explicit=False)
                 await self.handle_exit(
                     instance, None, None, ProcessExitKind.DISCONNECT
                 )
@@ -561,7 +613,7 @@ class ProcessSupervisor:
 
     async def _fail_stuck_start(self, instance: ProcessInstance) -> None:
         logger.warning("agent %s never registered; terminating stuck process", instance.agent_id)
-        await self.terminate_instance(instance.instance_id, grace=5.0, explicit=False)
+        await self.terminate_instance(instance.instance_id, grace=LIMITS["stuck_grace"], explicit=False)
         instance.status = ProcessStatus.FAILED
         self._sync_status(instance)
         await self.handle_exit(instance, None, None, ProcessExitKind.DISCONNECT)
@@ -584,12 +636,13 @@ class ProcessSupervisor:
         instance = self.get_by_agent(agent_id)
         return list(instance.output_buffer[-limit:]) if instance else []
 
-    def read_logs(self, instance_id: str, *, offset: int = 0, limit: int = OUTPUT_BUFFER_LINES) -> dict:
+    def read_logs(self, instance_id: str, *, offset: int = 0, limit: int | None = None) -> dict:
         """Read captured output after a per-instance line cursor."""
         instance = self.instances.get(instance_id)
         if instance is None:
             return {"lines": [], "next_offset": offset, "status": "missing"}
         start = max(0, offset)
+        limit = _output_lines() if limit is None else limit
         lines = instance.output_buffer[start : start + max(0, limit)]
         next_offset = start + len(lines)
         status = "running" if instance.status not in (
