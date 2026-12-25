@@ -169,7 +169,7 @@ process is never used.
 | `agt plugins new <name>` | writes a working plugin to start from |
 | `agt plugins list` | the plugins found, their state and their errors |
 | `agt plugins reload` | loads the running daemon's plugins again |
-| `agt plugins points` | everything a plugin can change by name, and who changed it |
+| `agt plugins points` | everything a plugin can change by name, and who changed it ([reference](./plugins/reference.md)) |
 | `agt --no-plugins` | starts without them |
 
 `/reload-plugins` in the TUI reloads both the TUI's plugins and the daemon's.
@@ -200,5 +200,6 @@ tested, and which seam to use when. Then, by area:
 | [tui-commands](./plugins/tui-commands.md) | slash commands, dialogs, completion |
 | [tui-rendering](./plugins/tui-rendering.md), [tui-chrome](./plugins/tui-chrome.md) | transcript rows; themes, footer, status, notices |
 | [tui-shell](./plugins/tui-shell.md), [tui-components](./plugins/tui-components.md) | pages, keys, widgets, CSS, timers; composer, dialogs, prompts, pickers |
+| [reference](./plugins/reference.md) | every table, point and component by name, written from the code |
 | [writing-seams](./plugins/writing-seams.md) | for changing agt itself: how to add a seam |
 | [coverage](./plugins/coverage.md) | what can only be patched, and why |

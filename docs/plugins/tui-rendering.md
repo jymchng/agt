@@ -118,7 +118,7 @@ api.registry("tui.parts").wrap(
 | `markdown` | `markdown.rows` |
 | `context_rows` | `context.grid`, `.sidebar`, `.share`, `.footer` |
 | `background_shell` | `background.text`, `.pill`, `.focused_pill`, `.summary`, `.manage_hint` |
-| `components.tool_execution` | `activity.line`, `.result`, `.error`, `.verb`, `.target` |
+| `tool_execution` | `activity.line`, `.result`, `.error`, `.verb`, `.target` |
 
 ## Points
 

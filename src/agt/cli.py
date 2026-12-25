@@ -1062,60 +1062,42 @@ def _plugin_problems(report: dict) -> list[str]:
 
 
 def cmd_plugins_points(args) -> int:
-    """Every named seam and what plugins of this process did to them.
+    """Every named seam and what plugins of this process did to them."""
+    from agt.plugins.reference import collect, markdown
 
-    Seams are declared where they are used, so everything is imported first; a
-    module that cannot be is named rather than silently missing from the list.
-    """
-    import importlib
-    import pkgutil
-
-    import agt
-    from agt.plugins import patcher
-    from agt.plugins.registry import registries
-
-    skipped = []
-    for module in pkgutil.walk_packages(agt.__path__, "agt.", onerror=lambda _name: None):
-        if module.name.endswith("__main__"):
-            continue
-        try:
-            importlib.import_module(module.name)
-        except Exception as exc:
-            skipped.append(f"{module.name}: {exc}")
-    declared = sorted(points.declared.values(), key=lambda point: (point.name, point.kind))
-    listed: list[dict[str, Any]] = [
-        {"name": table.name, "doc": table.doc, "keys": {str(key): table.owners(key) for key in table}}
-        for table in sorted(registries(), key=lambda table: table.name)
-    ]
-    found = {
-        "points": [{"name": point.name, "kind": point.kind, "doc": point.doc} for point in declared],
-        "registries": listed,
-        "patches": patcher.active(),
-        "skipped": skipped,
-    }
+    found = collect()
     if args.json:
         _print_json(found)
         return 0
+    if args.markdown:
+        print(markdown(found), end="")
+        for problem in found["skipped"]:
+            print(f"error: not imported, so not on the page: {problem}", file=sys.stderr)
+        return exit_code("error" if found["skipped"] else "success")
+
+    def marked(name: str, owners: list[str]) -> str:
+        """*name*, with whose it is when a plugin touched it."""
+        others = ", ".join(owner for owner in owners if owner != "agt")
+        return f"{name} ({others})" if others else name
+
     print("Points")
     for point in found["points"]:
         print(f"  {point['kind']:<6}  {point['name']}  {point['doc']}")
     print("\nRegistries")
-    for table in listed:
+    for table in found["registries"]:
         print(f"  {table['name']}  {table['doc']}")
-        # A key a plugin touched is marked with whose it is.
-        keys = [
-            key if owners == ["agt"] else f"{key} ({', '.join(owner for owner in owners if owner != 'agt')})"
-            for key, owners in table["keys"].items()
-        ]
-        if keys:
-            print(f"    {', '.join(keys)}")
+        if table["keys"] and table["name"] != "components":
+            print(f"    {', '.join(marked(key, owners) for key, owners in table['keys'].items())}")
+    print("\nComponents")
+    for part in found["components"]:
+        print(f"  {marked(part['name'], part['owners'])}  {part['default']}")
     print("\nPatches")
     for patch in found["patches"]:
         state = "" if patch["applied"] else "  (its module is not loaded)"
         print(f"  {patch['target']}  {', '.join(patch['owners'])}{state}")
     if not found["patches"]:
         print("  (none)")
-    for problem in skipped:
+    for problem in found["skipped"]:
         print(f"warning: not imported: {problem}")
     return 0
 
@@ -1300,6 +1282,12 @@ def _json_flag(p: argparse.ArgumentParser) -> None:
     p.add_argument("--json", action="store_true", help="print JSON")
 
 
+def _points_flags(p: argparse.ArgumentParser) -> None:
+    formats = p.add_mutually_exclusive_group()
+    formats.add_argument("--json", action="store_true", help="print JSON")
+    formats.add_argument("--markdown", action="store_true", help="print docs/plugins/reference.md")
+
+
 COMMANDS = registry(
     "cli.commands",
     {
@@ -1364,7 +1352,7 @@ COMMANDS = registry(
         "plugins reload": Command(
             cmd_plugins_reload, "load the running daemon's plugins again, and show the errors", _json_flag
         ),
-        "plugins points": Command(cmd_plugins_points, "everything a plugin can change by name", _json_flag),
+        "plugins points": Command(cmd_plugins_points, "everything a plugin can change by name", _points_flags),
         "plugins new": Command(
             cmd_plugins_new,
             "write a working plugin to start from",
