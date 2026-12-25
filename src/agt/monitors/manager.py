@@ -23,6 +23,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from agt.monitors.filter import compile_filter, matches
+from agt.seams import limit, operation, wording
 from agt.utils import iso_now
 
 logger = logging.getLogger(__name__)
@@ -46,6 +47,7 @@ class MonitorManager:
         self._stop: dict[str, asyncio.Event] = {}
 
     # ── lifecycle ───────────────────────────────────────────────────────────
+    @operation("monitor.start", "(manager, session_id=, agent_id=, description=, command=, process_id=, ...) -> row.")
     async def start(
         self,
         *,
@@ -107,6 +109,9 @@ class MonitorManager:
         )
         return await self.get(monitor_id) or {"id": monitor_id}
 
+    @operation(
+        "monitor.spawn", "Start the watched command: (manager, process_id, command, session_id, agent_id) -> process id."
+    )
     async def _spawn(self, process_id, command, session_id, agent_id) -> str:
         from agt.processes.models import ProcessSpec
 
@@ -119,6 +124,7 @@ class MonitorManager:
         instance = await self.runtime.supervisor.spawn(spec)
         return instance.instance_id
 
+    @operation("monitor.stop", "(manager, monitor_id, reason=) -> row.")
     async def stop(self, monitor_id: str, *, reason: str = "stopped by user") -> dict:
         record = await self.get(monitor_id)
         if record is None:
@@ -169,14 +175,14 @@ class MonitorManager:
                     batch.extend(lines)
                 if batch:
                     # Coalesce for one batch window, then deliver.
-                    await asyncio.sleep(DEFAULT_BATCH_SECONDS)
+                    await asyncio.sleep(limit("monitor.batch_seconds", DEFAULT_BATCH_SECONDS))
                     more, offset, status = await self._read(process_id, offset)
                     batch.extend(more)
                     await self._deliver(monitor_id, batch)
                     batch = []
                 if status in ("exited", "missing"):
                     break
-                await asyncio.sleep(0.1)
+                await asyncio.sleep(limit("monitor.poll_seconds", 0.1))
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -200,6 +206,9 @@ class MonitorManager:
         lines = result.get("lines") or []
         return lines, result.get("next_offset", offset), result.get("status", "running")
 
+    @operation(
+        "monitor.deliver", "Wake the session with new lines: (manager, monitor_id, lines). Skip it to spend no turn."
+    )
     async def _deliver(self, monitor_id: str, lines: builtins.list[str]) -> None:
         record = await self.get(monitor_id)
         if record is None:
@@ -216,11 +225,11 @@ class MonitorManager:
             if not kept:
                 return
             lines = kept
-        trimmed = lines[:MAX_LINES_PER_EVENT]
+        trimmed = lines[: limit("monitor.max_lines", MAX_LINES_PER_EVENT)]
         dropped = len(lines) - len(trimmed)
         text = "\n".join(trimmed)
         if dropped:
-            text += f"\n… +{dropped} more lines"
+            text += wording("monitor.dropped", "\n… +{count} more lines", count=dropped)
         await self.runtime.db.execute(
             "UPDATE monitors SET events_seen = events_seen + 1 WHERE id = ?", (monitor_id,)
         )
@@ -240,7 +249,12 @@ class MonitorManager:
         )
         await self.runtime.turn_engine.submit(
             record["session_id"],
-            f"Monitor \"{record['description']}\" produced output:\n{text}",
+            wording(
+                "monitor.event",
+                'Monitor "{description}" produced output:\n{text}',
+                description=record["description"],
+                text=text,
+            ),
             source="monitor",
             payload={"monitor_id": monitor_id},
         )

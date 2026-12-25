@@ -35,15 +35,18 @@ import json
 import logging
 import time
 
+from agt.agents.models import ACTIVE_STATUSES
+from agt.plugins import build, points
+from agt.seams import limit
 from agt.workspaces.git import GitAdapter
 
-__all__ = ["LIVE_AGENT_STATUSES", "SessionOverview"]
+__all__ = ["SessionOverview"]
 
 logger = logging.getLogger(__name__)
 
-#: Agent statuses that mean a child is still alive, mirroring the TUI's own
-#: ``LIVE_AGENT_STATUSES``: an agent that exists is not an agent at work.
-LIVE_AGENT_STATUSES = ("created", "starting", "idle", "running", "waiting", "blocked")
+ROWS = points.declare(
+    "session.rows", "filter", "The enriched rows of the session list and the resume picker. Add or change fields here."
+)
 
 #: How long a resolved branch is reused. The branch changes rarely, and a
 #: stale-for-ten-seconds answer is better than a git process per refresh.
@@ -57,7 +60,7 @@ class SessionOverview:
         self.db = db
         self.turn_engine = turn_engine
         self.registry = registry
-        self.git = GitAdapter()
+        self.git = build("workspace.git", GitAdapter)
         #: workspace path -> (monotonic time resolved, branch or "")
         self._branches: dict[str, tuple[float, str]] = {}
 
@@ -123,7 +126,7 @@ class SessionOverview:
                 "attached_clients": int(attached.get(session_id) or 0),
                 "pending_approvals": int(pending.get(session_id) or 0),
             }
-        return rows
+        return await points.apply_async(ROWS, rows)
 
     # ── the batch reads ─────────────────────────────────────────────────────
 
@@ -149,7 +152,7 @@ class SessionOverview:
             return ""
         now = time.monotonic()
         cached = self._branches.get(path)
-        if cached is not None and now - cached[0] < BRANCH_SECONDS:
+        if cached is not None and now - cached[0] < limit("session.branch_seconds", BRANCH_SECONDS):
             return cached[1]
         try:
             branch = await self.git.current_branch(path) or ""
@@ -196,10 +199,12 @@ class SessionOverview:
 
     async def _agents(self) -> tuple[dict[str, int], dict[str, str]]:
         """Live agents per session, and agent id -> session id (for clients)."""
-        placeholders = ",".join("?" for _ in LIVE_AGENT_STATUSES)
+        # Alive, not at work: an agent that exists is not an agent that is busy.
+        alive = tuple(str(status) for status in ACTIVE_STATUSES)
+        placeholders = ",".join("?" for _ in alive)
         rows = await self.db.fetch_all(
             f"SELECT id, session_id, status FROM agents WHERE status IN ({placeholders})",
-            LIVE_AGENT_STATUSES,
+            alive,
         )
         counts: dict[str, int] = {}
         owner: dict[str, str] = {}

@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from agt.exceptions import GitError
+from agt.seams import limit, operation
 
 logger = logging.getLogger(__name__)
 
@@ -113,6 +114,9 @@ class GitAdapter:
         """Whether a ``git`` executable exists on this host at all."""
         return shutil.which("git") is not None
 
+    @operation(
+        "git.run", "Every git command of the workspace layer: (adapter, *args, cwd=) -> (code, stdout, stderr)."
+    )
     async def run(self, *args: str, cwd: str | Path | None = None) -> tuple[int, str, str]:
         from agt.processes.backend import spawn
 
@@ -201,14 +205,15 @@ class GitAdapter:
         """
         return (await self.diff_files(path, staged=staged, context=context)).diff
 
+    @operation("git.diff", "(adapter, path, staged=, context=, ...) -> DiffResult.")
     async def diff_files(
         self,
         path: str | Path,
         *,
         staged: bool = False,
         context: int = 3,
-        max_bytes: int = MAX_DIFF_BYTES,
-        max_untracked: int = MAX_UNTRACKED_FILES,
+        max_bytes: int | None = None,
+        max_untracked: int | None = None,
     ) -> DiffResult:
         """Tracked changes from ``git diff`` plus a synthesised diff per untracked file.
 
@@ -219,6 +224,10 @@ class GitAdapter:
         the tracked half is still git's own ``git diff``; nothing is added to it
         except the untracked files, which is what the row asks for.
         """
+        if max_bytes is None:
+            max_bytes = limit("workspace.diff_bytes", MAX_DIFF_BYTES)
+        if max_untracked is None:
+            max_untracked = limit("workspace.untracked_files", MAX_UNTRACKED_FILES)
         args = ["diff", f"-U{context}", "--no-color"]
         if staged:
             args.append("--cached")
@@ -417,6 +426,7 @@ class GitAdapter:
         if code != 0:
             logger.debug("worktree remove reported: %s", (err or out).strip())
 
+    @operation("git.commit", "(adapter, path, message, author) -> output.")
     async def commit_all(self, path: str | Path, message: str, author: str | None = None) -> str:
         await self.check("add", "-A", cwd=path)
         args = ["commit", "-m", message]
@@ -425,6 +435,7 @@ class GitAdapter:
         out = await self.check(*args, cwd=path)
         return out.strip()
 
+    @operation("git.merge", "(adapter, repo_root, branch, into=) -> {merged, conflicts}.")
     async def merge_branch(self, repo_root: str | Path, branch: str, *, into: str | None = None) -> dict:
         """Merge ``branch``; returns conflict information instead of raising."""
         if into:

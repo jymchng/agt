@@ -7,6 +7,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
+from agt.agents.models import ACTIVE_STATUSES
 from agt.events.models import (
     SESSION_COMPLETED,
     SESSION_CREATED,
@@ -17,12 +18,14 @@ from agt.exceptions import NotFoundError, StateTransitionError
 from agt.persistence.repositories.agents import AgentRepository
 from agt.persistence.repositories.sessions import SessionRepository
 from agt.persistence.repositories.tasks import TaskRepository
+from agt.seams import operation, wording
 from agt.sessions.models import (
     Session,
     SessionStatus,
     new_session_id,
     validate_session_transition,
 )
+from agt.tasks.models import OPEN_STATUSES
 
 if TYPE_CHECKING:
     from agt.agents.orchestrator import AgentOrchestrator
@@ -51,6 +54,7 @@ class SessionManager:
         self.orchestrator: AgentOrchestrator | None = None
         self.conversations: ConversationRepository | None = None
 
+    @operation("session.create", "(manager, name, prompt=, workspace_id=, model=, execution_config=, ...) -> row.")
     async def create(
         self,
         name: str,
@@ -98,6 +102,7 @@ class SessionManager:
             raise NotFoundError(f"session {session_id!r} not found")
         return row
 
+    @operation("session.fork", "(manager, session_id, name) -> row.")
     async def fork(self, session_id: str, name: str | None = None) -> dict:
         """Copy a session into a new one, transcript and all.
 
@@ -106,7 +111,7 @@ class SessionManager:
         pointer back at the original's history.
         """
         source = await self.get(session_id)
-        fork_name = name or f"{source['name']} (fork)"
+        fork_name = name or wording("session.fork_name", "{name} (fork)", name=source["name"])
         execution_config = source.get("execution_config") or {}
         if isinstance(execution_config, str):
             try:
@@ -124,6 +129,7 @@ class SessionManager:
             )
         return await self.get(fork_row["id"])
 
+    @operation("session.compact", "Truncate the transcript: (manager, session_id, keep=, dry_run=).")
     async def compact(self, session_id: str, *, keep: int = 20, dry_run: bool = False) -> dict:
         """Truncate the transcript to its newest *keep* messages.
 
@@ -144,12 +150,14 @@ class SessionManager:
     ) -> builtins.list[dict]:
         return await self.repo.list_all(statuses)
 
+    @operation("session.rename", "(manager, session_id, name) -> row.")
     async def rename(self, session_id: str, name: str) -> dict:
         await self.get(session_id)
         await self.repo.update_fields(session_id, name=name)
         await self.emitter(SESSION_UPDATED, session_id=session_id, name=name)
         return await self.get(session_id)
 
+    @operation("session.transition", "(manager, session_id, new_status) -> row.")
     async def transition(self, session_id: str, new_status: SessionStatus | str) -> dict:
         row = await self.get(session_id)
         validate_session_transition(row["status"], SessionStatus(new_status).value)
@@ -160,6 +168,7 @@ class SessionManager:
     async def archive(self, session_id: str) -> dict:
         return await self.transition(session_id, SessionStatus.ARCHIVED)
 
+    @operation("session.resume", "(manager, session_id) -> row.")
     async def resume(self, session_id: str) -> dict:
         row = await self.get(session_id)
         if row["status"] != SessionStatus.ACTIVE.value:
@@ -171,12 +180,14 @@ class SessionManager:
     async def suspend(self, session_id: str) -> dict:
         return await self.transition(session_id, SessionStatus.SUSPENDED)
 
+    @operation("session.terminate", "(manager, session_id) -> row.")
     async def terminate(self, session_id: str) -> dict:
         await self.get(session_id)
         if self.orchestrator is not None:
             await self.orchestrator.terminate_session(session_id)
         return await self.transition(session_id, SessionStatus.TERMINATED)
 
+    @operation("session.delete", "(manager, session_id, confirm=).")
     async def delete(self, session_id: str, *, confirm: bool = False) -> dict:
         row = await self.get(session_id)
         if row["status"] == SessionStatus.ACTIVE.value and not confirm:
@@ -204,6 +215,7 @@ class SessionManager:
         await self.transition(session_id, SessionStatus.FAILED)
         await self.emitter(SESSION_FAILED, session_id=session_id, reason=reason)
 
+    @operation("session.summary", "(manager, session_id) -> row with counts.")
     async def summary(self, session_id: str) -> dict:
         row = await self.get(session_id)
         agents = await self.agents.list_by_session(session_id)
@@ -217,10 +229,10 @@ class SessionManager:
             **row,
             "agent_count": len(agents),
             "active_agents": sum(
-                1 for a in agents if a["status"] in ("created", "starting", "idle", "running", "waiting", "blocked")
+                1 for a in agents if a["status"] in ACTIVE_STATUSES
             ),
             "task_count": len(tasks),
-            "active_tasks": sum(1 for t in tasks if t["status"] in ("pending", "ready", "running", "blocked")),
+            "active_tasks": sum(1 for t in tasks if t["status"] in OPEN_STATUSES),
             "last_activity": (conversation[-1]["created_at"] if conversation else row["updated_at"]),
         }
 

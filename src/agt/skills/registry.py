@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 
-from agt.skills.discovery import Skill, SkillSet, load_skills
+from agt.skills.discovery import Skill, SkillSet, scan_skills, with_plugins
 
 __all__ = ["SkillRegistry"]
 
@@ -41,13 +41,14 @@ class SkillRegistry:
         key = workspace or ""
         found = self._cache.get(key)
         if found is None:
-            found = self.reload(workspace)
-        return found
+            return self.reload(workspace)
+        return with_plugins(found, workspace)
 
     def reload(self, workspace: str | None) -> SkillSet:
         """Re-read *workspace*'s skill directories, replacing the cached scan."""
-        found = load_skills(workspace)
-        self._cache[workspace or ""] = found
+        scanned = scan_skills(workspace)
+        self._cache[workspace or ""] = scanned
+        found = with_plugins(scanned, workspace)
         self.scans += 1
         logger.debug(
             "scanned %s: %d skill(s), %d diagnostic(s)",
@@ -65,7 +66,8 @@ class SkillRegistry:
             self._cache.pop(workspace or "", None)
 
     def skills(self, workspace: str | None) -> list[Skill]:
-        return [self.cached(workspace).skills[name] for name in self.cached(workspace).names()]
+        found = self.cached(workspace)
+        return [found.skills[name] for name in found.names()]
 
     def index(self, workspace: str | None) -> list[dict]:
         """The ``# Skills`` index the system prompt would carry, as rows.

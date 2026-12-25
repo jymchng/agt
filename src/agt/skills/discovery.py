@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from agt.agents.definitions import parse_frontmatter
+from agt.plugins import points, registry
 
 __all__ = [
     "MANIFEST",
@@ -67,6 +68,17 @@ SKILL_DIRS: tuple[tuple[str, str], ...] = (
     (".agt/skills", "project"),
     (".claude/skills", "project"),
     ("~/.config/agt/skills", "user"),
+)
+
+SKILLS = registry("skills", {}, "Name -> Skill (or its SKILL.md text): skills a plugin provides.")
+SOURCES = registry(
+    "skills.sources", {}, "Name -> function(workspace) returning Skills. Asked on every read, so keep it quick."
+)
+DIRECTORIES = points.declare(
+    "skills.directories", "filter", "Where skills are read: ((directory, source), ...), first wins (context: workspace)."
+)
+LOADED = points.declare(
+    "skills.loaded", "filter", "The SkillSet for a workspace, files and plugins together (context: workspace)."
 )
 
 #: A name is typed after a slash and stored in a settings row, so it is kept
@@ -216,6 +228,16 @@ def load_skill(
         return None, f"{manifest}: {exc}"
     except UnicodeDecodeError as exc:
         return None, f"{manifest}: not UTF-8 text ({exc.reason})"
+    return parse_skill(
+        text, path=str(manifest), directory=str(manifest.parent), source=source, fallback_name=fallback_name
+    )
+
+
+def parse_skill(
+    text: str, *, path: str, directory: str = "", source: str = "", fallback_name: str = ""
+) -> tuple[Skill | None, str | None]:
+    """:func:`load_skill` for text that is already in hand; *path* names it in problems."""
+    manifest = path
     data, body, problem = parse_frontmatter(text)
     if problem is not None:
         return None, f"{manifest}: {problem}"
@@ -231,8 +253,8 @@ def load_skill(
     skill = Skill(
         name=name,
         description=description,
-        path=str(manifest),
-        directory=str(manifest.parent),
+        path=path,
+        directory=directory,
         source=source,
         body=body.strip("\n"),
         when_to_use=_first(data, _WHEN_KEYS),
@@ -298,9 +320,42 @@ def _expand(directory: str, workspace: str | None) -> Path | None:
 
 def load_skills(workspace: str | None = None) -> SkillSet:
     """Every skill for *workspace*, project shadowing user on a name clash."""
+    return with_plugins(scan_skills(workspace), workspace)
+
+
+def with_plugins(scanned: SkillSet, workspace: str | None) -> SkillSet:
+    """*scanned* plus what plugins provide, below every file: a user's own skill wins.
+
+    Separate from the scan so that a cached scan does not outlive a plugin.
+    """
+    if not (SKILLS or SOURCES or points.has("filter", LOADED)):
+        return scanned
+    found = SkillSet(dict(scanned.skills), list(scanned.diagnostics), list(scanned.directories))
+    provided: list[Skill] = []
+    for name, value in SKILLS.items():
+        if isinstance(value, str):
+            parsed, problem = parse_skill(value, path=f"<plugin:{name}>", source="plugin", fallback_name=name)
+            if problem is not None:
+                found.diagnostics.append(problem)
+            if parsed is None:
+                continue
+            value = parsed
+        provided.append(value)
+    for name, source in SOURCES.items():
+        try:
+            provided.extend(source(workspace))
+        except Exception as exc:
+            found.diagnostics.append(f"skills source {name!r}: {exc}")
+    for skill in provided:
+        found.skills.setdefault(skill.name, skill)
+    return points.apply(LOADED, found, workspace=workspace)
+
+
+def scan_skills(workspace: str | None = None) -> SkillSet:
+    """The skills on disk for *workspace*."""
     found = SkillSet()
     seen: dict[str, str] = {}
-    for directory, source in SKILL_DIRS:
+    for directory, source in points.apply(DIRECTORIES, SKILL_DIRS, workspace=workspace):
         base = _expand(directory, workspace)
         if base is None:
             continue

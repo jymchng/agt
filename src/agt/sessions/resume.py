@@ -20,6 +20,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from agt.seams import operation
+
 __all__ = [
     "ResumeError",
     "candidates_for_workspace",
@@ -51,6 +53,7 @@ def _cwd_of(row: dict, workspace_paths: dict[str, str] | None = None) -> str:
         return str(raw)
 
 
+@operation("session.candidates", "The sessions -c chooses from: (sessions, workspace, workspace_paths) -> rows.")
 def candidates_for_workspace(
     sessions: list[dict],
     workspace: str | None,
@@ -72,6 +75,9 @@ def candidates_for_workspace(
     return [row for row in sessions if _cwd_of(row, workspace_paths) == wanted]
 
 
+@operation(
+    "session.resolve_continue", "What -c continues: (sessions, workspace, workspace_paths) -> id, or raise ResumeError."
+)
 def resolve_continue(
     sessions: list[dict],
     workspace: str | None = None,
@@ -85,6 +91,7 @@ def resolve_continue(
     return str(candidates[0]["id"])
 
 
+@operation("session.resolve_resume", "What -r resumes: (sessions, argument) -> id, or raise ResumeError.")
 def resolve_resume(sessions: list[dict], argument: str | None = None) -> str:
     """The session id ``-r`` should resume.
 
