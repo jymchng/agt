@@ -55,8 +55,11 @@ from agt.turns.plan_flow import mode_for_choice
 from agt.turns.seams import around, limit
 from agt.turns.tools import (
     ARGS,
+    BUILTIN_TOOLS,
+    NoSuchToolError,
     ToolContext,
     ToolResult,
+    ToolSpecEntry,
     get_tool,
     is_read_only_command,
     run_tool,
@@ -756,6 +759,11 @@ class TurnEngine:
                 result = await self._execute_tool(session_id, turn, agent, call, mode)
             except PluginVeto as exc:
                 result = ToolResult(content=str(exc), is_error=True)
+            except Exception as exc:
+                # The call is in the log: without a result, every later request
+                # of the session would be invalid.
+                logger.warning("tool call %s failed", call.name, exc_info=True)
+                result = ToolResult(content=f"Error: {exc}", is_error=True)
             await self.runtime.items.append(
                 session_id,
                 "tool_result",
@@ -800,7 +808,19 @@ class TurnEngine:
     ) -> ToolResult:
         """Run one tool call; the result carries how long the tool itself ran."""
         execution_id = f"tool_{uuid.uuid4().hex[:12]}"
-        tool = get_tool(call.name)
+        try:
+            tool = self._find_tool(session_id, agent, call.name)
+        except Exception as exc:
+            # The model can name anything; the row still opens and settles.
+            names = {"session_id": session_id, "agent_id": agent["id"], "execution_id": execution_id}
+            await self.runtime.dispatcher.emit(
+                TOOL_STARTED, **names, tool_use_id=call.id, tool=call.name, args=call.input
+            )
+            await self.runtime.dispatcher.emit(
+                TOOL_FAILED, **names, tool_use_id=call.id, tool=call.name, error=str(exc), duration_ms=0
+            )
+            text = str(exc) if isinstance(exc, PluginVeto) else f"Error: {exc}"
+            return ToolResult(content=text, is_error=True)
         # Before the hooks and the permission gate, so what a human approves is
         # what runs.
         args = call.input
@@ -1100,6 +1120,27 @@ class TurnEngine:
             return None
         verdict = rules.decide(tool, args, engine=self, session_id=session_id, agent=agent)
         return await verdict if inspect.isawaitable(verdict) else verdict
+
+    async def judge_user_command(self, session_id: str, command: str, mode: str, agent_id: str) -> str | None:
+        """What *mode*'s own ``decide`` says of a command the user typed with ``!``.
+
+        ``"allow"``, ``"ask"``, or None when it has no opinion. Raises when it
+        refuses, and when it cannot say.
+        """
+        rules = PERMISSION_MODES.get(mode)
+        if rules is None or rules.decide is None:
+            return None
+        # agt's own entry: ``!`` works, and is judged, with Bash hidden from the model.
+        shell = BUILTIN_TOOLS._base["Bash"]
+        try:
+            agent = await self._agent_for(session_id, agent_id or None)
+            verdict = await self._mode_verdict(session_id, agent, shell, {"command": command}, mode)
+        except Exception as exc:
+            logger.warning("permission mode %s could not judge a command", mode, exc_info=True)
+            raise PermissionDeniedError(f"Not run · {mode} mode could not judge the command: {exc}") from exc
+        if verdict not in {None, "allow", "ask"}:
+            raise PermissionDeniedError(f"Not run · the command is not allowed in {mode} mode")
+        return verdict
 
     async def _runs_unasked(self, session_id: str, tool, args: dict, mode: str) -> bool:
         """Whether the mode or a grant lets the call run; raises when the mode refuses it."""
@@ -1423,6 +1464,17 @@ class TurnEngine:
             except ValueError:
                 names = None
         return points.apply(TOOLS, tool_specs(names), engine=self, session_id=session_id, agent=agent)
+
+    def _find_tool(self, session_id: str, agent: dict, name: str) -> ToolSpecEntry:
+        """The tool the model called; raises when it does not have it."""
+        offered = [spec.name for spec in self._tools_for(session_id, agent)]
+        # A name outside the table is for ``tool.resolve`` to judge.
+        if name in offered or name not in BUILTIN_TOOLS:
+            try:
+                return get_tool(name)
+            except NoSuchToolError:
+                pass
+        raise NoSuchToolError(f"unknown tool {name!r}; the tools you have are {', '.join(offered) or 'none'}")
 
     async def model_config_for(self, session_id: str) -> ModelConfig:
         """The configuration a model request in *session_id* would use right now.

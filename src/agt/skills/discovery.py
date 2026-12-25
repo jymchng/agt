@@ -43,6 +43,7 @@ from pathlib import Path
 
 from agt.agents.definitions import parse_frontmatter
 from agt.plugins import points, registry
+from agt.seams import limit
 
 __all__ = [
     "MANIFEST",
@@ -200,8 +201,8 @@ def _valid_name(name: str) -> str:
     """Why *name* cannot be used, or ``""`` when it can."""
     if not name:
         return "`name` is required"
-    if len(name) > MAX_NAME:
-        return f"`name` is longer than {MAX_NAME} characters"
+    if len(name) > limit("skills.name_chars", MAX_NAME):
+        return f"`name` is longer than {limit('skills.name_chars', MAX_NAME)} characters"
     if any(char.isspace() for char in name):
         return "`name` may not contain spaces"
     if "/" in name or "\\" in name:

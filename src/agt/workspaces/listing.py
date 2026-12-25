@@ -265,8 +265,8 @@ def _is_repository(root: Path) -> bool:
 def git_entries(
     root: Path | str,
     *,
-    max_entries: int = MAX_ENTRIES,
-    max_depth: int = MAX_DEPTH,
+    max_entries: int | None = None,
+    max_depth: int | None = None,
 ) -> list[ListingEntry] | None:
     """``git ls-files`` inside *root*, or ``None`` when that is not possible.
 
@@ -275,6 +275,8 @@ def git_entries(
     ``--others --exclude-standard`` adds the untracked-but-not-ignored ones —
     exactly Claude Code's ``git ls-files -co --exclude-standard``.
     """
+    max_entries = limit("workspace.listing_entries", MAX_ENTRIES) if max_entries is None else max_entries
+    max_depth = limit("workspace.listing_depth", MAX_DEPTH) if max_depth is None else max_depth
     root = Path(root)
     if not _is_repository(root):
         return None
@@ -319,8 +321,8 @@ def walk_entries(
     root: Path | str,
     *,
     honour_gitignore: bool = True,
-    max_entries: int = MAX_ENTRIES,
-    max_depth: int = MAX_DEPTH,
+    max_entries: int | None = None,
+    max_depth: int | None = None,
 ) -> list[ListingEntry]:
     """Walk *root* ourselves: files and directories, bounded and ignored-aware.
 
@@ -328,6 +330,8 @@ def walk_entries(
     Symlinked directories are recorded but never entered, so the walk cannot
     leave the workspace.
     """
+    max_entries = limit("workspace.listing_entries", MAX_ENTRIES) if max_entries is None else max_entries
+    max_depth = limit("workspace.listing_depth", MAX_DEPTH) if max_depth is None else max_depth
     root = Path(root)
     skipped = points.apply(SKIPPED, SKIP_DIRS)
     shown = points.apply(SHOWN, ALLOWED_HIDDEN_DIRS)
@@ -373,13 +377,14 @@ def walk_entries(
     return found
 
 
-def derive_directories(entries: list[ListingEntry], *, max_depth: int = MAX_DEPTH) -> list[ListingEntry]:
+def derive_directories(entries: list[ListingEntry], *, max_depth: int | None = None) -> list[ListingEntry]:
     """Every directory implied by *entries*, so a listing can offer ``src/``.
 
     Cheap and ignore-correct: a directory is offerable exactly when something
     under it survived the listing, which is what a user means by "the files in
     it".
     """
+    max_depth = limit("workspace.listing_depth", MAX_DEPTH) if max_depth is None else max_depth
     known = {entry.path for entry in entries if entry.kind == "dir"}
     derived: dict[str, ListingEntry] = {}
     for entry in entries:
@@ -400,8 +405,8 @@ def collect(
     *,
     honour_gitignore: bool = True,
     include_dirs: bool = True,
-    max_entries: int = MAX_ENTRIES,
-    max_depth: int = MAX_DEPTH,
+    max_entries: int | None = None,
+    max_depth: int | None = None,
     query: str = "",
 ) -> dict:
     """The bounded listing of *root*: files (and directories) as a wire dict.
@@ -411,6 +416,8 @@ def collect(
     ``source`` names where the list came from (``git``, ``walk`` or ``none``) so
     a surprising list can be explained rather than guessed at.
     """
+    max_entries = limit("workspace.listing_entries", MAX_ENTRIES) if max_entries is None else max_entries
+    max_depth = limit("workspace.listing_depth", MAX_DEPTH) if max_depth is None else max_depth
     path = Path(root)
     source = "none"
     rows: list[ListingEntry] = []

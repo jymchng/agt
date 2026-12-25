@@ -33,6 +33,7 @@ import re
 from typing import Any
 
 from agt.plugins import registry
+from agt.seams import limit as limit_of
 from agt.turns.seams import around
 
 __all__ = ["RECAP_MARK", "RECAP_NOTE", "compose_recap", "recap_from_items"]
@@ -64,7 +65,7 @@ TOOL_CLAUSES = registry(
 
 def _one_line(text: str, limit: int | None = None) -> str:
     """*text* as a single quoted phrase, cut with an ellipsis when long."""
-    limit = PROMPT_CHARS if limit is None else limit
+    limit = limit_of("recap.prompt_chars", PROMPT_CHARS) if limit is None else limit
     flat = re.sub(r"\s+", " ", str(text or "")).strip()
     if len(flat) > limit:
         flat = flat[: max(1, limit - 1)].rstrip() + "…"

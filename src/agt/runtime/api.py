@@ -28,6 +28,7 @@ from agt.runtime.plugin_admin import list_plugins, plugin_points, reload_plugins
 from agt.runtime.registry import ClientRegistry
 from agt.runtime.reload import reload_config, set_config_value
 from agt.runtime.usage import stats_report, usage_report
+from agt.seams import limit
 from agt.sessions.overview import SessionOverview
 from agt.sessions.parity import PERMISSION_MODES
 from agt.sessions.plans import plan_path_if_exists, write_plan_file
@@ -588,11 +589,12 @@ class ApiRouter:
                 "ignored": True,
                 "reason": "this session has no registered workspace",
             }
+        most = limit("workspace.listing_entries", MAX_LISTING_ENTRIES)
         return collect(
             workspace,
             honour_gitignore=bool(payload.get("honour_gitignore", True)),
             include_dirs=bool(payload.get("include_dirs", True)),
-            max_entries=min(int(payload.get("limit") or MAX_LISTING_ENTRIES), MAX_LISTING_ENTRIES),
+            max_entries=min(int(payload.get("limit") or most), most),
             query=str(payload.get("query") or ""),
         )
 
@@ -1521,8 +1523,13 @@ class ApiRouter:
         # The same rule the engine applies to a tool: a mutating command asks,
         # a read-only one does not, and a session that bypasses permissions does
         # not either. Asking is what keeps ``!`` from being a hole in the mode
-        # the user chose.
-        if not is_read_only_command(command) and not self.runtime.modes.bypasses(mode):
+        # the user chose. A mode's own ``decide`` comes first, as it does there.
+        verdict = await self.runtime.turn_engine.judge_user_command(session_id, command, mode, agent_id)
+        if verdict == "ask" or (
+            verdict is None
+            and not is_read_only_command(command)
+            and not self.runtime.modes.bypasses(mode)
+        ):
             decision = await self.runtime.permissions.request(
                 agent_id=agent_id or None,
                 session_id=session_id,
@@ -1530,6 +1537,7 @@ class ApiRouter:
                 operation="Shell",
                 args={"command": command},
                 reason="command typed with ! by the user",
+                always_ask=verdict == "ask",
             )
             if decision.get("status") not in {"approved", "auto_approved"}:
                 note = decision.get("note")

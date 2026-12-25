@@ -216,6 +216,24 @@ async def test_a_broken_policy_leaves_it_to_the_user_and_keeps_a_deny(runtime, p
         await runtime.permissions.request(category="file_delete", **request)
 
 
+@pytest.mark.parametrize("answer", [_boom, _nothing])
+async def test_a_broken_policy_is_listed_against_its_own_plugin(runtime, plugin, session, answer):
+    async def pass_on(call_next, request):
+        return await call_next(request)
+
+    inner = plugin(lambda api: api.around("permission.decide", pass_on), name="inner")
+    broken = plugin(_around("permission.decide", answer), name="broken")
+    outer = plugin(lambda api: api.around("permission.decide", pass_on), name="outer")
+    request = {"agent_id": None, "session_id": session, "category": "shell", "operation": "x"}
+    decision, _asked = await asyncio.gather(
+        asyncio.wait_for(runtime.permissions.request(**request), 30), _answer(runtime, True)
+    )
+    assert decision["status"] == "approved"
+    assert (inner.errors, outer.errors) == ([], [])
+    assert len(broken.errors) == 1
+    assert broken.errors[0].startswith("permission.decide: ")
+
+
 async def test_a_broken_trust_check_trusts_nothing(runtime, plugin, tmp_path):
     await runtime.trust.trust(str(tmp_path))
     record = plugin(_around("trust.check", _boom))
@@ -328,6 +346,48 @@ async def test_the_fields_of_a_mode_are_enforced(runtime, plugin, session):
     assert "in shellOnly mode" in refused["content"]
     await runtime.modes.set(session, "look")
     assert "read-only" in (await _call(runtime, session))["content"]
+
+
+async def _shell(runtime, session_id: str, command: str) -> dict:
+    """The route behind ``!command``."""
+    frame = SimpleNamespace(payload={"session_id": session_id, "command": command})
+    return (await asyncio.wait_for(runtime.api._session_shell(None, frame), 30))["shell"]
+
+
+async def test_the_users_own_commands_follow_the_mode(runtime, plugin, session, tmp_path):
+    seen = []
+
+    async def decide(tool, args, **context):
+        seen.append((tool.name, tool.category, context["session_id"]))
+        return {"touch yes": "allow", "ls": "ask", "cat x": "deny", "echo odd": "sure"}.get(args["command"])
+
+    plugin(lambda api: api.registry("permission.modes").add("mine", PermissionMode(decide=decide)))
+    await runtime.modes.set(session, "mine")
+    assert (await _shell(runtime, session, "touch yes"))["ok"]
+    assert seen == [("Bash", "shell", session)]
+    for refused in ("cat x", "echo odd"):
+        with pytest.raises(PermissionDeniedError, match="not allowed in mine mode"):
+            await _shell(runtime, session, refused)
+    # Reading asks too when the mode says so, whatever the policy allows.
+    plugin(lambda api: api.registry("permissions.categories").add("shell", "allow"), name="lax")
+    asked, _shown = await asyncio.gather(_answer(runtime, True), _shell(runtime, session, "ls"))
+    assert asked["operation"] == "Shell"
+    host.unload("lax")
+    # No opinion: the usual rules.
+    assert (await _shell(runtime, session, "pwd"))["ok"]
+
+
+@pytest.mark.parametrize("bypasses", [True, False])
+async def test_a_mode_that_fails_to_decide_runs_no_command_of_the_user(
+    runtime, plugin, session, tmp_path, bypasses
+):
+    mode = PermissionMode(decide=_boom, bypasses=bypasses)
+    plugin(lambda api: api.registry("permission.modes").add("broken", mode))
+    await runtime.modes.set(session, "broken")
+    for command in ("touch made", "ls"):
+        with pytest.raises(PermissionDeniedError, match="boom"):
+            await _shell(runtime, session, command)
+    assert not (tmp_path / "made").exists()
 
 
 # ── hooks ────────────────────────────────────────────────────────────────────

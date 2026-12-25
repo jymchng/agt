@@ -14,23 +14,28 @@ Three shapes cover every behaviour that is not a table lookup:
 A failing observer or filter is reported against its plugin and skipped, so a
 broken plugin costs its own feature and not the turn. An ``around`` handler
 *owns* the operation, so what it raises propagates, exactly as if the operation
-had raised it. :class:`PluginVeto` always propagates.
+had raised it; :meth:`Points.raised_by` tells whose it was. :class:`PluginVeto`
+always propagates.
 
 With no handler registered each of these is one dictionary lookup.
 """
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import inspect
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
 __all__ = ["NONE", "PluginVeto", "Point", "Points", "points"]
 
 logger = logging.getLogger(__name__)
+
+#: On an exception that passed around chains: point -> the plugin it started in, or None.
+_RAISED_BY = "__agt_raised_by__"
 
 #: Returned by a filter that wants the value to *be* ``None``.
 NONE: Any = object()
@@ -142,10 +147,72 @@ class Points:
         chain returns whatever the outermost callable returns, and the caller
         awaits or iterates it as it would have done with ``fn``'s own result.
         """
-        chain = fn
-        for handler in self._handlers.get(("around", name), ()):
-            chain = functools.partial(handler.fn, chain)
-        return chain(*args, **kwargs)
+        handlers = self._handlers.get(("around", name))
+        if not handlers:
+            return fn(*args, **kwargs)
+        return self._chain(name, handlers, None, fn)(*args, **kwargs)
+
+    def call_checked(
+        self, name: str, check: Callable[[Any], Any], fn: Callable[..., Any], /, *args: Any, **kwargs: Any
+    ) -> Any:
+        """:meth:`call` for an answer that has to be of a kind.
+
+        ``check(answer) -> answer`` runs on what ``fn`` and each handler return.
+        What it raises counts as raised by the handler that gave the answer.
+        """
+        return self._chain(name, self._handlers.get(("around", name), ()), check, fn)(*args, **kwargs)
+
+    @staticmethod
+    def raised_by(exc: BaseException, name: str) -> str | None:
+        """The plugin whose handler around *name* raised *exc*, or None when the operation did.
+
+        An error that a handler only let through stays its origin's. Not known
+        for what an async generator raises while it is iterated.
+        """
+        return getattr(exc, _RAISED_BY, {}).get(name)
+
+    def _chain(
+        self,
+        name: str,
+        handlers: Iterable[_Handler],
+        check: Callable[[Any], Any] | None,
+        fn: Callable[..., Any],
+    ) -> Callable[..., Any]:
+        chain = functools.partial(self._step, (name, None), check, fn)
+        for handler in handlers:
+            link = functools.partial(handler.fn, chain)
+            chain = functools.partial(self._step, (name, handler.owner), check, link)
+        return chain
+
+    def _step(
+        self,
+        source: tuple[str, str | None],
+        check: Callable[[Any], Any] | None,
+        fn: Callable[..., Any],
+        /,
+        *args: Any,
+        **kwargs: Any,
+    ) -> Any:
+        """One link of a chain: the innermost link an error passes signs it."""
+        try:
+            result = fn(*args, **kwargs)
+            if inspect.iscoroutine(result):
+                return self._finish_step(source, check, result)
+            return result if check is None else check(result)
+        except Exception as exc:
+            _sign(exc, *source)
+            raise
+
+    @staticmethod
+    async def _finish_step(
+        source: tuple[str, str | None], check: Callable[[Any], Any] | None, running: Any
+    ) -> Any:
+        try:
+            result = await running
+            return result if check is None else check(result)
+        except Exception as exc:
+            _sign(exc, *source)
+            raise
 
     # ── running one handler ──────────────────────────────────────────────────
     def _run_sync(self, handler: _Handler, name: str, context: dict[str, Any], *args: Any) -> Any:
@@ -170,6 +237,13 @@ class Points:
         except Exception as exc:
             self.report(handler.owner, name, exc)
             return None
+
+
+def _sign(exc: Exception, name: str, owner: str | None) -> None:
+    signed = getattr(exc, _RAISED_BY, {})
+    if name not in signed:
+        with contextlib.suppress(AttributeError):  # an exception that takes no attributes
+            setattr(exc, _RAISED_BY, {**signed, name: owner})
 
 
 #: The process-wide instance every seam in agt fires through.

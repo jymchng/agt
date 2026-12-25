@@ -46,6 +46,8 @@ MAX_TOTAL_BYTES = 48_000
 #: How many references one turn may carry. A prompt mentioning a hundred files
 #: is not a mention, it is a directory dump.
 MAX_REFERENCES = 20
+#: How many names of a mentioned directory are listed.
+MAX_DIR_ENTRIES = 200
 #: A NUL byte in the first block means "this is not text"; the model gets the
 #: path and a note instead of mojibake.
 _SNIFF_BYTES = 4096
@@ -151,9 +153,10 @@ def _read_text(reference: FileReference, budget: int) -> tuple[str, bool, str]:
             names = sorted(os.listdir(reference.absolute))
         except OSError as exc:
             return "", False, f"could not be listed ({exc.strerror or exc})"
-        listing = "\n".join(names[:200])
-        tail = "" if len(names) <= 200 else f"\n… +{len(names) - 200} more entries"
-        return f"{listing}{tail}", len(names) > 200, ""
+        most = limit("reference.dir_entries", MAX_DIR_ENTRIES)
+        listing = "\n".join(names[:most])
+        tail = "" if len(names) <= most else f"\n… +{len(names) - most} more entries"
+        return f"{listing}{tail}", len(names) > most, ""
     try:
         with open(reference.absolute, "rb") as handle:
             head = handle.read(min(budget + 1, _SNIFF_BYTES + budget))

@@ -174,3 +174,4 @@ tested, and which seam to use when. Then, by area:
 | [tui-rendering](./plugins/tui-rendering.md), [tui-chrome](./plugins/tui-chrome.md) | transcript rows; themes, footer, status, notices |
 | [tui-shell](./plugins/tui-shell.md), [tui-components](./plugins/tui-components.md) | pages, keys, widgets, CSS, timers; composer, dialogs, prompts, pickers |
 | [writing-seams](./plugins/writing-seams.md) | for changing agt itself: how to add a seam |
+| [coverage](./plugins/coverage.md) | what can only be patched, and why |

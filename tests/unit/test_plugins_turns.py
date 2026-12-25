@@ -32,6 +32,10 @@ async def session(runtime, tmp_path):
     return row["id"]
 
 
+def _boom(*args, **kwargs):
+    raise RuntimeError("boom")
+
+
 def _script(runtime, *turns):
     provider = scripted_provider(list(turns) or [_text("ok")])
     runtime.turn_engine.provider_factory = lambda _config: provider
@@ -325,6 +329,55 @@ async def test_a_whole_tool_call_can_be_vetoed(runtime, plugin, session):
     _script(runtime, [_call("Glob", pattern="*")], _text("ok"))
     assert (await _run(runtime, session))["status"] == "completed"
     assert (await _items(runtime, session, "tool_result"))[0]["content"] == "not that one"
+
+
+@pytest.mark.parametrize("how", ["never existed", "removed", "filtered", "unresolvable", "call fails"])
+async def test_a_call_to_a_tool_that_is_not_there_does_not_end_the_turn(runtime, plugin, session, tmp_path, how):
+    def activate(api):
+        if how == "removed":
+            api.registry("tools").remove("Bash")
+        elif how == "filtered":
+            api.filter("turn.tools", lambda tools, **context: [t for t in tools if t.name != "Bash"])
+        elif how == "unresolvable":
+            api.around("tool.resolve", _boom)
+        elif how == "call fails":
+            api.around("turn.tool_call", _boom)
+
+    name = "Nonsense" if how == "never existed" else "Bash"
+    provider = _script(runtime, [_call(name, command="touch made")], _text("sorry"))
+    plugin(activate)
+    turn = await _run(runtime, session)
+    assert (turn["status"], turn["error"]) == ("completed", None)
+    (result,) = await _items(runtime, session, "tool_result")
+    assert result["payload"]["is_error"]
+    assert not (tmp_path / "made").exists()
+    if how in {"unresolvable", "call fails"}:
+        assert result["content"] == "Error: boom"
+    else:
+        assert f"unknown tool '{name}'" in result["content"]
+        assert "Read" in result["content"]
+        assert "Bash" not in result["content"].partition(";")[2] or how == "never existed"
+    # The next request answers the call it was made with, so it is valid.
+    (use,) = await _items(runtime, session, "tool_use")
+    sent = [block for message in provider.calls[1].messages for block in message["content"]
+            if not isinstance(block, str)]
+    assert [(block.type, block.id) for block in sent] == [
+        ("tool_use", use["payload"]["tool_use_id"]),
+        ("tool_result", use["payload"]["tool_use_id"]),
+    ]
+
+
+async def test_a_hidden_tool_can_still_be_reached_under_another_name(runtime, plugin, session):
+    """``tool.resolve`` decides names the table does not have."""
+
+    def activate(api):
+        api.around("tool.resolve", lambda call_next, name: call_next({"shell": "Bash"}.get(name, name)))
+        api.filter("turn.tools", lambda tools, **context: [t for t in tools if t.name != "Bash"])
+
+    plugin(activate)
+    _script(runtime, [_call("shell", command="echo hi")], _text("ok"))
+    await _run(runtime, session)
+    assert (await _items(runtime, session, "tool_result"))[0]["content"] == "hi"
 
 
 async def test_subjects_and_protected_paths_are_tables(runtime, plugin, session, tmp_path):

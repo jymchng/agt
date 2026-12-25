@@ -98,3 +98,19 @@ def test_a_mention_does_not_reach_behind_a_link(tree, git):
     for name in ("bad.txt", "bad_dir", "bad_dir/secret.txt", "chain.txt"):
         with pytest.raises(PathSafetyError):
             parse_references(str(tree), [name])
+
+
+@pytest.mark.parametrize("where", ["plain", ".agt-worktrees/agent-1"])
+async def test_only_what_is_hidden_below_the_search_root_is_skipped(tmp_path, where):
+    """A subagent's worktree lives in a dot-directory; its files are not hidden."""
+    root = tmp_path / where
+    (root / "src").mkdir(parents=True)
+    (root / ".github").mkdir()
+    (root / "src" / "a.py").write_text("needle")
+    (root / ".env").write_text("needle")
+    (root / ".github" / "ci.yml").write_text("needle")
+    ctx = ToolContext(session_id="s", agent_id="a", sandbox_root=str(root), resolve=validate)
+    assert (await _grep({"pattern": "needle"}, ctx)).content == "src/a.py:1:needle"
+    assert (await _grep({"pattern": "needle", "path": "src"}, ctx)).content == "a.py:1:needle"
+    # Naming a hidden directory is asking for it.
+    assert (await _grep({"pattern": "needle", "path": ".github"}, ctx)).content == "ci.yml:1:needle"

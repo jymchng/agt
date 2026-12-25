@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 import itertools
 import subprocess
 import sys
@@ -474,3 +476,89 @@ def test_plugin_flags_leave_everything_after_the_separator_alone():
     assert cli._plugin_flags(["--no-plugins", "--config", "c", "x", "--", "--no-plugins"]) == (
         ["--config", "c", "x", "--", "--no-plugins"], "c", False,
     )
+
+
+# ── whose failure it was ─────────────────────────────────────────────────────
+async def _blame(operation, *args, check=None):
+    """Who raised, and what: the exception itself still arrives unchanged."""
+    with pytest.raises(Exception) as caught:
+        result = (
+            points.call_checked("test.blame", check, operation, *args)
+            if check
+            else points.call("test.blame", operation, *args)
+        )
+        if inspect.isawaitable(result):
+            await result
+    return points.raised_by(caught.value, "test.blame"), str(caught.value)
+
+
+@pytest.mark.parametrize("is_async", [True, False])
+async def test_the_caller_learns_which_handler_raised(plugin, is_async):
+    def raising(text):
+        def sync(*args):
+            raise ValueError(text)
+
+        async def coroutine(*args):
+            await asyncio.sleep(0)
+            raise ValueError(text)
+
+        return coroutine if is_async else sync
+
+    def passing(call_next, value):
+        return call_next(value)
+
+    async def passing_async(call_next, value):
+        return await call_next(value)
+
+    through = passing_async if is_async else passing
+
+    assert await _blame(raising("own"), 1) == (None, "own")  # no handler at all
+    plugin(lambda api: api.around("test.blame", through), name="inner")
+    plugin(lambda api: api.around("test.blame", through), name="outer")
+    # The operation's own failure is nobody's, however many handlers it passes.
+    assert await _blame(raising("own"), 1) == (None, "own")
+
+    plugin(lambda api: api.around("test.blame", raising("mine"), priority=-1), name="guilty")
+    assert await _blame(raising("own"), 1) == ("guilty", "mine")
+    host.unload("guilty")
+
+    def translate(call_next, value):
+        try:
+            return call_next(value)
+        except ValueError as exc:
+            raise KeyError("new") from exc
+
+    async def translate_async(call_next, value):
+        try:
+            return await call_next(value)
+        except ValueError as exc:
+            raise KeyError("new") from exc
+
+    plugin(lambda api: api.around("test.blame", translate_async if is_async else translate), name="translator")
+    assert (await _blame(raising("own"), 1))[0] == "translator"
+
+
+async def test_a_handler_answers_for_the_other_operations_it_calls(plugin):
+    def fails():
+        raise ValueError("elsewhere")
+
+    plugin(lambda api: api.around("test.elsewhere", lambda call_next: call_next()), name="bystander")
+    plugin(lambda api: api.around("test.blame", lambda call_next: points.call("test.elsewhere", fails)), name="caller")
+    assert await _blame(lambda: None) == ("caller", "elsewhere")
+
+
+async def test_a_checked_call_blames_the_handler_whose_answer_is_wrong(plugin):
+    plugin(lambda api: api.around("test.blame", lambda call_next, value: "seven"), name="wrong")
+    plugin(lambda api: api.around("test.blame", lambda call_next, value: call_next(value)), name="outer")
+    assert (await _blame(lambda value: value, 7, check=int))[0] == "wrong"
+    host.unload("wrong")
+    assert points.call_checked("test.blame", int, lambda value: value, "7") == 7
+
+
+async def test_an_async_generator_operation_still_iterates(plugin):
+    async def numbers():
+        yield 1
+        yield 2
+
+    plugin(lambda api: api.around("test.blame", lambda call_next: call_next()))
+    assert [n async for n in points.call("test.blame", numbers)] == [1, 2]
