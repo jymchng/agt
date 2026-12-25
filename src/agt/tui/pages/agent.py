@@ -211,6 +211,7 @@ class AgentPage(PageBase):
             agent = result["agent"]
             self.session_id = agent.get("session_id") or self.session_id
             self.publish_session(self.session_id)
+            self.agt_app.set_session_model(self.session_id, result.get("model") or {})
             # The turn engine records the conversation as *items*; the older
             # ``session.messages`` table only holds what the agent inbox wrote,
             # so a page built from it shows the prompt and never the answer.

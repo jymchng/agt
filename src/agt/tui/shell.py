@@ -16,11 +16,13 @@ import contextlib
 import inspect
 import logging
 from collections.abc import Callable, Mapping
+from functools import partial
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from weakref import WeakSet
 
 from textual.containers import Vertical
-from textual.css.stylesheet import Stylesheet
+from textual.css.stylesheet import Stylesheet, StylesheetParseError
 from textual.screen import Screen
 from textual.widget import Widget
 from textual.widgets import Static
@@ -67,6 +69,23 @@ def _plugin_module(name: str) -> str | None:
     return None
 
 
+def _plugin_of_css(error: StylesheetParseError) -> str | None:
+    """The plugin whose file holds the CSS that does not parse, or ``None``."""
+    files = {str(Path(str(token.read_from[0])).absolute()) for rule in error.errors.rules for token, _ in rule.errors}
+    for plugin in host.plugins.values():
+        own = getattr(plugin.module, "__file__", None)
+        if own and any(file == own or (hasattr(plugin.module, "__path__") and Path(own).parent in Path(file).parents) for file in files):
+            return plugin.name
+    return None
+
+
+def reason(error: BaseException) -> str:
+    """*error* on one line, for a message."""
+    if isinstance(error, StylesheetParseError):
+        return "its CSS does not parse"
+    return " ".join(f"{type(error).__name__}: {error}".split())
+
+
 def plugin_of(error: BaseException | None) -> str | None:
     """The plugin whose own code raised *error*, or ``None``.
 
@@ -74,6 +93,8 @@ def plugin_of(error: BaseException | None) -> str | None:
     wraps one of agt's functions is not to blame for what fails inside it.
     """
     error = cause_of(error)
+    if isinstance(error, StylesheetParseError):
+        return _plugin_of_css(error)
     owner = None
     trace = error.__traceback__ if error is not None else None
     while trace is not None:
@@ -131,6 +152,8 @@ class Shell:
         self._filled: WeakSet[Screen] = WeakSet()
         #: Plugin widgets that failed and are being taken down.
         self._failed: WeakSet[Widget] = WeakSet()
+        #: The failures :meth:`_name_failed` has told the user about.
+        self._named: set[tuple[str, str, str]] = set()
 
     # ── lifetime ─────────────────────────────────────────────────────────────
     def start(self) -> None:
@@ -173,6 +196,7 @@ class Shell:
         if SLOTS and screen not in self._filled:
             self._fill_later(screen)
         self.announce(SCREEN, screen=screen, page=scope_of(screen))
+        screen.call_after_refresh(self._name_failed)
 
     def sync(self) -> None:
         """Make the running app match the tables."""
@@ -349,7 +373,8 @@ class Shell:
 
         The screen or widget it came out of is taken down: its message loop may
         have stopped. Where a plugin's widget stood in for one of agt's, agt's
-        own takes its place. A plugin that fails while the app starts is fatal.
+        own takes its place. What the app's own message loop does not survive,
+        while the app starts or closes, is for :func:`agt.tui.app.run_tui`.
         """
         owner = plugin_of(error)
         app = self.app
@@ -357,13 +382,15 @@ class Shell:
             task = asyncio.current_task()
         except RuntimeError:
             return False
-        if owner is None or task is None or (task is app._task and not app._is_mounted):
+        if owner is None or task is None or (task is app.own_task and not app.looping):
             return False
         cause = cause_of(error)
         host.report(owner, "tui", cause)
         failed = failed_widget(error) or self._running_in(task)
         if failed is None or failed not in self._failed:  # a widget fails on every repaint until it is gone
-            app.show_notice("error", f"plugin {owner} failed: {cause} (/plugin)")
+            app.show_notice("error", f"plugin {owner} failed: {reason(cause)} (/plugin)")
+            if len(app.screen_stack) > 1:
+                self._named.add((owner, "tui", type(cause).__name__))
         if failed is not None and failed not in self._failed:
             self._failed.add(failed)
             app.call_later(self._take_down, failed)
@@ -371,7 +398,10 @@ class Shell:
 
     def survives(self, node: Any, error: Exception) -> bool:
         """Whether *node*'s message loop goes on after *error*: a widget it called failed, not itself."""
-        if node is not self.app and failed_widget(error) in (None, node):
+        if node is self.app:
+            if not self.app.looping:
+                return False  # starting or closing: there is no loop to go on with
+        elif failed_widget(error) in (None, node):
             return False
         return self.absorb(error)
 
@@ -382,12 +412,37 @@ class Shell:
                     return node
         return None
 
+    def _open_instead(self, failed: Screen) -> None:
+        """agt's page of the same name; the home page when nothing else is left to see."""
+        from agt.tui.pages.registry import PAGES
+
+        make = getattr(failed, "agt_own", None)
+        if make is None:
+            if len(self.app.screen_stack) > 1:
+                return
+            make = partial(PAGES.own("home"), self.app, {})
+        page = make()
+        self.app.push_screen(page)
+        page.call_after_refresh(page.sync_size_guard)
+        page.call_after_refresh(lambda: self.app.run_worker(page.focus_composer(), exclusive=False))
+
+    def _name_failed(self) -> None:
+        """Say which plugins' parts agt used its own for, once there is a page to say it on."""
+        for plugin in list(host.plugins.values()):
+            for (where, kind), (text, _count) in list(plugin.failures.items()):
+                ours = where == "tui" or where.startswith(("components", "tui.pages["))
+                if ours and (plugin.name, where, kind) not in self._named:
+                    self._named.add((plugin.name, where, kind))
+                    self.app.show_notice("error", f"plugin {plugin.name} failed: {text} · agt's own is used (/plugin)")
+
     async def _take_down(self, failed: Widget) -> None:
         """Take a widget or screen off, and put agt's own where a plugin's had replaced it."""
         if isinstance(failed, Screen):
             # Whoever waits for a dialog's answer gets the one Esc gives.
             if failed is self.app.screen and len(self.app.screen_stack) > 1:
                 failed.dismiss(None)
+                if hasattr(failed, "page_name"):
+                    self._open_instead(failed)
             else:
                 self._failed.discard(failed)
             return
@@ -401,6 +456,13 @@ class Shell:
             draft = str(getattr(failed, "text", "") or "")
         focused = failed.has_focus or failed.has_focus_within
         await failed.remove()
+        if failed in parent.children:
+            # It failed before its message loop began, and that is what removes a widget.
+            try:
+                await failed._message_loop_exit()
+            except Exception as exc:
+                host.report(plugin_of(exc) or "?", "tui", exc)
+                self.app._unregister(failed)
         if make is None:
             return
         own = make()
