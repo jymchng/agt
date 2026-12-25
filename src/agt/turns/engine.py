@@ -35,7 +35,7 @@ from agt.events.models import (
     TOOL_OUTPUT,
     TOOL_STARTED,
 )
-from agt.exceptions import PermissionDeniedError, ProtocolError
+from agt.exceptions import PathSafetyError, PermissionDeniedError, ProtocolError
 from agt.hooks import payload_for, permission_mode_for_hooks, run_event
 from agt.plugins import PluginVeto, build, points, registry
 from agt.providers.base import (
@@ -1311,14 +1311,18 @@ class TurnEngine:
         root = await self.runtime._resolve_session_workspace(session_id)
         if not root:
             return
-        from pathlib import Path
-
+        try:
+            target = self.runtime._validate_tool_path(root, str(path))
+        except PathSafetyError:
+            # The tool is about to be refused. A snapshot of the file would let
+            # a rewind overwrite, or delete, what the user has there by then.
+            return
         await self.runtime.checkpoints.create(
             session_id=session_id,
             prompt=turn["prompt"],
             item_id=turn["id"],
             turn_id=turn["id"],
-            files=[str(Path(root) / path) if not str(path).startswith("/") else str(path)],
+            files=[str(target)],
         )
 
     def _output_emitter(self, session_id: str, agent: dict, execution_id: str, tool: str):

@@ -20,7 +20,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Protocol
 
-from agt.instructions.external import ExternalFile, NetworkPathError, follow, is_within
+from agt.instructions.external import ExternalFile, NetworkPathError, confine, follow, is_within
 from agt.plugins import points, registry
 from agt.seams import limit, operation, wording
 from agt.utils import iso_now
@@ -67,6 +67,8 @@ USER_FILES = (
 )
 #: The user's own memory file.
 USER_MEMORY = ("~/.config/agt/memory/MEMORY.md",)
+#: The project's own memory: a folder of notes, ``MEMORY.md`` first.
+PROJECT_MEMORY = Path(".agt", "memory")
 IMPORT_MAX_DEPTH = 4
 
 SOURCES = registry(
@@ -155,8 +157,10 @@ class InstructionLoader:
     runtime: SessionWorkspaceResolver | None = None
 
     # ── discovery ───────────────────────────────────────────────────────────
-    async def load(self, workspace: str | None, runtime: object | None = None) -> list[InstructionFile]:
-        """:meth:`discover`, with the user's answer about external files.
+    async def load(
+        self, workspace: str | None, runtime: object | None = None, *, agent: dict | None = None
+    ) -> tuple[list[InstructionFile], list[MemoryFile]]:
+        """:meth:`discover` and :meth:`memory_files`, with the user's answer about external files.
 
         Without a runtime to ask there is no answer, and they stay out.
         """
@@ -164,7 +168,8 @@ class InstructionLoader:
         approved = bool(
             workspace and trust is not None and await trust.external_imports(workspace) == "approved"
         )
-        return self.discover(workspace, external=approved)
+        files = self.discover(workspace, external=approved)
+        return files, self.memory_files(workspace, agent=agent, external=approved)
 
     def discover(self, workspace: str | None, *, external: bool = False) -> list[InstructionFile]:
         """The files for *workspace*; those outside it only with *external*."""
@@ -354,37 +359,58 @@ class InstructionLoader:
         return "\n".join(lines)
 
     # ── memory ──────────────────────────────────────────────────────────────
-    def memory_files(self, workspace: str | None, *, agent: dict | None = None) -> list[MemoryFile]:
+    def memory_files(
+        self, workspace: str | None, *, agent: dict | None = None, external: bool = False
+    ) -> list[MemoryFile]:
+        """The memory for *workspace*; what its links name outside it only with *external*."""
         from agt.config.paths import expand_home, home_or_none
 
         out: list[MemoryFile] = []
-        scope = _Scope.of(workspace, home_or_none(), external=False)
+        scope = _Scope.of(workspace, home_or_none(), external)
 
-        def add(path: Path, kind: str) -> None:
-            target = self._follow(path, scope)
-            if target is not None and target.is_file():
-                out.append(MemoryFile(path=str(path), content=target.read_text(errors="replace"), kind=kind))
+        def add(path: Path, target: Path | None, kind: str) -> None:
+            if target is None or not _is_file(target):
+                return
+            try:
+                content = target.read_text(errors="replace")
+            except OSError as exc:
+                self.diagnostics.append(f"could not read {path}: {exc}")
+                return
+            out.append(MemoryFile(path=str(path), content=content, kind=kind))
 
         for raw in self._names(workspace)["memory"]:
             path = expand_home(raw)
             if str(path).startswith("~"):
                 # No home directory (WASIX): there is no user-level memory file.
                 continue
-            add(path, "user")
+            add(path, self._follow(path, scope), "user")
         if workspace:
-            directory = Path(workspace) / ".agt" / "memory"
-            add(directory / "MEMORY.md", "project")
-            if self._follow(directory, scope) is not None:
-                for child in sorted(directory.glob("*.md")):
-                    if child.name != "MEMORY.md":
-                        add(child, "project")
+            root = Path(workspace)
+            directory = root / PROJECT_MEMORY
+            folder = self._follow(directory, scope)
+            if folder is not None and folder.is_dir() and self._admit(str(PROJECT_MEMORY), folder, directory, scope):
+                notes = sorted(child.name for child in folder.glob("*.md"))
+                for name in sorted(notes, key=lambda name: name != "MEMORY.md"):
+                    path = directory / name
+                    target = self._follow(path, scope)
+                    if target is None or not _is_file(target):
+                        continue
+                    # A plain file is where its folder is; only a link leads elsewhere.
+                    if target == folder / name or self._admit(
+                        str(path.relative_to(root)), target, directory, scope
+                    ):
+                        add(path, target, "project")
         if agent and agent.get("memory"):
             out.append(MemoryFile(path="<agent>", content=str(agent["memory"]), kind="agent"))
         return points.apply(MEMORY, out, workspace=workspace, agent=agent)
 
     @operation("instructions.write_memory", "Save a note: (loader, workspace, text, kind=) -> MemoryFile.")
     def write_memory(self, workspace: str | None, text: str, *, kind: str = "project") -> MemoryFile:
-        """Append one note to the project (or user) memory file."""
+        """Append one note to the project (or user) memory file.
+
+        Raises :class:`PathSafetyError` when a link takes the project's file
+        out of the project.
+        """
         if kind == "user" or not workspace:
             from agt.config.paths import data_dir_guard, expand_home
 
@@ -395,10 +421,12 @@ class InstructionLoader:
                 # provide rather than inventing a home.
                 target = data_dir_guard() / "memory" / "MEMORY.md"
         else:
-            target = Path(workspace) / ".agt" / "memory" / "MEMORY.md"
-        target.parent.mkdir(parents=True, exist_ok=True)
+            target = Path(workspace) / PROJECT_MEMORY / "MEMORY.md"
+        # Whatever the user answered: that was about reading.
+        place = target if kind == "user" or not workspace else confine(workspace, target)
+        place.parent.mkdir(parents=True, exist_ok=True)
         stamp = iso_now()[:10]
-        with target.open("a", encoding="utf-8") as handle:
+        with place.open("a", encoding="utf-8") as handle:
             handle.write(f"\n- ({stamp}) {text.strip()}\n")
         return MemoryFile(path=str(target), content=text, kind=kind)
 
@@ -416,7 +444,7 @@ class InstructionLoader:
         owner = runtime if runtime is not None else self.runtime
         if workspace is None and owner is not None and session_id:
             workspace = await owner._resolve_session_workspace(session_id)
-        files = await self.load(workspace, owner)
+        files, memories = await self.load(workspace, owner, agent=agent)
         self.loaded = files
         sections = {"base": wording("system.base", BASE_SYSTEM_PROMPT)}
         # A subagent spawned from a definition runs with that definition's body
@@ -434,7 +462,6 @@ class InstructionLoader:
             sections["instructions"] = "\n".join(
                 ("# Instructions\n", *(f"## {item.path}\n{item.content}\n" for item in files))
             )
-        memories = self.memory_files(workspace, agent=agent)
         self.memory = memories
         if memories:
             sections["memory"] = "\n".join(

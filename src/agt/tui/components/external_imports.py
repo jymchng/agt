@@ -30,6 +30,8 @@ def _plain(value: object) -> str:
 class ExternalImportsDialog(DialogKeys, ModalScreen[bool]):
     component_name = "tui.external_imports_dialog"
     BINDINGS: ClassVar[list] = [("escape", "decline", "Do not load them")]
+    #: It opens by itself, perhaps under an Enter meant for the prompt.
+    AUTO_FOCUS = "#decline"
     DEFAULT_CSS = """
     ExternalImportsDialog { align: center middle; background: ansi_default 40%; }
     #external-imports-box { width: 90; max-width: 100%; height: auto; padding: 1 2; border: round $warning; background: ansi_default; }
@@ -51,7 +53,7 @@ class ExternalImportsDialog(DialogKeys, ModalScreen[bool]):
             yield Static(
                 Text(
                     f"Load instructions from outside this project?\n{_plain(self.path)}\n\n"
-                    f"Its instruction files name {len(self.files)} outside it. Their text would be sent to the"
+                    f"Its instruction and memory files lead to {len(self.files)} outside it. Their text would be sent to the"
                     " model. Do not allow this for a project you did not write or do not trust. The answer holds"
                     " for this project, also for files it names later; /memory external changes it."
                 )

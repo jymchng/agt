@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import pytest
 
+from agt.exceptions import PathSafetyError
 from agt.tui.command_actions import CommandActions
 from agt.tui.components.external_imports import ExternalImportsDialog, ask_external_imports
+from agt.tui.components.workspace_trust import WorkspaceTrustDialog
 
 
 @pytest.fixture
@@ -27,10 +29,10 @@ async def _until(pilot, condition):
 
 
 def _shown(app) -> bool:
-    return isinstance(app.screen, ExternalImportsDialog)
+    return isinstance(app.screen, ExternalImportsDialog) and app.focused is not None
 
 
-@pytest.mark.parametrize(("key", "decision"), [("enter", "approved"), ("escape", "declined")])
+@pytest.mark.parametrize(("key", "decision"), [("shift+tab,enter", "approved"), ("enter", "declined"), ("escape", "declined")])
 async def test_opening_a_session_asks_once(tui_app, runtime, project, key, decision):
     app, pilot = tui_app
     await runtime.trust.trust(str(project))
@@ -40,8 +42,8 @@ async def test_opening_a_session_asks_once(tui_app, runtime, project, key, decis
     await _until(pilot, lambda: _shown(app))
     text = "\n".join(str(widget.render()) for widget in app.screen.query("Static"))
     assert ".claude/rules/style.md" in text and "shared[bold]x.md" in text
-    await pilot.press(key)
-    await _until(pilot, lambda: not _shown(app))
+    await pilot.press(*key.split(","))
+    await _until(pilot, lambda: not isinstance(app.screen, ExternalImportsDialog))
     for _ in range(200):
         if await runtime.trust.external_imports(str(project)) != "pending":
             break
@@ -53,6 +55,35 @@ async def test_opening_a_session_asks_once(tui_app, runtime, project, key, decis
     again = await runtime.sessions.create("two", workspace_id=workspace["id"])
     await ask_external_imports(app, app.runtime, session_id=again["id"])
     assert asked == []
+
+
+async def test_a_memory_link_alone_is_asked_about(tui_app, runtime, tmp_path):
+    app, _pilot = tui_app
+    root = tmp_path / "only-memory"
+    (root / ".agt").mkdir(parents=True)
+    (tmp_path / "notes").mkdir()
+    (root / ".agt" / "memory").symlink_to(tmp_path / "notes")
+    asked = []
+
+    async def decline(dialog):
+        asked.extend(item["target"] for item in dialog.files)
+        return False
+
+    app.push_screen_wait = decline
+    await ask_external_imports(app, app.runtime, workspace_path=str(root))
+    assert asked == [str(tmp_path / "notes")]
+    assert await runtime.trust.external_imports(str(root)) == "declined"
+
+
+async def test_an_enter_typed_ahead_does_not_trust_a_workspace(tui_app):
+    app, pilot = tui_app
+    answers = []
+    app.push_screen(WorkspaceTrustDialog("/somewhere"), answers.append)
+    await _until(pilot, lambda: isinstance(app.screen, WorkspaceTrustDialog) and app.focused is not None)
+    assert [button.id for button in app.screen.query("Button")] == ["trust", "decline"]
+    await pilot.press("enter")
+    await _until(pilot, lambda: answers)
+    assert answers == [False]
 
 
 async def test_a_project_without_any_is_not_asked_about(tui_app, runtime, tmp_path):
@@ -108,3 +139,17 @@ async def test_a_task_from_the_hub_waits_for_the_answer(tui_app, runtime, projec
     await app.screen._dispatch("tidy the docs")
     wanted = ("ExternalImportsDialog", "instructions.external.decide", "turn.submit")
     assert [name for name in order if name in wanted] == list(wanted)
+
+
+async def test_an_export_stays_in_the_directory_whatever_the_session_is_called(
+    tui_app, runtime, tmp_path, monkeypatch
+):
+    app, pilot = tui_app
+    (tmp_path / "here").mkdir()
+    monkeypatch.chdir(tmp_path / "here")
+    session = await runtime.sessions.create("a/../../out")
+    await app.navigator.navigate("session", session_id=session["id"])
+    await pilot.pause()
+    with pytest.raises(PathSafetyError):
+        await CommandActions(app)._do_export("")
+    assert [path.name for path in tmp_path.rglob("*out*")] == []

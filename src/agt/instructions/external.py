@@ -5,6 +5,9 @@ things are therefore decided before anything is read: whether the path leaves
 the project (then the user is asked once, see ``TrustService.external_imports``)
 and whether it is a network path. The second is never followed: looking such a
 path up is enough to contact the host it names.
+
+The user's answer is about reading. agt itself never writes through a link that
+leaves the project (:func:`confine`).
 """
 
 from __future__ import annotations
@@ -15,7 +18,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-__all__ = ["ExternalFile", "NetworkPathError", "follow", "is_within"]
+from agt.exceptions import PathSafetyError
+
+__all__ = ["ExternalFile", "NetworkPathError", "confine", "follow", "is_within"]
 
 #: As many links as Linux follows in one path.
 MAX_LINKS = 40
@@ -48,12 +53,12 @@ def _host(path: str) -> tuple[str, ...]:
     return ()
 
 
-def follow(path: Path, roots: Iterable[str] = ()) -> Path:
+def follow(path: Path, roots: Iterable[str] = (), *, missing_ok: bool = False) -> Path:
     """*path* with every link resolved, checking each step before it is looked up.
 
     *roots* are directories the user is working in; the machine one of them is
     on may be read. Raises :class:`NetworkPathError` for any other machine and
-    ``OSError`` for a path that does not exist.
+    ``OSError`` for a path that does not exist, unless *missing_ok*.
     """
     own = [_host(root) for root in roots]
 
@@ -74,7 +79,13 @@ def follow(path: Path, roots: Iterable[str] = ()) -> Path:
             continue
         step = os.path.join(done, part)
         check(step)
-        if not stat.S_ISLNK(os.lstat(step).st_mode):
+        try:
+            is_link = stat.S_ISLNK(os.lstat(step).st_mode)
+        except FileNotFoundError:
+            if not missing_ok:
+                raise
+            is_link = False
+        if not is_link:
             done = step
             continue
         links += 1
@@ -87,6 +98,22 @@ def follow(path: Path, roots: Iterable[str] = ()) -> Path:
             done = link.anchor
         todo.extend(reversed(link.parts[1:] if link.anchor else link.parts))
     return Path(done)
+
+
+def confine(workspace: str | Path, path: str | Path) -> Path:
+    """Where to write *path*, a place of agt's own inside *workspace*.
+
+    Raises :class:`PathSafetyError` when a link takes it out of the project: a
+    repository could otherwise choose which of the user's files agt changes.
+    """
+    root = Path(workspace).resolve()
+    try:
+        target = follow(root / path, (str(workspace), str(root)), missing_ok=True)
+    except NetworkPathError as exc:
+        raise PathSafetyError(f"not written: {exc}, outside the project") from exc
+    if not is_within(target, root):
+        raise PathSafetyError(f"not written: {path} leads outside the project, to {target}")
+    return target
 
 
 def is_within(path: Path, directory: Path) -> bool:
