@@ -16,6 +16,7 @@ ones is a reviewer's question.
 | `agt.events.models` | Names and one record. Change an event with `event.emit`. |
 | `agt.examples.echo_agent` | An example program. `agents.default_agent_command` names the one to run. |
 | `agt.exceptions` | Error types and the codes clients match on. |
+| `agt.instructions.external` | Tells where a path leads without contacting another machine, before anything is read. Whether outside files load is `trust.external_imports`. |
 | `agt.ipc.endpoint_env` | Names of the variables a parent hands its children, which both sides must agree on. Use `ipc.endpoint` or `process.environment`. |
 | `agt.ipc.messages` | The shape of frame payloads. Add or replace a method in `ipc.methods`. |
 | `agt.ipc.protocol` | The wire format, which both sides must agree on. Use `ipc.request` and `ipc.client.request`. |
