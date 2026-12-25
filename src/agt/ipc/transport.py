@@ -27,6 +27,8 @@ import secrets
 from dataclasses import dataclass
 from pathlib import Path
 
+from agt.plugins import points
+
 __all__ = [
     "DEFAULT_TCP_HOST",
     "Endpoint",
@@ -38,6 +40,10 @@ __all__ = [
     "token_path",
     "write_token",
 ]
+
+ENDPOINT = points.declare(
+    "ipc.endpoint", "filter", "Where the daemon listens and its clients connect (context: section, ``[runtime]``)."
+)
 
 #: Loopback only: the daemon is not a public service, and the token protects it
 #: from other local users rather than from the network.
@@ -90,6 +96,10 @@ def endpoint_from_config(runtime_section) -> Endpoint:
     the database, which is the one path the daemon and every local client can
     derive without being told a port.
     """
+    return points.apply(ENDPOINT, _endpoint_from_config(runtime_section), section=runtime_section)
+
+
+def _endpoint_from_config(runtime_section) -> Endpoint:
     transport = str(getattr(runtime_section, "transport", "unix") or "unix").lower()
     if transport == "unix":
         return Endpoint("unix", str(Path(runtime_section.socket_path).expanduser()))

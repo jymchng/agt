@@ -84,7 +84,6 @@ ASSEMBLED = points.declare(
 )
 READY = points.declare("runtime.ready", "event", "The runtime serves clients (context: runtime).")
 STOPPING = points.declare("runtime.stopping", "event", "Shutdown begins; everything still works (context: runtime).")
-ENDPOINT = points.declare("runtime.endpoint", "filter", "Where the daemon listens (context: runtime).")
 SCHEDULE_TICK = points.declare("runtime.schedule_tick", "around", "One minute's scheduled prompts are fired: ().")
 VALIDATE_PATH = points.declare(
     "runtime.validate_tool_path", "around", "Is a tool's path inside its sandbox: (sandbox_root, candidate)."
@@ -210,7 +209,7 @@ class Runtime:
         # socket, and a child told only AGT_SOCKET_PATH cannot connect).
         from agt.ipc.transport import endpoint_from_config, write_token
 
-        self.endpoint = points.apply(ENDPOINT, endpoint_from_config(cfg.runtime), runtime=self)
+        self.endpoint = endpoint_from_config(cfg.runtime)
         self.orchestrator = build(
             "runtime.orchestrator",
             AgentOrchestrator,

@@ -518,3 +518,13 @@ def test_logging_setup(plugin):
         root.handlers.clear()
         root.setLevel(logging.NOTSET)
         root.propagate = True
+
+
+def test_the_endpoint_moves_for_the_daemon_and_its_clients(runtime_config, plugin):
+    from agt.ipc.transport import Endpoint, endpoint_from_config
+
+    before = endpoint_from_config(runtime_config.runtime)
+    record = plugin(lambda api: api.filter("ipc.endpoint", lambda end, **_: Endpoint("unix", end.address + "2")))
+    assert endpoint_from_config(runtime_config.runtime).address == before.address + "2"
+    host.unload(record.name)
+    assert endpoint_from_config(runtime_config.runtime) == before
