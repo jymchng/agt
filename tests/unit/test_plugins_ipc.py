@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import subprocess
+import sys
 import textwrap
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+import agt
 from agt.config.models import RuntimeSection
 from agt.exceptions import AgtError, AuthorizationError
 from agt.ipc.client import RuntimeClient
@@ -24,6 +29,7 @@ from agt.ipc.transport import (
     start_server,
 )
 from agt.plugins import NO_PLUGINS_ENV, PluginVeto, bootstrap, host
+from agt.plugins.reference import collect
 from agt.runtime.lifecycle import Runtime
 from agt.runtime.reload import reload_config, set_config_value
 from agt.runtime.usage import estimate_tokens
@@ -378,6 +384,7 @@ async def test_points_lists_every_seam_and_its_owners(client, plugin):
         api.registry("ipc.methods").wrap("ping.me", lambda old: old)
         api.registry("ipc.methods").add("runtime.stats", None)
         api.patch("agt.runtime.usage:CHARS_PER_TOKEN", 5)
+        api.wrap_component("workspace.git", lambda base: base)
 
     plugin(activate, name="mine")
     report = await client.request("plugins.points")
@@ -390,3 +397,18 @@ async def test_points_lists_every_seam_and_its_owners(client, plugin):
     assert methods["runtime.stats"] == {"key": "runtime.stats", "owners": ["agt", "mine"], "present": True}
     assert methods["broker.drain"] == {"key": "broker.drain", "owners": ["agt", "mine"], "present": False}
     assert {"target": "agt.runtime.usage:CHARS_PER_TOKEN", "owners": ["mine"], "applied": True} in report["patches"]
+    parts = {row["name"]: row for row in report["components"]}
+    assert parts["workspace.git"]["owners"] == ["agt", "mine"]
+    # The same list as the command's: also what is never built in a daemon.
+    assert parts["tui.app"]["owners"] == ["agt"] and report["components"] == collect()["components"]
+
+
+def test_listing_the_seams_does_not_bring_the_tui_into_the_daemon():
+    code = (
+        "import asyncio, sys; import agt.runtime.daemon; from agt.runtime.plugin_admin import plugin_points;"
+        "names = {row['name'] for row in asyncio.run(plugin_points())['components']};"
+        "print('tui.app' in names, {'textual', 'rich', 'agt.tui'} & set(sys.modules))"
+    )
+    env = os.environ | {"PYTHONPATH": str(Path(agt.__file__).parents[1])}
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, env=env)
+    assert done.stdout == "True set()\n", done.stderr

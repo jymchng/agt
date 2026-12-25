@@ -26,8 +26,8 @@ import contextlib
 import functools
 import inspect
 import logging
+import threading
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
 from typing import Any
 
 __all__ = ["NONE", "PluginVeto", "Point", "Points", "points"]
@@ -45,21 +45,22 @@ class PluginVeto(Exception):
     """Raised by any handler to refuse the operation; never swallowed."""
 
 
-@dataclass(frozen=True)
+# Plain classes: every agt process pays for generating a dataclass when it starts.
 class Point:
     """A declared extension point, for ``agt plugins points`` and the docs."""
 
-    name: str
-    kind: str  # "event" | "filter" | "around"
-    doc: str = ""
+    def __init__(self, name: str, kind: str, doc: str = "") -> None:
+        self.name = name
+        self.kind = kind  # "event" | "filter" | "around"
+        self.doc = doc
 
 
-@dataclass
 class _Handler:
-    owner: str
-    fn: Callable[..., Any]
-    priority: int
-    seq: int
+    def __init__(self, owner: str, fn: Callable[..., Any], priority: int, seq: int) -> None:
+        self.owner = owner
+        self.fn = fn
+        self.priority = priority
+        self.seq = seq
 
 
 class Points:
@@ -69,6 +70,8 @@ class Points:
         self.declared: dict[tuple[str, str], Point] = {}
         self._handlers: dict[tuple[str, str], list[_Handler]] = {}
         self._seq = 0
+        #: For changes only; firing a point reads one list, which is never changed.
+        self._lock = threading.Lock()
         #: ``(owner, where, exception)`` sink; the host records it per plugin.
         self.report: Callable[[str, str, BaseException], None] = self._log
 
@@ -86,21 +89,23 @@ class Points:
     def add(
         self, owner: str, kind: str, name: str, fn: Callable[..., Any], *, priority: int = 0
     ) -> Callable[[], None]:
-        self._seq += 1
-        handler = _Handler(owner, fn, priority, self._seq)
         key = (kind, name)
-        # Copy-on-write: a handler that (un)registers while a point is firing
-        # must not disturb the iteration in progress.
-        self._handlers[key] = sorted(
-            [*self._handlers.get(key, ()), handler], key=lambda item: (item.priority, item.seq)
-        )
+        with self._lock:
+            self._seq += 1
+            handler = _Handler(owner, fn, priority, self._seq)
+            # Copy-on-write: a handler that (un)registers while a point is firing
+            # must not disturb the iteration in progress.
+            self._handlers[key] = sorted(
+                [*self._handlers.get(key, ()), handler], key=lambda item: (item.priority, item.seq)
+            )
 
         def dispose() -> None:
-            left = [item for item in self._handlers.get(key, ()) if item is not handler]
-            if left:
-                self._handlers[key] = left
-            else:
-                self._handlers.pop(key, None)
+            with self._lock:
+                left = [item for item in self._handlers.get(key, ()) if item is not handler]
+                if left:
+                    self._handlers[key] = left
+                else:
+                    self._handlers.pop(key, None)
 
         return dispose
 
@@ -224,7 +229,7 @@ class Points:
             return result
         except PluginVeto:
             raise
-        except Exception as exc:
+        except (Exception, SystemExit) as exc:  # exiting is not a handler's to decide
             self.report(handler.owner, name, exc)
             return None
 
@@ -234,7 +239,7 @@ class Points:
             return await result if inspect.isawaitable(result) else result
         except PluginVeto:
             raise
-        except Exception as exc:
+        except (Exception, SystemExit) as exc:  # exiting is not a handler's to decide
             self.report(handler.owner, name, exc)
             return None
 

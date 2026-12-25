@@ -9,6 +9,7 @@ which restores exactly what was underneath, in whatever order plugins unload.
 
 from __future__ import annotations
 
+import logging
 import threading
 from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
 from typing import Any
@@ -16,6 +17,8 @@ from typing import Any
 from agt.plugins.points import points
 
 __all__ = ["BASE_OWNER", "Registry", "registries", "registry"]
+
+logger = logging.getLogger(__name__)
 
 #: The owner name of everything agt itself puts in a registry.
 BASE_OWNER = "agt"
@@ -203,7 +206,11 @@ class Registry[V](MutableMapping[str, V]):
     def _changed(self) -> None:
         self._cache = None
         for listener in list(self._listeners):
-            listener()
+            try:
+                listener()
+            except Exception:
+                # The change has been made: whoever made it must get its undo.
+                logger.exception("a listener of the table %s failed", self.name)
 
 
 _REGISTRIES: dict[str, Registry[Any]] = {}

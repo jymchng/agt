@@ -804,7 +804,7 @@ class ApiRouter:
 
     async def _plugins_points(self, conn: Connection, frame: Frame) -> dict:
         _ = conn, frame
-        return plugin_points()
+        return await plugin_points()
 
     # ------------------------------------------------------------- usage
     async def _runtime_usage(self, conn: Connection, frame: Frame) -> dict:

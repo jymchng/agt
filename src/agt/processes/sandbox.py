@@ -105,6 +105,7 @@ _GUEST_KEYS = registry(
             "AGT_IPC_ADDRESS",
             "AGT_IPC_TOKEN_PATH",
             "AGT_CONFIG",
+            "AGT_NO_PLUGINS",
             "AGT_HOME",
             "AGT_MODEL",
             "AGT_MODEL_BASE_URL",

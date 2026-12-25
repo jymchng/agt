@@ -384,7 +384,7 @@ this page.
 | `processes.backends` | Ways to start a child process: name -> ProcessBackend. | `asyncio`, `thread`, `wasmer` | `agt.processes.backend` |
 | `processes.kinds` | Process kinds: name -> whether it registers over IPC and then heartbeats. | `agent`, `background_shell`, `monitor` | `agt.processes.models` |
 | `processes.limits` | Seconds between liveness checks (at most) and to stop a silent process, to read what is left of an exited one's output; output_lines kept per process. | `liveness_interval`, `output_drain`, `stuck_grace` | `agt.processes.supervisor` |
-| `sandbox.guest_env` | Environment variables that cross into a sandbox (the keys; a false value withholds one). | `AGT_AGENT_ID`, `AGT_CONFIG`, `AGT_HOME`, `AGT_IPC_ADDRESS`, `AGT_IPC_TOKEN_PATH`, `AGT_IPC_TRANSPORT`, `AGT_MODEL`, `AGT_MODEL_API_KEY`, `AGT_MODEL_BASE_URL`, `AGT_PROCESS_INSTANCE_ID`, `AGT_SOCKET_PATH`, `HOME`, `PYTHONDONTWRITEBYTECODE`, `PYTHONPATH`, `PYTHONUNBUFFERED`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME` | `agt.processes.sandbox` |
+| `sandbox.guest_env` | Environment variables that cross into a sandbox (the keys; a false value withholds one). | `AGT_AGENT_ID`, `AGT_CONFIG`, `AGT_HOME`, `AGT_IPC_ADDRESS`, `AGT_IPC_TOKEN_PATH`, `AGT_IPC_TRANSPORT`, `AGT_MODEL`, `AGT_MODEL_API_KEY`, `AGT_MODEL_BASE_URL`, `AGT_NO_PLUGINS`, `AGT_PROCESS_INSTANCE_ID`, `AGT_SOCKET_PATH`, `HOME`, `PYTHONDONTWRITEBYTECODE`, `PYTHONPATH`, `PYTHONUNBUFFERED`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME` | `agt.processes.sandbox` |
 
 ### Points
 
