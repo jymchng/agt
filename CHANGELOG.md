@@ -34,8 +34,15 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - A directory next to the workspace whose name starts with the workspace's
   (`/ws-evil` and `/ws`) no longer counts as inside it.
 - `Grep` and `Glob` no longer follow symlinks to files outside the workspace.
-- An agent can no longer run a tool that its definition's `tools` list leaves out
-  by calling it anyway.
+- agt no longer writes through a link that leads out of the project: notes in
+  `.agt/memory`, worktrees of agents, the default `/export` file, and a rewind,
+  which names the files it left alone.
+- A link in `.agt/memory` that leads outside needs the same approval as an import.
+- A tool call an agent asked for no longer runs when it is approved after that
+  agent was stopped, and its connection ends with its process.
+- One client's odd request can no longer end the live updates of the others.
+- The questions that open by themselves (trust, outside files) start on "no" and
+  take no answer in their first half second.
 - An invalid configuration value is not printed in the error any more: it may be a
   misplaced secret.
 
