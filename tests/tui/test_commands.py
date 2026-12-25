@@ -344,7 +344,9 @@ async def test_slash_commands_answer_on_the_notice_row(tui_app):
 
     for command, needle in (
         ("/mcp", "/mcp is unavailable"),
-        ("/plugin", "/plugin is unavailable"),
+        # Plugins are real: with none installed it says where one goes.
+        ("/plugin", "no plugins · put a .py file in"),
+        ("/plugin-authoring", "activate(api)"),
         # /logout is real now: with nothing stored it says there is no
         # credential instead of claiming the capability is missing.
         ("/logout", "not signed in"),

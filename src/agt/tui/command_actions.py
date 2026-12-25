@@ -9,22 +9,28 @@ The command set is Claude Code's, so some of its commands map onto something
 agt's runtime really has — sessions, forks, checkpoints, goals, schedules,
 grants, instructions, skills, plan mode, usage — and those do the real thing.
 The rest are commands Claude Code has and agt has no backend for at all
-(plugins, MCP, a cloud account, a mobile app, a sandbox policy UI…). Those still
-exist, because the menu has to match, and they answer through :data:`UNAVAILABLE`
-with the capability they are missing, because a silently successful no-op is
-worse than an honest refusal.
+(MCP, a cloud account, a mobile app, a sandbox policy UI…). Those still
+exist, because the menu has to match, and they answer with the capability they
+are missing (:data:`~agt.tui.commands.UNAVAILABLE`), because a silently
+successful no-op is worse than an honest refusal.
+
+Which handler a name runs is decided by the ``tui.commands`` registry, where a
+plugin adds its own; the ``_do_*`` methods here are agt's.
 """
 
 from __future__ import annotations
 
+import inspect
 import logging
 import re
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 
 from agt import __version__
+from agt.plugins import build, host, points
 from agt.tui.clipboard import copy_to_clipboard
-from agt.tui.commands import NAVIGATION, CommandInfo, resolve_command_name
+from agt.tui.commands import COMMANDS, TABLE, UNAVAILABLE, CommandInfo, resolve_command_name
 from agt.tui.commands_data import (
     list_themes,
     load_model_state,
@@ -36,6 +42,7 @@ from agt.tui.commands_data import (
 )
 from agt.tui.components.context_dialog import open_context_dialog
 from agt.tui.components.goal_dialog import GoalDialog
+from agt.tui.components.plugins_dialog import PluginsDialog, merge_plugins
 from agt.tui.components.scroll_speed_dialog import describe
 from agt.tui.components.workspace_trust import WorkspaceTrustDialog
 from agt.tui.formatters import compact_token_count, context_percent
@@ -47,70 +54,17 @@ from agt.turns.recap import RECAP_NOTE
 logger = logging.getLogger(__name__)
 
 __all__ = [
-    "IMMEDIATE_COMMANDS",
     "UNAVAILABLE",
     "CommandActions",
     "argument_of",
     "current_session_id",
 ]
 
-#: The commands that answer while a turn runs (CMD-51): every one of them only
-#: *reads* daemon state, so their answer is true whatever the turn is doing.
-#: ``/context`` is here on the row's own instruction (``adapted: /context may
-#: also open at once``); ``/autocompact`` is Claude Code's list, and the window
-#: it writes (CMD-12) is one row no turn in flight ever consults — the automatic
-#: trigger is SESS-10 — so setting it mid-turn cannot change what that turn does.
-IMMEDIATE_COMMANDS = frozenset(
-    {"status", "tasks", "usage", "cost", "stats", "model", "effort", "context", "autocompact"}
+EXPORT = points.declare(
+    "tui.export.text", "filter", "The markdown /export writes (context: session, messages, target)."
 )
-
-#: agt has no MCP support at all, so this one line is the whole, honest answer.
-NO_MCP = "No MCP servers"
-
-#: Commands Claude Code lists that agt has no backend for. The value is the
-#: reason, and :meth:`CommandActions._handler` turns it into the answer
-#: ``/name is unavailable: <reason>`` — the same shape every other refusal in
-#: this module uses, so a reader cannot mistake it for a success.
-UNAVAILABLE: dict[str, str] = {
-    "auto-mode-setup": "agt has no auto mode; shift+tab cycles one permission mode per session",
-    "background": "agt runs every session inside the daemon already; there is no terminal to detach from",
-    "bug": "agt has no report endpoint to send a bug to",
-    "color": "agt has no per-session prompt-bar colour; the theme sets every colour",
-    "fast": "agt has no fast mode: speed is a property of the endpoint it is pointed at",
-    "feedback": "agt has no feedback endpoint",
-    "hooks": "agt has no hook configuration",
-    "ide": "agt has no IDE integration",
-    "insights": "agt has no report generator over past sessions",
-    "keybindings": "agt's keybindings are compiled in, not a file to open; '?' lists them",
-    "mobile": "agt has no mobile app",
-    "output-style": "agt has no output styles",
-    "plugin": "agt has no plugin system",
-    "plugin-authoring": "agt has no plugin system to write a mod for",
-    "powerup": "agt has no lessons feature",
-    "radio": "agt has no radio",
-    "reload-plugins": "agt has no plugin system",
-    "sandbox": "agt confines tool calls to the workspace root but has no sandbox policy to configure",
-    "security-review": "agt has no security-review pass: that needs a model turn agt does not run",
-    "simplify": "agt has no simplify pass: that needs a model turn agt does not run",
-    "statusline": "agt's footer is fixed; there is no status line to configure",
-    "stickers": "agt has no stickers",
-    "subtask": "agt cannot hand this conversation to a background subagent from the TUI",
-    "team-onboarding": "agt has no onboarding guide generator",
-    "terminal-setup": "agt needs no terminal setup: it reads keys through the terminal's own protocol",
-    "tui": "agt has one renderer (Textual fullscreen); there is nothing to switch",
-    "update-config": "agt's settings live in ~/.config/agt/config.toml; /config shows the live values",
-    "verify": "agt cannot launch and verify a project's app",
-    "run": "agt cannot launch a project's app",
-    "run-skill-generator": "agt has no skill system",
-    "workflow-authoring": "agt has no workflows to author",
-    "workflows": "agt has no workflow engine beyond scheduled prompts (/loop)",
-    "batch": "agt has no cloud batch runner",
-    "claude-api": "agt bundles no Claude API reference skill",
-    "dataviz": "agt bundles no design skills",
-    "deep-research": "agt bundles no research workflow",
-    "fewer-permission-prompts": "agt does not mine transcripts for an allowlist; /permissions lists what is granted",
-    "mcp": NO_MCP,
-}
+DOCTOR = points.declare("tui.doctor.checks", "filter", "The checks /doctor reports, as a list of strings.")
+DEBUG = points.declare("tui.debug.fields", "filter", "The fields /debug reports, by name.")
 
 
 def argument_of(command: str) -> str:
@@ -141,7 +95,12 @@ _INTERVAL = re.compile(r"^\d+\s*[smhd]$", re.IGNORECASE)
 
 
 class CommandActions:
-    """Dispatch one resolved ``/command`` to real behaviour or an honest answer."""
+    """Dispatch one resolved ``/command`` to real behaviour or an honest answer.
+
+    Every handler receives this object, a plugin's included. For those,
+    :attr:`app`, :attr:`client`, :attr:`session_id`, :meth:`say` and
+    :meth:`submit` are the supported surface.
+    """
 
     def __init__(self, app) -> None:
         self.app = app
@@ -151,6 +110,22 @@ class CommandActions:
     @property
     def client(self):
         return self.app.runtime
+
+    @property
+    def session_id(self) -> str:
+        """The session on screen, or ``""``."""
+        return current_session_id(self.app)
+
+    def say(self, message: str, severity: str = "info") -> None:
+        """Answer the user: *severity* is info, success, warning or error."""
+        self._say(message, severity)
+
+    async def submit(self, prompt: str) -> None:
+        """Send *prompt* to the session on screen as the user's own turn."""
+        await self.client.request(
+            "turn.submit",
+            {"session_id": self.session_id, "prompt": prompt, "source": "user"},
+        )
 
     def _say(self, message: str, severity: str = "info") -> None:
         """One notice line: the TUI's single channel for a command's result."""
@@ -166,7 +141,7 @@ class CommandActions:
         Code's rule, and the reason for it: a command that changes the session
         cannot take effect mid-turn — the turn already holds the context it is
         working from — so running it silently would report a change that has not
-        happened yet. The reading commands are the ones whose answer is true
+        happened yet. The reading commands (``Command.immediate``) are the ones whose answer is true
         whatever the turn is doing: ``/status``, ``/tasks``, ``/usage``,
         ``/model``, ``/effort``, ``/context`` (agt's own addition: it only
         reads the daemon's accounting) and ``/autocompact``.
@@ -179,14 +154,17 @@ class CommandActions:
             command = CommandInfo(command.kind, name, target=command.target, argument=command.argument)
         # An unknown name is answered as unknown whether or not a turn runs:
         # the gate exists to defer work, and there is no work here to defer.
-        known = self.handles(name) or NAVIGATION.get(name) is not None
-        if known and name not in IMMEDIATE_COMMANDS and self._turn_running():
+        entry = TABLE.get(name)
+        if entry is not None and not entry.immediate and self._turn_running():
             # Not a refusal: the command has not been rejected, it has been
             # *deferred*, and saying which is the difference between a user who
             # waits and a user who thinks the command is broken.
             self._say(f"/{command.name} waits for the running turn · esc to interrupt", "warning")
             return
         handler = self._handler(name)
+        if handler is None and entry is not None and entry.page:
+            await self.app.navigator.navigate(entry.page)
+            return
         if handler is None:
             # A project's own `.agt/commands/<name>.md` is a command too: its body
             # is the prompt, with what the user typed substituted in (CMD-46).
@@ -195,9 +173,16 @@ class CommandActions:
             self._say(f"Unknown command: /{command.name}", "warning")
             return
         try:
-            await handler(command.argument)
+            answer = handler(command.argument)
+            if inspect.isawaitable(answer):
+                answer = await answer
+            if isinstance(answer, str) and answer:
+                self._say(answer)
         except Exception as exc:  # a command must never take the TUI down with it
             logger.debug("slash command /%s failed", command.name, exc_info=True)
+            owner = COMMANDS.owners(name)[-1:]
+            if owner and owner[0] in host.plugins:
+                host.report(owner[0], f"/{name}", exc)
             self._say(f"/{command.name}: {exc}", "error")
 
     def _turn_running(self) -> bool:
@@ -230,10 +215,7 @@ class CommandActions:
             self._say(f"/{name} needs an open session", "warning")
             return True
         try:
-            await self.client.request(
-                "turn.submit",
-                {"session_id": session_id, "prompt": prompt, "source": "user"},
-            )
+            await self.submit(prompt)
         except Exception as exc:
             self._say(f"/{name} failed: {exc}", "error")
             return True
@@ -245,10 +227,10 @@ class CommandActions:
         return path or str(Path.cwd())
 
     def _handler(self, name: str):
-        """``"/cd"`` → :meth:`_do_cd`; a refusal closure for an unsupported one."""
-        handler = getattr(self, f"_do_{name.replace('-', '_')}", None)
-        if handler is not None:
-            return handler
+        """``"/cd"`` → its registered handler; a refusal closure for an unsupported one."""
+        entry = TABLE.get(name)
+        if entry is not None and entry.run is not None:
+            return partial(entry.run, self)
         reason = UNAVAILABLE.get(name)
         if reason is None:
             return None
@@ -636,7 +618,8 @@ class CommandActions:
         for message in messages:
             role = "You" if message.get("role") == "user" else "Agent"
             lines.extend((f"**{role}**", "", str(message.get("content") or ""), ""))
-        target.write_text("\n".join(lines), encoding="utf-8")
+        text = points.apply(EXPORT, "\n".join(lines), session=session, messages=messages, target=target)
+        target.write_text(text, encoding="utf-8")
         self._say(f"exported to {target}", "success")
 
     async def _do_rewind(self, argument: str) -> None:
@@ -1470,6 +1453,78 @@ class CommandActions:
         listed = ", ".join(f"{row.get('name')} ({row.get('status')})" for row in rows[:4])
         self._say(f"{len(rows)} agent(s): {listed}")
 
+    # ── plugins ──────────────────────────────────────────────────────────────
+
+    async def _daemon_plugins(self, method: str) -> list[dict] | None:
+        """The daemon's plugins after *method*; ``None`` when it cannot say.
+
+        A daemon older than this TUI has no such route. That is reported by the
+        caller, because the TUI's own plugins are still worth showing.
+        """
+        supports = getattr(self.client, "supports", None)
+        if callable(supports) and not supports(method):
+            return None
+        try:
+            reply = await self.client.request(method, {})
+        except Exception:
+            logger.debug("%s failed", method, exc_info=True)
+            return None
+        rows = (reply or {}).get("plugins")
+        return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else None
+
+    async def _do_plugin(self, argument: str) -> None:
+        """``/plugin [reload]`` — every plugin, its state, version and errors.
+
+        A plugin is loaded separately into the TUI and into the daemon, and may
+        work in one and fail in the other, so both are asked and a difference is
+        shown rather than averaged away.
+        """
+        if argument.strip().lower() == "reload":
+            await self._do_reload_plugins("")
+            return
+        daemon = await self._daemon_plugins("plugins.list")
+        rows = merge_plugins([plugin.as_dict() for plugin in host.plugins.values()], daemon)
+        if not rows and not host.problems:
+            if not host.enabled:
+                self._say("plugins are off (--no-plugins)")
+                return
+            self._say(f"no plugins · put a .py file in {self._plugin_directory()}")
+            return
+        self.app.push_screen(
+            build("tui.plugins_dialog", PluginsDialog, rows, list(host.problems), daemon_known=daemon is not None)
+        )
+
+    async def _do_reload_plugins(self, _argument: str) -> None:
+        """``/reload-plugins`` — read every plugin again, here and in the daemon."""
+        if not host.enabled:
+            self._say("plugins are off (--no-plugins); restart agt without it to use them", "warning")
+            return
+        host.reload()
+        daemon = await self._daemon_plugins("plugins.reload")
+        rows = merge_plugins([plugin.as_dict() for plugin in host.plugins.values()], daemon)
+        failed = [row["name"] for row in rows if "failed" in (row["state"], row["daemon_state"])]
+        active = sum("active" in (row["state"], row["daemon_state"]) for row in rows)
+        where = "in the TUI and the daemon" if daemon is not None else (
+            "in the TUI only: the daemon did not reload, stop it to load them there"
+        )
+        said = f"reloaded {active} plugin(s) {where}"
+        if failed:
+            said += f" · failed: {', '.join(failed)} (/plugin shows why)"
+        self._say(said, "warning" if failed or daemon is None else "success")
+
+    async def _do_plugin_authoring(self, _argument: str) -> None:
+        """``/plugin-authoring`` — where a plugin goes and what it must define."""
+        self._say(
+            f"a plugin is a Python file with activate(api) in {self._plugin_directory()}"
+            " · docs/plugins.md · /reload-plugins loads it"
+        )
+
+    @staticmethod
+    def _plugin_directory() -> Path:
+        from agt.config.paths import config_file_path
+
+        return config_file_path().parent / "plugins"
+
     # ── loops and health ─────────────────────────────────────────────────────
 
     async def _do_loop(self, argument: str) -> None:
@@ -1543,6 +1598,7 @@ class CommandActions:
             checks.append(f"memory files: {len(files)}")
         except Exception:
             checks.append("memory files: unreadable")
+        checks = await points.apply_async(DOCTOR, checks, actions=self)
         self._say(" · ".join(checks))
 
     async def _do_recap(self, argument: str) -> None:
@@ -1613,6 +1669,7 @@ class CommandActions:
             "mode": str(self.app.state.mode),
             "uptime": f"up {_duration(uptime)}",
         }
+        fields = points.apply(DEBUG, fields, actions=self)
         wanted = argument.strip().lower()
         if wanted:
             if wanted not in fields:
@@ -1622,7 +1679,9 @@ class CommandActions:
             return
         self._say(
             " · ".join(
-                fields[key] for key in ("version", "mode", "model", "socket", "db", "uptime")
+                fields[key]
+                for key in dict.fromkeys(("version", "mode", "model", "socket", "db", "uptime", *fields))
+                if key in fields
             )
         )
 

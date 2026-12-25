@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from agt.agents.definitions import parse_frontmatter
+from agt.plugins import points
 
 __all__ = [
     "COMMAND_DIRS",
@@ -43,6 +44,16 @@ __all__ = [
 COMMAND_DIRS = (
     (".agt/commands", "project"),
     ("~/.config/agt/commands", "user"),
+)
+
+DIRECTORIES = points.declare(
+    "tui.templates.directories", "filter", "(directory, source) pairs searched for command files (context: workspace)."
+)
+LOADED = points.declare(
+    "tui.templates.loaded", "filter", "The TemplateSet just read; add, change or drop templates (context: workspace)."
+)
+PROMPT = points.declare(
+    "tui.templates.prompt", "filter", "The prompt a command file expanded to (context: template, argument)."
 )
 
 _MAX_NAME = 128
@@ -96,7 +107,7 @@ class CommandTemplate:
         return self.description or f"{self.source} command"
 
     def prompt(self, argument: str) -> str:
-        return substitute(self.body, argument)
+        return points.apply(PROMPT, substitute(self.body, argument), template=self, argument=argument)
 
 
 @dataclass
@@ -164,7 +175,7 @@ def load_templates(workspace: str | None = None) -> TemplateSet:
     """Every custom command for *workspace*, project shadowing user."""
     found = TemplateSet()
     seen: dict[str, str] = {}
-    for directory, source in COMMAND_DIRS:
+    for directory, source in points.apply(DIRECTORIES, COMMAND_DIRS, workspace=workspace):
         base = _expand(directory, workspace)
         if base is None or not base.is_dir():
             continue
@@ -181,7 +192,7 @@ def load_templates(workspace: str | None = None) -> TemplateSet:
                 continue
             seen[template.name] = template.path
             found.templates[template.name] = template
-    return found
+    return points.apply(LOADED, found, workspace=workspace)
 
 
 def substitute(body: str, argument: str) -> str:

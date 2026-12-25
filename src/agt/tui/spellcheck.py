@@ -20,6 +20,8 @@ import shutil
 import subprocess
 from functools import lru_cache
 
+from agt.plugins import points
+
 __all__ = [
     "CHECKERS",
     "Word",
@@ -33,6 +35,10 @@ __all__ = [
 #: Checkers in the order they are tried. ``aspell`` first because it is the one
 #: most distributions ship with a dictionary already configured.
 CHECKERS = ("aspell", "hunspell", "ispell")
+
+SPELLCHECK = points.declare(
+    "tui.spellcheck", "around", "Find misspellings: (call_next, text, *, preferred) -> [(start, end)] offsets."
+)
 
 #: How long one checker run may take. A hung checker must not freeze the
 #: composer — typing cannot wait on a subprocess, so a timeout means "no
@@ -153,4 +159,8 @@ def misspellings(text: str, *, preferred: str = "") -> list[Word]:
 
 def underline_spans(text: str, *, preferred: str = "") -> list[tuple[int, int]]:
     """The ``(start, end)`` offsets a renderer underlines."""
+    return points.call(SPELLCHECK, _underline_spans, text, preferred=preferred)
+
+
+def _underline_spans(text: str, *, preferred: str) -> list[tuple[int, int]]:
     return [(word.start, word.end) for word in misspellings(text, preferred=preferred)]
