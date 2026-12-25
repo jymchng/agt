@@ -8,6 +8,7 @@ from pathlib import Path
 
 from agt.events.models import WORKTREE_CREATED, WORKTREE_REMOVED
 from agt.exceptions import PathSafetyError, WorkspaceError
+from agt.instructions.external import confine
 from agt.persistence.repositories.workspaces import WorkspaceRepository
 from agt.seams import operation
 from agt.utils import iso_now, new_id
@@ -43,7 +44,9 @@ class WorktreeManager:
         """Deterministic worktree location under ``<workspace>/.agt-worktrees``."""
         root = Path(workspace_path).resolve()
         short = agent_id.split("_")[-1][:8]
-        return root / WORKTREE_DIRNAME / f"{sanitize(agent_name)}-{short}"
+        path = root / WORKTREE_DIRNAME / f"{sanitize(agent_name)}-{short}"
+        confine(root, path)
+        return path
 
     @operation("worktree.branch", "What its branch is called: (manager, agent_name, agent_id) -> str.")
     def branch_name(self, agent_name: str, agent_id: str) -> str:

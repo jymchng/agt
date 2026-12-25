@@ -12,11 +12,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from agt.exceptions import AuthorizationError
+from agt.exceptions import AuthorizationError, PathSafetyError
 from agt.instructions import InstructionLoader
 from agt.instructions.external import NetworkPathError, _host, follow
 from agt.plugins import PluginVeto, host
 from agt.runtime.authorization import authorize
+from agt.workspaces.worktrees import WorktreeManager
 
 
 @pytest.fixture
@@ -236,6 +237,123 @@ def test_a_project_on_a_network_mount_sees_its_own_host_only(monkeypatch):
         with pytest.raises(NetworkPathError):
             follow(Path(other), ["/net/one/repo"])
     assert not [path for path in seen if path.startswith(("/net/two", "/net/on/"))]
+
+
+# ── project memory ───────────────────────────────────────────────────────────
+MEMORY_LINKS = {
+    "the project's .agt": (".agt", "", ".agt/memory"),
+    "the folder": (".agt/memory", "memory", ".agt/memory"),
+    "MEMORY.md": (".agt/memory/MEMORY.md", "memory/MEMORY.md", ".agt/memory/MEMORY.md"),
+    "another note": (".agt/memory/other.md", "memory/other.md", ".agt/memory/other.md"),
+}
+
+
+@pytest.fixture(params=MEMORY_LINKS)
+def memory_link(request, project, shared):
+    """A project memory that leads outside: (as written, where to)."""
+    link, target, written = MEMORY_LINKS[request.param]
+    (shared / "memory").mkdir()
+    for name in ("MEMORY.md", "other.md"):
+        (shared / "memory" / name).write_text("OUTSIDE NOTE")
+    (project / link).parent.mkdir(parents=True, exist_ok=True)
+    (project / link).symlink_to(shared / target)
+    return written, str(shared / "memory" / Path(target).name if "." in target else shared / "memory")
+
+
+async def test_a_memory_link_waits_for_the_same_answer(runtime, client, project, memory_link):
+    written, target = memory_link
+    where = {"workspace_path": str(project)}
+    report = await client.request("instructions.external", where)
+    assert report["decision"] == "pending"
+    assert [(item["written"], item["target"]) for item in report["files"]] == [memory_link]
+    workspace = await runtime.workspaces.register(project)
+    session = (await runtime.sessions.create("one", workspace_id=workspace["id"]))["id"]
+
+    async def everywhere() -> list[bool]:
+        listing = await client.request("instructions.list", {"session_id": session})
+        context = (await client.request("session.usage", {"session_id": session}))["context"]
+        return [
+            "OUTSIDE NOTE" in await _prompt(runtime, project),
+            "OUTSIDE NOTE" in listing["system_prompt"],
+            any(row["kind"] == "memory:project" for row in listing["instructions"]),
+            any(row["kind"] == "memory:project" for row in context["memory_files"]),
+        ]
+
+    assert await everywhere() == [False] * 4
+    listing = await client.request("instructions.list", {"session_id": session})
+    assert any(written in line and target in line for line in listing["diagnostics"])
+    await client.request("instructions.external.decide", {**where, "approve": True})
+    assert await everywhere() == [True] * 4
+    assert (await client.request("instructions.external", where))["files"] == report["files"]
+    await client.request("instructions.external.decide", {**where, "approve": False})
+    assert await everywhere() == [False] * 4
+
+
+def test_memory_that_stays_inside_or_is_the_users_needs_no_answer(project, shared):
+    memory = project / ".agt" / "memory"
+    memory.mkdir(parents=True)
+    (project / "notes.md").write_text("INSIDE")
+    (memory / "MEMORY.md").symlink_to(project / "notes.md")
+    user = Path.home() / ".config" / "agt" / "memory"
+    user.mkdir(parents=True)
+    (user / "MEMORY.md").symlink_to(shared / "style.md")
+    loader = InstructionLoader()
+    assert [item.content for item in loader.memory_files(str(project))] == ["SHARED STYLE", "INSIDE"]
+    assert loader.external == [] and loader.diagnostics == []
+
+
+async def test_a_note_is_never_written_through_a_link_out_of_the_project(runtime, project, shared, memory_link):
+    written, _target = memory_link
+    await runtime.trust.decide_external_imports(str(project), approve=True)
+    before = {path: path.read_text() for path in shared.rglob("*.md")}
+    if written.endswith("other.md"):  # not where notes go
+        runtime.instructions.write_memory(str(project), "mine")
+    else:
+        with pytest.raises(PathSafetyError, match="outside the project"):
+            runtime.instructions.write_memory(str(project), "mine")
+    assert {path: path.read_text() for path in shared.rglob("*.md")} == before
+
+
+@pytest.mark.parametrize("target", ["missing/new.md", "/net/host/new.md"])
+def test_a_note_does_not_create_what_a_link_names(project, tmp_path, target):
+    memory = project / ".agt" / "memory"
+    memory.mkdir(parents=True)
+    (memory / "MEMORY.md").symlink_to(tmp_path / target)
+    with pytest.raises(PathSafetyError):
+        InstructionLoader().write_memory(str(project), "mine")
+    assert not (tmp_path / "missing").exists()
+
+
+def test_a_note_follows_a_link_inside_the_project(project):
+    (project / "notes").mkdir()
+    (project / ".agt").mkdir()
+    (project / ".agt" / "memory").symlink_to(project / "notes")
+    InstructionLoader().write_memory(str(project), "mine")
+    assert "mine" in (project / "notes" / "MEMORY.md").read_text()
+
+
+# ── other places agt writes to in a project ──────────────────────────────────
+def test_worktrees_do_not_go_through_a_link(project, shared):
+    manager = WorktreeManager(None, None)
+    assert manager.worktree_path(project, "a", "agent_12345678").parent == project / ".agt-worktrees"
+    (project / ".agt-worktrees").symlink_to(shared)
+    with pytest.raises(PathSafetyError, match="outside the project"):
+        manager.worktree_path(project, "a", "agent_12345678")
+
+
+@pytest.mark.parametrize("existed", [True, False])
+async def test_rewind_does_not_touch_a_file_the_tool_was_refused(runtime, project, shared, existed):
+    workspace = await runtime.workspaces.register(project)
+    session = (await runtime.sessions.create("one", workspace_id=workspace["id"]))["id"]
+    outside = shared / ("style.md" if existed else "later.md")
+    (project / "link.md").symlink_to(outside)
+    tool = SimpleNamespace(edits_files=True)
+    for path in ("link.md", str(outside)):
+        await runtime.turn_engine._snapshot_files(session, {"id": "t", "prompt": "p"}, tool, {"file_path": path})
+    outside.write_text("CHANGED BY THE USER")
+    for checkpoint in await runtime.checkpoints.list(session):
+        await runtime.checkpoints.restore(checkpoint["id"])
+    assert outside.read_text() == "CHANGED BY THE USER"
 
 
 # ── the answer ───────────────────────────────────────────────────────────────

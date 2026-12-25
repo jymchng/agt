@@ -112,6 +112,11 @@ and `-p` names them on stderr. Your own files (`~/.config/agt`,
 `/Network`, `//server`) are never looked up. `/memory external` in agt asks
 again.
 
+**Project memory (agt).** `.agt/memory` belongs to the repository, so a link
+there (the folder, `.agt` or a note) that leads outside follows the same rule
+and the same answer. The answer is about reading: agt never writes a note, or an
+agent's worktree, through a link that leaves the project.
+
 **Links that are not checked (both).** A top-level instruction file that is
 itself a link loads wherever it leads (except to the network), and linked skill
 folders are followed. Claude Code's documentation says nothing about linked

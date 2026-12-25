@@ -1425,9 +1425,8 @@ class ApiRouter:
         workspace = frame.payload.get("workspace")
         if workspace is None and session_id:
             workspace = await self.runtime._resolve_session_workspace(session_id)
-        files = await self.runtime.instructions.load(workspace, self.runtime)
+        files, memories = await self.runtime.instructions.load(workspace, self.runtime)
         self.runtime.instructions.loaded = files
-        memories = self.runtime.instructions.memory_files(workspace)
         self.runtime.instructions.memory = memories
         diagnostics = list(self.runtime.instructions.diagnostics)
         return {
@@ -1450,7 +1449,7 @@ class ApiRouter:
         return str(path)
 
     async def _instructions_external(self, conn: Connection, frame: Frame) -> dict:
-        """What a project's instruction files name outside it, and the user's answer."""
+        """What a project's instruction and memory files lead to outside it, and the user's answer."""
         _ = conn
         path = await self._external_target(frame)
         await self.runtime.instructions.load(path, self.runtime)

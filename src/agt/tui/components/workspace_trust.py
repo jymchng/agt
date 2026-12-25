@@ -15,6 +15,8 @@ from agt.tui.components.dialog_keys import DialogKeys
 class WorkspaceTrustDialog(DialogKeys, ModalScreen[bool]):
     component_name = "tui.trust_dialog"
     BINDINGS: ClassVar[list] = [("escape", "decline", "Continue without trusting")]
+    #: It opens by itself, perhaps under an Enter meant for the prompt.
+    AUTO_FOCUS = "#decline"
     DEFAULT_CSS = """
     WorkspaceTrustDialog { align: center middle; background: ansi_default 40%; }
     #workspace-trust-box { width: 72; height: auto; padding: 1 2; border: round $warning; background: ansi_default; }

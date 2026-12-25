@@ -29,6 +29,7 @@ from pathlib import Path
 
 from agt import __version__
 from agt.auth.flows import LOGINS, LoginFlow
+from agt.instructions.external import confine
 from agt.plugins import build, host, points
 from agt.plugins.components import outdated_components
 from agt.plugins.host import kept_plugins
@@ -637,7 +638,7 @@ class CommandActions:
         target = (
             Path(argument).expanduser()
             if argument
-            else Path.cwd() / f"agt-{session['name']}-{stamp}.md"
+            else confine(Path.cwd(), f"agt-{session['name']}-{stamp}.md")
         )
         target.parent.mkdir(parents=True, exist_ok=True)
         lines = [f"# {session['name']}", ""]
