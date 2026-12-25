@@ -61,7 +61,7 @@ async def test_the_title_names_the_session_model_and_workspace(tui, runtime, tmp
     await _open(app, pilot, session_id)
     page = app.screen
     page._workspace_path = "/srv/code/project"
-    page.agt_app.session_model = "gpt-6-luna"
+    page.agt_app.set_session_model(None, {"model": "gpt-6-luna"})
     page.store.runtime_status = {"provider": "anthropic"}
     page._redraw_title()
     await pilot.pause()

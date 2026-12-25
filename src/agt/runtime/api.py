@@ -210,7 +210,21 @@ class ApiRouter:
         summary = await self.runtime.sessions.summary(session_id)
         agents = await self.runtime.agents_repo.list_by_session(session_id)
         tasks = await self.runtime.tasks.list_all(session_id=session_id)
-        return {"session": summary, "agents": agents, "tasks": tasks}
+        return {
+            "session": summary,
+            "agents": agents,
+            "tasks": tasks,
+            "model": await self._model_in_use(session_id),
+        }
+
+    async def _model_in_use(self, session_id: str) -> dict:
+        """The model and effort the session's next request will use; empty when unknown."""
+        try:
+            current = await self.runtime.models.resolve(session_id)
+        except Exception:  # a label must not cost the page it is on
+            logger.debug("no model for session %s", session_id, exc_info=True)
+            return {}
+        return {"model": current["model"], "effort": current["effort"]}
 
     async def _session_messages(self, conn: Connection, frame: Frame) -> dict:
         _ = conn
@@ -407,6 +421,7 @@ class ApiRouter:
             "children": children,
             "process": self.runtime.supervisor.snapshot(process) if process else None,
             "context": context,
+            "model": await self._model_in_use(row["session_id"]),
         }
 
     async def _agent_message(self, conn: Connection, frame: Frame) -> dict:

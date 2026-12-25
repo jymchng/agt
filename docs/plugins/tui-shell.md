@@ -186,6 +186,12 @@ def activate(agt):
 
 An exception in a handler, key, timer or slot is reported in `/plugin` and the
 rest goes on. A page or widget that raises is taken off the screen, with a
-notice; where it replaced one of agt's components, agt's own takes its place. An
-exception while the app starts, for example in `on_mount` of a `tui.app`
-replacement, still ends the TUI.
+notice; where it replaced one of agt's components or pages, agt's own takes its
+place.
+
+The same holds while the TUI starts: a part or a first page that fails is
+replaced by agt's own, and a notice names the plugin. If the app itself cannot
+start because of a plugin, for example in `on_mount` of a `tui.app`
+replacement, that plugin is unloaded in the TUI and agt starts again without it.
+What fails while the app closes leaves the terminal restored, one line on stderr
+that names the plugin, and exit code 1.
