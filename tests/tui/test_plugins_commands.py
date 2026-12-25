@@ -315,6 +315,19 @@ async def test_reload_reads_the_files_again_here_and_in_the_daemon(tui_app, user
     assert asked == ["plugins.reload", "plugins.reload"]
 
 
+async def test_a_reload_names_the_installed_plugins_it_did_not_read(tui_app, user_dir, monkeypatch):
+    app, _pilot = tui_app
+
+    async def request(method, payload=None, timeout=30.0):
+        return {"plugins": [{"name": "far", "state": "active", "kept": True}, {"name": "near", "state": "active"}]}
+
+    monkeypatch.setattr(app.runtime, "request", request)
+    monkeypatch.setattr(app.runtime, "methods", {"plugins.reload"})
+    await app.run_slash_command("/reload-plugins")
+    assert _notice(app).endswith("not read again; stop and start agt to change it: far")
+    assert app.state.notice.severity == "success"
+
+
 async def test_a_daemon_without_the_route_is_said_to_be_one(tui_app, user_dir, monkeypatch):
     app, _pilot = tui_app
     monkeypatch.setattr(app.runtime, "methods", set())

@@ -83,6 +83,11 @@ daemon. An agent in another language does not.
 `skills.name_chars`, `recap.prompt_chars`. An entry appears in the table the
 first time agt reads it; adding one before that works.
 
+What `instructions.sources` and `instructions.files` provide is used as it is.
+The project files that `instructions.names` adds are the project's: what they
+import from outside it waits for the user (`trust.external_imports`,
+[permissions](./permissions.md)). An absolute rules directory named there loads.
+
 ## Components
 
 | Name | Built |

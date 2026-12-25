@@ -29,8 +29,8 @@ agt
    only module allowed to import Textual; the runtime's own logging uses the
    standard library.
 2. **Everything speaks the same versioned protocol.** The TUI, the CLI and
-   agent processes are peers at the socket. There is no privileged client
-   channel.
+   agent processes connect to the same socket. An agent's connection may call
+   less: the user's decisions are refused to it (`ipc-protocol.md`).
 3. **The runtime runs headless.** `agt daemon` needs no terminal; clients
    come and go freely.
 4. **Agent processes are independent.** They only require a Unix socket and

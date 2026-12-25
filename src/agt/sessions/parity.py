@@ -19,16 +19,20 @@ workspace. Each one is small and independent; the runtime wires them into
 from __future__ import annotations
 
 import builtins
+import inspect
 import json
+import logging
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
 from agt.exceptions import NotFoundError, ProtocolError
-from agt.plugins import registry
+from agt.plugins import PluginVeto, points, registry
 from agt.seams import operation as around
 from agt.utils import iso_now, new_id
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "PERMISSION_MODES",
@@ -503,6 +507,20 @@ def normalize_workspace_path(workspace_path: str) -> str:
     return str(Path(workspace_path).expanduser().resolve())
 
 
+EXTERNAL_IMPORTS = points.declare(
+    "trust.external_imports",
+    "around",
+    "(service, workspace_path) -> approved, declined or pending: may a project's instruction files load others"
+    " from outside it?",
+)
+
+
+def _external_answer(answer: Any) -> str:
+    if answer not in ("approved", "declined", "pending"):
+        raise ValueError(f"expected approved, declined or pending, got {answer!r}")
+    return answer
+
+
 class TrustService:
     """Workspace trust and project MCP-server approvals."""
 
@@ -538,6 +556,50 @@ class TrustService:
             "DELETE FROM workspace_trust WHERE workspace_path = ?", (workspace_path,)
         )
         return True
+
+    # ── instruction files outside the project ────────────────────────────────
+    async def external_imports(self, workspace_path: str) -> str:
+        """The user's answer for a project: ``approved``, ``declined`` or ``pending``.
+
+        A plugin's handler that fails, or answers anything else, counts as
+        ``declined``: nothing loads, and nobody is asked for an answer that
+        would not count.
+        """
+        try:
+            answer = points.call_checked(
+                EXTERNAL_IMPORTS, _external_answer, TrustService._external_imports, self, workspace_path
+            )
+            return await answer if inspect.isawaitable(answer) else answer
+        except PluginVeto:
+            return "declined"
+        except Exception as exc:
+            culprit = points.raised_by(exc, EXTERNAL_IMPORTS)
+            if culprit is None:
+                logger.exception("could not read the answer about external imports of %s", workspace_path)
+            else:
+                points.report(culprit, EXTERNAL_IMPORTS, exc)
+            return "declined"
+
+    async def _external_imports(self, workspace_path: str) -> str:
+        row = await self._external_record(workspace_path)
+        return row["decision"] if row is not None else "pending"
+
+    async def _external_record(self, workspace_path: str) -> dict | None:
+        return await self.db.fetch_one(
+            "SELECT * FROM trust_records WHERE kind = 'external_imports' AND name = ?"
+            " ORDER BY recorded_at DESC, id DESC LIMIT 1",
+            (normalize_workspace_path(workspace_path),),
+        )
+
+    async def decide_external_imports(
+        self, workspace_path: str, *, approve: bool, files: builtins.list[dict] | None = None
+    ) -> str:
+        """Remember the user's answer; *files* is what they were shown."""
+        row = await self._external_record(workspace_path) or await self.record(
+            kind="external_imports", name=normalize_workspace_path(workspace_path), payload={"files": files or []}
+        )
+        await self.decide(row["id"], "approved" if approve else "declined")
+        return await self.external_imports(workspace_path)
 
     async def pending_records(self, kind: str | None = None) -> list[dict]:
         if kind:

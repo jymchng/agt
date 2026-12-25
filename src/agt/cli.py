@@ -548,6 +548,7 @@ def cmd_prompt(args) -> int:
             max_turns=args.max_turns,
             timeout=args.timeout,
         )
+        await _note_external_imports(client, result.get("session_id"))
         if not result["is_error"]:
             return exit_code("success")
         # A plugin may have turned a success into an error by the flag alone.
@@ -576,6 +577,20 @@ def cmd_prompt(args) -> int:
     except Exception as exc:
         print(f"error: {exc}", file=sys.stderr)
         return exit_code("error")
+
+
+async def _note_external_imports(client: RuntimeClient, session_id: str | None) -> None:
+    """Say on stderr which instruction files ``-p`` left out for want of an answer."""
+    try:
+        report = await client.request("instructions.external", {"session_id": session_id})
+        if report["decision"] != "pending":
+            return
+        for item in report["files"]:
+            print(f"note: instructions not loaded, outside the project: {item['target']!r}", file=sys.stderr)
+        if report["files"]:
+            print("Open agt in this workspace to allow them.", file=sys.stderr)
+    except Exception:  # an older daemon, or no workspace: a remark must not fail the run
+        return
 
 
 async def _fork_session(client: RuntimeClient, session_id: str | None) -> str | int:
@@ -1029,6 +1044,7 @@ def cmd_plugins_reload(args) -> int:
     too: a plugin may work in one of the two and fail in the other.
     """
     from agt.plugins import host
+    from agt.plugins.host import kept_plugins
 
     daemon = runtime_request(args, "plugins.reload")
     here = {
@@ -1045,6 +1061,8 @@ def cmd_plugins_reload(args) -> int:
     for line in dict.fromkeys([*in_daemon, *in_cli]):
         only = "" if line in in_daemon and line in in_cli else " (daemon)" if line in in_daemon else " (command line)"
         print(f"{line}{only}")
+    if kept := kept_plugins(daemon["plugins"]):
+        print(kept)
     if daemon["restart_required"]:
         print(f"built when the daemon started, so restart it to change: {', '.join(daemon['restart_required'])}")
     return exit_code("error" if failed else "success")
@@ -1528,12 +1546,18 @@ def _plugin_flags(argv: list[str]) -> tuple[list[str], str | None, bool]:
     end = argv.index("--") if "--" in argv else len(argv)
     head = argv[:end]
     config: str | None = None
+    def spells(item: str, option: str, shortest: str) -> bool:
+        # argparse takes an unambiguous beginning of an option for the option.
+        return item.startswith(shortest) and option.startswith(item)
+
     for index, item in enumerate(head):
-        if item == "--config" and index + 1 < len(head):
-            config = head[index + 1]
-        elif item.startswith("--config="):
-            config = item.partition("=")[2]
-    kept = [item for item in head if item != "--no-plugins"]
+        name, equals, value = item.partition("=")
+        if spells(name, "--config", "--c"):
+            if equals:
+                config = value
+            elif index + 1 < len(head):
+                config = head[index + 1]
+    kept = [item for item in head if not spells(item, "--no-plugins", "--no-p")]
     return kept + argv[end:], config, len(kept) == len(head)
 
 

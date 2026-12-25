@@ -90,6 +90,7 @@ class AuthManager:
                 raise
             conn.agent_id = agent_id
             conn.process_instance_id = instance_id
+            conn.session_id = context.get("session_id") or None
             conn.capabilities = payload.get("capabilities") or {}
             welcome["agent_id"] = agent_id
             welcome["context"] = context

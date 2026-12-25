@@ -44,6 +44,7 @@ while a call is being judged refuses the call or leaves it to you.
 | `permission.subject_matches` | around | `(call_next, pattern, subject)` |
 | `trust.check`, `trust.grant`, `trust.revoke` | around, async | `(call_next, service, workspace_path, ...)` |
 | `trust.decide` | around, async | `(call_next, service, record_id, decision)` |
+| `trust.external_imports` | around, async | `(call_next, service, workspace_path)` -> `approved`, `declined` or `pending`: may a project's instruction files load others from outside it. One that fails or answers anything else is `declined` |
 | `trust.path` | around | `(call_next, workspace_path)`: the identity a workspace is trusted under |
 | `hooks.load` | around | `(call_next, workspace, section)` -> `HookRegistry` |
 | `hooks.match` | around | `(call_next, hook, subject)` |

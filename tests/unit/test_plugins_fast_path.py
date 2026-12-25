@@ -13,6 +13,13 @@ from agt.seams import operation
 from agt.tui.statusline import StatusLine, StatusState
 from agt.tui.transcript import Transcript
 
+#: What drawing may ask: each of these is one dictionary lookup.
+_ONE_LOOKUP = {
+    "agt.plugins.points.Points.has",
+    "agt.plugins.registry.Registry.layered",
+    "agt.plugins.registry.Registry.own",
+}
+
 
 def _calls(fn: Callable[[], Any]) -> Counter[str]:
     """How often each Python function runs during ``fn()``, as ``module.qualname``."""
@@ -64,8 +71,8 @@ def test_drawing_asks_the_kernel_only_whether_anybody_is_there() -> None:
     rows = _calls(lambda: transcript.render(80))
     frame = _calls(lambda: footer.render(110))
 
-    assert set(_kernel(rows)) <= {"agt.plugins.points.Points.has"}
-    assert set(_kernel(frame)) <= {"agt.plugins.points.Points.has"}
+    assert set(_kernel(rows)) <= _ONE_LOOKUP
+    assert set(_kernel(frame)) <= _ONE_LOOKUP
     # The footer's table is put in order when it changes, not on every frame, and
     # agt's own colours are not parsed again to be checked.
     assert frame["agt.tui.parts.entries"] == 0

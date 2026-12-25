@@ -46,6 +46,7 @@ from agt.persistence.repositories.workspaces import WorkspaceRepository
 from agt.plugins import PluginVeto, build, points, registry
 from agt.processes.supervisor import ProcessSupervisor
 from agt.runtime.api import ApiRouter
+from agt.runtime.authorization import may_see
 from agt.runtime.services import ServiceRunner
 from agt.runtime.tools import ToolExecutor
 from agt.runtime.usage import runtime_usage
@@ -621,7 +622,11 @@ class Runtime:
                 continue
             assert self.api is not None
             for conn in list(self.ipc.connections.values()):
-                if conn.authenticated and self.api.registry.matches(conn.connection_id, event.event_type):
+                if (
+                    conn.authenticated
+                    and may_see(conn, event)
+                    and self.api.registry.matches(conn.connection_id, event.event_type)
+                ):
                     try:
                         frame = await points.apply_async(
                             CLIENT_EVENT, event_frame(event), event=event, connection=conn

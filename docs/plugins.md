@@ -34,8 +34,10 @@ loads plugins only from places **you** control:
 | installed packages | the `agt.plugins` entry-point group; `entry_points = false` turns it off |
 
 A repository's own `.agt/plugins` is **never** loaded because you opened the
-repository. To use it, add its path to `[plugins] paths`. A file or directory
-that every user on the machine can write to is refused.
+repository. To use it, add its path to `[plugins] paths`. A relative path there
+starts at the folder of the config file, never at the working directory. A
+plugin is refused when another user could change it: its files or a folder it is
+in are writable by everybody, or by a group that is not your own.
 
 `agt --no-plugins` (or `AGT_NO_PLUGINS=1`) starts without any plugin. It is read
 before plugins load, so it always works. A running daemon stays as it was started,
@@ -179,7 +181,15 @@ ends. An agent cannot ask for a reload.
 
 A part that is built when its process starts (a *component* such as
 `workspace.git` or `tui.app`) changes when that process is started again; both
-commands name those. Everything else changes on reload.
+commands name those. Everything else changes on reload, with every module of a
+plugin that is a folder.
+
+A plugin that is an *installed package* is not read again, and both commands say
+so: other code may be using the package, and would be left with classes and state
+that are no longer its. Stop and start agt instead (`agt stop`). While you work
+on one, name its folder in `[plugins] paths`, which goes before the installed one
+of the same name; its modules are then read again if it imports them relatively
+(`from . import x`).
 
 ## Areas
 

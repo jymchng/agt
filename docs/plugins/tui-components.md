@@ -27,6 +27,7 @@ prompt that fails approves nothing: agt's own asks again.
 | `tui.goal_dialog` | `components.goal_dialog.GoalDialog` |
 | `tui.scroll_speed_dialog` | `components.scroll_speed_dialog.ScrollSpeedDialog` |
 | `tui.trust_dialog` | `components.workspace_trust.WorkspaceTrustDialog` |
+| `tui.external_imports_dialog` | `components.external_imports.ExternalImportsDialog` |
 | `tui.conversation` | `scroll_view.ConversationScroll`, what the transcript scrolls in |
 | `tui.agent_tree`, `tui.status_bar` | `AgentTree`, `StatusBar` |
 

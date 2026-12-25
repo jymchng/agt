@@ -12,15 +12,16 @@ import ast
 import importlib
 import re
 from collections import defaultdict
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 from typing import Any
 
 from agt.plugins.points import points
 from agt.plugins.registry import BASE_OWNER, registries, registry
 
-__all__ = ["COMMAND", "collect", "markdown"]
+__all__ = ["COMMAND", "collect", "components", "markdown"]
 
 #: Writes the page; the page and its test name it.
 COMMAND = "agt --no-plugins plugins points --markdown > docs/plugins/reference.md"
@@ -91,10 +92,14 @@ def _reads(tree: ast.AST) -> dict[str, str]:
     }
 
 
-def _read(modules: dict[str, Path]) -> _Source:
+def _read(modules: dict[str, Path], only: Collection[str] = ()) -> _Source:
+    """What *modules* say; with *only*, those that call one of these functions."""
     source = _Source()
     for module, path in modules.items():
-        tree = ast.parse(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+        if only and not any(f"{called}(" in text for called in only):
+            continue
+        tree = ast.parse(text)
         reads = _reads(tree)
         for called, name, call in _calls(tree):
             if called in _POINTS:
@@ -107,6 +112,33 @@ def _read(modules: dict[str, Path]) -> _Source:
             elif called == "registry" and len(call.args) + len(call.keywords) > 1:  # else it is a lookup
                 source.tables[name].add(module)
     return source
+
+
+@cache
+def _component_source() -> _Source:
+    return _read(_modules(), _COMPONENTS)
+
+
+def components() -> list[dict[str, Any]]:
+    """Every component, built in this process or not, and who provides it.
+
+    Imports nothing, so the daemon can answer with it. The first call reads the
+    source, which takes a moment: not for an event loop.
+    """
+    source = _component_source()
+    # One that a plugin wraps before it is built has an owner and no value yet.
+    table = registry("components")
+    return [
+        {
+            "name": name,
+            "default": ", ".join(sorted(source.defaults.get(name, ()))),
+            "modules": sorted(source.components.get(name, ())),
+            "owners": list(dict.fromkeys((BASE_OWNER, *table.owners(name))))
+            if name in source.components
+            else table.owners(name),
+        }
+        for name in sorted({*source.components, *table.all_keys()})
+    ]
 
 
 def collect() -> dict[str, Any]:
@@ -130,25 +162,13 @@ def collect() -> dict[str, Any]:
         for key in sorted(source.entries[table.name] - set(table.all_keys())):
             keys[key] = [BASE_OWNER]
         tables.append({"name": table.name, "doc": table.doc, "modules": sorted(source.tables[table.name]), "keys": keys})
-    # One that a plugin wraps before it is built has an owner and no value yet.
-    built = registry("components")
     return {
         "points": [
             {"name": point.name, "kind": point.kind, "doc": point.doc, "modules": sorted(source.points[point.name])}
             for point in sorted(points.declared.values(), key=lambda point: (point.name, point.kind))
         ],
         "registries": tables,
-        "components": [
-            {
-                "name": name,
-                "default": ", ".join(sorted(source.defaults[name])),
-                "modules": sorted(source.components[name]),
-                "owners": list(dict.fromkeys((BASE_OWNER, *built.owners(name))))
-                if name in source.components
-                else built.owners(name),
-            }
-            for name in sorted({*source.components, *built.all_keys()})
-        ],
+        "components": components(),
         "patches": patcher.active(),
         "skipped": skipped,
     }
