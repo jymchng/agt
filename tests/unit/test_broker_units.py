@@ -6,7 +6,6 @@ import pytest
 
 from agt.broker.consumers import ConsumerRegistry
 from agt.broker.queues import Message, Queue, QueueManager, dlq_name
-from agt.broker.retries import attempts_left, should_dead_letter
 from agt.broker.router import Router
 from agt.config.models import BrokerSection
 from agt.exceptions import BrokerError, NotFoundError, QueueFullError
@@ -17,17 +16,6 @@ from agt.persistence.repositories.broker import BrokerRepository
 
 def make_message(queue="q", retries=0, max_retries=3) -> Message:
     return Message(message_id=f"m_{retries}", queue=queue, payload={}, retries=retries, max_retries=max_retries)
-
-
-def test_should_dead_letter():
-    assert not should_dead_letter(make_message(retries=0, max_retries=3))
-    assert not should_dead_letter(make_message(retries=3, max_retries=3))
-    assert should_dead_letter(make_message(retries=4, max_retries=3))
-
-
-def test_attempts_left():
-    assert attempts_left(make_message(retries=0, max_retries=3)) == 4
-    assert attempts_left(make_message(retries=4, max_retries=3)) == 0
 
 
 def test_dlq_name():

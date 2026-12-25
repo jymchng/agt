@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from agt.ipc.client import RuntimeClient
-from agt.tui.components.help_dialog import HELP_BODY
+from agt.tui.shortcuts import shortcut_lines
 from tests.fixtures.conftest import wait_for
 
 
@@ -387,7 +387,7 @@ async def test_help_opens_the_shortcut_panel(tui):
     # still being rendered content.
     screen = "\n".join(written_text(app.screen))
     assert "Shortcuts" in screen
-    for line in HELP_BODY:
+    for line in shortcut_lines():
         assert line.strip() in screen, line
     assert "to cycle permission modes" in screen
     assert "to see the full transcript" in screen

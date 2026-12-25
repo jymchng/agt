@@ -72,10 +72,11 @@ FILE_MARKER = "+"
 MENTION_LIMIT = 8
 
 #: The popups' sizes, for a plugin to change: ``mentions`` rows of each kind,
-#: ``emoji`` rows, and ``emoji_query``, the characters that open the emoji popup.
+#: ``emoji`` rows, ``emoji_query``, the characters that open the emoji popup, and
+#: ``walk``, how many files are looked at when the daemon cannot list them.
 LIMITS = registry(
     "tui.completion.limits",
-    {"mentions": MENTION_LIMIT, "emoji": EMOJI_LIMIT, "emoji_query": MIN_QUERY},
+    {"mentions": MENTION_LIMIT, "emoji": EMOJI_LIMIT, "emoji_query": MIN_QUERY, "walk": 20_000},
     "How much the completion popups show, and when the emoji one opens.",
 )
 
@@ -337,14 +338,15 @@ def _walk(root: Path) -> list[str]:
     """
     found: list[str] = []
     stack = [root]
-    while stack and len(found) < _MAX_WALK:
+    most = LIMITS.get("walk", _MAX_WALK)
+    while stack and len(found) < most:
         directory = stack.pop()
         try:
             entries = sorted(directory.iterdir())
         except OSError:
             continue
         for entry in entries:
-            if len(found) >= _MAX_WALK:
+            if len(found) >= most:
                 break
             name = entry.name
             if name.startswith(".") and name not in (".agt",):

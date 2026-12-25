@@ -36,7 +36,7 @@ from textual.binding import BindingType
 from textual.events import Key, MouseScrollDown, MouseScrollUp
 from textual.widgets import Static
 
-from agt.plugins import PluginVeto, build, points, registry
+from agt.plugins import PluginVeto, build, plugins_differ, points, registry
 from agt.tui.clipboard import copy_to_clipboard, copy_to_tmux_buffer
 from agt.tui.command_actions import CommandActions, argument_of
 from agt.tui.commands import NAVIGATION, CommandInfo, resolve_command_name
@@ -423,6 +423,7 @@ class AgtApp(App):
             )
         else:
             self._warn_if_stale_daemon()
+            self._warn_if_plugins_differ()
         page, params = self.default_page, {}
         landing = self._landing_page if connected and self.start_session else self._default_landing
         try:
@@ -499,6 +500,16 @@ class AgtApp(App):
         navigator = self.navigator
         if navigator is not None:
             await navigator.navigate("session", session_id=choice["session_id"])
+
+    def _warn_if_plugins_differ(self) -> None:
+        """Say when only one of the TUI and the daemon it found runs plugins.
+
+        The daemon outlives the ``agt`` that started it, so ``--no-plugins`` of
+        one launch decides for the next, in either direction.
+        """
+        difference = plugins_differ(getattr(self.runtime, "daemon_plugins", None))
+        if difference:
+            self._notify("warning", difference)
 
     def _warn_if_stale_daemon(self) -> None:
         """Say so when the daemon predates this TUI.

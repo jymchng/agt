@@ -14,7 +14,7 @@ Textual, so a plugin may import from them at its top level.
 | `tui.commands` | name → a command (below) |
 | `tui.mention_sources` | name → `source(query, context)`: what `@` offers. agt's are `agents`, `definitions`, `files` |
 | `tui.completion_sources` | name → `source(text, cursor, composer)`: a popup with its own trigger |
-| `tui.completion.limits` | `mentions`, `emoji` (rows), `emoji_query` (characters that open the emoji popup) |
+| `tui.completion.limits` | `mentions`, `emoji` (rows), `emoji_query` (characters that open the emoji popup), `walk` (files looked at when the daemon cannot list them) |
 | `tui.emoji` | shortcode → character |
 
 ### Commands
@@ -135,6 +135,7 @@ def activate(api):
 ## `/plugin` and `/reload-plugins`
 
 `/plugin` lists every plugin with its state, version and errors, in the TUI and in
-the daemon. `/reload-plugins` (or `/plugin reload`) reads the files again in both.
-A daemon that cannot list or reload its plugins is named as such, and only the
-TUI's are reloaded: stop that daemon to load the new code into it.
+the daemon. `/reload-plugins` (or `/plugin reload`) reads the files again in both,
+names the parts that still need a restart, and opens the list when a plugin fails.
+When the daemon cannot reload its plugins the notice says why, and only the TUI's
+are reloaded.

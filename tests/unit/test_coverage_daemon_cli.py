@@ -1137,7 +1137,7 @@ def test_stop_confirms_only_when_agents_are_active(monkeypatch, capsys):
                 return {"agents": {"active": 2}}
             return {}
 
-    async def with_client(config_path, handler):
+    async def with_client(config_path, handler, **_options):
         return await handler(_Client())
 
     monkeypatch.setattr(cli, "_with_client", with_client)

@@ -12,7 +12,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
   `[plugins] paths` and installed packages can change anything in agt, through
   layered tables, replaceable components, extension points, and a reversible
   patch of any symbol. `agt --no-plugins` starts without them.
-- `agt plugins list`, `agt plugins points` and `agt plugins new <name>`, and
+- `agt plugins list`, `points`, `reload` and `new <name>`, and
   example plugins in `examples/plugins/` with a cookbook.
 - `agt models`, `agt login`, `agt logout`, `agt auth`, `/login` and `/logout`
   take the name of an account, for sign-ins that plugins add.
@@ -35,6 +35,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `agt` says so when it finds a daemon that runs with plugins and it was started
+  with `--no-plugins`, or the other way round.
 - A restarted agent process keeps its environment, directory and backend.
 - The last lines of a short-lived process are no longer lost.
 - A model that calls a tool that does not exist is told which tools it has; before,

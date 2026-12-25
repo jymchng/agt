@@ -355,8 +355,8 @@ async def test_reload_takes_effect_in_the_running_daemon(runtime, client, user_p
     await wait_for(lambda: runtime.services.names() == ["greeter"], interval=0.02)
 
     user_plugin("greeter", "def activate(api): pass")
-    # The running broker is still the one the old version built.
-    assert (await client.request("plugins.reload"))["restart_required"] == ["runtime.broker"]
+    # The running broker was never built the old version's way, so it is right again.
+    assert (await client.request("plugins.reload"))["restart_required"] == []
     with pytest.raises(AgtError, match="unknown request type"):
         await client.request("greet")
     await wait_for(lambda: runtime.services.names() == [], interval=0.02)
@@ -367,7 +367,7 @@ async def test_reload_of_a_daemon_without_plugins(client, user_plugin, monkeypat
     user_plugin("p", "def activate(api): pass")
     bootstrap()
     report = await client.request("plugins.reload")
-    assert not report["reloaded"] and report["plugins"] == [] and "without plugins" in report["message"]
+    assert not report["reloaded"] and report["plugins"] == [] and "agt stop" in report["message"]
 
 
 async def test_points_lists_every_seam_and_its_owners(client, plugin):

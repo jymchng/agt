@@ -73,6 +73,12 @@ class TuiRuntimeClient:
             self.on_connection_change(True)
         return True
 
+    @property
+    def daemon_plugins(self) -> dict | None:
+        """``{enabled, active}`` as the daemon said on connecting; ``None`` from an older one."""
+        welcome = getattr(self.client, "welcome", None)
+        return welcome.get("plugins") if isinstance(welcome, dict) else None
+
     async def _read_capabilities(self, client: RuntimeClient) -> set[str] | None:
         """Ask the daemon which request types it serves.
 

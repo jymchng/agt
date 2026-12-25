@@ -30,6 +30,7 @@ from pathlib import Path
 from agt import __version__
 from agt.auth.flows import LOGINS, LoginFlow
 from agt.plugins import build, host, points
+from agt.plugins.components import outdated_components
 from agt.tui.clipboard import copy_to_clipboard
 from agt.tui.commands import COMMANDS, TABLE, UNAVAILABLE, CommandInfo, resolve_command_name
 from agt.tui.commands_data import (
@@ -48,7 +49,7 @@ from agt.tui.components.scroll_speed_dialog import describe
 from agt.tui.components.workspace_trust import WorkspaceTrustDialog
 from agt.tui.formatters import compact_token_count, context_percent
 from agt.tui.pages.status import open_settings_dialog
-from agt.tui.parts import construct
+from agt.tui.parts import construct, declare_limit, limit
 from agt.tui.scroll_speed import MAX_SPEED, ScrollSpeed, clamp_speed
 from agt.tui.templates import load_templates
 from agt.turns.recap import RECAP_NOTE
@@ -94,6 +95,9 @@ def current_session_id(app) -> str:
 
 #: ``10m``, ``2h``, ``30s``, ``1d`` — what ``/loop`` takes as its interval.
 _INTERVAL = re.compile(r"^\d+\s*[smhd]$", re.IGNORECASE)
+
+#: The TUI's components that live as long as it does; the others are built per use.
+_TUI_BUILT_ONCE = {"tui.app", "tui.navigator", "tui.runtime_client", "tui.state"}
 
 
 class CommandActions:
@@ -1481,22 +1485,23 @@ class CommandActions:
 
     # ── plugins ──────────────────────────────────────────────────────────────
 
-    async def _daemon_plugins(self, method: str) -> list[dict] | None:
-        """The daemon's plugins after *method*; ``None`` when it cannot say.
+    async def _daemon_plugins(self, method: str) -> tuple[dict, str]:
+        """The daemon's answer to *method*, and why there is none when it is empty.
 
         A daemon older than this TUI has no such route. That is reported by the
         caller, because the TUI's own plugins are still worth showing.
         """
         supports = getattr(self.client, "supports", None)
         if callable(supports) and not supports(method):
-            return None
+            return {}, "it is older than this TUI; stop it and start agt again"
         try:
             reply = await self.client.request(method, {})
-        except Exception:
+        except Exception as exc:
             logger.debug("%s failed", method, exc_info=True)
-            return None
-        rows = (reply or {}).get("plugins")
-        return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else None
+            return {}, str(exc) or type(exc).__name__
+        if not isinstance(reply, dict) or not isinstance(reply.get("plugins"), list):
+            return {}, "it gave no list of plugins"
+        return reply, ""
 
     async def _do_plugin(self, argument: str) -> None:
         """``/plugin [reload]`` — every plugin, its state, version and errors.
@@ -1508,17 +1513,39 @@ class CommandActions:
         if argument.strip().lower() == "reload":
             await self._do_reload_plugins("")
             return
-        daemon = await self._daemon_plugins("plugins.list")
-        rows = merge_plugins([plugin.as_dict() for plugin in host.plugins.values()], daemon)
-        if not rows and not host.problems:
+        daemon, _why = await self._daemon_plugins("plugins.list")
+        if not (host.plugins or host.problems or daemon.get("plugins") or daemon.get("problems")):
             if not host.enabled:
                 self._say("plugins are off (--no-plugins)")
                 return
             self._say(f"no plugins · put a .py file in {self._plugin_directory()}")
             return
+        self._show_plugins(daemon)
+
+    def _show_plugins(self, daemon: dict) -> None:
+        problems = list(host.problems)
+        problems += [f"daemon: {item}" for item in daemon.get("problems") or () if item not in problems]
+        problems += self._restarts(daemon)
         self.app.push_screen(
-            build("tui.plugins_dialog", PluginsDialog, rows, list(host.problems), daemon_known=daemon is not None)
+            build(
+                "tui.plugins_dialog",
+                PluginsDialog,
+                merge_plugins([plugin.as_dict() for plugin in host.plugins.values()], daemon.get("plugins")),
+                problems,
+                daemon_known=bool(daemon),
+            )
         )
+
+    @staticmethod
+    def _restarts(daemon: dict) -> list[str]:
+        """What a reload does not reach: the parts built when a process started."""
+        here = [name for name in outdated_components() if name in _TUI_BUILT_ONCE]
+        there = daemon.get("restart_required") or []
+        return [
+            f"restart the {process} to change {', '.join(names)}"
+            for process, names in (("TUI", here), ("daemon", there))
+            if names
+        ]
 
     async def _do_reload_plugins(self, _argument: str) -> None:
         """``/reload-plugins`` — read every plugin again, here and in the daemon."""
@@ -1526,17 +1553,22 @@ class CommandActions:
             self._say("plugins are off (--no-plugins); restart agt without it to use them", "warning")
             return
         host.reload()
-        daemon = await self._daemon_plugins("plugins.reload")
-        rows = merge_plugins([plugin.as_dict() for plugin in host.plugins.values()], daemon)
+        daemon, why = await self._daemon_plugins("plugins.reload")
+        if daemon and daemon.get("enabled") is False:
+            daemon, why = {}, "plugins are off there; run agt stop and start agt again to use them"
+        rows = merge_plugins([plugin.as_dict() for plugin in host.plugins.values()], daemon.get("plugins"))
         failed = [row["name"] for row in rows if "failed" in (row["state"], row["daemon_state"])]
         active = sum("active" in (row["state"], row["daemon_state"]) for row in rows)
-        where = "in the TUI and the daemon" if daemon is not None else (
-            "in the TUI only: the daemon did not reload, stop it to load them there"
-        )
-        said = f"reloaded {active} plugin(s) {where}"
+        where = "in the TUI and the daemon" if daemon else "in the TUI only"
+        said = [f"reloaded {active} plugin(s) {where}"]
+        if not daemon:
+            said.append(f"the daemon did not reload: {why}")
         if failed:
-            said += f" · failed: {', '.join(failed)} (/plugin shows why)"
-        self._say(said, "warning" if failed or daemon is None else "success")
+            said.append(f"failed: {', '.join(failed)}")
+        said += self._restarts(daemon)
+        self._say(" · ".join(said), "success" if len(said) == 1 else "warning")
+        if failed:
+            self._show_plugins(daemon)
 
     async def _do_plugin_authoring(self, _argument: str) -> None:
         """``/plugin-authoring`` — where a plugin goes and what it must define."""
@@ -1818,7 +1850,7 @@ class CommandActions:
 
 #: What an unargumented ``/compact`` proposes to keep. Twenty messages is a few
 #: turns, which is what the next request actually needs as context.
-COMPACT_DEFAULT_KEEP = 20
+COMPACT_DEFAULT_KEEP = declare_limit("compact.keep", 20)
 
 
 def _compact_keep(argument: str) -> int | None:
@@ -1830,7 +1862,7 @@ def _compact_keep(argument: str) -> int | None:
     """
     typed = argument.strip()
     if not typed:
-        return COMPACT_DEFAULT_KEEP
+        return max(1, limit("compact.keep", COMPACT_DEFAULT_KEEP))
     try:
         keep = int(typed.split()[0])
     except (IndexError, ValueError):

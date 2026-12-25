@@ -77,6 +77,7 @@ MAX_LINE_CELLS = declare_limit("sanitize.max_line_cells", 10_000)
 _STRING = frozenset({"\x9d", "]", "\x90", "P", "\x98", "X", "\x9e", "^", "\x9f", "_"})
 #: Every C1 introducer the scanner has to look for.
 _C1_INTRODUCERS = frozenset({"\x9b", "\x9d", "\x90", "\x98", "\x9e", "\x9f"})
+_ESCAPE = re.compile("[\x1b" + "".join(sorted(_C1_INTRODUCERS)) + "]")
 #: The 8-bit C1 range: a UTF-8 decoder hands these over as characters, and
 #: anything left of them after the scanner is a control byte with no meaning.
 _C1 = re.compile(r"[\x80-\x9f]")
@@ -172,7 +173,8 @@ def expand_tabs(text: str, tabstop: int = 8) -> str:
 def _cut_long_lines(text: str) -> tuple[str, int]:
     """Cut logical lines over :data:`MAX_LINE_CELLS`; ``(text, lines cut)``."""
     most = max(1, limit("sanitize.max_line_cells", MAX_LINE_CELLS))
-    if all(cell_len(line) <= most for line in text.split("\n")):
+    # No character is wider than two cells, so most text need not be measured.
+    if len(text) * 2 <= most or all(cell_len(line) <= most for line in text.split("\n")):
         return text, 0
     out: list[str] = []
     cut = 0
@@ -204,7 +206,7 @@ def _strip_escapes(text: str) -> tuple[str, int]:
     one-pattern substitution either eats too little (leaving the payload, which
     is the dangerous half) or too much (deleting the prose after it).
     """
-    if not any(ch == "\x1b" or ch in _C1_INTRODUCERS for ch in text):
+    if not _ESCAPE.search(text):
         return text, 0
 
     def intermediate(character: str) -> bool:

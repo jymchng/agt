@@ -24,7 +24,7 @@ from agt.ipc.connection import Connection
 from agt.ipc.protocol import KIND_AGENT, Frame
 from agt.plugins import build, points, registry
 from agt.runtime.authorization import authorize
-from agt.runtime.plugin_admin import list_plugins, plugin_points, reload_plugins
+from agt.runtime.plugin_admin import list_plugins, plugin_points, plugin_summary, reload_plugins
 from agt.runtime.registry import ClientRegistry
 from agt.runtime.reload import reload_config, set_config_value
 from agt.runtime.usage import stats_report, usage_report
@@ -110,6 +110,7 @@ class ApiRouter:
             "runtime_id": self.runtime.ipc.runtime_id if self.runtime.ipc else "",
             "version": __version__,
             "protocol_version": PROTOCOL_VERSION,
+            "plugins": plugin_summary(),
             **welcome,
         }
 

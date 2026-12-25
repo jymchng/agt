@@ -19,6 +19,7 @@ from textual.app import App, ComposeResult
 import agt
 from agt.plugins import NONE, PluginVeto, host
 from agt.tui import commands as vocabulary
+from agt.tui.app import AgtApp
 from agt.tui.commands import (
     ACTIONS,
     ALIASES,
@@ -37,6 +38,7 @@ from agt.tui.mentions import Mention, agents_mention, file_references, route_men
 from agt.tui.prompt_suggestions import ghost_for, placeholder_for
 from agt.tui.spellcheck import underline_spans
 from agt.tui.templates import CommandTemplate, load_templates
+from tests.conftest import wait_for
 
 
 def _notice(app) -> str:
@@ -278,7 +280,11 @@ async def test_reload_reads_the_files_again_here_and_in_the_daemon(tui_app, user
     async def request(method, payload=None, timeout=30.0):
         if method.startswith("plugins."):
             asked.append(method)
-            return {"plugins": [{"name": "hi", "state": "failed", "error": "ImportError: x"}]}
+            return {
+                "plugins": [{"name": "hi", "state": "failed", "error": "ImportError: x"}],
+                "problems": ["/x: no such plugin path"],
+                "restart_required": ["runtime.broker"],
+            }
         return await real(method, payload, timeout)
 
     monkeypatch.setattr(app.runtime, "request", request)
@@ -288,7 +294,17 @@ async def test_reload_reads_the_files_again_here_and_in_the_daemon(tui_app, user
         "def activate(api):\n    api.registry('tui.commands').add('hi', lambda actions, argument: 'one')\n"
     )
     await app.run_slash_command("/reload-plugins")
-    assert "reloaded 1 plugin(s) in the TUI and the daemon · failed: hi" in _notice(app)
+    assert _notice(app) == (
+        "reloaded 1 plugin(s) in the TUI and the daemon · failed: hi"
+        " · restart the daemon to change runtime.broker"
+    )
+    for _ in range(4):
+        await _pilot.pause()
+    # What went wrong, on either side, is on the screen without another command.
+    shown = app.screen.query_one("#plugins-text").render().plain
+    assert "hi · active · daemon: failed" in shown and "daemon: ImportError: x" in shown
+    assert "daemon: /x: no such plugin path" in shown and "restart the daemon to change runtime.broker" in shown
+    await _pilot.press("escape")
     await app.run_slash_command("/hi")
     assert _notice(app) == "one"
 
@@ -303,7 +319,64 @@ async def test_a_daemon_without_the_route_is_said_to_be_one(tui_app, user_dir, m
     app, _pilot = tui_app
     monkeypatch.setattr(app.runtime, "methods", set())
     await app.run_slash_command("/reload-plugins")
-    assert "in the TUI only" in _notice(app)
+    assert "in the TUI only · the daemon did not reload: it is older" in _notice(app)
+
+
+async def test_a_daemon_that_fails_to_reload_says_why(tui_app, user_dir, monkeypatch):
+    app, _pilot = tui_app
+    replies = [RuntimeError("no route"), {"plugins": [], "enabled": False, "reloaded": False}]
+
+    async def request(method, payload=None, timeout=30.0):
+        reply = replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(app.runtime, "request", request)
+    monkeypatch.setattr(app.runtime, "methods", {"plugins.reload"})
+    for why in ("no route", "plugins are off there; run agt stop and start agt again to use them"):
+        await app.run_slash_command("/reload-plugins")
+        assert _notice(app).endswith(f"in the TUI only · the daemon did not reload: {why}")
+
+
+@pytest.mark.parametrize(
+    ("here", "there", "said"),
+    [
+        (True, {"enabled": False, "active": 0}, "plugins are off in the running daemon"),
+        (False, {"enabled": True, "active": 1}, "--no-plugins is not in effect in the running daemon"),
+        (True, {"enabled": True, "active": 1}, ""),
+        (False, {"enabled": False, "active": 0}, ""),
+        (False, {"enabled": True, "active": 0}, ""),
+        (True, None, ""),
+    ],
+)
+async def test_attaching_to_a_daemon_that_differs_about_plugins_says_so(runtime, plugin, monkeypatch, here, there, said):
+    """Through the real handshake and the TUI's own start."""
+    if here:
+        plugin(lambda api: None)
+    monkeypatch.setattr("agt.runtime.api.plugin_summary", lambda: there)
+    monkeypatch.setattr(host, "enabled", here)
+    app = AgtApp(str(runtime.config.runtime.socket_path), start_session=False)
+    told = []
+    notify = app._notify
+    monkeypatch.setattr(app, "_notify", lambda severity, message: (told.append(message), notify(severity, message)))
+    async with app.run_test() as pilot:
+        await wait_for(lambda: app.navigator is not None and app.screen.__class__.__name__ != "Screen")
+        await pilot.pause()
+    about = [message for message in told if "running daemon" in message]
+    assert len(about) == bool(said) and all(said in message for message in about)
+    assert all("agt stop" in message for message in about)
+
+
+async def test_the_parts_of_the_tui_that_wait_for_a_restart_are_named(tui_app, user_dir):
+    app, _pilot = tui_app
+    (user_dir / "p.py").write_text(
+        "def activate(api):\n"
+        "    api.wrap_component('tui.navigator', lambda base: base)\n"
+        "    api.wrap_component('tui.settings_dialog', lambda base: base)\n"
+    )
+    await app.run_slash_command("/reload-plugins")
+    assert _notice(app).endswith("restart the TUI to change tui.navigator")
 
 
 def test_merged_rows_show_where_a_plugin_differs():

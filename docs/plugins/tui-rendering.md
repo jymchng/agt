@@ -27,12 +27,12 @@ you.
 | `tui.markdown.blocks` | block → `Block(match, render)`; a plugin's are tried before agt's |
 | `tui.markdown.inline` | `bold`, `italic`, `code`, `strike`, `link` → `fn(text, url) -> (text, style)`; a new name → `Inline(pattern, render)` |
 | `tui.markdown.fences` | fence tag or `*` → `fn(code, tag, *, width, indent) -> rows` |
-| `tui.syntax.keywords`, `.comments`, `.aliases`, `.tokens` | the small lexer's vocabulary and token styles |
+| `tui.syntax.keywords`, `tui.syntax.comments`, `tui.syntax.aliases`, `tui.syntax.tokens` | the small lexer's vocabulary and token styles |
 | `tui.syntax.highlighters` | language → `fn(line, language) -> [(text, token)]`, a whole lexer |
 | `tui.diff.syntax` | file extension → `(comment markers, quote characters)` |
 | `tui.sanitize.rules` | step → `fn(text, tabstop, report) -> text`, in order; new ones run last |
 | `tui.context.sections` | block of `/context` → `Section(order, fn(report, width, *, expanded) -> rows)` |
-| `tui.context.labels`, `.notes` | context category → its words |
+| `tui.context.labels`, `tui.context.notes` | context category → its words |
 | `tui.limits` | the numbers below |
 | `tui.parts` | the row builders below, by name |
 
@@ -118,7 +118,7 @@ api.registry("tui.parts").wrap(
 | `markdown` | `markdown.rows` |
 | `context_rows` | `context.grid`, `.sidebar`, `.share`, `.footer` |
 | `background_shell` | `background.text`, `.pill`, `.focused_pill`, `.summary`, `.manage_hint` |
-| `components.tool_execution` | `activity.line`, `.result`, `.error`, `.verb`, `.target` |
+| `tool_execution` | `activity.line`, `.result`, `.error`, `.verb`, `.target` |
 
 ## Points
 

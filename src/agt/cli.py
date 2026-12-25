@@ -26,7 +26,7 @@ from agt.config.paths import config_file_path, resolve_socket_path, socket_candi
 from agt.exceptions import AgtError, NotFoundError
 from agt.headless import FORMATS
 from agt.ipc.client import RuntimeClient
-from agt.plugins import NO_PLUGINS_ENV, bootstrap, build, points, registry
+from agt.plugins import NO_PLUGINS_ENV, bootstrap, build, plugins_differ, points, registry
 
 CONNECT_TIMEOUT = 3.0
 
@@ -81,7 +81,7 @@ def _client(config_path: str | None = None) -> RuntimeClient:
     return build("cli.client", RuntimeClient, str(resolve_socket_path(config.runtime.socket_path)))
 
 
-async def _with_client(config_path, handler):
+async def _with_client(config_path, handler, *, plugin_notice: bool = True):
     client = _client(config_path)
     try:
         await client.connect(client_kind="cli", capabilities={"tool": "cli"})
@@ -102,6 +102,9 @@ async def _with_client(config_path, handler):
         print("hint: start the runtime with 'agt daemon' or run 'agt'", file=sys.stderr)
         raise SystemExit(1) from None
     try:
+        difference = plugins_differ((getattr(client, "welcome", None) or {}).get("plugins")) if plugin_notice else ""
+        if difference:
+            print(f"note: {difference}", file=sys.stderr)
         return await handler(client)
     finally:
         await client.close()
@@ -176,7 +179,7 @@ async def _wait_for_runtime(socket_path: str, timeout: float) -> bool:
         for candidate in candidates:
             if not Path(candidate).exists():
                 continue
-            client = RuntimeClient(candidate)
+            client = build("cli.client", RuntimeClient, candidate)
             try:
                 await client.connect(client_kind="cli")
                 await client.close()
@@ -191,7 +194,7 @@ async def _wait_for_endpoint(endpoint, timeout: float) -> bool:
     """Wait for a TCP daemon, whose readiness is a completed hello, not a file."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        client = RuntimeClient(endpoint.address, endpoint=endpoint)
+        client = build("cli.client", RuntimeClient, endpoint.address, endpoint=endpoint)
         try:
             await client.connect(client_kind="cli")
             await client.close()
@@ -360,7 +363,7 @@ def cmd_stop(args) -> int:
         print("runtime shutdown requested")
         return 0
 
-    return asyncio.run(_with_client(args.config, handler))
+    return asyncio.run(_with_client(args.config, handler, plugin_notice=False))
 
 
 def _launch_tui(socket_path: str, config=None, *, motion: str | None = None,
@@ -1014,70 +1017,87 @@ def cmd_plugins_list(args) -> int:
         _print_table(rows, ["name", "state", "version", "source", "description"], name="plugins list", records=records)
     else:
         print(f"no plugins in {_plugin_directory()}; `agt plugins new <name>` writes one")
-    for record in records:
-        for error in dict.fromkeys([record["error"], *record["errors"]]):
-            if error:
-                print(f"error: {record['name']}: {error}")
-    for problem in host.problems:
-        print(f"warning: {problem}")
+    for line in _plugin_problems({"plugins": records, "problems": host.problems}):
+        print(line)
     return 0
 
 
-def cmd_plugins_points(args) -> int:
-    """Every named seam and what plugins of this process did to them.
+def cmd_plugins_reload(args) -> int:
+    """Load every plugin of the running daemon again, and say what came of it.
 
-    Seams are declared where they are used, so everything is imported first; a
-    module that cannot be is named rather than silently missing from the list.
+    This process has just loaded the same files, so its own errors are shown
+    too: a plugin may work in one of the two and fail in the other.
     """
-    import importlib
-    import pkgutil
+    from agt.plugins import host
 
-    import agt
-    from agt.plugins import patcher
-    from agt.plugins.registry import registries
-
-    skipped = []
-    for module in pkgutil.walk_packages(agt.__path__, "agt.", onerror=lambda _name: None):
-        if module.name.endswith("__main__"):
-            continue
-        try:
-            importlib.import_module(module.name)
-        except Exception as exc:
-            skipped.append(f"{module.name}: {exc}")
-    declared = sorted(points.declared.values(), key=lambda point: (point.name, point.kind))
-    listed: list[dict[str, Any]] = [
-        {"name": table.name, "doc": table.doc, "keys": {str(key): table.owners(key) for key in table}}
-        for table in sorted(registries(), key=lambda table: table.name)
-    ]
-    found = {
-        "points": [{"name": point.name, "kind": point.kind, "doc": point.doc} for point in declared],
-        "registries": listed,
-        "patches": patcher.active(),
-        "skipped": skipped,
+    daemon = runtime_request(args, "plugins.reload")
+    here = {
+        "enabled": host.enabled,
+        "plugins": [plugin.as_dict() for plugin in host.plugins.values()],
+        "problems": list(host.problems),
     }
+    failed = not daemon["reloaded"] or any(row["state"] == "failed" for row in daemon["plugins"] + here["plugins"])
+    if args.json:
+        _print_json({"daemon": daemon, "cli": here})
+        return exit_code("error" if failed else "success")
+    print(f"daemon: {daemon['message']}")
+    in_daemon, in_cli = _plugin_problems(daemon), _plugin_problems(here)
+    for line in dict.fromkeys([*in_daemon, *in_cli]):
+        only = "" if line in in_daemon and line in in_cli else " (daemon)" if line in in_daemon else " (command line)"
+        print(f"{line}{only}")
+    if daemon["restart_required"]:
+        print(f"built when the daemon started, so restart it to change: {', '.join(daemon['restart_required'])}")
+    return exit_code("error" if failed else "success")
+
+
+def _plugin_problems(report: dict) -> list[str]:
+    """What went wrong with the plugins of one process, a line each."""
+    errors = [
+        f"error: {row['name']}: {error}"
+        for row in report["plugins"]
+        for error in dict.fromkeys([row["error"], *row["errors"]])
+        if error
+    ]
+    return [*errors, *(f"warning: {problem}" for problem in report["problems"])]
+
+
+def cmd_plugins_points(args) -> int:
+    """Every named seam and what plugins of this process did to them."""
+    from agt.plugins.reference import collect, markdown
+
+    found = collect()
     if args.json:
         _print_json(found)
         return 0
+    if args.markdown:
+        print(markdown(found), end="")
+        for problem in found["skipped"]:
+            print(f"error: not imported, so not on the page: {problem}", file=sys.stderr)
+        return exit_code("error" if found["skipped"] else "success")
+
+    def marked(name: str, owners: list[str]) -> str:
+        """*name*, with whose it is when a plugin touched it."""
+        others = ", ".join(owner for owner in owners if owner != "agt")
+        return f"{name} ({others})" if others else name
+
     print("Points")
     for point in found["points"]:
         print(f"  {point['kind']:<6}  {point['name']}  {point['doc']}")
     print("\nRegistries")
-    for table in listed:
+    for table in found["registries"]:
         print(f"  {table['name']}  {table['doc']}")
-        # A key a plugin touched is marked with whose it is.
-        keys = [
-            key if owners == ["agt"] else f"{key} ({', '.join(owner for owner in owners if owner != 'agt')})"
-            for key, owners in table["keys"].items()
-        ]
-        if keys:
-            print(f"    {', '.join(keys)}")
+        if table["keys"] and table["name"] != "components":
+            print(f"    {', '.join(marked(key, owners) for key, owners in table['keys'].items())}")
+    print("\nComponents")
+    for part in found["components"]:
+        print(f"  {marked(part['name'], part['owners'])}  {part['default']}")
     print("\nPatches")
     for patch in found["patches"]:
         state = "" if patch["applied"] else "  (its module is not loaded)"
         print(f"  {patch['target']}  {', '.join(patch['owners'])}{state}")
     if not found["patches"]:
         print("  (none)")
-    for problem in skipped:
+    for problem in found["skipped"]:
         print(f"warning: not imported: {problem}")
     return 0
 
@@ -1262,6 +1282,12 @@ def _json_flag(p: argparse.ArgumentParser) -> None:
     p.add_argument("--json", action="store_true", help="print JSON")
 
 
+def _points_flags(p: argparse.ArgumentParser) -> None:
+    formats = p.add_mutually_exclusive_group()
+    formats.add_argument("--json", action="store_true", help="print JSON")
+    formats.add_argument("--markdown", action="store_true", help="print docs/plugins/reference.md")
+
+
 COMMANDS = registry(
     "cli.commands",
     {
@@ -1321,9 +1347,12 @@ COMMANDS = registry(
         "broker": Command(help="inspect the MPMC broker"),
         "broker status": Command(cmd_broker_status),
         "broker queues": Command(cmd_broker_queues),
-        "plugins": Command(help="list, inspect and create plugins"),
+        "plugins": Command(help="list, inspect, reload and create plugins"),
         "plugins list": Command(cmd_plugins_list, "the plugins found, their state and their errors", _json_flag),
-        "plugins points": Command(cmd_plugins_points, "everything a plugin can change by name", _json_flag),
+        "plugins reload": Command(
+            cmd_plugins_reload, "load the running daemon's plugins again, and show the errors", _json_flag
+        ),
+        "plugins points": Command(cmd_plugins_points, "everything a plugin can change by name", _points_flags),
         "plugins new": Command(
             cmd_plugins_new,
             "write a working plugin to start from",
@@ -1337,6 +1366,13 @@ PARSER = points.declare("cli.parser", "filter", "The finished argparse parser: a
 
 
 def build_parser() -> argparse.ArgumentParser:
+    parser = _global_options()
+    _add_commands(parser)
+    return points.apply(PARSER, parser)
+
+
+def _global_options() -> argparse.ArgumentParser:
+    """The parser with agt's own options and no subcommand yet."""
     parser = argparse.ArgumentParser(
         prog="agt",
         description="autonomous coding agent runtime and multi-session terminal UI",
@@ -1400,8 +1436,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--no-start", action="store_true", help="never spawn a runtime for a headless run"
     )
-    _add_commands(parser)
-    return points.apply(PARSER, parser)
+    return parser
 
 
 def _add_commands(root: argparse.ArgumentParser) -> None:
@@ -1502,6 +1537,18 @@ def _plugin_flags(argv: list[str]) -> tuple[list[str], str | None, bool]:
     return kept + argv[end:], config, len(kept) == len(head)
 
 
+def _process(argv: list[str]) -> str:
+    """What this invocation will be to plugins (``api.process``), before there is a parser."""
+    command = _first_positional(argv, _global_options())
+    if command == "daemon":
+        return "daemon"
+    if command == "attach":
+        return "tui"
+    # ``agt`` alone opens the TUI; ``agt -p`` and ``agt --help`` do not.
+    headless = any(re.match(r"-c?p|--pr|-h|--h", item) for item in argv)
+    return "cli" if command is not None or headless else "tui"
+
+
 CLI_RUN = points.declare("cli.run", "around", "One whole `agt` invocation: call_next(argv) -> exit code.")
 
 
@@ -1510,7 +1557,7 @@ def main(argv: list[str] | None = None) -> int:
     if not enabled:
         # The daemon and its agents are separate processes; they read this.
         os.environ[NO_PLUGINS_ENV] = "1"
-    bootstrap(config_path, enabled=enabled)
+    bootstrap(config_path, enabled=enabled, process=_process(argv))
     return points.call(CLI_RUN, run, argv)
 
 

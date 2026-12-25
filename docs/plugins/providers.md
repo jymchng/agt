@@ -71,7 +71,7 @@ def activate(api):
 | `auth.login`, `auth.logout` | around | `(call_next, out=, ...)`: the ChatGPT flow, from the command line and `/login` |
 | `auth.refresh` | around | `(call_next, session, ...)` → `RefreshOutcome`. Runs in a thread |
 | `auth.http.send` | around | `(call_next, url, body, content_type, timeout=, headers=)` → `(status, body)` |
-| `auth.session.load`, `.store`, `.clear` | around | `(call_next, [session,] path)`: keep the sign-in in a keyring |
+| `auth.session.load`, `auth.session.store`, `auth.session.clear` | around | `(call_next, [session,] path)`: keep the sign-in in a keyring |
 
 ```python
 def activate(api):

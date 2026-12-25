@@ -21,8 +21,7 @@ Three levels, the same three ``tui-design.md`` §4.7 specifies:
     behaviour, and it is the reason the level is a three-way setting rather
     than a boolean.
 
-The level lives here, in a module with no imports beyond the standard library,
-because *every* renderer has to ask the same question — the transcript's tool
+The level lives here, in a module that imports no renderer, because *every* renderer has to ask the same question — the transcript's tool
 rows, the footer's meter, the hub's rows, the app's tick. A renderer that read
 the setting itself would drift from the others the first time a new surface was
 added.
@@ -39,6 +38,8 @@ from __future__ import annotations
 import os
 
 from agt.config.models import Motion
+from agt.plugins import points
+from agt.tui.parts import filtered
 
 __all__ = [
     "MOTION_ENV",
@@ -50,6 +51,10 @@ __all__ = [
     "still_marks",
     "ticks",
 ]
+
+LEVEL = points.declare(
+    "tui.motion", "filter", "How much the TUI animates, as it starts: `full`, `reduced` or `off`."
+)
 
 #: The environment key that lowers motion for one shell.
 MOTION_ENV = "AGT_TUI_REDUCED_MOTION"
@@ -76,7 +81,7 @@ def level_from_config(value: str | None, *, env: dict[str, str] | None = None) -
     flag = str(environ.get(MOTION_ENV, "")).strip().casefold()
     if flag and flag not in {"0", "false", "no", "off"} and level is Motion.FULL:
         level = Motion.REDUCED
-    return level
+    return filtered(LEVEL, level, lambda value: Motion(str(value).strip().casefold()))
 
 
 def set_motion(level: Motion | str) -> Motion:

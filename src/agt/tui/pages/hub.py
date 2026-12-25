@@ -20,9 +20,9 @@ from textual.containers import Vertical
 from textual.widgets import Input, Static
 
 from agt.tui.components.workspace_trust import WorkspaceTrustDialog
-from agt.tui.hub import Hub, HubSession, counts_line
+from agt.tui.hub import GROUPS, SESSIONS, Hub, HubGroup, HubSession, counts_line
 from agt.tui.pages.base import PageBase
-from agt.tui.parts import construct
+from agt.tui.parts import construct, filtered, list_of, lookup
 from agt.tui.theme import glyphs, style
 
 __all__ = ["HubPage"]
@@ -124,6 +124,7 @@ class HubPage(PageBase):
             self._safe_notify(f"runtime unreachable: {exc}", "error")
             return
         rows = [self._to_session(row) for row in result["sessions"]]
+        rows = filtered(SESSIONS, rows, list_of(HubSession), rows=result["sessions"])
         self.store.replace_sessions(result["sessions"])
         self.hub.replace(rows)
         if not self.hub.selected:
@@ -187,9 +188,7 @@ class HubPage(PageBase):
                 group = next((g for g in self.hub.groups() if g[0] == title), (title, []))
                 lines.append(self.hub.header_text(title, len(group[1]), width))
                 if not group[1]:
-                    from agt.tui.hub import GROUP_BLURBS
-
-                    blurb = GROUP_BLURBS.get(title, "")
+                    blurb = lookup(GROUPS, title, HubGroup(0), HubGroup).blurb
                     if blurb:
                         lines.append(Text(f"  {blurb}", style=style("subtle")))
                 continue
