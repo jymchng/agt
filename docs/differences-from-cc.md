@@ -126,6 +126,33 @@ agent definitions and prompt templates; agt follows them.
 loads like any other once approved; Claude Code would leave it out. An `@import`
 counts only on a line of its own.
 
+## Subagents
+
+### The tools of a subagent
+
+**The rule (both).** `tools` in a definition is the whole list of what the agent
+may use, `disallowedTools` is taken from it, and without `tools` the agent has
+its parent's. A comma string, `[a, b]` and a `- a` list are the same. `*` is every
+tool, `mcp__server` and `mcp__server__*` are those of a server, `Agent` is agt's
+`Task`. `disallowedTools: Bash(rm *)` takes away all of `Bash`.
+
+**agt.**
+
+- Only whole tools can be given. `Bash(git *)` or `Agent(worker)` in `tools` gives
+  nothing, and `agents.definitions` says so in `diagnostics`, as it does for a
+  name that agt does not have.
+- An empty `tools:` is no tools.
+- The definition is read when the agent starts. Changing the file changes the next
+  agent, not a running one, because an agent can often write to that file itself.
+- An agent has at most the tools of the one that started it.
+- `disallowedTools: Bash` takes `Monitor` too, which runs shell commands.
+- `Task` accepts `general-purpose`, `Explore` and `Plan` without a definition, all
+  with the parent's tools; Claude Code's `Explore` and `Plan` cannot edit. It does
+  not use the definition's `model`; `agent.spawn` does.
+
+**Why.** A limit that is not enforced must not look like one, and a limit that the
+agent can rewrite is none.
+
 ## Queued prompts
 
 ### The queue hint is not retired after three uses

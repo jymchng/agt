@@ -38,6 +38,9 @@ daemon. An agent in another language does not.
 | `agent.active_statuses`, `task.open_statuses`, `task.terminal_statuses` | the statuses that count as alive, open, over, in the database queries and the TUI's counts too |
 | `agent.status_events`, `goal.state_events` | status → event emitted on entering it |
 | `agents.definitions` | name → `Definition`, or its Markdown text |
+| `agents.types` | subagent types the `Task` tool takes without a definition (the keys) |
+| `agents.tool_aliases` | name a definition may use for a tool → agt's name (`Agent` → `Task`) |
+| `agents.tools_denied_with` | tool → the tools that go with it in `disallowedTools` (`Bash` → `Monitor`) |
 | `agents.sources` | name → `function(workspace)` returning `Definition`s |
 | `agents.fields` | frontmatter fields that are not reported as unknown; the value `"list"` or `"boolean"` says how one is read |
 | `skills` | name → `Skill`, or its `SKILL.md` text |
@@ -88,6 +91,19 @@ The project files that `instructions.names` adds are the project's: what they
 import from outside it waits for the user (`trust.external_imports`,
 [permissions](./permissions.md)). An absolute rules directory named there loads.
 
+### The tools of an agent
+
+A definition's `tools` and `disallowedTools` are worked out when the agent starts
+and kept in its row (`agents.tools`); see
+[differences from Claude Code](../differences-from-cc.md#the-tools-of-a-subagent).
+A plugin gives an agent more, or less, in one of three ways:
+
+- `agent.tool_allowed` decides for one agent and one tool, for the model and for
+  the agent's process alike;
+- `turn.tools` changes the list one model request offers, and what is in the list
+  may be called;
+- `tool.resolve` answers for names that are not in the `tools` table.
+
 ## Components
 
 | Name | Built |
@@ -131,6 +147,7 @@ pass it on. Filters named here are synchronous unless marked async:
 | `agent.spawn` | around | Start a child agent: (orchestrator, parent_id, name, role=, model=, definition=) -> agent row. |
 | `agent.spawn_root` | around | Start the main agent of a session: (orchestrator, session_row, model=) -> agent row. |
 | `agent.terminate` | around | (orchestrator, agent_id) -> row. |
+| `agent.tool_allowed` | filter | May this agent use this tool (context: agent, tool)? tool is the model's name for it. |
 | `agent.transition` | around | Change an agent status: (manager, agent_id, new_status, reason=, validate_current=) -> row. |
 | `agents.directories` | filter | Where definition files are read: ((directory, source), ...), first wins (context: workspace). |
 | `agents.loaded` | filter | The DefinitionSet for a workspace, files and plugins together (context: workspace). |

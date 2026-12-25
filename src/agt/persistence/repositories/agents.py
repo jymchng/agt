@@ -23,12 +23,13 @@ class AgentRepository:
         workspace_path: str | None,
         worktree_id: str | None,
         definition: str | None = None,
+        tools: str | None = None,
     ) -> None:
         now = iso_now()
         await self.db.execute(
             "INSERT INTO agents (id, session_id, parent_id, name, role, status,"
-            " model, workspace_path, worktree_id, definition, created_at, updated_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " model, workspace_path, worktree_id, definition, tools, created_at, updated_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 agent_id,
                 session_id,
@@ -40,6 +41,7 @@ class AgentRepository:
                 workspace_path,
                 worktree_id,
                 definition,
+                tools,
                 now,
                 now,
             ),

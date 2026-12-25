@@ -13,12 +13,22 @@ import asyncio
 import logging
 from typing import Any
 
+from agt.agents.definitions import Definition, load_definitions
+from agt.agents.tool_limits import child_limits
+from agt.exceptions import NotFoundError
+from agt.plugins import registry
 from agt.seams import limit, operation, wording
 from agt.utils import new_id
 
 __all__ = ["MAX_RESULT_CHARS", "DelegationService"]
 
 logger = logging.getLogger(__name__)
+
+TYPES = registry(
+    "agents.types",
+    dict.fromkeys(("general-purpose", "Explore", "Plan"), True),
+    "Subagent types the Task tool takes without a definition, in any case; the child has its parent's tools.",
+)
 
 #: A child's report is truncated to this many characters, with a pointer to the
 #: child session where the rest lives (AGENT-01's "bounded result").
@@ -63,6 +73,7 @@ class DelegationService:
         parent = await self.runtime.agents.get(parent_agent_id)
         parent_session = await self.runtime.sessions.get(session_id)
         workspace_id = parent_session.get("workspace_id")
+        definition = await self._definition(subagent_type, session_id)
         title = wording(
             "delegation.title", "{description} ({subagent_type})", description=description, subagent_type=subagent_type
         )
@@ -71,6 +82,10 @@ class DelegationService:
             workspace_id=workspace_id,
             model=model or (parent or {}).get("model"),
             execution_config={"backend": backend} if backend else None,
+            run_as={
+                "definition": definition.name if definition is not None else None,
+                "tools": child_limits(parent, definition),
+            },
         )
         child_id = child["id"]
         await self.runtime.db.execute(
@@ -133,6 +148,20 @@ class DelegationService:
             "result": text,
             "truncated": len(text) >= limit("delegation.max_result_chars", MAX_RESULT_CHARS),
         }
+
+    async def _definition(self, name: str, session_id: str) -> Definition | None:
+        """The definition *name* names; ``None`` for a type that needs none.
+
+        Any other name is an error the model can act on: the type it meant may
+        have limits, and a child without them is not what it asked for.
+        """
+        found = load_definitions(await self.runtime._resolve_session_workspace(session_id))
+        definition = found.get(name)
+        if definition is None and name.casefold() not in {known.casefold() for known in TYPES}:
+            raise NotFoundError(
+                f"no subagent type {name!r}; there are {', '.join(sorted({*TYPES, *found.names()}))}"
+            )
+        return definition
 
     async def _wait(self, session_id: str, turn_id: str, timeout: float) -> dict:
         loop = asyncio.get_running_loop()

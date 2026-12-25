@@ -34,8 +34,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - A directory next to the workspace whose name starts with the workspace's
   (`/ws-evil` and `/ws`) no longer counts as inside it.
 - `Grep` and `Glob` no longer follow symlinks to files outside the workspace.
-- An agent can no longer run a tool that its definition's `tools` list leaves out
-  by calling it anyway.
+- `tools` and `disallowedTools` of an agent definition now limit the agent. They
+  had no effect before. A child never has more tools than its parent, the limits
+  are read once, when the agent starts, and an entry that agt cannot enforce, such
+  as `Bash(git *)`, gives no tool and is reported. The `Task` tool runs the
+  definition that `subagent_type` names, and refuses a name that nobody defined.
 - An invalid configuration value is not printed in the error any more: it may be a
   misplaced secret.
 

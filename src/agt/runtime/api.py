@@ -6,6 +6,7 @@ backdoor into runtime business logic or the database.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
@@ -17,6 +18,7 @@ from agt import PROTOCOL_VERSION, __version__
 from agt.agents.definitions import load_definitions
 from agt.agents.orchestrator import inbox_queue
 from agt.exceptions import (
+    AgtError,
     AuthorizationError,
     NotFoundError,
     ProtocolError,
@@ -68,6 +70,9 @@ class ApiRouter:
             registry=self.registry,
         )
         self.started_at = time.monotonic()
+        #: Permission requests of agent processes, by the connection that waits.
+        self._asked: dict[str, set[str]] = {}
+        self._withdrawing: set[asyncio.Task] = set()
 
     # ------------------------------------------------------------- dispatch
     async def handle_frame(self, conn: Connection, frame: Frame) -> dict | None:
@@ -80,8 +85,21 @@ class ApiRouter:
     def on_disconnect(self, conn: Connection) -> None:
         self.registry.remove(conn.connection_id)
         self.runtime.broker.on_connection_closed(conn.connection_id)
+        for request_id in self._asked.pop(conn.connection_id, ()):
+            task = asyncio.get_running_loop().create_task(self._withdraw(request_id))
+            self._withdrawing.add(task)
+            task.add_done_callback(self._withdrawing.discard)
         points.emit(DISCONNECT, runtime=self.runtime, connection=conn)
         logger.info("cleaned up connection %s", conn.connection_id)
+
+    async def _withdraw(self, request_id: str) -> None:
+        """Take back a question that nobody waits for an answer to any more."""
+        try:
+            await self.runtime.permissions.respond(
+                request_id, False, note="the agent that asked has gone", by="agt"
+            )
+        except AgtError as exc:  # answered already, or the daemon is stopping
+            logger.debug("did not withdraw %s: %s", request_id, exc)
 
     async def on_process_exit(self, instance_id: str) -> None:
         """An agent's identity ends with its process.
@@ -551,13 +569,26 @@ class ApiRouter:
         payload = frame.payload
         agent_row = await self.runtime.agents.get(conn.agent_id)
         sandbox = await self._sandbox_root(agent_row, payload.get("sandbox_root"))
-        return await self.runtime.tools.execute(
-            agent_row=agent_row,
-            tool=self._require(payload, "tool"),
-            args=payload.get("args") or {},
-            sandbox_root=sandbox,
-            still_wanted=lambda: not conn.closed,
-        )
+        waiting: list[str] = []
+
+        async def asked(request_id: str) -> None:
+            waiting.append(request_id)
+            if conn.closed:
+                await self._withdraw(request_id)
+            else:
+                self._asked.setdefault(conn.connection_id, set()).add(request_id)
+
+        try:
+            return await self.runtime.tools.execute(
+                agent_row=agent_row,
+                tool=self._require(payload, "tool"),
+                args=payload.get("args") or {},
+                sandbox_root=sandbox,
+                still_wanted=lambda: not conn.closed,
+                on_requested=asked,
+            )
+        finally:
+            self._asked.get(conn.connection_id, set()).difference_update(waiting)
 
     async def _sandbox_root(self, agent_row: dict, wanted: object) -> str | None:
         """Where a tool call is confined. The agent may narrow its directory, never leave it."""

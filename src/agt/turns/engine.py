@@ -29,6 +29,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
+from agt.agents.tool_limits import may_use, why_not
 from agt.events.models import (
     TOOL_COMPLETED,
     TOOL_FAILED,
@@ -1462,12 +1463,7 @@ class TurnEngine:
         )
 
     def _tools_for(self, session_id: str, agent: dict) -> list:
-        names = agent.get("tools") or None
-        if isinstance(names, str):
-            try:
-                names = json.loads(names)
-            except ValueError:
-                names = None
+        names = [name for name in BUILTIN_TOOLS if may_use(agent, name)]
         return points.apply(TOOLS, tool_specs(names), engine=self, session_id=session_id, agent=agent)
 
     def _find_tool(self, session_id: str, agent: dict, name: str) -> ToolSpecEntry:
@@ -1479,6 +1475,11 @@ class TurnEngine:
                 return get_tool(name)
             except NoSuchToolError:
                 pass
+        if name in BUILTIN_TOOLS and not may_use(agent, name):
+            raise NoSuchToolError(
+                f"you do not have the tool {name!r}: {why_not(agent, name)}; "
+                f"the tools you have are {', '.join(offered) or 'none'}"
+            )
         raise NoSuchToolError(f"unknown tool {name!r}; the tools you have are {', '.join(offered) or 'none'}")
 
     async def model_config_for(self, session_id: str) -> ModelConfig:

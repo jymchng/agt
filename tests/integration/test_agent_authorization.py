@@ -357,14 +357,16 @@ async def test_a_call_does_not_run_for_an_agent_that_has_gone(runtime, client, a
     payload = {"tool": "write_file", "args": {"path": "x", "content": "y"}}
     call = asyncio.create_task(agent.request("tool.execute", payload))
     request = await _asked(client, call)
-    await client.request("agent.terminate", {"agent_id": agent.agent_id})
-    with pytest.raises(ConnectionError):
-        await call
     failed: list = []
     client.on_push("event", lambda frame: failed.append(frame.payload["payload"]))
     await client.subscribe_events(["tool.execution.failed"])
-    await client.request("permission.respond", {"request_id": request["id"], "approve": True})
+    await client.request("agent.terminate", {"agent_id": agent.agent_id})
+    with pytest.raises(ConnectionError):
+        await call
     await wait_for(lambda: failed, interval=0.02)
+    # The daemon took the question back, so an answer comes too late.
+    with pytest.raises(AgtError, match="already rejected"):
+        await client.request("permission.respond", {"request_id": request["id"], "approve": True})
     assert "has gone" in failed[0]["error"] and not (tmp_path / "x").exists()
 
 

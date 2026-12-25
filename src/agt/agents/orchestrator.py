@@ -13,6 +13,7 @@ from agt.agents.definitions import load_definitions
 from agt.agents.hierarchy import Hierarchy
 from agt.agents.manager import AgentManager
 from agt.agents.models import AgentStatus
+from agt.agents.tool_limits import child_limits
 from agt.config.models import AgtConfig
 from agt.events.models import AGENT_MESSAGE, AGENT_SPAWNED
 from agt.exceptions import (
@@ -102,15 +103,23 @@ class AgentOrchestrator:
         return self.model_settings.name or self.settings.default_model
 
     @operation(
-        "agent.spawn_root", "Start the main agent of a session: (orchestrator, session_row, model=) -> agent row."
+        "agent.spawn_root", "Start the main agent of a session: (orchestrator, session_row, model=, run_as=) -> agent row."
     )
-    async def spawn_root(self, session_row: dict, *, model: str | None = None) -> dict:
+    async def spawn_root(
+        self, session_row: dict, *, model: str | None = None, run_as: dict | None = None
+    ) -> dict:
+        """*run_as* has the ``definition`` and ``tools`` of the agent, as in an agent's row.
+
+        The agent of a fork or of a resumed session gets those of the one it
+        follows, and a subagent's session what its parent and its definition leave.
+        """
         agent = await self.agents.create(
             session_id=session_row["id"],
             name="main",
             role="root",
             model=model or self.default_model,
             workspace_path=None,
+            **{key: run_as.get(key) for key in ("definition", "tools")} if run_as else {},
         )
         await self._start_agent_process(agent)
         await self.emitter(
@@ -140,8 +149,9 @@ class AgentOrchestrator:
         A *definition* names a file under ``.agt/agents`` (see
         :mod:`agt.agents.definitions`). Its ``model`` fills in when the caller
         did not choose one, its ``tools``/``disallowedTools`` narrow what the
-        agent may call, and its body becomes the agent's prompt when the turn
-        engine builds the system message. An unknown name is refused rather
+        agent may call (:mod:`agt.agents.tool_limits`; read now, once), and its
+        body becomes the agent's prompt when the turn engine builds the system
+        message. An unknown name is refused rather
         than silently spawning a blank agent under a name nobody defined.
         """
         parent = await self.agents.get(parent_id)
@@ -149,8 +159,11 @@ class AgentOrchestrator:
         await self.check_capacity(parent_id)
         workspace_path = await self._workspace_path_for(parent)
         spec = None
+        definitions = load_definitions(workspace_path) if definition or role else None
+        # A role that is a definition's name gets its prompt, so its limits too.
+        limits = definitions.get(definition or role or "") if definitions is not None else None
         if definition:
-            spec = load_definitions(workspace_path).get(definition)
+            spec = limits
             if spec is None:
                 raise NotFoundError(
                     f"no agent definition {definition!r} under .agt/agents in this workspace"
@@ -165,6 +178,7 @@ class AgentOrchestrator:
             model=model or parent.get("model") or self.default_model,
             workspace_path=workspace_path,
             definition=spec.name if spec is not None else None,
+            tools=child_limits(parent, limits),
         )
         await self._start_agent_process(agent)
         await self.emitter(
@@ -414,6 +428,7 @@ class AgentOrchestrator:
                 sender_agent_id=agent_id,
                 kind="child_failed",
             )
+        asyncio.get_running_loop().create_task(self._reap_later(agent_id))
         await self._maybe_complete_session(row["session_id"])
         return row
 
@@ -501,7 +516,7 @@ class AgentOrchestrator:
         session = await self.sessions.get(session_id)
         roots = [a for a in agents if a["parent_id"] is None]
         model = (roots[-1].get("model") if roots else None) or self.default_model
-        await self.spawn_root(session, model=model)
+        await self.spawn_root(session, model=model, run_as=roots[-1] if roots else None)
 
     # ------------------------------------------------------------ recovery
     @operation("agent.recover", "Restart the agents a stopped daemon left behind: (orchestrator) -> ids.")

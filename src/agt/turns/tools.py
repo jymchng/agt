@@ -1108,7 +1108,13 @@ BUILTIN_TOOLS = registry(
             input_schema={
                 "type": "object",
                 "properties": {
-                    "subagent_type": {"type": "string"},
+                    "subagent_type": {
+                        "type": "string",
+                        "description": (
+                            "The name of an agent definition of the project or the user; "
+                            "general-purpose, the default, has your own tools"
+                        ),
+                    },
                     "description": {"type": "string"},
                     "prompt": {"type": "string"},
                     "run_in_background": {"type": "boolean"},
@@ -1241,7 +1247,7 @@ def _get_tool(name: str) -> ToolSpecEntry:
 
 def tool_specs(names: list[str] | None = None) -> list[ToolSpecEntry]:
     """The tools to offer the model, in a stable order."""
-    wanted = names or list(BUILTIN_TOOLS)
+    wanted = list(BUILTIN_TOOLS) if names is None else names
     return [_effective(name, BUILTIN_TOOLS[name]) for name in wanted if name in BUILTIN_TOOLS]
 
 

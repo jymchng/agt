@@ -37,7 +37,7 @@ An agent whose definition lists `tools` is offered only those names.
 | `tools.limits` | `output_chars`, `timeout`, `timeout_max`, `preview_chars`, `read_lines`, `glob_results`, `grep_results`, `grep_line_chars` |
 | `tools.read_only_commands` | leading words of commands that never ask; only the key counts |
 | `tools.unsafe_fragments` | text that makes any command unsafe; only the key counts |
-| `runtime.tools` | name -> `RuntimeTool(category, handler)`: the tools agent processes call (`exec`, `read_file`, …) |
+| `runtime.tools` | name -> `RuntimeTool(category, handler, model_tool=None)`: the tools agent processes call (`exec`, `read_file`, …). An agent with limits needs `model_tool` for it (`Bash` for `exec`), or the tool's own name |
 | `runtime.tools.limits` | `output_chars`, `timeout_max`, `stdout_chars`, `stderr_chars`, `list_entries` |
 
 ```python

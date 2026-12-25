@@ -341,6 +341,8 @@ class Runtime:
 
         await points.emit_async(ASSEMBLED, runtime=self)
 
+        await self.agents.record_tool_limits()
+
         # Start subsystems: broker first (restores durable queues), then IPC.
         await self.broker.start()
         await self.supervisor.start()

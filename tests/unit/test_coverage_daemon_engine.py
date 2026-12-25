@@ -184,7 +184,8 @@ def test_tools_for_reads_a_list_a_json_string_or_nothing():
     engine, _ = _engine()
     assert [tool.name for tool in engine._tools_for("s1", {"tools": ["Read"]})] == ["Read"]
     assert [tool.name for tool in engine._tools_for("s1", {"tools": '["Read", "Grep"]'})] == ["Read", "Grep"]
-    assert len(engine._tools_for("s1", {"tools": "[broken"})) > 2  # invalid JSON: all tools
+    assert engine._tools_for("s1", {"tools": "[broken"}) == []  # what cannot be read gives nothing
+    assert engine._tools_for("s1", {"tools": []}) == []
     assert len(engine._tools_for("s1", {})) > 2
 
 

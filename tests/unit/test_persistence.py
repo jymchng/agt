@@ -39,6 +39,7 @@ async def test_migrations_idempotent(db):
         # STANCE-04: a monitor's line filter, so an unmatched burst never costs
         # a model turn.
         "0007_monitor_pattern",
+        "0009_agent_tools",
     ]
     assert applied == expected
     assert second == []

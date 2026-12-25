@@ -64,7 +64,9 @@ class SessionManager:
         workspace_path: str | None = None,
         model: str | None = None,
         execution_config: dict | None = None,
+        run_as: dict | None = None,
     ) -> dict:
+        """*run_as*: see ``AgentOrchestrator.spawn_root``."""
         session = Session(session_id=new_session_id(), name=name, prompt=prompt)
         if workspace_path and not workspace_id:
             workspace_id = workspace_id  # resolved by caller via WorkspaceManager
@@ -84,7 +86,7 @@ class SessionManager:
         )
         await self.emitter(SESSION_CREATED, session_id=session.id, name=name)
         if self.orchestrator is not None:
-            root = await self.orchestrator.spawn_root(session.to_dict(), model=model)
+            root = await self.orchestrator.spawn_root(session.to_dict(), model=model, run_as=run_as)
             session.root_agent_id = root["id"]
             await self.repo.update_fields(session.id, root_agent_id=root["id"])
         if prompt and self.conversations is not None and session.root_agent_id:
@@ -122,6 +124,7 @@ class SessionManager:
             fork_name,
             workspace_id=source.get("workspace_id"),
             execution_config=execution_config,
+            run_as=await self.agents.get(source["root_agent_id"]) if source.get("root_agent_id") else None,
         )
         if self.conversations is not None:
             await self.conversations.copy_session(

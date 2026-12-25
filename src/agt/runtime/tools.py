@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from agt.agents.tool_limits import may_use, why_not
 from agt.events.models import (
     TOOL_COMPLETED,
     TOOL_FAILED,
@@ -48,6 +49,9 @@ class RuntimeTool:
     #: Permission category (None = implicitly allowed, read-only).
     category: str | None
     handler: Callable[[ToolExecutor, dict, str | None], Awaitable[dict]]
+    #: The model's tool that does the same. An agent whose definition does not
+    #: give it that one does not have this one either (None = this tool's own name).
+    model_tool: str | None = None
 
 
 async def _no_network(executor: ToolExecutor, args: dict, sandbox_root: str | None) -> dict:
@@ -57,12 +61,13 @@ async def _no_network(executor: ToolExecutor, args: dict, sandbox_root: str | No
 RUNTIME_TOOLS = registry(
     "runtime.tools",
     {
-        "exec": RuntimeTool("shell", lambda ex, args, root: ex._exec(args, root)),
-        "read_file": RuntimeTool(None, lambda ex, args, root: ex._read_file(args, root)),
-        "list_files": RuntimeTool(None, lambda ex, args, root: ex._list_files(args, root)),
-        "write_file": RuntimeTool("file_write", lambda ex, args, root: ex._write_file(args, root)),
-        "delete_file": RuntimeTool("file_delete", lambda ex, args, root: ex._delete_file(args, root)),
-        "network_fetch": RuntimeTool("network", _no_network),
+        "exec": RuntimeTool("shell", lambda ex, args, root: ex._exec(args, root), "Bash"),
+        "read_file": RuntimeTool(None, lambda ex, args, root: ex._read_file(args, root), "Read"),
+        "list_files": RuntimeTool(None, lambda ex, args, root: ex._list_files(args, root), "Glob"),
+        "write_file": RuntimeTool("file_write", lambda ex, args, root: ex._write_file(args, root), "Write"),
+        # Of the model's tools only a shell deletes.
+        "delete_file": RuntimeTool("file_delete", lambda ex, args, root: ex._delete_file(args, root), "Bash"),
+        "network_fetch": RuntimeTool("network", _no_network, "WebFetch"),
     },
     "The tools an agent process runs through the daemon: name -> RuntimeTool.",
 )
@@ -137,14 +142,19 @@ class ToolExecutor:
         args: dict,
         sandbox_root: str | None = None,
         still_wanted: Callable[[], bool] = lambda: True,
+        on_requested: Callable[[str], Awaitable[None]] | None = None,
     ) -> dict:
         """Run one tool call; returns a structured result payload.
 
         *still_wanted* is asked once the call is allowed: the answer may come
-        long after the agent that asked has gone.
+        long after the agent that asked has gone. *on_requested* gets the id of
+        the permission request that the call waits for.
         """
         if tool not in TOOL_CATEGORIES:
             raise ProtocolError(f"unknown tool {tool!r}")
+        wanted = RUNTIME_TOOLS[tool].model_tool or tool
+        if not may_use(agent_row, wanted):
+            raise PermissionDeniedError(f"this agent does not have the tool {tool!r}: {why_not(agent_row, wanted)}")
         # Where the call is confined now: a link put there while the user
         # thinks about the request must not move what they approve.
         place = Path(sandbox_root).resolve() if sandbox_root else None
@@ -175,6 +185,7 @@ class ToolExecutor:
                     reason=f"tool execution requested by agent {agent_id}"
                     # The agent chose it, and "rm -r build" means something else there.
                     + (f" in {sandbox_root}" if sandbox_root != agent_row.get("workspace_path") else ""),
+                    on_requested=on_requested,
                 )
                 if decision.get("status") not in {"approved", "auto_approved"}:
                     note = decision.get("note")

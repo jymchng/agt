@@ -57,6 +57,9 @@ this page.
 | `agents.definitions` | Name -> Definition (or its Markdown text): subagents a plugin provides. | none of agt's own | `agt.agents.definitions` |
 | `agents.fields` | Frontmatter fields a definition may use without a diagnostic; every field is kept in Definition.raw. The value is "list" or "boolean" for a field that is read as one, here and in skills. | `autoCompactWindow`, `background`, `color`, `description`, `disallowedTools`, `effort`, `hooks`, `initialPrompt`, `isolation`, `maxTurns`, `mcpServers`, `memory`, `model`, `name`, `omitClaudeMd`, `permissionMode`, `skills`, `tools` | `agt.agents.definitions` |
 | `agents.sources` | Name -> function(workspace) returning Definitions, asked whenever definitions are read. | none of agt's own | `agt.agents.definitions` |
+| `agents.tool_aliases` | A name a definition may use for a tool -> the tool's name in agt. | `Agent` | `agt.agents.tool_limits` |
+| `agents.tools_denied_with` | Tool -> tools that do the same by another way, and go with it when a definition takes it away. | `Bash` | `agt.agents.tool_limits` |
+| `agents.types` | Subagent types the Task tool takes without a definition, in any case; the child has its parent's tools. | `Explore`, `Plan`, `general-purpose` | `agt.agents.delegation` |
 
 ### Points
 
@@ -85,8 +88,9 @@ this page.
 | `agent.sdk.tool` | around | An agent process calls a runtime tool: (client, tool, args, timeout) -> result. | `agt.agents.sdk.client` |
 | `agent.send` | around | Put a message in an agent inbox: (orchestrator, target_id, content, sender_agent_id=, kind=). | `agt.agents.orchestrator` |
 | `agent.spawn` | around | Start a child agent: (orchestrator, parent_id, name, role=, model=, definition=) -> agent row. | `agt.agents.orchestrator` |
-| `agent.spawn_root` | around | Start the main agent of a session: (orchestrator, session_row, model=) -> agent row. | `agt.agents.orchestrator` |
+| `agent.spawn_root` | around | Start the main agent of a session: (orchestrator, session_row, model=, run_as=) -> agent row. | `agt.agents.orchestrator` |
 | `agent.terminate` | around | (orchestrator, agent_id) -> row. | `agt.agents.orchestrator` |
+| `agent.tool_allowed` | filter | May this agent use this tool (context: agent, tool)? tool is the model's name for it. | `agt.agents.tool_limits` |
 | `agent.transition` | around | Change an agent status: (manager, agent_id, new_status, reason=, validate_current=) -> row. | `agt.agents.manager` |
 | `agents.directories` | filter | Where definition files are read: ((directory, source), ...), first wins (context: workspace). | `agt.agents.definitions` |
 | `agents.loaded` | filter | The DefinitionSet for a workspace, files and plugins together (context: workspace). | `agt.agents.definitions` |

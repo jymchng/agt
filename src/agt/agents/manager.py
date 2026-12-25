@@ -5,6 +5,7 @@ from __future__ import annotations
 import builtins
 import logging
 from collections.abc import Awaitable, Callable
+from functools import cache
 
 from agt.agents.models import (
     ACTIVE_STATUSES,
@@ -13,6 +14,7 @@ from agt.agents.models import (
     new_agent_id,
     validate_transition,
 )
+from agt.agents.tool_limits import for_recorded
 from agt.events.models import (
     AGENT_COMPLETED,
     AGENT_FAILED,
@@ -60,6 +62,7 @@ class AgentManager:
         workspace_path: str | None = None,
         worktree_id: str | None = None,
         definition: str | None = None,
+        tools: str | None = None,
     ) -> dict:
         agent = Agent(
             agent_id=new_agent_id(),
@@ -82,9 +85,21 @@ class AgentManager:
             workspace_path=workspace_path,
             worktree_id=worktree_id,
             definition=definition,
+            tools=tools,
         )
         logger.info("agent %s (%s) created in session %s", agent.id, name, session_id)
         return await self.get(agent.id)
+
+    async def record_tool_limits(self) -> None:
+        """Give the agents of an older agt the limits that their definitions set."""
+        from agt.agents.definitions import load_definitions
+
+        rows = await self.repo.list_all()
+        if not any(row.get("definition") and row.get("tools") is None for row in rows):
+            return
+        for agent_id, tools in for_recorded(rows, cache(load_definitions)).items():
+            await self.repo.update_fields(agent_id, tools=tools)
+            logger.info("agent %s: recorded its tool limits: %s", agent_id, tools)
 
     async def get(self, agent_id: str) -> dict:
         row = await self.repo.get(agent_id)

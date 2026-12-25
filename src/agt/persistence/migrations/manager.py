@@ -433,6 +433,14 @@ ALTER TABLE monitors ADD COLUMN pattern_is_regex INTEGER NOT NULL DEFAULT 0;
 """
 
 
+#: The tools an agent may use, worked out when it is created
+#: (:mod:`agt.agents.tool_limits`). ``NULL`` is no limit, except beside a
+#: ``definition``: the daemon fills those in when it starts.
+MIGRATION_0009_AGENT_TOOLS = """
+ALTER TABLE agents ADD COLUMN tools TEXT;
+"""
+
+
 MIGRATIONS: list[tuple[str, str]] = [
     ("0001_init", MIGRATION_0001_INIT),
     ("0002_session_execution_config", MIGRATION_0002_NOTIFICATION_PREFERENCES),
@@ -441,6 +449,7 @@ MIGRATIONS: list[tuple[str, str]] = [
     ("0005_turn_payload", MIGRATION_0005_TURN_PAYLOAD),
     ("0006_session_model", MIGRATION_0006_SESSION_MODEL),
     ("0007_monitor_pattern", MIGRATION_0007_MONITOR_PATTERN),
+    ("0009_agent_tools", MIGRATION_0009_AGENT_TOOLS),
 ]
 
 

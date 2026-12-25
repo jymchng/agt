@@ -120,9 +120,13 @@ to agents (`FORBIDDEN`).
 - `tool.execute` takes a `sandbox_root` inside the agent's workspace or worktree.
   The permission request names it, and a directory that a link has replaced by
   the time the user answers is refused.
+- `tool.execute` runs only what the agent's definition gives it. `exec` and
+  `delete_file` need `Bash`, `read_file` needs `Read`, `list_files` needs `Glob`,
+  `write_file` needs `Write` (`Edit` alone does not allow replacing a file).
 - A connection made as an agent is closed when that agent's process ends, also
   when another process (a child left behind) holds it. A tool call that was
-  waiting for the user then does not run, whatever the answer.
+  waiting for the user then does not run, and its permission request is rejected
+  by `agt`.
 
 **What this does not protect against.** `client_kind` is what the connecting
 process says it is. A process of the same user can say `cli`, and that includes a

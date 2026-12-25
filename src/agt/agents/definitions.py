@@ -30,9 +30,11 @@ definition never stops the session from starting.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from agt.agents.tool_limits import problems_of
 from agt.plugins import points, registry
 from agt.seams import limit
 
@@ -206,7 +208,9 @@ def _inline_list(value: str) -> list[str]:
     inner = value.strip()
     if inner.startswith("[") and inner.endswith("]"):
         inner = inner[1:-1]
-    return [piece.strip().strip("\"'") for piece in inner.split(",") if piece.strip()]
+    # Not at a comma inside parentheses: ``Agent(worker, researcher)`` is one entry.
+    pieces = re.split(r",(?![^()]*\))", inner)
+    return [piece.strip().strip("\"'") for piece in pieces if piece.strip()]
 
 
 def parse_frontmatter(text: str) -> tuple[dict, str, str | None]:
@@ -356,7 +360,10 @@ def load_definitions(workspace: str | None = None) -> DefinitionSet:
             seen[definition.name] = definition.path
             found.definitions[definition.name] = definition
     _add_provided(found, workspace)
-    return points.apply(LOADED, found, workspace=workspace)
+    found = points.apply(LOADED, found, workspace=workspace)
+    for definition in found.definitions.values():
+        found.diagnostics.extend(f"{definition.path or definition.name}: {text}" for text in problems_of(definition))
+    return found
 
 
 def _add_provided(found: DefinitionSet, workspace: str | None) -> None:
