@@ -32,6 +32,7 @@ from agt.tui.components.status_bar import StatusBar
 from agt.tui.formatters import cut_cells
 from agt.tui.minimum_size import too_small_text
 from agt.tui.parts import construct
+from agt.tui.shell import Outlives
 from agt.tui.theme import glyphs, style
 
 __all__ = ["PageBase", "fit_width", "rule"]
@@ -111,7 +112,7 @@ def rule(title: str = "", *, width: int = 0, note: str = "", token: str = "muted
     return line
 
 
-class PageBase(Screen):
+class PageBase(Outlives, Screen):
     """Base screen for every agt page.
 
     Pages receive constructor params (resource ids), refresh data from the
@@ -297,6 +298,10 @@ class PageBase(Screen):
 
     async def refresh_data(self) -> None:
         """Re-read the page's data from the runtime; pages override this."""
+
+    def component_restored(self) -> None:
+        """agt's own widget took the place of a plugin's that failed: fill it in."""
+        self.agt_app.run_worker(self.refresh_data(), exclusive=False)
 
     async def on_runtime_event(self, envelope: dict) -> None:
         """Handle a runtime event; pages override this."""

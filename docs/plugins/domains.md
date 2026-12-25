@@ -35,7 +35,7 @@ daemon. An agent in another language does not.
 | Name | Entries |
 | --- | --- |
 | `agent.transitions`, `session.transitions`, `task.transitions` | status → the statuses it may move to. A new key is a new status |
-| `agent.active_statuses`, `task.open_statuses`, `task.terminal_statuses` | the statuses that count as alive, open, over, in the database queries too |
+| `agent.active_statuses`, `task.open_statuses`, `task.terminal_statuses` | the statuses that count as alive, open, over, in the database queries and the TUI's counts too |
 | `agent.status_events`, `goal.state_events` | status → event emitted on entering it |
 | `agents.definitions` | name → `Definition`, or its Markdown text |
 | `agents.sources` | name → `function(workspace)` returning `Definition`s |
@@ -82,6 +82,11 @@ daemon. An agent in another language does not.
 `workspace.listing_entries`, `workspace.listing_depth`, `agents.name_chars`,
 `skills.name_chars`, `recap.prompt_chars`. An entry appears in the table the
 first time agt reads it; adding one before that works.
+
+What `instructions.sources` and `instructions.files` provide is used as it is.
+The project files that `instructions.names` adds are the project's: what they
+import from outside it waits for the user (`trust.external_imports`,
+[permissions](./permissions.md)). An absolute rules directory named there loads.
 
 ## Components
 

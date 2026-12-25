@@ -43,6 +43,7 @@ from textual.widgets import Static
 from agt.plugins import points
 from agt.tui.commands import resolve_command
 from agt.tui.components.composer import Composer
+from agt.tui.components.external_imports import ask_external_imports
 from agt.tui.follow import follows, pill_text
 from agt.tui.formatters import cut_cells
 from agt.tui.items import fill_transcript
@@ -292,6 +293,10 @@ class SessionPage(PageBase):
         self._redraw_transcript()
         self.agt_app.run_worker(self._update_transcript(), exclusive=False)
 
+    def component_restored(self) -> None:
+        super().component_restored()
+        self._sync_permission_prompt({"event_type": "permission.requested"})
+
     def on_unmount(self) -> None:
         if self._forget_plugins is not None:
             self._forget_plugins()
@@ -314,6 +319,11 @@ class SessionPage(PageBase):
         )
         self._turn_ticker.attach(self)
         await self.refresh_data()
+        if self.session_id:
+            # In a worker of the app: the question outlives a page that is left.
+            self.app.run_worker(
+                ask_external_imports(self.app, self.client, session_id=self.session_id), exclusive=False
+            )
 
     @property
     def composer(self) -> Composer | None:

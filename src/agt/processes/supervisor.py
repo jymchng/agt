@@ -14,6 +14,7 @@ import os
 import signal
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
+from pathlib import Path
 
 from agt.config.models import AgentsSection, RestartPolicy
 from agt.events.models import (
@@ -68,6 +69,23 @@ TERMINATE = points.declare(
 
 def _output_lines() -> int:
     return LIMITS.get("output_lines", OUTPUT_BUFFER_LINES)
+
+
+def _descends(pid: int, ancestor: int) -> bool:
+    """Whether *pid* is *ancestor* or was started by it, directly or not.
+
+    ``agents.default_agent_command`` may be a wrapper (``uv run my-agent``), and
+    then it is a child that registers. A process whose parent has exited belongs
+    to nobody here, and where there is no ``/proc`` only the same pid counts.
+    """
+    while pid > 1 and pid != ancestor:
+        try:
+            # The command name, in parentheses, may hold spaces and parentheses.
+            fields = Path(f"/proc/{pid}/stat").read_text(errors="replace").rpartition(")")[2].split()
+            pid = int(fields[1])
+        except (OSError, ValueError, IndexError):
+            return False
+    return pid == ancestor
 
 
 def _signal_group(pid: int | None, sig: int) -> bool:
@@ -311,9 +329,9 @@ class ProcessSupervisor:
                 f"process instance {process_instance_id!r} does not match expected"
                 f" {instance_id!r} for agent {agent_id!r}"
             )
-        if peer_pid is not None and instance.os_pid is not None and peer_pid != instance.os_pid:
+        if peer_pid is not None and instance.os_pid is not None and not _descends(peer_pid, instance.os_pid):
             raise AgentIdentityError(
-                f"peer pid {peer_pid} does not match spawned pid {instance.os_pid}"
+                f"peer pid {peer_pid} is not spawned pid {instance.os_pid} or a child of it"
                 f" for agent {agent_id!r}"
             )
         if instance.status not in (ProcessStatus.STARTING, ProcessStatus.READY, ProcessStatus.RUNNING):

@@ -6,6 +6,7 @@ The rows come from the plugin host of this process and from the daemon's
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping
 from typing import Any, ClassVar
 
@@ -28,6 +29,11 @@ _STATE_STYLES = {"active": "success", "failed": "danger"}
 def _errors(row: Mapping[str, Any]) -> list[str]:
     errors = row.get("errors")
     return [str(item) for item in (row.get("error"), *(errors if isinstance(errors, list) else ())) if item]
+
+
+def _once(error: str) -> str:
+    """*error* without how often it happened, which differs between processes."""
+    return re.sub(r" \(x\d+\)$", "", error)
 
 
 def merge_plugins(tui: Iterable[Mapping[str, Any]], daemon: Iterable[Mapping[str, Any]] | None) -> list[dict]:
@@ -53,7 +59,7 @@ def merge_plugins(tui: Iterable[Mapping[str, Any]], daemon: Iterable[Mapping[str
                 "errors": [
                     *_errors(mine),
                     # The same failure in both processes is one failure.
-                    *(f"daemon: {item}" for item in _errors(theirs) if item not in _errors(mine)),
+                    *(f"daemon: {item}" for item in _errors(theirs) if _once(item) not in map(_once, _errors(mine))),
                 ],
             }
         )

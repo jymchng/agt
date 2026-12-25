@@ -6,12 +6,13 @@ that is unloaded or reloaded takes its widgets and timers with it.
 
 It is also where a plugin's failure stops. Textual ends the app on any unhandled
 exception; :meth:`Shell.absorb` keeps the ones a plugin's own code raised to that
-plugin's screen or widget.
+plugin's screen or widget, and puts agt's own where the plugin's had replaced it.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import inspect
 import logging
 from collections.abc import Callable, Mapping
@@ -20,6 +21,7 @@ from weakref import WeakSet
 
 from textual.containers import Vertical
 from textual.css.stylesheet import Stylesheet
+from textual.screen import Screen
 from textual.widget import Widget
 from textual.widgets import Static
 
@@ -27,11 +29,9 @@ from agt.plugins import PluginVeto, host, points, registry
 from agt.tui.keys import EMPTY_PROMPT_KEYS, KEYS, apply_keys, scope_of, touched
 
 if TYPE_CHECKING:
-    from textual.screen import Screen
-
     from agt.tui.app import AgtApp
 
-__all__ = ["CSS", "SLOTS", "SLOT_NAMES", "TIMERS", "Shell", "cause_of", "plugin_of"]
+__all__ = ["CSS", "SLOTS", "SLOT_NAMES", "TIMERS", "Outlives", "Shell", "cause_of", "failed_widget", "plugin_of"]
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +57,16 @@ def cause_of(error: Any) -> Any:
     return getattr(error, "error", None) or error
 
 
+def _plugin_module(name: str) -> str | None:
+    """The plugin the module *name* belongs to, or ``None``."""
+    for plugin in host.plugins.values():
+        if inspect.ismodule(plugin.module):
+            own = plugin.module.__name__
+            if name == own or name.startswith(f"{own}."):
+                return plugin.name
+    return None
+
+
 def plugin_of(error: BaseException | None) -> str | None:
     """The plugin whose own code raised *error*, or ``None``.
 
@@ -65,21 +75,46 @@ def plugin_of(error: BaseException | None) -> str | None:
     """
     error = cause_of(error)
     owner = None
-    modules = {
-        plugin.module.__name__: plugin.name
-        for plugin in host.plugins.values()
-        if inspect.ismodule(plugin.module)
-    }
     trace = error.__traceback__ if error is not None else None
     while trace is not None:
         name = str(trace.tb_frame.f_globals.get("__name__", ""))
-        found = next((modules[key] for key in modules if name == key or name.startswith(f"{key}.")), None)
+        found = _plugin_module(name)
         if found is not None:
             owner = found
         elif name == "agt" or name.startswith("agt."):
             owner = None
         trace = trace.tb_next
     return owner
+
+
+def failed_widget(error: Any) -> Widget | None:
+    """The plugin's widget or screen whose method raised *error*, whoever called it."""
+    trace, failed = cause_of(error).__traceback__, None
+    while trace is not None:
+        code = trace.tb_frame.f_code
+        subject = trace.tb_frame.f_locals.get(code.co_varnames[0]) if code.co_argcount else None
+        if isinstance(subject, Widget) and (
+            hasattr(subject, "agt_own") or any(_plugin_module(cls.__module__) for cls in type(subject).__mro__)
+        ):
+            failed = subject
+        trace = trace.tb_next
+    return failed
+
+
+class Outlives:
+    """Mixin of what calls the widgets inside it: its message loop outlives a plugin's that fails.
+
+    Textual ends the loop of whatever an exception reaches, so a page would go
+    down with a replaced composer whose method it called.
+    """
+
+    async def _dispatch_message(self, message: Any) -> None:
+        try:
+            await super()._dispatch_message(message)  # ty: ignore[missing-attribute]
+        except Exception as error:
+            shell = getattr(self.app, "shell", None)  # ty: ignore[missing-attribute]
+            if shell is None or not shell.survives(self, error):
+                raise
 
 
 class Shell:
@@ -94,6 +129,8 @@ class Shell:
         self._css: set[tuple[str, str]] = set()
         #: Pages that have had their slots filled since the last change.
         self._filled: WeakSet[Screen] = WeakSet()
+        #: Plugin widgets that failed and are being taken down.
+        self._failed: WeakSet[Widget] = WeakSet()
 
     # ── lifetime ─────────────────────────────────────────────────────────────
     def start(self) -> None:
@@ -310,9 +347,9 @@ class Shell:
     def absorb(self, error: Exception) -> bool:
         """Contain an exception a plugin raised in the app; ``False`` when it is not one.
 
-        Textual has already stopped the message loop the exception came out of,
-        so the screen or widget it belonged to is taken down. The app's own loop
-        cannot be replaced: that exception stays fatal.
+        The screen or widget it came out of is taken down: its message loop may
+        have stopped. Where a plugin's widget stood in for one of agt's, agt's
+        own takes its place. A plugin that fails while the app starts is fatal.
         """
         owner = plugin_of(error)
         app = self.app
@@ -320,18 +357,62 @@ class Shell:
             task = asyncio.current_task()
         except RuntimeError:
             return False
-        if owner is None or task is None or task is app._task:
+        if owner is None or task is None or (task is app._task and not app._is_mounted):
             return False
         cause = cause_of(error)
         host.report(owner, "tui", cause)
-        app.show_notice("error", f"plugin {owner} failed: {cause} (/plugin)")
-        for screen in app.screen_stack:
-            if screen._task is task:
-                if screen is app.screen and len(app.screen_stack) > 1:
-                    app.call_later(app.pop_screen)
-                break
-            node = next((node for node in screen.walk_children(Widget) if node._task is task), None)
-            if node is not None:
-                app.call_later(node.remove)
-                break
+        failed = failed_widget(error) or self._running_in(task)
+        if failed is None or failed not in self._failed:  # a widget fails on every repaint until it is gone
+            app.show_notice("error", f"plugin {owner} failed: {cause} (/plugin)")
+        if failed is not None and failed not in self._failed:
+            self._failed.add(failed)
+            app.call_later(self._take_down, failed)
         return True
+
+    def survives(self, node: Any, error: Exception) -> bool:
+        """Whether *node*'s message loop goes on after *error*: a widget it called failed, not itself."""
+        if node is not self.app and failed_widget(error) in (None, node):
+            return False
+        return self.absorb(error)
+
+    def _running_in(self, task: Any) -> Widget | None:
+        for screen in self.app.screen_stack:
+            for node in (screen, *screen.walk_children(Widget)):
+                if node._task is task:
+                    return node
+        return None
+
+    async def _take_down(self, failed: Widget) -> None:
+        """Take a widget or screen off, and put agt's own where a plugin's had replaced it."""
+        if isinstance(failed, Screen):
+            # Whoever waits for a dialog's answer gets the one Esc gives.
+            if failed is self.app.screen and len(self.app.screen_stack) > 1:
+                failed.dismiss(None)
+            else:
+                self._failed.discard(failed)
+            return
+        parent = failed.parent
+        if not isinstance(parent, Widget):
+            return
+        make = getattr(failed, "agt_own", None)
+        index = parent.children.index(failed)
+        draft = ""
+        with contextlib.suppress(Exception):  # the plugin's code may be what reads it
+            draft = str(getattr(failed, "text", "") or "")
+        focused = failed.has_focus or failed.has_focus_within
+        await failed.remove()
+        if make is None:
+            return
+        own = make()
+        own.set_classes(failed.classes)
+        await parent.mount(own, before=index if index < len(parent.children) else None)
+        if draft:
+            if hasattr(own, "set_text"):
+                own.set_text(draft)
+            else:
+                own.text = draft
+        if focused:
+            (getattr(own, "focus_input", None) or own.focus)()
+        restored = getattr(own.screen, "component_restored", None)
+        if restored is not None:
+            restored()

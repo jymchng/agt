@@ -97,6 +97,30 @@ transcript is daemon-owned and rebuilt, not appended. Linear mode covers the
 cases classic exists for without a second layout engine to keep in sync
 (`STANCE-15`, `TERM-02`).
 
+## Instruction files
+
+### Files outside the project: the same rule, a few details of agt
+
+**The rule (both).** An `@import` in a project's instruction files (project,
+local, rules) that leads outside the working directory, `@~/...` included, and a
+link in a rules directory that does, load only after you approve them for that
+project. agt asks once, when an interactive session opens; declining is
+remembered. Without a terminal (`-p`, subagents, IPC clients) nothing is asked:
+unapproved files are left out, `instructions.list` names them in `diagnostics`
+and `-p` names them on stderr. Your own files (`~/.config/agt`,
+`~/.claude/rules`) and their imports are not asked about. Network paths (`/net`,
+`/Network`, `//server`) are never looked up. `/memory external` in agt asks
+again.
+
+**Links that are not checked (both).** A top-level instruction file that is
+itself a link loads wherever it leads (except to the network), and linked skill
+folders are followed. Claude Code's documentation says nothing about linked
+agent definitions and prompt templates; agt follows them.
+
+**agt only.** Rules have no `paths` field in agt, so a linked rule that has one
+loads like any other once approved; Claude Code would leave it out. An `@import`
+counts only on a line of its own.
+
 ## Queued prompts
 
 ### The queue hint is not retired after three uses

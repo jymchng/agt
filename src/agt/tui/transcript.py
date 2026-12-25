@@ -65,7 +65,6 @@ from agt.tui.parts import (
     entries,
     filter_rows,
     guarded,
-    layered,
     limit,
     lookup,
     part,
@@ -360,7 +359,7 @@ TOOL_ROWS = registry("tui.tool.rows", {}, "Tool name, verb or * → fn(draw, too
 
 def _traits(tool: str) -> ToolTraits:
     """How *tool*'s rows are drawn: under its verb, or under its own name."""
-    key = tool if layered(TOOL_TRAITS, tool) else _verb(tool)
+    key = tool if TOOL_TRAITS.layered(tool) else _verb(tool)
     return lookup(TOOL_TRAITS, key, _PLAIN_TOOL, ToolTraits)
 
 
@@ -812,10 +811,10 @@ def tool_row(
         "path": path,
         "task_id": task_id,
     }
-    if TOOL_ROWS._layers:
+    if TOOL_ROWS.layered():
         # The most specific name wins: this tool, then its verb, then every tool.
         for key in (tool, _verb(tool), "*"):
-            if layered(TOOL_ROWS, key):
+            if TOOL_ROWS.layered(key):
                 return _custom_tool_rows(key, tool, args, fields, details)
     return _tool_rows(tool, args, **fields)
 
@@ -1014,7 +1013,7 @@ def _result_rows(
     if running:
         return [_lead(running_line(seconds=seconds, timeout=timeout), width=width)]
     # The daemon's own sentence wins, except over a plugin that words this tool.
-    lead = ("" if layered(RESULTS, tool) else result) or _composed(
+    lead = ("" if RESULTS.layered(tool) else result) or _composed(
         tool, ok=ok, output=output, before=before, after=after, path=path, task_id=task_id, timeout=timeout
     )
     # A call with nothing to report wears no ``⎿`` row at all: the reference's
@@ -1048,7 +1047,7 @@ def _composed(
     from agt.tui.tool_result import RESULTS, result_summary
 
     return result_summary(
-        tool if layered(RESULTS, tool) else _verb(tool),
+        tool if RESULTS.layered(tool) else _verb(tool),
         ok=ok,
         output=output,
         before=before,
@@ -1969,7 +1968,7 @@ def turn_verb(seconds: float, *, seed: str = "") -> str:
         # for 0s" is a claim the turn did not earn.
         return "Worked"
     verbs = TURN_VERBS
-    if RUNNING_VERBS._layers:
+    if RUNNING_VERBS.layered():
         verbs = tuple(verb for verb, _participle in entries(RUNNING_VERBS, str)) or TURN_VERBS
     index = (sum(ord(ch) for ch in seed) + int(seconds)) % len(verbs)
     return verbs[index]

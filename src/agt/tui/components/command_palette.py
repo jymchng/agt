@@ -80,6 +80,8 @@ def _action_keys(app_ref) -> dict[str, str]:
 class CommandPalette(Picker):
     """The palette: page navigation and slash commands, grouped and searchable."""
 
+    component_name = "tui.command_palette"
+
     #: The palette's vocabulary. Not ``COMMANDS``: ``Screen`` already declares
     #: that name for Textual's command-palette providers, and overriding it with
     #: rows would break the built-in palette's provider loading.

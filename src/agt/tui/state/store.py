@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, field
 
+from agt.agents.models import ACTIVE_STATUSES
 from agt.plugins import points
 
 REFRESHES = points.declare(
@@ -123,19 +124,9 @@ class UIState:
 
     # ── derived counts for the status line ───────────────────────────────────
 
-    #: The agent statuses that count as "at work".
-    LIVE_AGENT_STATUSES = (
-        "created",
-        "starting",
-        "idle",
-        "running",
-        "waiting",
-        "blocked",
-    )
-
     def running_agents(self) -> int:
         return sum(
-            1 for row in self.agents.values() if row.get("status") in self.LIVE_AGENT_STATUSES
+            1 for row in self.agents.values() if row.get("status") in ACTIVE_STATUSES
         )
 
     def active_sessions(self) -> int:

@@ -267,6 +267,7 @@ async def test_pump_events_forwards_to_matching_connections(tmp_path):
         def __init__(self, authenticated, connection_id="conn"):
             self.authenticated = authenticated
             self.connection_id = connection_id
+            self.client_kind, self.agent_id = "tui", None
             self.sent = []
 
         def send_event(self, frame):

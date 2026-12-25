@@ -34,7 +34,7 @@ from typing import Any
 
 from agt.plugins import registry
 from agt.seams import limit as limit_of
-from agt.turns.seams import around
+from agt.seams import operation as around
 
 __all__ = ["RECAP_MARK", "RECAP_NOTE", "compose_recap", "recap_from_items"]
 

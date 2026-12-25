@@ -53,7 +53,8 @@ from pathlib import Path
 from typing import Any
 
 from agt.plugins import PluginVeto, points, registry
-from agt.turns.seams import around, limit
+from agt.seams import operation as around
+from agt.seams import table_limit as limit
 
 logger = logging.getLogger(__name__)
 

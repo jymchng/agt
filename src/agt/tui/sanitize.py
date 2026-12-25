@@ -344,12 +344,12 @@ def sanitize(text: str, *, tabstop: int = 8, report: SanitizeReport | None = Non
         return ""
     text = str(text)
     found = report if report is not None else SanitizeReport()
-    if not RULES._layers:
+    if not RULES.layered():
         for rule in _OWN_RULES.values():
             text = rule(text, tabstop, found)
     else:
-        for name in (*_OWN_RULES, *(key for key in list(RULES._layers) if key not in _OWN_RULES)):
-            if name in RULES._layers and _removed(name):
+        for name in RULES.all_keys():
+            if RULES.layered(name) and _removed(name):
                 continue
             text = guarded(RULES, name, _OWN_RULES.get(name, _unruled), "text", text, tabstop, found)
     if points.has("filter", TEXT):

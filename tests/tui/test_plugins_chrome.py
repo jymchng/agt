@@ -82,7 +82,6 @@ def test_losing_the_plugin_of_the_active_theme_goes_back_to_dark(plugin):
     record = plugin(_sunset)
     switch_theme("sunset")
     host.unload(record.name)
-    points.emit("plugins.changed")
     assert theming.current_theme().name == "dark"
     assert not switch_theme("sunset")["ok"]
 
@@ -278,6 +277,72 @@ def test_formatters_are_replaced_where_they_are_used(plugin):
     assert formatters.short_model("claude-opus-5-6") == before
     assert status_token("running") == "danger"
     assert agent_label({"name": "a", "status": "running"}).spans[0].style == style("danger")
+
+
+async def test_pages_and_counts_follow_the_statuses_of_plugins(plugin, tui_app):
+    app, pilot = tui_app
+    session = (await app.runtime.request("session.create", {"name": "s"}))["session"]["id"]
+    rows = [
+        {"id": "t1", "title": "one", "status": "reviewing"},
+        {"id": "t2", "title": "two", "status": "completed"},
+    ]
+
+    async def drawn() -> list:
+        await app.navigator.navigate("tasks")
+        await pilot.pause()
+        page = app.screen
+        real = app.runtime.request
+
+        async def request(method, payload=None, **kwargs):
+            return {"tasks": rows} if method == "task.list" else await real(method, payload, **kwargs)
+
+        app.runtime.request = request
+        try:
+            await page.refresh_data()
+        finally:
+            app.runtime.request = real
+        table = page.query_one("#tasks-table")
+        return [table.get_row(row["id"])[3].style for row in rows]
+
+    app.current_session_id = session
+    app.state.replace_agents([{"id": "a1", "session_id": session, "parent_id": "root", "status": "reviewing"}])
+    own = [style("muted"), style("success")]
+    assert await drawn() == own
+    assert (app.live_agent_count(), app.state.running_agents()) == (0, 0)
+
+    def activate(api):
+        api.registry("tui.status.tokens").add("reviewing", "accent")
+        api.registry("agent.active_statuses").add("reviewing", True)
+
+    record = plugin(activate)
+    assert await drawn() == [style("accent"), own[1]]
+    app.current_session_id = session
+    app.state.replace_agents([{"id": "a1", "session_id": session, "parent_id": "root", "status": "reviewing"}])
+    assert (app.live_agent_count(), app.state.running_agents()) == (1, 1)
+    host.unload(record.name)
+    assert await drawn() == own
+    assert (app.live_agent_count(), app.state.running_agents()) == (0, 0)
+
+
+async def test_the_footers_window_is_the_one_of_the_sessions_model(plugin, tui_app, runtime):
+    app, _pilot = tui_app
+    configured = runtime.config.model.context_window
+
+    async def window() -> int:
+        app.state.runtime_status = await runtime.status()
+        return app.status_state().context_window
+
+    app.session_model = "big"
+    assert await window() == configured
+    record = plugin(lambda api: api.registry("models").add("big", {"context_window": 3_000_000}))
+    assert await window() == 3_000_000
+    app.session_model = "another"
+    assert await window() == configured
+    app.session_model = ""
+    assert await window() == configured
+    host.unload(record.name)
+    app.session_model = "big"
+    assert await window() == configured
 
 
 # ── notices and notifications ────────────────────────────────────────────────

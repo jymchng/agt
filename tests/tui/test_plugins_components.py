@@ -488,6 +488,27 @@ async def test_a_list_dialog_gets_rows_that_do_something(plugin):
     assert ran == [""]
 
 
+async def test_the_command_palette_has_keys_of_its_own(plugin):
+    from agt.tui.components.command_palette import CommandPalette
+
+    ran = []
+
+    def activate(api):
+        api.registry("tui.dialog.keys").add("tui.command_palette:f5", lambda dialog: ran.append("palette"))
+        api.registry("tui.dialog.keys").add("tui.picker:f5", lambda dialog: ran.append("picker"))
+
+    record = plugin(activate)
+    app = App()
+    async with app.run_test(size=(100, 30)) as pilot:
+        app.push_screen(CommandPalette(None))
+        await pilot.pause()
+        await pilot.press("f5")
+        assert ran == ["palette"]
+        host.unload(record.name)
+        await pilot.press("f5")
+    assert ran == ["palette"]
+
+
 async def test_a_help_tab(plugin):
     def activate(api):
         api.registry("tui.help.tabs").add("Mine", Section(5, lambda dialog, width: "my own help"))

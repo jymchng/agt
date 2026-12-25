@@ -19,6 +19,8 @@ from rich.text import Text
 from textual.containers import Vertical
 from textual.widgets import Input, Static
 
+from agt.agents.models import ACTIVE_STATUSES
+from agt.tui.components.external_imports import ask_external_imports
 from agt.tui.components.workspace_trust import WorkspaceTrustDialog
 from agt.tui.hub import GROUPS, SESSIONS, Hub, HubGroup, HubSession, counts_line
 from agt.tui.pages.base import PageBase
@@ -164,7 +166,7 @@ class HubPage(PageBase):
             1
             for agent in self.store.agents.values()
             if agent.get("session_id") == session_id
-            and agent.get("status") in self.store.LIVE_AGENT_STATUSES
+            and agent.get("status") in ACTIVE_STATUSES
         )
 
     # ── paint ────────────────────────────────────────────────────────────────
@@ -326,6 +328,8 @@ class HubPage(PageBase):
                 payload["workspace_path"] = workspace_path
                 result = await self.client.request("session.create", payload)
             session = result["session"]
+            # Before the task: its first request already carries the instructions.
+            await ask_external_imports(self.agt_app, self.client, session_id=session["id"])
             self.show_notice("success", f"started {session['name']}")
             try:
                 await self.client.request(

@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import os
 import secrets
+import socket
 import struct
 import time
 from datetime import UTC, datetime
@@ -108,7 +109,10 @@ def peer_credentials(sock: _SupportsGetsockopt | None) -> tuple[int, int, int] |
     if sock is None:
         return None
     try:
-        raw = sock.getsockopt(0, 17, 12)  # SOL_SOCKET / SO_PEERCRED (Linux)
+        # A TCP socket answers too, with pid 0. WASIX has no AF_UNIX to compare with.
+        if getattr(sock, "family", socket.AF_UNIX) != socket.AF_UNIX:
+            return None
+        raw = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)  # Linux only
         pid, uid, gid = struct.unpack("3i", raw)
         return uid, pid, gid
     except (OSError, AttributeError, ValueError):

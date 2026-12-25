@@ -9,12 +9,13 @@ Two tables cover what a renderer decides:
 
 Rendering is hot and must never fail, so both are read through one rule: with no
 plugin layered on a name the cost is one dictionary lookup, and a plugin's
-renderer that raises, or returns something that is not rows, is reported once
+renderer that raises, or returns something that is not rows, is reported
 and agt's own drawing takes its place.
 """
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import inspect
 from collections.abc import Callable, Iterable
@@ -39,7 +40,6 @@ __all__ = [
     "filter_rows",
     "filtered",
     "guarded",
-    "layered",
     "limit",
     "list_of",
     "lookup",
@@ -53,33 +53,16 @@ __all__ = [
 PARTS = registry("tui.parts", doc="Row builders and wordings of the TUI, by name; same signature as agt's own.")
 LIMITS = registry("tui.limits", doc="Row counts, widths and intervals the TUI renders with.")
 
-#: Failures already reported, so a renderer that fails on every frame is one
-#: entry in the log rather than twenty a second. The last field is the table's
-#: change count: a plugin that is loaded again is heard again.
-_REPORTED: set[tuple[str, str, type, int]] = set()
-
-
-def layered(table: Registry[Any], key: str) -> bool:
-    """Whether a plugin has a say in *key*."""
-    return key in table._layers
-
 
 def report(table: Registry[Any], key: str, exc: BaseException) -> None:
-    """Record a plugin renderer's failure against its plugin, once per kind."""
-    owner = table.owners(key)[-1] if table.owners(key) else "?"
-    _report(owner, f"{table.name}:{key}", exc, table._seq)
+    """Record a plugin renderer's failure against its plugin; the host counts repeats."""
+    owners = table.owners(key)
+    points.report(owners[-1] if owners else "?", f"{table.name}:{key}", exc)
 
 
 def report_point(name: str, exc: BaseException) -> None:
     """Record that the answer of *name*'s filters, taken together, was unusable."""
-    _report("?", name, exc, points._seq)
-
-
-def _report(owner: str, where: str, exc: BaseException, change: int) -> None:
-    seen = (owner, where, type(exc), change)
-    if seen not in _REPORTED:
-        _REPORTED.add(seen)
-        points.report(owner, where, exc)
+    points.report("?", name, exc)
 
 
 # ── tables of data ───────────────────────────────────────────────────────────
@@ -87,8 +70,8 @@ def _report(owner: str, where: str, exc: BaseException, change: int) -> None:
 
 def lookup(table: Registry[Any], key: str, default: Any, valid: type | tuple[type, ...]) -> Any:
     """``table.get(key, default)``, passing over a plugin's value of the wrong type."""
-    if key not in table._layers:
-        return table._base.get(key, default)
+    if not table.layered(key):
+        return table.own(key, default)
     try:
         value = table.resolve(key)
         if not isinstance(value, valid):
@@ -98,16 +81,15 @@ def lookup(table: Registry[Any], key: str, default: Any, valid: type | tuple[typ
         return default
     except Exception as exc:
         report(table, key, exc)
-        return table._base.get(key, default)
+        return table.own(key, default)
 
 
 def entries(table: Registry[Any], valid: type | tuple[type, ...]) -> list[tuple[str, Any]]:
     """``table.items()`` with the same care as :func:`lookup`."""
-    if not table._layers:
-        return list(table._base.items())
+    if not table.layered():
+        return list(table.items())
     missing = object()
-    keys = (*table._base, *(key for key in list(table._layers) if key not in table._base))
-    found = ((key, lookup(table, key, missing, valid)) for key in keys)
+    found = ((key, lookup(table, key, missing, valid)) for key in table.all_keys())
     return [(key, value) for key, value in found if value is not missing]
 
 
@@ -122,7 +104,7 @@ def declare_limit[N: (int, float)](name: str, value: N) -> N:
 
 def limit[N: (int, float)](name: str, default: N) -> N:
     """The number in effect for *name*; *default* is agt's own."""
-    if name not in LIMITS._layers:
+    if not LIMITS.layered(name):
         return default
     try:
         value = LIMITS.resolve(name, default)
@@ -206,7 +188,7 @@ def guarded(
     table: Registry[Any], key: str, own: Callable[..., Any], returns: str, /, *args: Any, **kwargs: Any
 ) -> Any:
     """Call *table*'s renderer for *key*, or *own* when it has none or it fails."""
-    if key not in table._layers:
+    if not table.layered(key):
         return own(*args, **kwargs)
     check, empty = _KINDS[returns]
     try:
@@ -232,7 +214,7 @@ def part[**P, R](name: str, returns: str = "rows") -> Callable[[Callable[P, R]],
 
         @functools.wraps(fn)
         def draw(*args: P.args, **kwargs: P.kwargs) -> R:
-            if name not in PARTS._layers:
+            if not PARTS.layered(name):
                 return fn(*args, **kwargs)
             return guarded(PARTS, name, fn, returns, *args, **kwargs)
 
@@ -307,6 +289,10 @@ def construct(name: str, own: Callable[..., Any], /, *args: Any, **kwargs: Any) 
         made = build(name, own, *args, **kwargs)
         if isinstance(own, type) and not isinstance(made, own):
             raise TypeError(f"expected a {own.__name__}, got {type(made).__name__}")
+        if type(made) is not own:
+            # What `Shell.absorb` puts on screen should this one fail there.
+            with contextlib.suppress(Exception):
+                made.agt_own = functools.partial(own, *args, **kwargs)
         return made
     except Exception as exc:
         if component(name, own) is own and not points.has("filter", BUILT):

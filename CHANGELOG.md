@@ -19,6 +19,16 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Security
 
+- An agent's connection to the daemon can no longer make the user's decisions:
+  answer its own permission request, add a grant, change the mode, trust a
+  workspace, change the configuration. Every method now says whether an agent may
+  call it (`ipc.agent_access`), and one that does not say so is refused.
+- An agent's connection must come from the process agt started for it, or a child
+  of that. It gets only the events of its own session, cannot read or write
+  another agent's inbox, and its tool calls stay in its workspace.
+- Instruction files of a project load a file outside it (`@~/notes.md`, a link in a
+  rules directory) only once you approve that for the project. `/memory external`
+  asks again; `agt -p` names what it left out. Network paths are never looked up.
 - A tool call from an agent process (`exec`, `write_file`, …) no longer runs
   after the user rejected it.
 - A directory next to the workspace whose name starts with the workspace's
@@ -26,12 +36,16 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - `Grep` and `Glob` no longer follow symlinks to files outside the workspace.
 - An agent can no longer run a tool that its definition's `tools` list leaves out
   by calling it anyway.
+- An invalid configuration value is not printed in the error any more: it may be a
+  misplaced secret.
 
 ### Changed
 
 - The configuration directory follows `XDG_CONFIG_HOME`, as documented.
 - A session whose permission mode does not exist any more asks for everything
   instead of failing each turn.
+- `@imports` in instruction files nest, up to four levels, and directories inside a
+  rules directory are read too.
 
 ### Fixed
 

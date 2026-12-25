@@ -333,7 +333,7 @@ class PluginsSection(BaseModel):
     #: Whether installed packages may provide plugins.
     entry_points: bool = True
     #: ``[plugins.settings.<name>]``, handed to that plugin as ``api.config``.
-    settings: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    settings: dict[str, dict[str, Any]] = Field(default_factory=dict, repr=False)
 
 
 #: The class each ``[table]`` is validated with. A plugin adds a table of its
@@ -363,7 +363,8 @@ class AgtConfig(BaseModel):
     use, tests — yields concrete absolute paths.
     """
 
-    model_config = ConfigDict(validate_assignment=True)
+    # An error names the key, never the value: it may be a plugin's token.
+    model_config = ConfigDict(validate_assignment=True, hide_input_in_errors=True)
 
     runtime: RuntimeSection = Field(default_factory=RuntimeSection)
     broker: BrokerSection = Field(default_factory=BrokerSection)
@@ -419,7 +420,8 @@ class AgtConfig(BaseModel):
             try:
                 current = model.model_validate(self._tables.get(name, {}))
             except ValidationError as exc:
-                raise ValueError(f"[{name}] {exc}") from exc
+                wrong = (f"{'.'.join(map(str, one['loc']))}: {one['msg']}" for one in exc.errors())
+                raise ValueError(f"[{name}] " + "; ".join(wrong)) from None
             self._sections[name] = current
         return current
 

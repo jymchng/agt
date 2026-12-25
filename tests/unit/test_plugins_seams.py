@@ -24,7 +24,7 @@ _COVERAGE = Path(__file__).parents[2] / "docs" / "plugins" / "coverage.md"
 
 #: What makes a seam, by the module it is imported from.
 _KERNEL = {"registry", "build", "component", "points"}
-_HELPERS = {"agt.seams", "agt.turns.seams", "agt.tui.parts"}
+_HELPERS = {"agt.seams", "agt.tui.parts"}
 
 
 @cache
@@ -116,7 +116,7 @@ def test_the_gate_sees_what_it_should():
         "from agt.plugins import registry\nT = registry('a.b', {})\ndef f(): ...": True,
         "from agt.plugins import points\ndef f(): return points.apply('a.b', 1)": True,
         "from agt.seams import limit as most\ndef f(): return most('a.b', 1)": True,
-        "from agt.turns import seams\n@seams.around('a.b', '')\ndef f(): ...": True,
+        "from agt import seams\n@seams.operation('a.b', '')\ndef f(): ...": True,
         "from agt.plugins import PluginVeto\ndef f(): raise PluginVeto('no')": False,
         "def registry(): ...\ndef f(): return registry()": False,
     }.items():

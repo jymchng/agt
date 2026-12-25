@@ -9,6 +9,7 @@ which restores exactly what was underneath, in whatever order plugins unload.
 
 from __future__ import annotations
 
+import logging
 import threading
 from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
 from typing import Any
@@ -16,6 +17,8 @@ from typing import Any
 from agt.plugins.points import points
 
 __all__ = ["BASE_OWNER", "Registry", "registries", "registry"]
+
+logger = logging.getLogger(__name__)
 
 #: The owner name of everything agt itself puts in a registry.
 BASE_OWNER = "agt"
@@ -126,6 +129,14 @@ class Registry[V](MutableMapping[str, V]):
         with self._lock:
             return [(layer.owner, layer.kind) for layer in self._layers.get(key, ())]
 
+    def layered(self, key: str | None = None) -> bool:
+        """Whether a plugin has a say in *key*, or in any entry (cheap: for code that draws)."""
+        return bool(self._layers) if key is None else key in self._layers
+
+    def own(self, key: str, default: Any = None) -> Any:
+        """agt's own value of *key*, whatever plugins made of it."""
+        return self._base.get(key, default)
+
     def all_keys(self) -> list[str]:
         """Every key anyone provides or touched, those a plugin removed included."""
         with self._lock:
@@ -195,7 +206,11 @@ class Registry[V](MutableMapping[str, V]):
     def _changed(self) -> None:
         self._cache = None
         for listener in list(self._listeners):
-            listener()
+            try:
+                listener()
+            except Exception:
+                # The change has been made: whoever made it must get its undo.
+                logger.exception("a listener of the table %s failed", self.name)
 
 
 _REGISTRIES: dict[str, Registry[Any]] = {}

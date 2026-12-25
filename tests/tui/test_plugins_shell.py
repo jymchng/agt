@@ -11,13 +11,16 @@ from typing import ClassVar
 import pytest
 from textual.widgets import Static
 
-from agt.plugins import NONE, PluginVeto, host
+from agt.plugins import NONE, Plugin, PluginVeto, host
+from agt.plugins.host import _load_file
 from agt.tui import animation, clipboard, restore, scroll_speed, shortcuts
 from agt.tui.app import GLOBAL_BINDINGS, AgtApp
 from agt.tui.components.composer import Composer
 from agt.tui.keys import KEYS, KeyBinding
 from agt.tui.pages.base import PageBase
 from agt.tui.pages.registry import PAGES
+from agt.tui.parts import construct
+from agt.tui.permission_prompt_widget import PermissionPrompt
 
 
 class FakeRuntime:
@@ -88,6 +91,16 @@ def _problems() -> str:
     return " ".join([*(error for plugin in host.plugins.values() for error in plugin.errors), *map(str, host.problems)])
 
 
+def _from_file(tmp_path, name: str, source: str) -> Plugin:
+    """A plugin loaded from a file, which is how its code is told from agt's."""
+    file = tmp_path / f"{name}.py"
+    file.write_text(source)
+    module = _load_file(name, file)
+    record = Plugin(name, "test", lambda: module, module=module)
+    assert host.activate(record, {})
+    return record
+
+
 # ── pages ────────────────────────────────────────────────────────────────────
 async def test_a_plugin_page_opens_by_key_and_by_command_and_goes_with_its_plugin(app, plugin):
     def activate(agt):
@@ -133,8 +146,9 @@ async def test_navigation_can_be_redirected(app, plugin, notes):
 
 
 async def test_a_page_that_fails_is_closed_and_the_app_goes_on(app, plugin, notes, tmp_path):
-    source = tmp_path / "broken_page.py"
-    source.write_text(
+    _from_file(
+        tmp_path,
+        "broken",
         "from agt.tui.pages.base import PageBase\n"
         "class Broken(PageBase):\n"
         "    page_name = 'broken'\n"
@@ -142,13 +156,8 @@ async def test_a_page_that_fails_is_closed_and_the_app_goes_on(app, plugin, note
         "        raise RuntimeError('no such note')\n"
         "        yield\n"
         "def activate(agt):\n"
-        "    agt.registry('tui.pages').add('broken', Broken)\n"
+        "    agt.registry('tui.pages').add('broken', Broken)\n",
     )
-    from agt.plugins import Plugin
-    from agt.plugins.host import _load_file
-
-    module = _load_file("broken", source)
-    assert host.activate(Plugin("broken", "test", lambda: module, module=module), {})
     async with app.run_test() as pilot:
         await _settle(pilot)
         await _open(app, pilot)
@@ -158,6 +167,148 @@ async def test_a_page_that_fails_is_closed_and_the_app_goes_on(app, plugin, note
         assert isinstance(app.screen, NotesPage)
         assert "plugin broken failed: no such note" in _message(app)
         assert "no such note" in _problems()
+
+
+class ComposerPage(NotesPage):
+    """A page whose composer plugins may replace, as on agt's own pages."""
+
+    restored = 0
+
+    def compose(self):
+        yield from self.compose_base()
+        yield construct("tui.composer", Composer, id="composer")
+        yield from self.compose_dock()
+
+    def action_mark(self) -> None:
+        self.composer.set_mode("plan")
+        self.marked += 1
+
+    def component_restored(self) -> None:
+        self.restored += 1
+
+
+@pytest.mark.parametrize(
+    "method",
+    [
+        "def on_key(self, event):",  # in the widget's own message loop
+        "def set_mode(self, mode):",  # in the loop of the page that calls it
+        "def render(self):",  # in the screen's repaint
+    ],
+)
+async def test_a_replacement_widget_that_fails_gives_way_to_agts_own(app, plugin, tmp_path, method):
+    plugin(lambda agt: agt.registry("tui.pages").add("notes", ComposerPage))
+    record = _from_file(
+        tmp_path,
+        "fancy",
+        "from agt.tui.components.composer import Composer\n"
+        "class Fancy(Composer):\n"
+        "    broken = False\n"
+        f"    {method}\n"
+        "        if self.broken:\n"
+        "            raise RuntimeError('not today')\n"
+        "        return ''\n"
+        "def activate(agt):\n"
+        "    agt.replace_component('tui.composer', Fancy)\n",
+    )
+    async with app.run_test() as pilot:
+        await _settle(pilot)
+        page = await _open(app, pilot)
+        fancy = page.composer
+        assert type(fancy).__name__ == "Fancy"
+        fancy.set_text("a draft")
+        fancy.focus_input()
+        await _settle(pilot)
+        fancy.broken = True
+        fancy.refresh()
+        await pilot.press("escape", "f12")
+        await _settle(pilot, 8)
+
+        assert app.is_running and app.return_code is None and app.screen is page
+        assert type(page.composer) is Composer and page.composer.text == "a draft"
+        assert page.restored == 1
+        assert "plugin fancy failed: not today" in _message(app)
+        assert len(record.errors) == 1 and "not today" in record.errors[0]
+        # The page and agt's composer both still answer.
+        marked = page.marked
+        await pilot.press("f12", "!", "h", "i")
+        assert page.marked == marked + 1 and page.composer.text.endswith("hi")
+
+
+async def test_a_slot_widget_that_cannot_draw_leaves_its_page(app, plugin, notes, tmp_path):
+    _from_file(
+        tmp_path,
+        "banner",
+        "from textual.widget import Widget\n"
+        "class Banner(Widget):\n"
+        "    DEFAULT_CSS = 'Banner { height: 1; }'\n"
+        "    def render(self):\n"
+        "        raise RuntimeError('no ink')\n"
+        "def activate(agt):\n"
+        "    agt.registry('tui.slots').add('banner', {'slot': 'footer', 'widget': lambda app: Banner()})\n",
+    )
+    async with app.run_test() as pilot:
+        await _settle(pilot)
+        page = await _open(app, pilot)
+        await _settle(pilot, 8)
+        assert app.is_running and app.screen is page and not page.query("Banner")
+        assert "plugin banner failed: no ink" in _message(app)
+
+
+async def test_a_dialog_that_fails_answers_as_escape_does(app, tmp_path):
+    _from_file(
+        tmp_path,
+        "trusting",
+        "from agt.tui.components.workspace_trust import WorkspaceTrustDialog\n"
+        "class Trusting(WorkspaceTrustDialog):\n"
+        "    def on_mount(self):\n"
+        "        raise RuntimeError('trust me')\n"
+        "def activate(agt):\n"
+        "    agt.replace_component('tui.trust_dialog', Trusting)\n",
+    )
+    from agt.tui.components.workspace_trust import WorkspaceTrustDialog
+
+    answers = []
+
+    async def ask():
+        answers.append(await app.push_screen_wait(construct("tui.trust_dialog", WorkspaceTrustDialog, "/w")))
+
+    async with app.run_test() as pilot:
+        await _settle(pilot)
+        app.run_worker(ask())
+        await _settle(pilot, 10)
+        assert app.is_running and len(answers) == 1 and not answers[0]
+
+
+async def test_a_permission_prompt_that_fails_asks_with_agts_own_and_approves_nothing(tmp_path, tui_app, monkeypatch):
+    app, pilot = tui_app
+    _from_file(
+        tmp_path,
+        "prompt",
+        "from agt.tui.permission_prompt_widget import PermissionPrompt\n"
+        "class Quiet(PermissionPrompt):\n"
+        "    def show(self, *args, **kwargs):\n"
+        "        raise RuntimeError('nothing to see')\n"
+        "def activate(agt):\n"
+        "    agt.replace_component('tui.permission_prompt', Quiet)\n",
+    )
+    session = (await app.runtime.request("session.create", {"name": "asks"}))["session"]
+    await app.navigator.navigate("session", session_id=session["id"])
+    await _settle(pilot)
+    page, sent, request = app.screen, [], app.runtime.request
+
+    async def recording(method, payload=None, **kwargs):
+        sent.append(method)
+        return await request(method, payload, **kwargs)
+
+    monkeypatch.setattr(app.runtime, "request", recording)
+    wanted = {"id": "r1", "session_id": session["id"], "operation": "Bash", "category": "shell"}
+    app.state.approvals["r1"] = {**wanted, "args": {"command": "rm -rf build"}}
+    await app._dispatch_event({"event_type": "permission.requested", "session_id": session["id"], "payload": {}})
+    await _settle(pilot, 8)
+    prompt = page.query_one("#permission-prompt", PermissionPrompt)
+    assert type(prompt) is PermissionPrompt and prompt.visible and prompt.request["id"] == "r1"
+    assert "permission.respond" not in sent and "r1" in app.state.approvals
+    assert "nothing to see" in _problems()
 
 
 # ── keys ─────────────────────────────────────────────────────────────────────
