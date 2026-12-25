@@ -10,20 +10,49 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import subprocess
 import sys
 import time
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from agt import __version__
 from agt.auth.flows import LOGINS
 from agt.config import DEFAULT_CONFIG_TOML, load_config
 from agt.config.paths import config_file_path, resolve_socket_path, socket_candidates
 from agt.exceptions import AgtError, NotFoundError
+from agt.headless import FORMATS
 from agt.ipc.client import RuntimeClient
-from agt.plugins import NO_PLUGINS_ENV, bootstrap, points
+from agt.plugins import NO_PLUGINS_ENV, bootstrap, build, points, registry
 
 CONNECT_TIMEOUT = 3.0
+
+EXIT_CODES = registry(
+    "cli.exit_codes",
+    {"success": 0, "error": 1, "usage": 2, "interrupted": 130},
+    "Outcome -> exit code. Also looked up: an error code (WORKSPACE_TRUST_REQUIRED) and how a headless turn"
+    " ended (failed, cancelled); without an entry those are 'error'.",
+)
+
+COMMAND = points.declare(
+    "cli.command", "around", "One command, the default one and -p included: call_next(args) -> exit code."
+)
+TABLE = points.declare(
+    "cli.table",
+    "around",
+    "Print a table: (rows, columns, name=, records=). name is the command; records are the full rows behind it.",
+)
+JSON = points.declare("cli.json", "around", "Print a JSON answer: (data).")
+SPAWN = points.declare("cli.spawn_daemon", "around", "Start a daemon in the background: (config_path) -> Popen or None.")
+TUI = points.declare("cli.launch_tui", "around", "Run the TUI: (socket_path, config, motion=, ...) -> exit code.")
+
+
+def exit_code(outcome: str) -> int:
+    """The exit code of *outcome*; an unknown one is an error."""
+    return EXIT_CODES.get(outcome, EXIT_CODES.get("error", 1))
 
 
 # --------------------------------------------------------------------------- helpers
@@ -45,11 +74,11 @@ def _client(config_path: str | None = None) -> RuntimeClient:
     if endpoint is not None:
         # TCP: the token file beside the database is the credential, and the
         # address is the configured loopback port, not a socket path.
-        return RuntimeClient(endpoint.address, endpoint=endpoint)
+        return build("cli.client", RuntimeClient, endpoint.address, endpoint=endpoint)
     # A daemon whose socket directory was refused binds in the per-uid fallback
     # instead, so look there too rather than reporting "no runtime" while one
     # is running (ARCH-13).
-    return RuntimeClient(str(resolve_socket_path(config.runtime.socket_path)))
+    return build("cli.client", RuntimeClient, str(resolve_socket_path(config.runtime.socket_path)))
 
 
 async def _with_client(config_path, handler):
@@ -78,7 +107,20 @@ async def _with_client(config_path, handler):
         await client.close()
 
 
-def _print_table(rows: list[dict], columns: list[str]) -> None:
+def runtime_request(args, method: str, payload: dict | None = None) -> Any:
+    """One request to the running daemon, for a command that needs no more than that."""
+
+    async def handler(client: RuntimeClient):
+        return await client.request(method, payload or {})
+
+    return asyncio.run(_with_client(args.config, handler))
+
+
+def _print_table(rows: list[dict], columns: list[str], *, name: str = "", records: Sequence[Any] = ()) -> None:
+    points.call(TABLE, _write_table, rows, columns, name=name, records=records)
+
+
+def _write_table(rows: list[dict], columns: list[str], *, name: str = "", records: Sequence[Any] = ()) -> None:
     if not rows:
         print("(no rows)")
         return
@@ -93,6 +135,10 @@ def _print_table(rows: list[dict], columns: list[str]) -> None:
 
 
 def _print_json(data) -> None:
+    points.call(JSON, _write_json, data)
+
+
+def _write_json(data) -> None:
     print(json.dumps(data, indent=2, default=str))
 
 
@@ -156,6 +202,10 @@ async def _wait_for_endpoint(endpoint, timeout: float) -> bool:
 
 
 def _spawn_daemon(config_path: str | None) -> subprocess.Popen | None:
+    return points.call(SPAWN, _start_daemon, config_path)
+
+
+def _start_daemon(config_path: str | None) -> subprocess.Popen | None:
     """Start a detached daemon subprocess for the attach flow."""
     log_path = Path.home() / ".local" / "share" / "agt" / "daemon.out"
     log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -243,7 +293,7 @@ def cmd_login(args) -> int:
         return 1
     except KeyboardInterrupt:
         print("\nthe sign-in was cancelled; nothing was stored.", file=sys.stderr)
-        return 130
+        return exit_code("interrupted")
 
 
 def cmd_models(args) -> int:
@@ -338,6 +388,21 @@ def _launch_tui(socket_path: str, config=None, *, motion: str | None = None,
     the environment variable still cannot raise the level above what the flag
     or the file asked for.
     """
+    return points.call(
+        TUI,
+        _run_tui,
+        socket_path,
+        config,
+        motion=motion,
+        glyphs_choice=glyphs_choice,
+        endpoint=endpoint,
+        resume_session=resume_session,
+    )
+
+
+def _run_tui(socket_path: str, config=None, *, motion: str | None = None,
+             glyphs_choice: str | None = None, endpoint=None,
+             resume_session: str | None = None) -> int:
     from agt.tui.app import run_tui
 
     # Imported beside the app, not at module import: ``agt --help`` must not pay
@@ -402,14 +467,14 @@ def cmd_prompt(args) -> int:
 
     if args.fork_session and not (args.continue_session or args.resume_session is not None):
         print("error: --fork-session requires --continue or --resume", file=sys.stderr)
-        return 2
+        return exit_code("usage")
     prompt = args.prompt
     if prompt is None or prompt == "-":
         prompt = sys.stdin.read()
     prompt = (prompt or "").strip()
     if not prompt:
         print("error: -p needs a prompt (or pipe one on stdin)", file=sys.stderr)
-        return 2
+        return exit_code("usage")
 
     if args.continue_session or args.resume_session is not None:
         try:
@@ -420,7 +485,7 @@ def cmd_prompt(args) -> int:
                 where = endpoint.describe() if endpoint is not None else socket_path
                 suffix = " and --no-start was given" if args.no_start else ""
                 print(f"error: no runtime at {where}{suffix}; cannot resume without an existing session", file=sys.stderr)
-                return 1
+                return exit_code("error")
 
             async def validate_source(client):
                 return await _resume_target(client, args)
@@ -435,16 +500,16 @@ def cmd_prompt(args) -> int:
                 if workspace:
                     print(f"workspace: {workspace}", file=sys.stderr)
                 print("Open agt in this workspace and accept the trust prompt before retrying -p.", file=sys.stderr)
-            return 1
+            return exit_code(exc.code)
         except SystemExit as exc:
             if isinstance(exc.code, int):
                 return exc.code
             if exc.code:
                 print(f"error: {exc.code}", file=sys.stderr)
-            return 1
+            return exit_code("error")
         except Exception as exc:
             print(f"error: {exc}", file=sys.stderr)
-            return 1
+            return exit_code("error")
 
     try:
         config = load_config(args.config)
@@ -454,9 +519,9 @@ def cmd_prompt(args) -> int:
             if args.no_start:
                 where = endpoint.describe() if endpoint is not None else socket_path
                 print(f"error: no runtime at {where} and --no-start was given", file=sys.stderr)
-                return 1
+                return exit_code("error")
             if _spawn_daemon(args.config) is None:
-                return 1
+                return exit_code("error")
             ready = (
                 asyncio.run(_wait_for_endpoint(endpoint, 15.0))
                 if endpoint is not None
@@ -464,10 +529,10 @@ def cmd_prompt(args) -> int:
             )
             if not ready:
                 print("error: the runtime did not start in time", file=sys.stderr)
-                return 1
+                return exit_code("error")
     except Exception as exc:
         print(f"error: {exc}", file=sys.stderr)
-        return 1
+        return exit_code("error")
 
     async def handler(client: RuntimeClient):
         session_id = await _resume_target(client, args)
@@ -490,7 +555,11 @@ def cmd_prompt(args) -> int:
             max_turns=args.max_turns,
             timeout=args.timeout,
         )
-        return 0 if not result["is_error"] else 1
+        if not result["is_error"]:
+            return exit_code("success")
+        # A plugin may have turned a success into an error by the flag alone.
+        ended = result.get("subtype")
+        return exit_code(ended if ended and ended != "success" else "error")
 
     try:
         return asyncio.run(_with_client(args.config, handler))
@@ -501,19 +570,19 @@ def cmd_prompt(args) -> int:
             if workspace:
                 print(f"workspace: {workspace}", file=sys.stderr)
             print("Open agt in this workspace and accept the trust prompt before retrying -p.", file=sys.stderr)
-        return 1
+        return exit_code(exc.code)
     except SystemExit as exc:
         if isinstance(exc.code, int):
             return exc.code
         if exc.code:
             print(f"error: {exc.code}", file=sys.stderr)
-        return 1
+        return exit_code("error")
     except TimeoutError as exc:
         print(f"error: {exc}", file=sys.stderr)
-        return 1
+        return exit_code("error")
     except Exception as exc:
         print(f"error: {exc}", file=sys.stderr)
-        return 1
+        return exit_code("error")
 
 
 async def _fork_session(client: RuntimeClient, session_id: str | None) -> str | int:
@@ -664,7 +733,7 @@ def cmd_sessions_list(args) -> int:
             }
             for s in result["sessions"]
         ]
-        _print_table(rows, ["id", "name", "status", "root_agent", "created"])
+        _print_table(rows, ["id", "name", "status", "root_agent", "created"], name="sessions list", records=result["sessions"])
         return 0
 
     return asyncio.run(_with_client(args.config, handler))
@@ -718,7 +787,9 @@ def cmd_agents_list(args) -> int:
             }
             for a in result["agents"]
         ]
-        _print_table(rows, ["id", "name", "role", "status", "session"])
+        _print_table(
+            rows, ["id", "name", "role", "status", "session"], name="agents list", records=result["agents"]
+        )
         return 0
 
     return asyncio.run(_with_client(args.config, handler))
@@ -756,7 +827,12 @@ def cmd_agents_definitions(args) -> int:
             for row in result.get("definitions") or []
         ]
         if rows:
-            _print_table(rows, ["name", "source", "model", "path", "description"])
+            _print_table(
+                rows,
+                ["name", "source", "model", "path", "description"],
+                name="agents definitions",
+                records=result["definitions"],
+            )
         else:
             print("no agent definitions under .agt/agents")
         for problem in result.get("diagnostics") or []:
@@ -812,7 +888,7 @@ def cmd_message_list(args) -> int:
         if not rows:
             print(f"{name} has no messages")
             return 0
-        _print_table(rows, ["role", "at", "agent", "text"])
+        _print_table(rows, ["role", "at", "agent", "text"], name="message list", records=result["messages"])
         return 0
 
     return asyncio.run(_with_client(args.config, handler))
@@ -838,7 +914,9 @@ def cmd_peers(args) -> int:
             }
             for agent in result.get("agents") or []
         ]
-        _print_table(rows, ["name", "id", "role", "status", "session"])
+        _print_table(
+            rows, ["name", "id", "role", "status", "session"], name="peers", records=result.get("agents") or []
+        )
         return 0
 
     return asyncio.run(_with_client(args.config, handler))
@@ -917,10 +995,162 @@ def cmd_broker_queues(args) -> int:
             }
             for q in result["queues"]
         ]
-        _print_table(rows, ["name", "durable", "pending", "capacity"])
+        _print_table(
+            rows, ["name", "durable", "pending", "capacity"], name="broker queues", records=result["queues"]
+        )
         return 0
 
     return asyncio.run(_with_client(args.config, handler))
+
+
+def cmd_plugins_list(args) -> int:
+    from agt.plugins import host
+
+    if args.json:
+        _print_json(
+            {
+                "enabled": host.enabled,
+                "plugins": [plugin.as_dict() for plugin in host.plugins.values()],
+                "problems": host.problems,
+            }
+        )
+        return 0
+    if not host.enabled:
+        print("plugins are off (--no-plugins or AGT_NO_PLUGINS)")
+        return 0
+    records = [plugin.as_dict() for plugin in host.plugins.values()]
+    if records:
+        rows = [{**record, "version": record["version"] or "-"} for record in records]
+        _print_table(rows, ["name", "state", "version", "source", "description"], name="plugins list", records=records)
+    else:
+        print(f"no plugins in {_plugin_directory()}; `agt plugins new <name>` writes one")
+    for record in records:
+        for error in dict.fromkeys([record["error"], *record["errors"]]):
+            if error:
+                print(f"error: {record['name']}: {error}")
+    for problem in host.problems:
+        print(f"warning: {problem}")
+    return 0
+
+
+def cmd_plugins_points(args) -> int:
+    """Every named seam and what plugins of this process did to them.
+
+    Seams are declared where they are used, so everything is imported first; a
+    module that cannot be is named rather than silently missing from the list.
+    """
+    import importlib
+    import pkgutil
+
+    import agt
+    from agt.plugins import patcher
+    from agt.plugins.registry import registries
+
+    skipped = []
+    for module in pkgutil.walk_packages(agt.__path__, "agt.", onerror=lambda _name: None):
+        if module.name.endswith("__main__"):
+            continue
+        try:
+            importlib.import_module(module.name)
+        except Exception as exc:
+            skipped.append(f"{module.name}: {exc}")
+    declared = sorted(points.declared.values(), key=lambda point: (point.name, point.kind))
+    listed: list[dict[str, Any]] = [
+        {"name": table.name, "doc": table.doc, "keys": {str(key): table.owners(key) for key in table}}
+        for table in sorted(registries(), key=lambda table: table.name)
+    ]
+    found = {
+        "points": [{"name": point.name, "kind": point.kind, "doc": point.doc} for point in declared],
+        "registries": listed,
+        "patches": patcher.active(),
+        "skipped": skipped,
+    }
+    if args.json:
+        _print_json(found)
+        return 0
+    print("Points")
+    for point in found["points"]:
+        print(f"  {point['kind']:<6}  {point['name']}  {point['doc']}")
+    print("\nRegistries")
+    for table in listed:
+        print(f"  {table['name']}  {table['doc']}")
+        # A key a plugin touched is marked with whose it is.
+        keys = [
+            key if owners == ["agt"] else f"{key} ({', '.join(owner for owner in owners if owner != 'agt')})"
+            for key, owners in table["keys"].items()
+        ]
+        if keys:
+            print(f"    {', '.join(keys)}")
+    print("\nPatches")
+    for patch in found["patches"]:
+        state = "" if patch["applied"] else "  (its module is not loaded)"
+        print(f"  {patch['target']}  {', '.join(patch['owners'])}{state}")
+    if not found["patches"]:
+        print("  (none)")
+    for problem in skipped:
+        print(f"warning: not imported: {problem}")
+    return 0
+
+
+PLUGIN_TEMPLATE = '''"""{name}: say here what it does."""
+
+version = "0.1.0"
+
+
+def activate(api):
+    """Runs in every agt process. What is done through api is undone on unload."""
+
+    # `agt {name}` is a command now.
+    from agt.cli import Command
+
+    api.registry("cli.commands").add("{name}", Command(hello, "say hello from {name}"))
+
+    # `agt plugins points` lists everything else there is to change, for example:
+    #
+    # @api.around("cli.command")
+    # def timed(call_next, args):
+    #     return call_next(args)
+
+
+def hello(args):
+    print("hello from {name}")
+    return 0
+'''
+
+
+def _plugin_directory() -> Path:
+    """Where the host looks for the user's own plugins, whatever ``--config`` says."""
+    return config_file_path().parent / "plugins"
+
+
+def cmd_plugins_new(args) -> int:
+    name = args.name
+    if not re.fullmatch(r"[a-z][a-z0-9_-]*", name):
+        print(f"error: {name!r} is not a plugin name; use a-z, 0-9, - and _", file=sys.stderr)
+        return exit_code("usage")
+    directory = _plugin_directory()
+    path = directory / f"{name}.py"
+    for taken in (path, directory / name):
+        if taken.exists():
+            print(f"error: {taken} already exists", file=sys.stderr)
+            return exit_code("error")
+    # The template adds a command of this name, which must not hide another.
+    if name in COMMANDS:
+        print(f"error: {name!r} is already an agt command; choose another name", file=sys.stderr)
+        return exit_code("error")
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        with path.open("x", encoding="utf-8") as out:
+            out.write(PLUGIN_TEMPLATE.replace("{name}", name))
+    except FileExistsError:
+        print(f"error: {path} already exists", file=sys.stderr)
+        return exit_code("error")
+    except OSError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return exit_code("error")
+    print(f"created {path}")
+    print(f"try it: agt {name}")
+    return 0
 
 
 # --------------------------------------------------------------------------- parser
@@ -959,6 +1189,156 @@ def _motion_from_args(args) -> str | None:
     return getattr(args, "motion", None)
 
 
+@dataclass(frozen=True)
+class Command:
+    """One subcommand. Its key in ``cli.commands`` is its path: ``"sessions list"``."""
+
+    #: ``(args) -> exit code``. ``None`` makes a group that only holds subcommands.
+    run: Callable[[argparse.Namespace], int] | None = None
+    help: str = ""
+    #: Adds the command's own arguments to its parser.
+    arguments: Callable[[argparse.ArgumentParser], object] | None = None
+    #: The text above the options in the command's own ``--help``.
+    description: str = ""
+    #: Attributes always set on ``args``.
+    defaults: Mapping[str, Any] = field(default_factory=dict)
+    #: Accept ``--config`` after the command as well as before it.
+    config: bool = True
+
+
+def _completion_arguments(p: argparse.ArgumentParser) -> None:
+    from agt.completions import SHELLS
+
+    p.add_argument("shell", choices=list(SHELLS), help="which shell")
+
+
+def _login_arguments(p: argparse.ArgumentParser) -> None:
+    p.add_argument(
+        "provider",
+        nargs="?",
+        default="chatgpt",
+        choices=list(LOGINS),
+        help=f"who to sign in to: {', '.join(LOGINS)} (default: chatgpt)",
+    )
+
+def _logout_arguments(p: argparse.ArgumentParser) -> None:
+    p.add_argument("provider", nargs="?", default="chatgpt", choices=list(LOGINS))
+
+def _attach_arguments(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--no-start", action="store_true", help="never spawn a daemon")
+    _add_display_flags(p)
+
+
+def _stop_arguments(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--yes", action="store_true", help="skip confirmation for active agents")
+
+
+def _session_create_arguments(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--name", required=True)
+    p.add_argument("--prompt")
+    p.add_argument("--workspace")
+    p.add_argument("--model")
+
+
+def _spawn_arguments(p: argparse.ArgumentParser) -> None:
+    p.add_argument("parent_id", help="the agent to spawn under")
+    p.add_argument("--name", required=True)
+    p.add_argument("--role", dest="role")
+    p.add_argument("--model", dest="model")
+    p.add_argument(
+        "--definition",
+        dest="definition",
+        help="a `.agt/agents/<name>.md` definition to run as",
+    )
+
+
+def _message_send_arguments(p: argparse.ArgumentParser) -> None:
+    p.add_argument("to", help="an agent name (see `agt peers`) or an agent id")
+    p.add_argument("text", help="the message body")
+
+
+def _message_list_arguments(p: argparse.ArgumentParser) -> None:
+    p.add_argument("session", help="the session id")
+    p.add_argument("--limit", type=int, default=200, help="how many to read (max 1000)")
+
+
+def _json_flag(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--json", action="store_true", help="print JSON")
+
+
+COMMANDS = registry(
+    "cli.commands",
+    {
+        "completion": Command(cmd_completion, "print a shell completion script", _completion_arguments, config=False),
+        "version": Command(cmd_version, "print version", config=False),
+        "config": Command(cmd_config, "print effective configuration", config=False),
+        "login": Command(
+            cmd_login,
+            "sign in with a ChatGPT subscription (device code)",
+            _login_arguments,
+            description=(
+                "Sign in with the ChatGPT subscription you already pay for, so agt can reach "
+                "the Responses API without an API key. Prints a short code and waits for you "
+                "to approve it; the credential is stored under $XDG_DATA_HOME/agt with mode 0600."
+            ),
+            defaults={"login_command": "start"},
+        ),
+        "logout": Command(
+            cmd_login, "remove the stored ChatGPT credential", _logout_arguments, defaults={"login_command": "logout"}
+        ),
+        "auth": Command(
+            cmd_login,
+            "show the ChatGPT sign-in state (no credential)",
+            defaults={"login_command": "status", "provider": "chatgpt"},
+        ),
+        "models": Command(cmd_models, "list the models the signed-in ChatGPT plan may use"),
+        "daemon": Command(cmd_daemon, "start the runtime daemon in this terminal"),
+        "attach": Command(
+            cmd_attach, "attach a TUI client to the runtime", _attach_arguments, defaults={"no_start": False}
+        ),
+        "status": Command(cmd_status, "print runtime status"),
+        "stop": Command(cmd_stop, "stop the runtime daemon gracefully", _stop_arguments),
+        "sessions": Command(help="manage sessions"),
+        "sessions list": Command(
+            cmd_sessions_list, arguments=lambda p: p.add_argument("--status", dest="statuses", nargs="*")
+        ),
+        "sessions create": Command(cmd_sessions_create, arguments=_session_create_arguments),
+        "sessions inspect": Command(cmd_sessions_inspect, arguments=lambda p: p.add_argument("session_id")),
+        "sessions terminate": Command(cmd_sessions_terminate, arguments=lambda p: p.add_argument("session_id")),
+        "agents": Command(help="manage agents"),
+        "agents list": Command(cmd_agents_list, arguments=lambda p: p.add_argument("--session", dest="session")),
+        "agents inspect": Command(cmd_agents_inspect, arguments=lambda p: p.add_argument("agent_id")),
+        "agents spawn": Command(
+            cmd_agents_spawn, "spawn a subagent, optionally from a definition", _spawn_arguments
+        ),
+        "agents definitions": Command(
+            cmd_agents_definitions,
+            "list the workspace's agent definitions",
+            lambda p: p.add_argument("--session", dest="session"),
+        ),
+        "agents terminate": Command(cmd_agents_terminate, arguments=lambda p: p.add_argument("agent_id")),
+        "message": Command(help="send and read agent messages"),
+        "message send": Command(cmd_message_send, "send a message to an agent's inbox", _message_send_arguments),
+        "message list": Command(cmd_message_list, "list a session's messages, oldest first", _message_list_arguments),
+        "peers": Command(cmd_peers, "list the live agents a message can reach"),
+        "broker": Command(help="inspect the MPMC broker"),
+        "broker status": Command(cmd_broker_status),
+        "broker queues": Command(cmd_broker_queues),
+        "plugins": Command(help="list, inspect and create plugins"),
+        "plugins list": Command(cmd_plugins_list, "the plugins found, their state and their errors", _json_flag),
+        "plugins points": Command(cmd_plugins_points, "everything a plugin can change by name", _json_flag),
+        "plugins new": Command(
+            cmd_plugins_new,
+            "write a working plugin to start from",
+            lambda p: p.add_argument("name", help="its name, which is also its file name"),
+        ),
+    },
+    "Subcommand path -> Command. Help and shell completion follow it.",
+)
+
+PARSER = points.declare("cli.parser", "filter", "The finished argparse parser: add options, change defaults.")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="agt",
@@ -979,7 +1359,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--output-format",
-        choices=["text", "json", "stream-json"],
+        choices=list(FORMATS),
         default="text",
         help="headless output format (default: text)",
     )
@@ -1023,157 +1403,59 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--no-start", action="store_true", help="never spawn a runtime for a headless run"
     )
-    sub = parser.add_subparsers(dest="command")
+    _add_commands(parser)
+    return points.apply(PARSER, parser)
 
-    completion_p = sub.add_parser("completion", help="print a shell completion script")
-    completion_p.add_argument("shell", choices=["bash", "zsh", "fish"], help="which shell")
-    completion_p.set_defaults(func=cmd_completion)
 
-    sub.add_parser("version", help="print version").set_defaults(func=cmd_version)
-    sub.add_parser("config", help="print effective configuration").set_defaults(func=cmd_config)
+def _add_commands(root: argparse.ArgumentParser) -> None:
+    """Turn ``cli.commands`` into subparsers, parents before children."""
+    groups = {"": root.add_subparsers(dest="command")}
 
-    login_p = sub.add_parser(
-        "login",
-        help="sign in with a ChatGPT subscription (device code)",
-        description=(
-            "Sign in with the ChatGPT subscription you already pay for, so agt can reach "
-            "the Responses API without an API key. Prints a short code and waits for you "
-            "to approve it; the credential is stored under $XDG_DATA_HOME/agt with mode 0600."
-        ),
-    )
-    login_p.add_argument(
-        "provider",
-        nargs="?",
-        default="chatgpt",
-        choices=list(LOGINS),
-        help=f"who to sign in to: {', '.join(LOGINS)} (default: chatgpt)",
-    )
-    login_p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
-    login_p.set_defaults(func=cmd_login, login_command="start")
+    def group(path: str) -> argparse._SubParsersAction:
+        if path not in groups:
+            parent, _, name = path.rpartition(" ")
+            command = COMMANDS.get(path) or Command()
+            parser = group(parent).add_parser(name, **_describe(command))
+            groups[path] = parser.add_subparsers(
+                dest=f"{path.replace(' ', '_').replace('-', '_')}_command", required=True
+            )
+        return groups[path]
 
-    logout_p = sub.add_parser("logout", help="remove the stored ChatGPT credential")
-    logout_p.add_argument("provider", nargs="?", default="chatgpt", choices=list(LOGINS))
-    logout_p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
-    logout_p.set_defaults(func=cmd_login, login_command="logout")
+    for path, command in COMMANDS.items():
+        try:
+            if command.run is None:
+                group(path)
+                continue
+            # Tried on a parser of its own first: argparse cannot take back a
+            # subcommand whose arguments turn out to be wrong.
+            if COMMANDS.owners(path)[-1] != "agt":
+                _configure(argparse.ArgumentParser(), command)
+            parent, _, name = path.rpartition(" ")
+            _configure(group(parent).add_parser(name, **_describe(command)), command)
+        except Exception as exc:
+            # One bad command must not take the command line with it.
+            points.report(COMMANDS.owners(path)[-1], f"command {path!r}", exc)
 
-    auth_p = sub.add_parser("auth", help="show the ChatGPT sign-in state (no credential)")
-    auth_p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
-    auth_p.set_defaults(func=cmd_login, login_command="status", provider="chatgpt")
 
-    models_p = sub.add_parser(
-        "models", help="list the models the signed-in ChatGPT plan may use"
-    )
-    models_p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
-    models_p.set_defaults(func=cmd_models)
+def _describe(command: Command) -> dict:
+    """``add_parser`` arguments; without ``help`` argparse leaves a command out of ``--help``."""
+    return {
+        **({"help": command.help} if command.help else {}),
+        **({"description": command.description} if command.description else {}),
+    }
 
-    daemon_p = sub.add_parser("daemon", help="start the runtime daemon in this terminal")
-    daemon_p.add_argument("--config", dest="config", default=argparse.SUPPRESS, help="config file path")
-    daemon_p.set_defaults(func=cmd_daemon)
 
-    attach_p = sub.add_parser("attach", help="attach a TUI client to the runtime")
-    attach_p.add_argument("--config", dest="config", default=argparse.SUPPRESS, help="config file path")
-    attach_p.add_argument("--no-start", action="store_true", help="never spawn a daemon")
-    _add_display_flags(attach_p)
-    attach_p.set_defaults(func=cmd_attach, no_start=False)
+def _configure(parser: argparse.ArgumentParser, command: Command) -> None:
+    if command.config:
+        parser.add_argument("--config", dest="config", default=argparse.SUPPRESS, help="config file path")
+    if command.arguments is not None:
+        command.arguments(parser)
+    parser.set_defaults(func=_current(command.run), **command.defaults)
 
-    status_p = sub.add_parser("status", help="print runtime status")
-    status_p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
-    status_p.set_defaults(func=cmd_status)
 
-    stop_p = sub.add_parser("stop", help="stop the runtime daemon gracefully")
-    stop_p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
-    stop_p.add_argument("--yes", action="store_true", help="skip confirmation for active agents")
-    stop_p.set_defaults(func=cmd_stop)
-
-    sessions_p = sub.add_parser("sessions", help="manage sessions")
-    sessions_sub = sessions_p.add_subparsers(dest="sessions_command", required=True)
-
-    p = sessions_sub.add_parser("list")
-    p.add_argument("--status", dest="statuses", nargs="*")
-    p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
-    p.set_defaults(func=cmd_sessions_list)
-
-    p = sessions_sub.add_parser("create")
-    p.add_argument("--name", required=True)
-    p.add_argument("--prompt")
-    p.add_argument("--workspace")
-    p.add_argument("--model")
-    p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
-    p.set_defaults(func=cmd_sessions_create)
-
-    p = sessions_sub.add_parser("inspect")
-    p.add_argument("session_id")
-    p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
-    p.set_defaults(func=cmd_sessions_inspect)
-
-    p = sessions_sub.add_parser("terminate")
-    p.add_argument("session_id")
-    p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
-    p.set_defaults(func=cmd_sessions_terminate)
-
-    agents_p = sub.add_parser("agents", help="manage agents")
-    agents_sub = agents_p.add_subparsers(dest="agents_command", required=True)
-
-    p = agents_sub.add_parser("list")
-    p.add_argument("--session", dest="session")
-    p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
-    p.set_defaults(func=cmd_agents_list)
-
-    p = agents_sub.add_parser("inspect")
-    p.add_argument("agent_id")
-    p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
-    p.set_defaults(func=cmd_agents_inspect)
-
-    p = agents_sub.add_parser("spawn", help="spawn a subagent, optionally from a definition")
-    p.add_argument("parent_id", help="the agent to spawn under")
-    p.add_argument("--name", required=True)
-    p.add_argument("--role", dest="role")
-    p.add_argument("--model", dest="model")
-    p.add_argument(
-        "--definition",
-        dest="definition",
-        help="a `.agt/agents/<name>.md` definition to run as",
-    )
-    p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
-    p.set_defaults(func=cmd_agents_spawn)
-
-    p = agents_sub.add_parser("definitions", help="list the workspace's agent definitions")
-    p.add_argument("--session", dest="session")
-    p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
-    p.set_defaults(func=cmd_agents_definitions)
-
-    p = agents_sub.add_parser("terminate")
-    p.add_argument("agent_id")
-    p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
-    p.set_defaults(func=cmd_agents_terminate)
-
-    message_p = sub.add_parser("message", help="send and read agent messages")
-    message_sub = message_p.add_subparsers(dest="message_command", required=True)
-    p = message_sub.add_parser("send", help="send a message to an agent's inbox")
-    p.add_argument("to", help="an agent name (see `agt peers`) or an agent id")
-    p.add_argument("text", help="the message body")
-    p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
-    p.set_defaults(func=cmd_message_send)
-    p = message_sub.add_parser("list", help="list a session's messages, oldest first")
-    p.add_argument("session", help="the session id")
-    p.add_argument("--limit", type=int, default=200, help="how many to read (max 1000)")
-    p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
-    p.set_defaults(func=cmd_message_list)
-
-    peers_p = sub.add_parser("peers", help="list the live agents a message can reach")
-    peers_p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
-    peers_p.set_defaults(func=cmd_peers)
-
-    broker_p = sub.add_parser("broker", help="inspect the MPMC broker")
-    broker_sub = broker_p.add_subparsers(dest="broker_command", required=True)
-    p = broker_sub.add_parser("status")
-    p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
-    p.set_defaults(func=cmd_broker_status)
-    p = broker_sub.add_parser("queues")
-    p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
-    p.set_defaults(func=cmd_broker_queues)
-
-    return parser
+def _current(run):
+    """The function now under *run*'s name here, so ``api.patch("agt.cli:cmd_…")`` reaches the table."""
+    return globals().get(run.__name__, run) if getattr(run, "__module__", None) == __name__ else run
 
 
 def _first_positional(argv: list[str], parser: argparse.ArgumentParser) -> str | None:
@@ -1248,14 +1530,14 @@ def run(argv: list[str]) -> int:
         argv = [*argv[: argv.index(token)], "-p", " ".join(argv[argv.index(token):])]
     args = parser.parse_args(argv)
     if getattr(args, "prompt", None) is not None and not hasattr(args, "func"):
-        return cmd_prompt(args)
+        return points.call(COMMAND, cmd_prompt, args)
     if not hasattr(args, "func"):
         # Default behaviour: attach flow (start daemon if needed, run TUI).
         args.config = getattr(args, "config", None)
         args.no_start = False
-        return cmd_attach(args)
+        return points.call(COMMAND, cmd_attach, args)
     try:
-        return args.func(args)
+        return points.call(COMMAND, args.func, args)
     except AgtError as exc:
         print(f"error [{exc.code}]: {exc}", file=sys.stderr)
         # ``details`` is where a refusal says what to do instead ("known agents:
@@ -1263,11 +1545,11 @@ def run(argv: list[str]) -> int:
         # left the user with no list to choose from.
         if getattr(exc, "details", None):
             print(f"       {exc.details}", file=sys.stderr)
-        return 1
+        return exit_code(exc.code)
     except ConnectionError as exc:
         print(f"error: {exc}", file=sys.stderr)
         print("hint: start the runtime with 'agt daemon' or run 'agt'", file=sys.stderr)
-        return 1
+        return exit_code("error")
     except SystemExit as exc:
         # ``_with_client`` has already printed which socket paths it tried and
         # the hint; ``main``'s contract is an exit *code*, so the status is
