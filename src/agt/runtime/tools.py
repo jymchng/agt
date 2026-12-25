@@ -10,8 +10,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator, Mapping
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from agt.events.models import (
     TOOL_COMPLETED,
@@ -26,6 +28,8 @@ from agt.exceptions import (
     ProtocolError,
 )
 from agt.permissions.manager import PermissionManager
+from agt.plugins import points, registry
+from agt.turns.tools import SHELL_SPAWN
 from agt.utils import truncate
 
 logger = logging.getLogger(__name__)
@@ -35,15 +39,79 @@ Emitter = Callable[..., Awaitable[None]]
 MAX_TOOL_OUTPUT = 64 * 1024
 MAX_TOOL_TIMEOUT = 120.0
 
-# tool -> permission category (None = implicitly allowed, read-only)
-TOOL_CATEGORIES = {
-    "exec": "shell",
-    "read_file": None,
-    "list_files": None,
-    "write_file": "file_write",
-    "delete_file": "file_delete",
-    "network_fetch": "network",
-}
+
+@dataclass(frozen=True)
+class RuntimeTool:
+    """One tool an agent process can ask the daemon to run."""
+
+    #: Permission category (None = implicitly allowed, read-only).
+    category: str | None
+    handler: Callable[[ToolExecutor, dict, str | None], Awaitable[dict]]
+
+
+async def _no_network(executor: ToolExecutor, args: dict, sandbox_root: str | None) -> dict:
+    raise ProtocolError("network_fetch is not available in this release")
+
+
+RUNTIME_TOOLS = registry(
+    "runtime.tools",
+    {
+        "exec": RuntimeTool("shell", lambda ex, args, root: ex._exec(args, root)),
+        "read_file": RuntimeTool(None, lambda ex, args, root: ex._read_file(args, root)),
+        "list_files": RuntimeTool(None, lambda ex, args, root: ex._list_files(args, root)),
+        "write_file": RuntimeTool("file_write", lambda ex, args, root: ex._write_file(args, root)),
+        "delete_file": RuntimeTool("file_delete", lambda ex, args, root: ex._delete_file(args, root)),
+        "network_fetch": RuntimeTool("network", _no_network),
+    },
+    "The tools an agent process runs through the daemon: name -> RuntimeTool.",
+)
+
+LIMITS = registry(
+    "runtime.tools.limits",
+    {
+        "output_chars": MAX_TOOL_OUTPUT,
+        "timeout_max": MAX_TOOL_TIMEOUT,
+        "stdout_chars": 8000,
+        "stderr_chars": 4000,
+        "list_entries": 500,
+    },
+    "Sizes and timeouts of the agent-process tools, read on every call.",
+)
+
+ARGS = points.declare(
+    "runtime.tool.args",
+    "filter",
+    "The arguments of an agent process's tool call, before the permission gate (context: tool, agent).",
+)
+EXECUTE = points.declare(
+    "runtime.tool.execute", "around", "(tool, args, sandbox_root) -> dict: run one authorised call."
+)
+RESULT = points.declare(
+    "runtime.tool.result", "filter", "The result dict of an agent process's call (context: tool, args)."
+)
+
+
+def _limit(name: str, default: Any) -> Any:
+    try:
+        return LIMITS.resolve(name, default)
+    except KeyError:
+        return default
+
+
+class _Categories(Mapping[str, str | None]):
+    """``tool -> permission category``, always read from the tools in effect."""
+
+    def __getitem__(self, name: str) -> str | None:
+        return RUNTIME_TOOLS[name].category
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(RUNTIME_TOOLS)
+
+    def __len__(self) -> int:
+        return len(RUNTIME_TOOLS)
+
+
+TOOL_CATEGORIES: Mapping[str, str | None] = _Categories()
 
 
 class ToolExecutor:
@@ -74,6 +142,8 @@ class ToolExecutor:
         """Run one tool call; returns a structured result payload."""
         if tool not in TOOL_CATEGORIES:
             raise ProtocolError(f"unknown tool {tool!r}")
+        # Before the permission gate, so what is approved is what runs.
+        args = await points.apply_async(ARGS, args, tool=tool, agent=agent_row)
         execution_id = f"tool_{time.time_ns()}"
         session_id = agent_row["session_id"]
         agent_id = agent_row["id"]
@@ -98,7 +168,8 @@ class ToolExecutor:
                     args=args,
                     reason=f"tool execution requested by agent {agent_id}",
                 )
-            result = await self._run(tool, args, sandbox_root)
+            result = await points.call(EXECUTE, self._run, tool, args, sandbox_root)
+            result = await points.apply_async(RESULT, result, tool=tool, args=args)
             duration_ms = int((time.monotonic() - started) * 1000)
             await self.emitter(
                 TOOL_COMPLETED,
@@ -137,19 +208,10 @@ class ToolExecutor:
             self.active.pop(execution_id, None)
 
     async def _run(self, tool: str, args: dict, sandbox_root: str | None) -> dict:
-        if tool == "exec":
-            return await self._exec(args, sandbox_root)
-        if tool == "read_file":
-            return await self._read_file(args, sandbox_root)
-        if tool == "list_files":
-            return await self._list_files(args, sandbox_root)
-        if tool == "write_file":
-            return await self._write_file(args, sandbox_root)
-        if tool == "delete_file":
-            return await self._delete_file(args, sandbox_root)
-        if tool == "network_fetch":
-            raise ProtocolError("network_fetch is not available in this release")
-        raise ProtocolError(f"unknown tool {tool!r}")
+        entry = RUNTIME_TOOLS.get(tool)
+        if entry is None:
+            raise ProtocolError(f"unknown tool {tool!r}")
+        return await entry.handler(self, args, sandbox_root)
 
     # ------------------------------------------------------------ helpers
     def _resolve(self, path_value: str, sandbox_root: str | None) -> Path:
@@ -163,11 +225,11 @@ class ToolExecutor:
         argv = args.get("argv")
         if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv):
             raise ProtocolError("exec requires a non-empty list of argv strings (shell strings are rejected)")
-        timeout = min(float(args.get("timeout", self.default_timeout)), MAX_TOOL_TIMEOUT)
+        timeout = min(float(args.get("timeout", self.default_timeout)), _limit("timeout_max", MAX_TOOL_TIMEOUT))
         cwd = sandbox_root
         from agt.processes.backend import spawn
 
-        process = await spawn(list(argv), cwd=cwd, new_session=False)
+        process = await points.call(SHELL_SPAWN, spawn, list(argv), cwd=cwd, new_session=False)
         assert process.stdout is not None and process.stderr is not None
         try:
             _returncode, out_bytes, err_bytes = await asyncio.wait_for(
@@ -184,18 +246,19 @@ class ToolExecutor:
             raise TimeoutError(f"exec timed out after {timeout}s") from None
         out = out_bytes.decode(errors="replace")
         err = err_bytes.decode(errors="replace")
-        if len(out) > MAX_TOOL_OUTPUT:
+        max_output = _limit("output_chars", MAX_TOOL_OUTPUT)
+        if len(out) > max_output:
             await self.emitter(
                 TOOL_OUTPUT,
                 execution_id=None,
                 output=truncate(out, 2000),
                 truncated=True,
             )
-            out = out[:MAX_TOOL_OUTPUT]
+            out = out[:max_output]
         return {
             "exit_code": process.returncode,
-            "stdout": truncate(out, 8000),
-            "stderr": truncate(err, 4000),
+            "stdout": truncate(out, _limit("stdout_chars", 8000)),
+            "stderr": truncate(err, _limit("stderr_chars", 4000)),
         }
 
     async def _read_file(self, args: dict, sandbox_root: str | None) -> dict:
@@ -203,14 +266,14 @@ class ToolExecutor:
         if not path.is_file():
             raise NotFoundError(f"file {args.get('path')!r} not found")
         content = path.read_text(errors="replace")
-        return {"path": str(path), "content": truncate(content, MAX_TOOL_OUTPUT)}
+        return {"path": str(path), "content": truncate(content, _limit("output_chars", MAX_TOOL_OUTPUT))}
 
     async def _list_files(self, args: dict, sandbox_root: str | None) -> dict:
         path = self._resolve(str(args.get("path", ".")), sandbox_root)
         if not path.is_dir():
             raise NotFoundError(f"directory {args.get('path')!r} not found")
         entries = []
-        for child in sorted(path.iterdir())[:500]:
+        for child in sorted(path.iterdir())[: _limit("list_entries", 500)]:
             entries.append({"name": child.name, "type": "dir" if child.is_dir() else "file"})
         return {"path": str(path), "entries": entries}
 

@@ -34,6 +34,7 @@ from agt.events.models import (
 )
 from agt.exceptions import PermissionDeniedError, ProtocolError
 from agt.hooks import payload_for, permission_mode_for_hooks, run_event
+from agt.plugins import PluginVeto, build, points
 from agt.providers.base import (
     ContentBlock,
     ModelConfig,
@@ -46,10 +47,12 @@ from agt.providers.base import (
 from agt.sessions.model_service import EFFORT_AUTO, effort_thinking_budget
 from agt.sessions.plans import write_plan_file
 from agt.turns.tools import (
+    ARGS,
     ToolContext,
     ToolResult,
     get_tool,
     is_read_only_command,
+    run_tool,
     start_background_shell,
     tool_specs,
 )
@@ -622,6 +625,16 @@ class TurnEngine:
         """Run one tool call; the result carries how long the tool itself ran."""
         execution_id = f"tool_{uuid.uuid4().hex[:12]}"
         tool = get_tool(call.name)
+        # Before the hooks and the permission gate, so what a human approves is
+        # what runs.
+        args = call.input
+        veto: PluginVeto | None = None
+        try:
+            args = await points.apply_async(
+                ARGS, args, tool=tool, session_id=session_id, agent=agent, turn=turn
+            )
+        except PluginVeto as exc:
+            veto = exc
         await self.runtime.dispatcher.emit(
             TOOL_STARTED,
             session_id=session_id,
@@ -633,11 +646,13 @@ class TurnEngine:
             # of them in *both* places, or it shows the call twice (REND-18).
             tool_use_id=call.id,
             tool=call.name,
-            args=call.input,
+            args=args,
         )
         duration_ms = 0
         started_at = 0.0
         try:
+            if veto is not None:
+                raise veto
             # A PreToolUse hook runs *before* the permission gate, which is the
             # measured order: a hook that exits 2 denies the call outright and no
             # permission prompt is ever shown for it (the capture reads
@@ -647,7 +662,7 @@ class TurnEngine:
                 session_id,
                 "PreToolUse",
                 tool_name=call.name,
-                tool_input=call.input,
+                tool_input=args,
                 tool_use_id=call.id,
                 prompt_id=turn["id"],
                 mode=mode,
@@ -665,9 +680,11 @@ class TurnEngine:
                     duration_ms=0,
                 )
                 return ToolResult(content=f"Blocked: {blocked}", is_error=True)
-            await self._authorize(session_id, agent, tool, call.input, mode)
-            await self._snapshot_files(session_id, turn, tool, call.input)
-            ctx = ToolContext(
+            await self._authorize(session_id, agent, tool, args, mode)
+            await self._snapshot_files(session_id, turn, tool, args)
+            ctx = build(
+                "tool.context",
+                ToolContext,
                 sandbox_root=await self.runtime._resolve_session_workspace(session_id),
                 session_id=session_id,
                 agent_id=agent["id"],
@@ -689,7 +706,7 @@ class TurnEngine:
             # on an approval prompt is not the tool running (``38.2s`` for an
             # ``sleep 8``).
             started_at = time.monotonic()
-            result = await tool.handler(call.input, ctx)
+            result = await run_tool(tool, args, ctx)
             duration_ms = int((time.monotonic() - started_at) * 1000)
             await self.runtime.dispatcher.emit(
                 TOOL_COMPLETED,
@@ -719,7 +736,7 @@ class TurnEngine:
                 session_id,
                 "PostToolUse",
                 tool_name=call.name,
-                tool_input=call.input,
+                tool_input=args,
                 tool_result=result.content,
                 tool_use_id=call.id,
                 duration_ms=duration_ms,
@@ -727,7 +744,7 @@ class TurnEngine:
                 mode=mode,
             )
             return result
-        except PermissionDeniedError as exc:
+        except (PermissionDeniedError, PluginVeto) as exc:
             # ``⎿ Not run · rejected`` is Claude Code's result line for a call
             # the user refused (capture 19); the tool result carries it to the
             # model, and the transcript row draws the failure.
