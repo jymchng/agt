@@ -56,6 +56,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The footer shows the model of the open session after resuming, switching or going
+  back, and a fork keeps the model and effort of its session.
+- A plugin that fails while the TUI starts is named and left out; the TUI opens
+  without it.
 - `agt` says so when it finds a daemon that runs with plugins and it was started
   with `--no-plugins`, or the other way round.
 - A restarted agent process keeps its environment, directory and backend.

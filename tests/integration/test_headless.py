@@ -138,6 +138,20 @@ async def test_cli_fork_session_creates_branch_for_prompt(runtime):
     ]
 
 
+async def test_a_fork_keeps_the_model_and_effort_of_its_session(runtime):
+    runtime.config.model.available = ["model-one", "model-two"]
+    source = await runtime.sessions.create("model-source")
+    plain = await runtime.sessions.fork(source["id"])
+    assert (plain["model"], plain["effort"]) == (None, None)
+    await runtime.models.set(source["id"], model="model-one", effort="high")
+    fork = await runtime.sessions.fork(source["id"])
+    current = await runtime.models.resolve(fork["id"])
+    assert (current["model"], current["effort"]) == ("model-one", "high")
+    # From here on each has its own.
+    await runtime.models.set(fork["id"], model="model-two")
+    assert (await runtime.models.resolve(source["id"]))["model"] == "model-one"
+
+
 async def test_cli_fork_session_handles_malformed_result(capsys):
     from agt.cli import _fork_session
 
