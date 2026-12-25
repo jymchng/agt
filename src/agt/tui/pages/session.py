@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import os
 import time
+from collections.abc import Callable
 from typing import ClassVar
 
 from rich.cells import cell_len
@@ -39,6 +40,7 @@ from textual.containers import Vertical, VerticalScroll
 from textual.css.query import NoMatches
 from textual.widgets import Static
 
+from agt.plugins import points
 from agt.tui.commands import resolve_command
 from agt.tui.components.composer import Composer
 from agt.tui.follow import follows, pill_text
@@ -128,6 +130,7 @@ class SessionPage(PageBase):
         #: Live tails of the shell commands still running (REND-10).
         self._live_tails = LiveTails()
         self._live_ticker: LiveTailTicker | None = None
+        self._forget_plugins: Callable[[], None] | None = None
         #: How many spoken messages the last rebuild drew, so ``/clear`` knows
         #: where to start hiding and the echo can be redrawn.
         self._seen_messages = 0
@@ -282,7 +285,18 @@ class SessionPage(PageBase):
             row.append(cut(self._workspace_path), style=style("subtle"))
         return row
 
+    def _plugins_changed(self, **_context) -> None:
+        """What the rows on screen were drawn with is gone: read and draw them again."""
+        self._last_signature = None
+        self._redraw_transcript()
+        self.agt_app.run_worker(self._update_transcript(), exclusive=False)
+
+    def on_unmount(self) -> None:
+        if self._forget_plugins is not None:
+            self._forget_plugins()
+
     async def on_mount(self) -> None:
+        self._forget_plugins = points.add("agt", "event", "plugins.changed", self._plugins_changed)
         self.publish_session(self.session_id)
         # REND-10: the elapsed time in a live tail ticks once a second.
         self._live_ticker = LiveTailTicker(
@@ -1642,6 +1656,7 @@ class SessionPage(PageBase):
                 summary,
                 execution_id=execution_id,
                 running=bool(execution_id),
+                details={"input": args if isinstance(args, dict) else {}},
             )
             return True
         ok = event_type == "tool.execution.completed"

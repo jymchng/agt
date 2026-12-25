@@ -22,9 +22,14 @@ missing model leaves the field out.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime
+from functools import partial
+from typing import Any
 
+from agt.plugins import points, registry
 from agt.tui.goal_prompt import goal_summary
+from agt.tui.parts import declare_limit, limit, part, report, report_point
 from agt.tui.transcript import Transcript
 
 __all__ = [
@@ -46,6 +51,48 @@ SPOKEN_KINDS = ("user", "assistant", "agent")
 
 #: Item kinds drawn as a plan block rather than as speech (PLAN-04).
 PLAN_KINDS = ("plan",)
+
+#: Every kind this module draws in its place; any other is drawn only by a plugin.
+_OWN_KINDS = frozenset({*SPOKEN_KINDS, *PLAN_KINDS, "tool_use", "thinking", "goal"})
+
+
+#: How many lines of a result an item's row keeps; the rest is in the log.
+RESULT_LINES = declare_limit("tool.result_lines", 4)
+
+ITEMS = points.declare(
+    "tui.items", "filter", "A session's items before they become transcript entries (context: transcript)."
+)
+KINDS = registry(
+    "tui.item.kinds",
+    {},
+    "Item kind → fn(draw, transcript, item) that adds its entries; draw() adds agt's own, if agt has any.",
+)
+
+
+def _draw_item(transcript: Transcript, item: dict, own: Callable[[], Any]) -> None:
+    """Add one item's entries: a plugin's way when it has one for the kind."""
+    kind = str(item.get("kind") or "")
+    if kind not in KINDS._layers:
+        own()
+        return
+    before = len(transcript.entries)
+    try:
+        try:
+            builder = KINDS.resolve(kind)
+        except KeyError:
+            return  # removed: the kind is not drawn
+        builder(own, transcript, item)
+    except Exception as exc:
+        report(KINDS, kind, exc)
+        del transcript.entries[before:]
+        own()
+
+
+def _custom_items(items: list[dict]) -> list[dict]:
+    """The items only a plugin knows how to draw."""
+    if not KINDS._layers:
+        return []
+    return [item for item in items if item.get("kind") in KINDS._layers and item.get("kind") not in _OWN_KINDS]
 
 
 def spoken_items(items: list[dict]) -> list[dict]:
@@ -149,11 +196,20 @@ def fill_transcript(
     a ``tool_use`` with no result for good, and a spinner over it would never
     stop (REND-18). Only the live path may claim a call is running.
     """
+    if points.has("filter", ITEMS):
+        try:
+            changed = list(points.apply(ITEMS, items, transcript=transcript) or [])
+            if not all(isinstance(item, dict) for item in changed):
+                raise TypeError("expected a list of items")
+            items = changed
+        except Exception as exc:
+            report_point(ITEMS, exc)
     rows = spoken_items(items)
+    custom = _custom_items(items)
     plans = plan_items(items)
     thinking = thinking_items(items)
     goals = goal_items(items)
-    if not rows and not plans and not thinking and not goals:
+    if not rows and not plans and not thinking and not goals and not custom:
         return 0
     summaries = summaries_by_turn(items)
     known = agents or {}
@@ -179,7 +235,8 @@ def fill_transcript(
             source = str(payload.get("source") or "user") if isinstance(payload, dict) else "user"
             if not isinstance(payload, dict) or payload.get("queued_command") or source != "user":
                 continue
-            transcript.add_user(content)
+            custom = _draw_custom_before(transcript, custom, item.get("seq"))
+            _draw_item(transcript, item, partial(transcript.add_user, content))
             continue
         # The tool calls this answer made, in the order the log recorded them.
         # They are drawn from the item log rather than left over from the live
@@ -190,6 +247,7 @@ def fill_transcript(
             _add_tool_call(transcript, call, results, known, live=live)
         for key in sorted(k for k in reasoning_by_seq if _between(k, last_seq, item.get("seq"))):
             _add_reasoning(transcript, reasoning_by_seq.pop(key))
+        custom = _draw_custom_before(transcript, custom, item.get("seq"))
         last_seq = item.get("seq")
         agent_id = str(item.get("agent_id") or "")
         agent = known.get(agent_id) or {}
@@ -197,9 +255,12 @@ def fill_transcript(
         summary_item = summaries.get(str(item.get("turn_id"))) or {}
         summary = summary_item.get("payload") or {}
         usage = payload.get("usage") or {}
-        entry = transcript.add_agent(
+        name = str(agent.get("name") or ("assistant" if role == "assistant" else role))
+        before = len(transcript.entries)
+        _draw_item(transcript, item, partial(
+            transcript.add_agent,
             content,
-            agent=str(agent.get("name") or ("assistant" if role == "assistant" else role)),
+            agent=name,
             model=str(payload.get("model") or agent.get("model") or ""),
             mode=mode,
             seconds=_seconds_of(summary.get("duration_ms")),
@@ -208,13 +269,15 @@ def fill_transcript(
             # line says so because Claude Code's does ("1 shell still running").
             shells_running=int(summary.get("shells_still_running") or 0),
             monitors_running=int(summary.get("monitors_still_running") or 0),
-        )
+        ))
         # The closing line names when the turn *finished*, which is when its
         # summary item was written (Claude Code: ``done 12:58 PM``).
-        entry.timestamp = stamp(summary_item.get("created_at")) or entry.timestamp
+        closed_at = stamp(summary_item.get("created_at"))
+        for entry in transcript.entries[before:]:
+            entry.timestamp = closed_at or entry.timestamp
         plan = plans_by_turn.pop(str(item.get("turn_id")), None)
         if plan is not None:
-            _add_plan(transcript, plan, entry.agent)
+            _add_plan(transcript, plan, name)
     # Tool calls after the last answer — an interrupted turn, or one that ended
     # on a failed call — still belong on screen: they are what happened.
     for call in calls_between(items, last_seq, None):
@@ -223,6 +286,7 @@ def fill_transcript(
     # one whose answer never landed — is still what happened (REND-11).
     for key in sorted(reasoning_by_seq):
         _add_reasoning(transcript, reasoning_by_seq[key])
+    _draw_custom_before(transcript, custom, None)
     # A plan whose turn has no spoken answer still belongs on screen.
     for item in plans_by_turn.values():
         agent = known.get(str(item.get("agent_id") or "")) or {}
@@ -234,7 +298,24 @@ def fill_transcript(
     return len(rows)
 
 
+def _draw_custom_before(transcript: Transcript, custom: list[dict], upto: object) -> list[dict]:
+    """Draw the plugin-only items up to *upto* in the log; return the ones left."""
+    end = _seq_key(upto)
+    left = []
+    for item in custom:
+        seq = _seq_key(item.get("seq"))
+        if end is not None and seq is not None and seq > end:
+            left.append(item)
+        else:
+            _draw_item(transcript, item, lambda: None)
+    return left
+
+
 def _add_goal(transcript: Transcript, item: dict) -> None:
+    _draw_item(transcript, item, partial(_own_goal, transcript, item))
+
+
+def _own_goal(transcript: Transcript, item: dict) -> None:
     """Draw one goal item: achieved or blocked, with the daemon's summary."""
     payload = item.get("payload") or {}
     summary = goal_summary(payload)
@@ -249,6 +330,10 @@ def _add_goal(transcript: Transcript, item: dict) -> None:
 
 
 def _add_plan(transcript: Transcript, item: dict, agent: str) -> None:
+    _draw_item(transcript, item, partial(_own_plan, transcript, item, agent))
+
+
+def _own_plan(transcript: Transcript, item: dict, agent: str) -> None:
     """Draw one plan item, keeping the decision the daemon recorded on it."""
     payload = item.get("payload") or {}
     awaiting = bool(payload.get("awaiting_approval", "approved" not in payload))
@@ -322,6 +407,7 @@ def _seconds_or_none(value: object) -> float | None:
     return seconds if seconds > 0 else None
 
 
+@part("tool.target", "text")
 def _summary_of(payload: dict) -> str:
     """The one word a tool row shows beside the tool's name.
 
@@ -377,6 +463,10 @@ def _between(key: str, after: object, upto: object) -> bool:
 
 
 def _add_reasoning(transcript: Transcript, item: dict) -> None:
+    _draw_item(transcript, item, partial(_own_reasoning, transcript, item))
+
+
+def _own_reasoning(transcript: Transcript, item: dict) -> None:
     """Draw one reasoning item; its payload carries how long it took."""
     payload = item.get("payload") or {}
     transcript.add_reasoning(
@@ -386,6 +476,17 @@ def _add_reasoning(transcript: Transcript, item: dict) -> None:
 
 
 def _add_tool_call(
+    transcript: Transcript,
+    item: dict,
+    results: dict[str, dict],
+    known: dict[str, dict],
+    *,
+    live: set[str] | None = None,
+) -> None:
+    _draw_item(transcript, item, partial(_own_tool_call, transcript, item, results, known, live=live))
+
+
+def _own_tool_call(
     transcript: Transcript,
     item: dict,
     results: dict[str, dict],
@@ -414,7 +515,7 @@ def _add_tool_call(
         _summary_of(payload),
         ok=ok,
         duration_ms=result_payload.get("duration_ms"),
-        output="\n".join(output.splitlines()[:4]),
+        output="\n".join(output.splitlines()[: max(1, limit("tool.result_lines", RESULT_LINES))]),
         agent=str(agent.get("name") or ""),
         execution_id=use_id,
         # Running is what the *daemon* said, not what the log is missing
@@ -433,4 +534,5 @@ def _add_tool_call(
         background=bool(args.get("run_in_background")),
         rejected=bool(result_payload.get("rejected")),
         rejection_reason=str(result_payload.get("rejection_reason") or ""),
+        details={"input": args, "output": output, "data": data},
     )

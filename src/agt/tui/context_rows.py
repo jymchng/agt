@@ -44,7 +44,19 @@ import re
 
 from rich.text import Text
 
+from agt.plugins import points, registry
 from agt.tui.formatters import compact_token_count
+from agt.tui.parts import (
+    Section,
+    as_rows,
+    declare_limit,
+    limit,
+    lookup,
+    part,
+    report_point,
+    sections,
+)
+from agt.tui.parts import report as report_failure
 from agt.tui.sanitize import sanitize
 
 # The row helpers are imported from ``status_rows`` rather than copied: the two
@@ -105,13 +117,13 @@ def _sidebar_indent() -> str:
 #: default) so the hint arrives while there is still room to act on it, and it is
 #: a *display* threshold only: nothing in this daemon compacts on it (SESS-10), so
 #: showing the hint can never change what the session does.
-COMPACT_SUGGESTION_PCT = 60.0
+COMPACT_SUGGESTION_PCT = declare_limit("context.suggest_pct", 60.0)
 
 #: The categories the row names, in Claude Code's order, mapped to the words the
 #: dialog prints. A category the daemon reports under a name that is not here is
 #: still drawn (see :func:`category_rows`), so a future daemon category cannot be
 #: swallowed by a stale table.
-CATEGORY_LABELS: dict[str, str] = {
+CATEGORY_LABELS = registry("tui.context.labels", {
     "system prompt": "System prompt",
     "system tools": "System tools",
     "mcp tools": "MCP tools",
@@ -120,7 +132,7 @@ CATEGORY_LABELS: dict[str, str] = {
     "memory": "Memory",
     "skills": "Skills",
     "messages": "Messages",
-}
+}, "Context category → its label; a new one is listed after agt's own.")
 
 #: The order categories are listed in. It is the reference's order; agt's own
 #: measurable additions (``memory``) sit where the reference puts its file lists.
@@ -138,7 +150,7 @@ CATEGORY_ORDER: tuple[str, ...] = (
 #: One line per category for the detail section — what the number *is*, in the
 #: terms a user can act on. The notes describe where the text comes from, so
 #: "System prompt: 1.6k tokens" is not mistaken for a fixed cost.
-CATEGORY_NOTES: dict[str, str] = {
+CATEGORY_NOTES = registry("tui.context.notes", {
     "system prompt": "the base prompt, plus an agent definition's body and the skills index when present",
     "system tools": "every tool's description and JSON schema, sent with the request",
     "mcp tools": "tools an MCP server injects (agt has no MCP client)",
@@ -147,7 +159,7 @@ CATEGORY_NOTES: dict[str, str] = {
     "memory": "the instruction files (CLAUDE.md/AGENTS.md chain) and memory files in the prompt",
     "skills": "the skills index in the prompt: one line per model-invocable skill",
     "messages": "the visible conversation items, which the next request resends",
-}
+}, "Context category → the note beside it in the details.")
 
 #: A token count with a whole number of thousands: ``200.0k`` → ``200k``. Applied
 #: in the count formatter below, because the reference writes ``200k``.
@@ -167,6 +179,10 @@ _CELL_GLYPHS = {
 #: A grid cell state to its palette token: used cells carry the accent and free
 #: space recedes, so the filled share is what the eye lands on first.
 _CELL_TOKENS = {"full": "accent", "part": "accent", "free": "subtle"}
+
+
+def _label(name: str, default: str) -> str:
+    return lookup(CATEGORY_LABELS, name, default, str)
 
 
 # ── the grid ────────────────────────────────────────────────────────────────
@@ -219,6 +235,7 @@ def _row_of(cells: list[str]) -> Text:
 _GRID_INDENT = INDENT + "   "
 
 
+@part("context.grid")
 def grid_lines(fraction: float) -> list[Text]:
     """The ten grid rows, indented under the block's elbow."""
     cells = grid_cells(fraction)
@@ -231,6 +248,7 @@ def grid_lines(fraction: float) -> list[Text]:
     return rows
 
 
+@part("context.sidebar")
 def sidebar_rows(report: dict) -> list[Text]:
     """The text beside the grid, one row per :data:`SIDEBAR_ROWS`.
 
@@ -324,7 +342,7 @@ def _sidebar_categories(report: dict) -> list[tuple[str, int, str, str]]:
     for name, value in _category_items(report):
         if not value:
             continue
-        out.append((name, value, CATEGORY_LABELS.get(name, name), _fill_glyph(value, window)))
+        out.append((name, value, _label(name, name), _fill_glyph(value, window)))
     free = report.get("free")
     if free is not None and int(free) > 0:
         out.append(("free", int(free), "Free space", g.context_free))
@@ -405,6 +423,7 @@ def _tokens(count: int) -> str:
     return _WHOLE_TENTH.sub("", compact_token_count(count))
 
 
+@part("context.share", "text")
 def _share(tokens: int, window: int) -> str:
     """One category's share of the window, the way the reference writes it.
 
@@ -448,7 +467,7 @@ def category_rows(report: dict) -> list[Text]:
         tokens = int(categories.get(name) or 0)
         if tokens <= 0:
             continue
-        label = CATEGORY_LABELS.get(name, name.replace("_", " ").capitalize())
+        label = _label(name, name.replace("_", " ").capitalize())
         share = _share(tokens, window)
         row = Text(INDENT)
         row.append(g.context_full, style=style("accent"))
@@ -528,7 +547,7 @@ def suggestion_row(report: dict, width: int = 80) -> Text | None:
         pct_value = float(pct)
     except (TypeError, ValueError):
         return None
-    if pct_value <= COMPACT_SUGGESTION_PCT:
+    if pct_value <= limit("context.suggest_pct", COMPACT_SUGGESTION_PCT):
         return None
     return _plain(
         f"Context is {_number(pct_value)}% full · /compact drops older turns to free "
@@ -554,8 +573,8 @@ def detail_rows(report: dict, width: int, *, expanded: bool = False) -> list[Tex
         tokens = int(categories.get(name) or 0)
         if tokens <= 0:
             continue
-        label = CATEGORY_LABELS.get(name, name.replace("_", " ").capitalize())
-        note = CATEGORY_NOTES.get(name, "measured by this daemon")
+        label = _label(name, name.replace("_", " ").capitalize())
+        note = lookup(CATEGORY_NOTES, name, "measured by this daemon", str)
         rows.append(_field(label, f"{_tokens(tokens)} tokens · {note}", width))
         if name == "memory":
             rows.extend(_memory_file_rows(report, width, expanded=expanded))
@@ -606,6 +625,11 @@ def unaccounted_rows(report: dict, width: int) -> list[Text]:
 # ── the whole block ─────────────────────────────────────────────────────────
 
 
+REPORT = points.declare(
+    "tui.context.report", "filter", "The daemon's context report before /context draws it."
+)
+
+
 def context_rows(report: dict | None, width: int, *, expanded: bool = False) -> list[Text]:
     """The whole ``/context`` block, in reading order.
 
@@ -613,6 +637,14 @@ def context_rows(report: dict | None, width: int, *, expanded: bool = False) -> 
     then says so in one muted line instead of drawing an empty grid — an empty
     grid is a *claim* about the session, and a missing answer is not one.
     """
+    if points.has("filter", REPORT):
+        try:
+            changed = points.apply(REPORT, report)
+            if changed is not None and not isinstance(changed, dict):
+                raise TypeError("expected a report")
+            report = changed
+        except Exception as exc:
+            report_point(REPORT, exc)
     if not report or not report.get("window"):
         return [
             _plain(
@@ -622,6 +654,26 @@ def context_rows(report: dict | None, width: int, *, expanded: bool = False) -> 
             )
         ]
 
+    rows: list[Text] = []
+    for name, section in sections(SECTIONS):
+        try:
+            drawn = as_rows(section.render(report, width, expanded=expanded) or [], width)
+        except Exception as exc:
+            own = _OWN_SECTIONS.get(name)
+            if section is own:
+                raise
+            report_failure(SECTIONS, name, exc)
+            drawn = own.render(report, width, expanded=expanded) if own else []
+        # A blank row before each block but the first, except where the block
+        # belongs to the one above it.
+        if drawn and rows and name != "autocompact":
+            rows.append(Text(""))
+        rows.extend(drawn)
+    return rows
+
+
+def _usage_rows(report: dict, width: int, *, expanded: bool) -> list[Text]:
+    """The heading, then the grid with its sidebar."""
     window = int(report.get("window") or 0)
     used = int(report.get("used") or 0)
     fraction = min(1.0, used / window) if window else 0.0
@@ -651,32 +703,33 @@ def context_rows(report: dict | None, width: int, *, expanded: bool = False) -> 
     for rest in aside[len(grid) :]:
         if rest.plain.strip():
             rows.append(Text(_sidebar_indent()) + rest)
-
-    hint = suggestion_row(report, width)
-    if hint is not None:
-        rows.append(Text(""))
-        rows.append(hint)
-
-    # The autocompact line sits *under* the block, not in its sidebar: Claude
-    # Code draws ``Auto-compact window:  1m tokens (default for an unrecognized
-    # model)`` as its own paragraph after the grid's last row.
-    rows.extend(autocompact_rows(report, width))
-
-    details = detail_rows(report, width, expanded=expanded)
-    if details:
-        rows.append(Text(""))
-        rows.extend(details)
-
-    unaccounted = unaccounted_rows(report, width)
-    if unaccounted:
-        rows.append(Text(""))
-        rows.extend(unaccounted)
-
-    rows.append(Text(""))
-    rows.append(footer_row(expanded))
     return rows
 
 
+def _suggestion_rows(report: dict, width: int, *, expanded: bool) -> list[Text]:
+    hint = suggestion_row(report, width)
+    return [hint] if hint is not None else []
+
+
+_OWN_SECTIONS: dict[str, Section] = {
+    "usage": Section(0, _usage_rows),
+    "suggestion": Section(10, _suggestion_rows),
+    # The autocompact line sits *under* the block, not in its sidebar: Claude
+    # Code draws ``Auto-compact window:  1m tokens (default for an unrecognized
+    # model)`` as its own paragraph after the grid's last row.
+    "autocompact": Section(20, lambda report, width, *, expanded: autocompact_rows(report, width)),
+    "details": Section(30, detail_rows),
+    "unaccounted": Section(40, lambda report, width, *, expanded: unaccounted_rows(report, width)),
+    "footer": Section(50, lambda report, width, *, expanded: [footer_row(expanded)]),
+}
+SECTIONS = registry(
+    "tui.context.sections",
+    _OWN_SECTIONS,
+    "Blocks of /context → Section(order, fn(report, width, *, expanded) -> rows).",
+)
+
+
+@part("context.footer", "row")
 def footer_row(expanded: bool) -> Text:
     """``a to collapse/expand · r to refresh · Esc to close``.
 
