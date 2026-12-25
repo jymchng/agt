@@ -539,6 +539,10 @@ async def test_stop_all_skips_instances_that_vanished(supervisor):
 
 # ── heartbeat monitoring ───────────────────────────────────────────────
 async def test_check_heartbeats_covers_each_state(supervisor, monkeypatch):
+    # Not the fixture's fraction of a second, which a busy machine takes to get
+    # from creating the fresh process to checking it.
+    monkeypatch.setattr(supervisor.settings, "heartbeat_timeout", 60.0)
+    monkeypatch.setattr(supervisor.settings, "spawn_timeout", 60.0)
     terminated = []
 
     async def fake_terminate(instance_id, *, grace=10.0, explicit=True):
