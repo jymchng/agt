@@ -142,7 +142,34 @@ patch the class rather than the instance.
 
 `api` also has `name`, `config`, `log`, and `own(undo)` to run your own cleanup.
 
+## Commands
+
+| Command | Does |
+| --- | --- |
+| `agt plugins new <name>` | writes a working plugin to start from |
+| `agt plugins list` | the plugins found, their state and their errors |
+| `agt plugins points` | everything a plugin can change by name, and who changed it |
+| `agt --no-plugins` | starts without them |
+
+A part the daemon builds when it starts (a *component* such as `workspace.git`)
+changes when the daemon is started again; everything else changes on reload.
+
 ## Areas
 
-Each file in [`plugins/`](./plugins/) lists the tables, components and points of
-one area.
+Start with the [cookbook](./plugins/cookbook.md): eight small plugins that are
+tested, and which seam to use when. Then, by area:
+
+| Area | Contents |
+| --- | --- |
+| [tools](./plugins/tools.md) | the model's tools, the shell, limits |
+| [turns](./plugins/turns.md) | the turn loop, requests, retries, compaction, cost |
+| [permissions](./plugins/permissions.md) | modes, policy, grants, hooks, trust, plans |
+| [providers](./plugins/providers.md) | model providers, models and prices, sign-ins |
+| [domains](./plugins/domains.md) | agents, sessions, tasks, goals, schedules, skills, instructions, workspaces |
+| [runtime](./plugins/runtime.md) | the daemon, its services, processes, monitors, events |
+| [ipc](./plugins/ipc.md) | methods, frames, transports, clients |
+| [config](./plugins/config.md), [persistence](./plugins/persistence.md) | settings and sections; stored data and migrations |
+| [cli](./plugins/cli.md) | subcommands, output, exit codes, headless runs |
+| [tui-commands](./plugins/tui-commands.md) | slash commands, dialogs, completion |
+| [tui-rendering](./plugins/tui-rendering.md), [tui-chrome](./plugins/tui-chrome.md) | transcript rows; themes, footer, status, notices |
+| [writing-seams](./plugins/writing-seams.md) | for changing agt itself: how to add a seam |

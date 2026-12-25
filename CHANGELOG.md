@@ -12,6 +12,29 @@ project adheres to [Semantic Versioning](https://semver.org/).
   `[plugins] paths` and installed packages can change anything in agt, through
   layered tables, replaceable components, extension points, and a reversible
   patch of any symbol. `agt --no-plugins` starts without them.
+- `agt plugins list`, `agt plugins points` and `agt plugins new <name>`, and
+  example plugins in `examples/plugins/` with a cookbook.
+- `agt models`, `agt login`, `agt logout`, `agt auth`, `/login` and `/logout`
+  take the name of an account, for sign-ins that plugins add.
+
+### Security
+
+- A tool call from an agent process (`exec`, `write_file`, …) no longer runs
+  after the user rejected it.
+- A directory next to the workspace whose name starts with the workspace's
+  (`/ws-evil` and `/ws`) no longer counts as inside it.
+- `Grep` and `Glob` no longer follow symlinks to files outside the workspace.
+
+### Changed
+
+- The configuration directory follows `XDG_CONFIG_HOME`, as documented.
+- A session whose permission mode does not exist any more asks for everything
+  instead of failing each turn.
+
+### Fixed
+
+- A restarted agent process keeps its environment, directory and backend.
+- The last lines of a short-lived process are no longer lost.
 
 ## [0.1.1] - 2026-12-21
 
