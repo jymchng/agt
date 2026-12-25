@@ -16,6 +16,8 @@ from agt.plugins import Registry, points, registry
 
 __all__ = ["LIMITS", "PROMPTS", "limit", "operation", "plugin_state", "table_limit", "wording"]
 
+_UNSET: Any = object()
+
 LIMITS = registry("limits", doc="Name -> number: how much, how many, how long. Read at each use.")
 PROMPTS = registry(
     "prompts",
@@ -46,7 +48,7 @@ def operation[F: Callable[..., Any]](name: str, doc: str = "") -> Callable[[F], 
 
 def limit(name: str, default: Any, /) -> Any:
     """The ``limits`` entry *name*, over the caller's own *default*."""
-    if name not in LIMITS._base:
+    if LIMITS.own(name, _UNSET) is _UNSET:
         LIMITS[name] = default
     return table_limit(LIMITS, name, default)
 
@@ -61,7 +63,7 @@ def table_limit(table: Registry[Any], name: str, default: Any) -> Any:
 
 def wording(name: str, default: str, /, **values: Any) -> str:
     """The ``prompts`` entry *name*, filled in with *values*."""
-    if name not in PROMPTS._base:
+    if PROMPTS.own(name) is None:
         PROMPTS[name] = default
     try:
         text = PROMPTS.resolve(name, default)

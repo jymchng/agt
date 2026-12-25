@@ -22,6 +22,7 @@ from rich.text import Text
 from textual.containers import Vertical
 from textual.widgets import DataTable, Static
 
+from agt.tui.formatters import status_token
 from agt.tui.pages.base import PageBase
 from agt.tui.theme import glyphs, style
 
@@ -101,7 +102,7 @@ class TasksPage(PageBase):
         table = self.query_one("#tasks-table", DataTable)
         table.clear()
         for row in tasks:
-            token = _STATUS_TOKENS.get(row.get("status", ""), "muted")
+            token = status_token(row.get("status", ""), _STATUS_TOKENS.get(row.get("status", ""), "muted"))
             marker = self._marker(token)
             table.add_row(
                 Text(marker, style=style(token)),

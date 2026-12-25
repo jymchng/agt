@@ -381,14 +381,14 @@ async def test_the_parts_of_the_tui_that_wait_for_a_restart_are_named(tui_app, u
 
 def test_merged_rows_show_where_a_plugin_differs():
     rows = merge_plugins(
-        [{"name": "a", "state": "active", "version": "1", "errors": ["x"]}],
+        [{"name": "a", "state": "active", "version": "1", "errors": ["x (x3)"]}],
         [
-            {"name": "a", "state": "failed", "error": "E: y", "errors": ["x"]},
+            {"name": "a", "state": "failed", "error": "E: y", "errors": ["x (x40)"]},
             {"name": "b", "state": "active"},
         ],
     )
     lines = [line for line, _token in plugin_lines(rows)]
-    assert lines == ["a 1 · active · daemon: failed", "  x", "  daemon: E: y", "b · active (daemon only)"]
+    assert lines == ["a 1 · active · daemon: failed", "  x (x3)", "  daemon: E: y", "b · active (daemon only)"]
 
 
 # ── command files ────────────────────────────────────────────────────────────

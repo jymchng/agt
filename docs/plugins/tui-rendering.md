@@ -5,8 +5,8 @@ the TUI process. Rendering is hot: a table nobody layered costs one dictionary
 lookup, so do heavy work once and cache it in your plugin.
 
 **A renderer that fails never costs a row.** When it raises or returns something
-that is not rows, agt draws its own row instead and records the failure once
-against the plugin.
+that is not rows, agt draws its own row instead and records the failure
+against the plugin: once, with a count.
 
 **Rows** are a list of `rich.text.Text`, one per terminal row. A string, or any
 Rich renderable (`Panel`, `Table`, `Syntax`), alone or in a list, is laid out for

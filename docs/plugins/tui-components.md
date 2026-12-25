@@ -7,8 +7,10 @@ fails is recorded, and agt's own widget, option, row or key takes its place.
 
 `api.replace_component(name, Subclass)` or `api.wrap_component(name, wrapper)`.
 What you return **must be a subclass** of agt's class: the pages find widgets by
-type. One that is not, or whose constructor raises, is not used. Once it is on
-screen its methods run as agt's own code would.
+type. One that is not, or whose constructor raises, is not used. When a method
+raises once it is on screen, whoever called it, agt's own widget takes its place
+with the text that was in it; a dialog closes as Esc would close it. A permission
+prompt that fails approves nothing: agt's own asks again.
 
 | Component | Class |
 | --- | --- |
@@ -35,7 +37,7 @@ command or a key.
 
 | Table | Key → value |
 | --- | --- |
-| `tui.dialog.keys` | `"<component>:<key>"` → `fn(dialog)`, sync or async; `False` lets agt act too |
+| `tui.dialog.keys` | `"<component>:<key>"` → `fn(dialog)`, sync or async; `False` lets agt act too. The command palette is `tui.command_palette` |
 | `tui.composer.keys` | key, or `*` → `fn(composer, event)`, before agt sees it; `False` lets agt handle it |
 | `tui.permission.subjects` | tool, kind or `*` → `fn(request, width) -> rows`: what the user is asked to approve |
 | `tui.permission.kinds` | tool → kind of prompt: `shell`, `monitor`, `edit`, `create`, `mcp`, `tool`, or your own |

@@ -20,7 +20,7 @@ from typing import Any
 
 from agt.plugins import points, registry
 from agt.providers.models import MODELS, window_for
-from agt.turns.seams import around
+from agt.seams import operation as around
 
 __all__ = ["UNACCOUNTED", "context_report", "model_in_use", "session_usage_report"]
 

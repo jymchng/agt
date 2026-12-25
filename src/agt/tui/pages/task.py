@@ -29,6 +29,7 @@ from rich.text import Text
 from textual.containers import Vertical
 from textual.widgets import Static
 
+from agt.tui.formatters import status_token
 from agt.tui.pages.base import PageBase
 from agt.tui.theme import glyphs, style
 from agt.tui.widgets import kv_rows
@@ -129,7 +130,7 @@ class TaskPage(PageBase):
 
     def _title_line(self, task: dict, status: str) -> Text:
         g = glyphs()
-        token = _STATUS_TOKENS.get(status, "muted")
+        token = status_token(status, _STATUS_TOKENS.get(status, "muted"))
         line = Text(" ")
         line.append(g.diamond, style=style("accent"))
         line.append(f" {task.get('title') or task.get('id', '?')}", style=style("text", bold=True))

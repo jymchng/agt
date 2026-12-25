@@ -113,7 +113,7 @@ TIP_TABLE = registry("tui.tips", _OWN_TIPS, "Name → a tip shown under a long t
 
 
 def _tips() -> tuple[str, ...]:
-    if not TIP_TABLE._layers:
+    if not TIP_TABLE.layered():
         return RUNNING_TIPS
     return tuple(text for _name, text in entries(TIP_TABLE, str))
 

@@ -25,7 +25,7 @@ import re
 from collections.abc import Collection
 
 from agt.plugins import registry
-from agt.tui.parts import guarded, layered, lookup, report
+from agt.tui.parts import guarded, lookup, report
 
 #: The languages with a keyword list. A fence tagged with anything else is drawn
 #: in the plain muted style it always was, which is the honest fallback: colouring
@@ -138,7 +138,7 @@ def language_of(tag: str) -> str:
     name = (tag or "").strip().lower()
     name = lookup(ALIASES, name, name, str)
     known = lookup(KEYWORDS, name, None, (frozenset, set, list, tuple)) is not None
-    return name if known or layered(HIGHLIGHTERS, name) else ""
+    return name if known or HIGHLIGHTERS.layered(name) else ""
 
 
 def highlight(line: str, language: str) -> list[tuple[str, str]]:
@@ -155,7 +155,7 @@ def highlight(line: str, language: str) -> list[tuple[str, str]]:
     lang = language_of(language)
     if not lang or not line:
         return [(line, "plain")]
-    if layered(HIGHLIGHTERS, lang):
+    if HIGHLIGHTERS.layered(lang):
         runs = guarded(HIGHLIGHTERS, lang, _lex, "any", line, lang)
         try:
             # Colour must never change the code: runs that do not add up to the

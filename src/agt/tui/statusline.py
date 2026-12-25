@@ -567,7 +567,7 @@ def _in_order(side: str) -> list[tuple[str, StatusSegment]]:
     if found is None:
         found = [item for item in entries(SEGMENTS, StatusSegment) if item[1].side == side]
         found.sort(key=lambda item: item[1].order)
-        if not SEGMENTS._layers:
+        if not SEGMENTS.layered():
             _ordered[side] = found
     return found
 

@@ -292,6 +292,10 @@ class SessionPage(PageBase):
         self._redraw_transcript()
         self.agt_app.run_worker(self._update_transcript(), exclusive=False)
 
+    def component_restored(self) -> None:
+        super().component_restored()
+        self._sync_permission_prompt({"event_type": "permission.requested"})
+
     def on_unmount(self) -> None:
         if self._forget_plugins is not None:
             self._forget_plugins()

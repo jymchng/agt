@@ -20,8 +20,9 @@ from rich.text import Text
 from textual.containers import Vertical
 from textual.widgets import DataTable, Input, Static
 
+from agt.agents.models import ACTIVE_STATUSES
 from agt.tui.components.workspace_trust import WorkspaceTrustDialog
-from agt.tui.formatters import middle_truncate
+from agt.tui.formatters import middle_truncate, status_token
 from agt.tui.pages.base import PageBase
 from agt.tui.parts import construct
 from agt.tui.theme import glyphs, style
@@ -103,7 +104,7 @@ class SessionsPage(PageBase):
         table = self.query_one("#sessions-table", DataTable)
         table.clear()
         for row in shown:
-            token = _STATUS_TOKENS.get(row.get("status", ""), "muted")
+            token = status_token(row.get("status", ""), _STATUS_TOKENS.get(row.get("status", ""), "muted"))
             marker = glyphs().fail if token == "danger" else (
                 glyphs().bullet if token in ("success", "info") else glyphs().info
             )
@@ -152,7 +153,7 @@ class SessionsPage(PageBase):
             1
             for agent in self.store.agents.values()
             if agent.get("session_id") == session_id
-            and agent.get("status") in self.store.LIVE_AGENT_STATUSES
+            and agent.get("status") in ACTIVE_STATUSES
         )
 
     # ── interaction ──────────────────────────────────────────────────────────

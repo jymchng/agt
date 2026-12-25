@@ -429,5 +429,4 @@ async def test_the_open_session_is_drawn_again_when_plugins_change(tui_app, plug
     points.emit("plugins.changed")
     assert "YOU> hello" in drawn()
     host.unload(record.name)
-    points.emit("plugins.changed")
     assert "hello" in drawn() and "YOU>" not in drawn()

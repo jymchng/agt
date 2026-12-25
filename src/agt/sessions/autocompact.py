@@ -38,7 +38,7 @@ from typing import Any
 from agt.exceptions import NotFoundError, ProtocolError
 from agt.plugins import points
 from agt.providers.models import MODELS, window_for
-from agt.turns.seams import around
+from agt.seams import operation as around
 from agt.utils import iso_now
 
 __all__ = ["AUTO", "MIN_TOKENS", "AutocompactService"]

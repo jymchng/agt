@@ -167,7 +167,7 @@ process is never used.
 | Command | Does |
 | --- | --- |
 | `agt plugins new <name>` | writes a working plugin to start from |
-| `agt plugins list` | the plugins found, their state and their errors |
+| `agt plugins list` | the plugins found, their state and their errors; `(x12)` is one that happened twelve times |
 | `agt plugins reload` | loads the running daemon's plugins again |
 | `agt plugins points` | everything a plugin can change by name, and who changed it ([reference](./plugins/reference.md)) |
 | `agt --no-plugins` | starts without them |

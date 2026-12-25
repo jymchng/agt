@@ -72,7 +72,7 @@ KINDS = registry(
 def _draw_item(transcript: Transcript, item: dict, own: Callable[[], Any]) -> None:
     """Add one item's entries: a plugin's way when it has one for the kind."""
     kind = str(item.get("kind") or "")
-    if kind not in KINDS._layers:
+    if not KINDS.layered(kind):
         own()
         return
     before = len(transcript.entries)
@@ -90,9 +90,9 @@ def _draw_item(transcript: Transcript, item: dict, own: Callable[[], Any]) -> No
 
 def _custom_items(items: list[dict]) -> list[dict]:
     """The items only a plugin knows how to draw."""
-    if not KINDS._layers:
+    if not KINDS.layered():
         return []
-    return [item for item in items if item.get("kind") in KINDS._layers and item.get("kind") not in _OWN_KINDS]
+    return [item for item in items if KINDS.layered(str(item.get("kind") or "")) and item.get("kind") not in _OWN_KINDS]
 
 
 def spoken_items(items: list[dict]) -> list[dict]:

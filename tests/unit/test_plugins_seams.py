@@ -24,7 +24,7 @@ _COVERAGE = Path(__file__).parents[2] / "docs" / "plugins" / "coverage.md"
 
 #: What makes a seam, by the module it is imported from.
 _KERNEL = {"registry", "build", "component", "points"}
-_HELPERS = {"agt.seams", "agt.turns.seams", "agt.tui.parts"}
+_HELPERS = {"agt.seams", "agt.tui.parts"}
 
 
 @cache

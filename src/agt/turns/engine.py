@@ -48,11 +48,12 @@ from agt.providers.base import (
     Usage,
 )
 from agt.providers.models import effective_config, rates_for
+from agt.seams import operation as around
+from agt.seams import table_limit as limit
 from agt.sessions.model_service import EFFORT_AUTO, effort_thinking_budget
 from agt.sessions.parity import PERMISSION_MODES
 from agt.sessions.plans import write_plan_file
 from agt.turns.plan_flow import mode_for_choice
-from agt.turns.seams import around, limit
 from agt.turns.tools import (
     ARGS,
     BUILTIN_TOOLS,
@@ -1131,7 +1132,7 @@ class TurnEngine:
         if rules is None or rules.decide is None:
             return None
         # agt's own entry: ``!`` works, and is judged, with Bash hidden from the model.
-        shell = BUILTIN_TOOLS._base["Bash"]
+        shell = BUILTIN_TOOLS.own("Bash")
         try:
             agent = await self._agent_for(session_id, agent_id or None)
             verdict = await self._mode_verdict(session_id, agent, shell, {"command": command}, mode)
