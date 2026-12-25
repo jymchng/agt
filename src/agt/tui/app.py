@@ -29,9 +29,8 @@ import logging
 import os
 import sys
 import time
-from collections.abc import Callable, Generator
+from collections.abc import Generator
 from contextlib import contextmanager
-from functools import partial
 from pathlib import Path
 from typing import Any, cast
 
@@ -406,17 +405,16 @@ class AgtApp(Outlives, App):
         self.tmux_hints = tmux_advice().hints()
         self.navigator = build("tui.navigator", PageNavigator, self, self.build_page)
         self.shell.start()
-        self.runtime = self._runtime_client(partial(build, "tui.runtime_client", TuiRuntimeClient))
+        self.runtime = build("tui.runtime_client", TuiRuntimeClient, self.socket_path, **self._client_options())
         self.run_worker(self._start_runtime(), exclusive=False)
         self._spin_timer = self.set_interval(TIMINGS["spinner"], self._tick)
 
-    def _runtime_client(self, make: Callable[..., TuiRuntimeClient]) -> TuiRuntimeClient:
-        return make(
-            self.socket_path,
-            endpoint=getattr(self, "endpoint", None),
-            on_event=self._on_runtime_event,
-            on_connection_change=self._on_connection_change,
-        )
+    def _client_options(self) -> dict[str, Any]:
+        return {
+            "endpoint": getattr(self, "endpoint", None),
+            "on_event": self._on_runtime_event,
+            "on_connection_change": self._on_connection_change,
+        }
 
     async def _start_runtime(self) -> None:
         try:
@@ -424,7 +422,7 @@ class AgtApp(Outlives, App):
         except Exception as exc:
             if not self.shell.absorb(exc):
                 raise
-            self.runtime = self._runtime_client(TuiRuntimeClient)
+            self.runtime = TuiRuntimeClient(self.socket_path, **self._client_options())
             connected = await self.runtime.start()
         # Say what fell back before saying the runtime is up: a user who gets
         # the ASCII glyph set or the dark theme instead of the name they asked
