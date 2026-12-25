@@ -86,10 +86,50 @@ agent's connection is then bound to that identity: frames claiming another
 connection may call `agent.complete` / `agent.fail` / `agent.progress` /
 `agent.heartbeat` for its own agent id.
 
+The process that registers must be the one the runtime started, or a child of it
+(`agents.default_agent_command` may be a wrapper such as `uv run`).
+
 The agent `context` payload contains: `agent_id`, `session_id`, `parent_id`,
 `name`, `role`, `model`, `workspace_path`, `worktree_path`, `prompt`,
 `inbox_queue`. Agents are automatically subscribed to their durable inbox
 queue at hello.
+
+## Who may call what
+
+A `tui` or `cli` connection may call everything except what only an agent can
+report. An agent's connection runs what a model decided, so it may not make the
+user's decisions. A method that is in no class, a plugin's included, is refused
+to agents (`FORBIDDEN`).
+
+| Class | Methods |
+| --- | --- |
+| client only | everything not named below: among others `permission.*`, `grant.*`, `trust.*`, `question.*`, `session.mode.*`, `session.plan.*`, `session.shell`, `session.rewind`, `turn.*`, `items.*`, `config.*`, `plugins.*`, `workspace.*`, `model.*`, `runtime.status`, `runtime.shutdown`, `broker.status`, `queues`, `inspect` and `drain`; also `session.list`, `get` and `messages`, and `agent.output`, `interrupt`, `resume` and `terminate` |
+| agent only | `agent.heartbeat`, `tool.execute` |
+| own agent | `agent.complete`, `agent.fail`, `agent.progress`, by that agent alone. `agent.spawn` with its own `parent_id`; `task.progress`, `task.complete` and `task.fail` for a task assigned to it (clients: any) |
+| own session | `events.history`, `session.peers`, `agent.list`, `task.list` with its own `session_id`; `agent.get`, `task.get`; `agent.message`, always as `agent_message` (clients: any) |
+| both | `runtime.hello`, `runtime.capabilities`, `events.subscribe`, and the broker's shared queues and topics |
+
+- An agent is pushed only the events of its own session.
+- An inbox (`agent:<id>`) and its dead-letter queue are closed to other agents,
+  for reading and writing; `agent.message` writes to one. An agent settles only
+  deliveries made to its own connection and ends only its own subscriptions.
+- Other queues and topics belong to no session: every agent can use them, so do
+  not put anything in them that another session must not see.
+- `tool.execute` takes a `sandbox_root` inside the agent's workspace or worktree.
+
+**What this does not protect against.** `client_kind` is what the connecting
+process says it is. A process of the same user can say `cli`, and that includes a
+process an agent started. The daemon does not try to tell: a process detached
+with a double fork has no trace of who started it, and a user may well run `agt`
+from a shell that an agent opened. The same process could also edit
+`config.toml`, the database or your shell profile. Processes of one user are not
+a security boundary; to have one, run agents in a sandbox or as another user.
+
+The classes still matter. A connection that says it is an agent is held to it, so
+a model that steers an SDK agent through the calls it has, a bug, or a
+confused agent cannot approve its own request, and a sandboxed agent, which has
+nothing but this connection, stays inside it. With the TCP transport the token
+file admits a client of any kind, so do not hand it to a process you do not trust.
 
 ## Request catalogue
 

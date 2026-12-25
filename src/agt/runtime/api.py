@@ -10,11 +10,13 @@ import json
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 
 from agt import PROTOCOL_VERSION, __version__
 from agt.agents.definitions import load_definitions
 from agt.agents.orchestrator import inbox_queue
 from agt.exceptions import (
+    AuthorizationError,
     NotFoundError,
     ProtocolError,
     WorkspaceTrustRequiredError,
@@ -534,13 +536,27 @@ class ApiRouter:
     async def _tool_execute(self, conn: Connection, frame: Frame) -> dict:
         payload = frame.payload
         agent_row = await self.runtime.agents.get(conn.agent_id)
-        sandbox = payload.get("sandbox_root") or agent_row.get("workspace_path")
+        sandbox = await self._sandbox_root(agent_row, payload.get("sandbox_root"))
         return await self.runtime.tools.execute(
             agent_row=agent_row,
             tool=self._require(payload, "tool"),
             args=payload.get("args") or {},
             sandbox_root=sandbox,
         )
+
+    async def _sandbox_root(self, agent_row: dict, wanted: object) -> str | None:
+        """Where a tool call is confined. The agent may narrow its directory, never leave it."""
+        own = agent_row.get("workspace_path")
+        if not wanted:
+            return own
+        roots = [own]
+        if agent_row.get("worktree_id"):
+            worktree = await self.runtime.workspaces.worktree_by_id(agent_row["worktree_id"])
+            roots.append(worktree["path"] if worktree else None)
+        chosen = Path(str(wanted)).resolve()
+        if not any(root and chosen.is_relative_to(Path(root).resolve()) for root in roots):
+            raise AuthorizationError(f"sandbox_root {str(wanted)!r} is outside the agent's workspace")
+        return str(chosen)
 
     # ------------------------------------------------------------- permissions
     async def _permission_pending(self, conn: Connection, frame: Frame) -> dict:

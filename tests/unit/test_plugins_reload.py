@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 
 import pytest
 
@@ -145,7 +146,8 @@ async def test_an_agent_connection_may_not_reload(runtime, client, user_dir):
     session = (await client.request("session.create", {"name": "s"}))["session"]
     agent_id = (await runtime.sessions.summary(session["id"]))["root_agent_id"]
     await wait_for(lambda: runtime.supervisor.get_by_agent(agent_id) is not None)
-    instance = runtime.supervisor.get_by_agent(agent_id).instance_id
+    process = runtime.supervisor.get_by_agent(agent_id)
+    instance, process.os_pid = process.instance_id, os.getpid()  # this test stands in for it
     agent = RuntimeClient(str(runtime.config.runtime.socket_path))
     (user_dir / "p.py").write_text("def activate(api): pass\n")
     try:

@@ -78,11 +78,12 @@ def test_peer_credentials_none_without_a_socket():
 
 
 def test_peer_credentials_unpacks_pid_uid_gid():
+    import socket
     import struct
 
     sock = _Sock(struct.pack("3i", 4321, 1000, 1001))
     assert utils.peer_credentials(sock) == (1000, 4321, 1001)
-    assert sock.calls == [(0, 17, 12)]
+    assert sock.calls == [(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)]
 
 
 @pytest.mark.parametrize("failure", [OSError("gone"), AttributeError("no getsockopt"), ValueError("short")])
