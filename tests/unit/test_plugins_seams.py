@@ -8,7 +8,6 @@ so a new one is covered the moment it exists.
 from __future__ import annotations
 
 import ast
-import pkgutil
 import re
 from functools import cache
 from pathlib import Path
@@ -28,15 +27,15 @@ _KERNEL = {"registry", "build", "component", "points"}
 _HELPERS = {"agt.seams", "agt.turns.seams", "agt.tui.parts"}
 
 
-def _source(name: str) -> Path:
-    path = _ROOT.joinpath(*name.split(".")[1:])
-    return path / "__init__.py" if path.is_dir() else path.with_suffix(".py")
-
-
 @cache
 def _modules() -> dict[str, ast.Module]:
-    names = ["agt", *(info.name for info in pkgutil.walk_packages(agt.__path__, "agt."))]
-    return {name: ast.parse(_source(name).read_text(encoding="utf-8")) for name in names}
+    """Every file, found as a file: ``pkgutil`` skips a directory without ``__init__.py``."""
+    found = {}
+    for path in sorted(_ROOT.rglob("*.py")):
+        parts = ("agt", *path.relative_to(_ROOT).with_suffix("").parts)
+        name = ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
+        found[name] = ast.parse(path.read_text(encoding="utf-8"))
+    return found
 
 
 def _calls(tree: ast.AST) -> list[ast.Call]:
@@ -65,13 +64,14 @@ def _names_a_seam(tree: ast.Module) -> bool:
 
 @cache
 def _components() -> set[str]:
-    """The classes agt builds through ``build(name, Class, ...)``, wherever that is."""
-    return {
-        _name(call.args[1])
-        for tree in _modules().values()
-        for call in _calls(tree)
-        if _name(call.func) in {"build", "construct"} and len(call.args) > 1
-    }
+    """The classes agt builds through ``build(name, Class, ...)`` or keeps in a table, wherever that is."""
+    found = set()
+    for call in (call for tree in _modules().values() for call in _calls(tree)):
+        if _name(call.func) in {"build", "construct"} and len(call.args) > 1:
+            found.add(_name(call.args[1]))
+        elif _name(call.func) == "registry" and len(call.args) > 1:
+            found |= {node.id for node in ast.walk(call.args[1]) if isinstance(node, ast.Name)}
+    return found
 
 
 def _without_a_seam() -> set[str]:
@@ -90,8 +90,12 @@ def _listed(heading: str) -> dict[str, str]:
     return dict(re.findall(r"^\| `(agt[\w.]*)` \|(.*)$", section, re.MULTILINE))
 
 
+def test_every_package_is_looked_at():
+    assert {"agt", "agt.cli", "agt.turns.engine", "agt.tui.pages.session", "agt.monitors.manager"} <= set(_modules())
+
+
 def test_every_module_has_a_named_seam_or_a_reason():
-    unexplained = _without_a_seam() - set(_listed("Left to `api.patch`")) - set(_listed("Still open"))
+    unexplained = _without_a_seam() - set(_listed("Left to `api.patch`"))
     assert not unexplained, (
         f"{sorted(unexplained)}: give each a table, component, point or limit (docs/plugins/writing-seams.md),"
         " or list it with the reason in docs/plugins/coverage.md"
@@ -102,7 +106,7 @@ def test_the_list_is_true():
     left = _listed("Left to `api.patch`")
     assert left and all(reason.strip(" |") for reason in left.values())
     assert set(left) <= _without_a_seam(), "listed, but it has a named seam now or is gone"
-    assert set(_listed("Still open")) <= set(_modules()), "listed, but there is no such module"
+    assert "Still open" not in _COVERAGE.read_text(encoding="utf-8"), "every module has a seam or a reason: keep it so"
 
 
 def test_the_gate_sees_what_it_should():

@@ -21,17 +21,23 @@ from dataclasses import dataclass, field
 from rich.cells import cell_len
 from rich.text import Text
 
+from agt.plugins import points, registry
+from agt.tui.parts import declare_limit, entries, limit, lookup, part
 from agt.tui.theme import style
 
 __all__ = [
+    "GROUPS",
     "GROUP_COMPLETED",
     "GROUP_NEEDS_INPUT",
-    "GROUP_ORDER",
     "GROUP_PINNED",
     "GROUP_REVIEW",
     "GROUP_WORKING",
+    "SESSIONS",
+    "STATES",
     "Hub",
+    "HubGroup",
     "HubSession",
+    "HubState",
     "counts_line",
 ]
 
@@ -44,50 +50,72 @@ GROUP_REVIEW = "Ready for review"
 GROUP_WORKING = "Working"
 GROUP_COMPLETED = "Completed"
 
-GROUP_ORDER = (
-    GROUP_PINNED,
-    GROUP_NEEDS_INPUT,
-    GROUP_REVIEW,
-    GROUP_WORKING,
-    GROUP_COMPLETED,
+
+@dataclass(frozen=True)
+class HubGroup:
+    """A heading of the hub; low *order* comes first."""
+
+    order: float
+    #: The one-line explanation under the header while the group is empty.
+    blurb: str = ""
+
+
+GROUPS = registry(
+    "tui.hub.groups",
+    {
+        GROUP_PINNED: HubGroup(0, "Sessions you asked to keep at the top"),
+        GROUP_NEEDS_INPUT: HubGroup(10, "Sessions that have a question or need your decision land here"),
+        GROUP_REVIEW: HubGroup(20, "Sessions with an open pull request that needs you"),
+        GROUP_WORKING: HubGroup(30, "Sessions at work, even after you exit"),
+        GROUP_COMPLETED: HubGroup(40, "Finished sessions wait here for you to review"),
+    },
+    "Title -> HubGroup(order, blurb). Sessions of a group that is not here are shown under Completed.",
 )
 
-#: The one-line explanation under an empty group header, as the hub shows them.
-GROUP_BLURBS = {
-    GROUP_NEEDS_INPUT: "Sessions that have a question or need your decision land here",
-    GROUP_WORKING: "Sessions at work, even after you exit",
-    GROUP_COMPLETED: "Finished sessions wait here for you to review",
-    GROUP_REVIEW: "Sessions with an open pull request that needs you",
-    GROUP_PINNED: "Sessions you asked to keep at the top",
-}
 
-#: A row's glyph per state, in the theme's vocabulary. `needs_input` is the
-#: flower, matching the `✻` Claude Code draws on a session that wants an answer.
-_STATE_GLYPH = {
-    "needs_input": ("flower", "warning"),
-    "working": ("working_fill", "success"),
-    "starting": ("ring_still", "info"),
-    "review": ("ring", "info"),
-    "completed": ("bullet", "muted"),
-    "failed": ("fail", "danger"),
-    "stopped": ("ring_still", "muted"),
-}
+@dataclass(frozen=True)
+class HubState:
+    """How a session in one state is shown, and where."""
 
-#: The activity word used when a session has nothing live to report.
-_STATE_WORD = {
-    "working": "working…",
-    "starting": "starting…",
-    "needs_input": "needs your input",
-    "review": "ready for review",
-    "completed": "done",
-    "failed": "failed",
-    "stopped": "stopped",
-}
+    #: A field of ``Glyphs``, and a palette token.
+    glyph: str
+    token: str
+    #: What the row says when the session has nothing live to report.
+    words: str
+    group: str = GROUP_COMPLETED
+
+
+#: `needs_input` is the flower, matching the `✻` Claude Code draws on a session
+#: that wants an answer.
+STATES = registry(
+    "tui.hub.states",
+    {
+        "needs_input": HubState("flower", "warning", "needs your input", GROUP_NEEDS_INPUT),
+        "working": HubState("working_fill", "success", "working…", GROUP_WORKING),
+        "starting": HubState("ring_still", "info", "starting…", GROUP_WORKING),
+        "review": HubState("ring", "info", "ready for review", GROUP_REVIEW),
+        "completed": HubState("bullet", "muted", "done"),
+        "failed": HubState("fail", "danger", "failed"),
+        "stopped": HubState("ring_still", "muted", "stopped"),
+    },
+    "Session state -> HubState(glyph, token, words, group). Set a session's state in `tui.hub.sessions`.",
+)
+
+#: A state the table does not have.
+_OTHER = HubState("bullet", "muted", "")
+
+SESSIONS = points.declare(
+    "tui.hub.sessions", "filter", "The HubSessions of the hub (context: rows, what the daemon answered)."
+)
 
 #: Name column width. Claude Code uses 27 characters of text at every width it
 #: was observed at, with the activity starting two spaces after it.
-NAME_WIDTH = 27
+NAME_WIDTH = declare_limit("hub.name_width", 27)
 NAME_GAP = 2
+
+
+def _name_width() -> int:
+    return max(1, limit("hub.name_width", NAME_WIDTH))
 
 
 def _age(seconds: float) -> str:
@@ -124,13 +152,12 @@ class HubSession:
     def group(self) -> str:
         if self.pinned:
             return GROUP_PINNED
-        if self.state == "needs_input":
-            return GROUP_NEEDS_INPUT
-        if self.state == "review":
-            return GROUP_REVIEW
-        if self.state in ("working", "starting"):
-            return GROUP_WORKING
-        return GROUP_COMPLETED
+        group = self._shown.group
+        return group if group in GROUPS else GROUP_COMPLETED
+
+    @property
+    def _shown(self) -> HubState:
+        return lookup(STATES, self.state, _OTHER, HubState)
 
     @property
     def needs_you(self) -> bool:
@@ -139,8 +166,8 @@ class HubSession:
     def glyph_and_token(self) -> tuple[str, str]:
         from agt.tui.theme import glyphs
 
-        name, token = _STATE_GLYPH.get(self.state, ("bullet", "muted"))
-        value = getattr(glyphs(), name, glyphs().bullet)
+        shown = self._shown
+        value = getattr(glyphs(), shown.glyph, glyphs().bullet)
         # A spinner field is a tuple of frames; a row draws one still frame, so
         # the hub does not spend a redraw per tick on six rows — which is also
         # why the hub needs no separate reduced-motion path: it is already
@@ -148,12 +175,13 @@ class HubSession:
         # first frame.
         if isinstance(value, tuple):
             value = value[0]
-        return str(value), token
+        return str(value), shown.token
 
     def activity_text(self) -> str:
-        return self.activity or _STATE_WORD.get(self.state, "")
+        return self.activity or self._shown.words
 
 
+@part("hub.counts", "text")
 def counts_line(sessions: list[HubSession]) -> str:
     """``2 awaiting input · 3 working · 1 completed``, or ``nothing running``.
 
@@ -218,9 +246,14 @@ class Hub:
         A pinned session appears only under ``Pinned``: it is not repeated in
         the group it would otherwise belong to.
         """
+        found: dict[str, list[HubSession]] = {}
+        for session in self.sessions:
+            found.setdefault(session.group, []).append(session)
+        titles = [title for title, _group in sorted(entries(GROUPS, HubGroup), key=lambda item: item[1].order)]
         out: list[tuple[str, list[HubSession]]] = []
-        for title in GROUP_ORDER:
-            rows = [s for s in self.sessions if s.group == title]
+        # A session whose group a plugin took away is still shown, at the end.
+        for title in dict.fromkeys((*titles, *found)):
+            rows = found.get(title)
             if not rows:
                 continue
             rows.sort(key=lambda s: (s.state != "needs_input", -s.age))
@@ -293,9 +326,10 @@ class Hub:
         does at 60 columns (activity 25 characters, age intact).
         """
         # marker(1) + space + name(NAME_WIDTH) + gap + activity + gap + age(4)
-        fixed = 1 + 1 + NAME_WIDTH + NAME_GAP + 1 + 4
+        fixed = 1 + 1 + _name_width() + NAME_GAP + 1 + 4
         return max(0, width - fixed)
 
+    @part("hub.row", "row")
     def row_text(self, session: HubSession, width: int) -> Text:
         """One row: marker, state glyph, name, activity, right-aligned age.
 
@@ -316,10 +350,11 @@ class Hub:
         row.append(glyph, style=style(glyph_token))
         row.append(" ")
 
+        name_width = _name_width()
         name_token = self._name_token(session, chosen)
-        name = fit_or_ellipsis(session.name or session.id, NAME_WIDTH)
+        name = fit_or_ellipsis(session.name or session.id, name_width)
         row.append(name, style=style(name_token, bold=chosen))
-        row.append(" " * (NAME_WIDTH - cell_len(name)))
+        row.append(" " * (name_width - cell_len(name)))
         row.append(" " * NAME_GAP)
 
         room = self.activity_width(width)
@@ -346,6 +381,7 @@ class Hub:
             return "warning"
         return "text"
 
+    @part("hub.group", "row")
     def header_text(self, title: str, count: int, width: int) -> Text:
         """A group header: ``Working 3``, or ``Completed 7`` when folded shut."""
         from agt.tui.formatters import fit_or_ellipsis

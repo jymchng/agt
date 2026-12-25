@@ -305,3 +305,25 @@ def test_a_command_is_plain_data():
     parser = argparse.ArgumentParser()
     cli._configure(parser, cli.COMMANDS["sessions create"])
     assert parser.parse_args(["--name", "x"]).func is cli.cmd_sessions_create
+
+
+async def test_waiting_for_the_daemon_uses_the_plugins_client(plugin, tmp_path):
+    """A client that reaches the daemon some other way must also be the one that finds it ready."""
+    made = []
+
+    class Client:
+        def __init__(self, address, endpoint=None):
+            made.append(address)
+
+        async def connect(self, **_kwargs):
+            pass
+
+        async def close(self):
+            pass
+
+    socket = tmp_path / "agt.sock"
+    socket.touch()
+    plugin(lambda api: api.wrap_component("cli.client", lambda own: Client))
+    assert await cli._wait_for_runtime(str(socket), 5)
+    assert await cli._wait_for_endpoint(SimpleNamespace(address="127.0.0.1:1"), 5)
+    assert made == [str(socket), "127.0.0.1:1"]

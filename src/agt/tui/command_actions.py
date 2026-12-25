@@ -48,7 +48,7 @@ from agt.tui.components.scroll_speed_dialog import describe
 from agt.tui.components.workspace_trust import WorkspaceTrustDialog
 from agt.tui.formatters import compact_token_count, context_percent
 from agt.tui.pages.status import open_settings_dialog
-from agt.tui.parts import construct
+from agt.tui.parts import construct, declare_limit, limit
 from agt.tui.scroll_speed import MAX_SPEED, ScrollSpeed, clamp_speed
 from agt.tui.templates import load_templates
 from agt.turns.recap import RECAP_NOTE
@@ -1818,7 +1818,7 @@ class CommandActions:
 
 #: What an unargumented ``/compact`` proposes to keep. Twenty messages is a few
 #: turns, which is what the next request actually needs as context.
-COMPACT_DEFAULT_KEEP = 20
+COMPACT_DEFAULT_KEEP = declare_limit("compact.keep", 20)
 
 
 def _compact_keep(argument: str) -> int | None:
@@ -1830,7 +1830,7 @@ def _compact_keep(argument: str) -> int | None:
     """
     typed = argument.strip()
     if not typed:
-        return COMPACT_DEFAULT_KEEP
+        return max(1, limit("compact.keep", COMPACT_DEFAULT_KEEP))
     try:
         keep = int(typed.split()[0])
     except (IndexError, ValueError):

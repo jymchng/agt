@@ -13,7 +13,6 @@ ones is a reviewer's question.
 
 | Module | Why, and what to use instead |
 | --- | --- |
-| `agt.broker.retries` | Three helpers that only their tests call. The decision is the `broker.exhausted` point. |
 | `agt.events.models` | Names and one record. Change an event with `event.emit`. |
 | `agt.examples.echo_agent` | An example program. `agents.default_agent_command` names the one to run. |
 | `agt.exceptions` | Error types and the codes clients match on. |
@@ -26,6 +25,8 @@ ones is a reviewer's question.
 | `agt.providers.chatgpt` | As above, and `auth.credential_source` supplies its credential. |
 | `agt.providers.fake` | A scripted provider for tests, in the `providers` table. |
 | `agt.tui` | Loads the application on first use. |
+| `agt.tui.commands_data` | Each function is one request to the daemon, or a theme change, and a sentence about it. Use `tui.request`, and `tui.commands` for the command; what is listed comes from `tui.model.entries`, `tui.resume.sessions` and `tui.themes`. |
+| `agt.tui.terminal` | Control sequences that terminals define. Every one written passes the `tui.terminal.write` filter; the title has `tui.window_title`. |
 
 Some things inside modules that do have seams are left to `api.patch` too:
 
@@ -39,20 +40,3 @@ Some things inside modules that do have seams are left to `api.patch` too:
   addresses are in `auth.chatgpt`.
 - **Poll and flush intervals** below a second that only decide how soon
   something already true is noticed.
-
-## Still open
-
-Work is under way in these. An entry may stay here after its module gets a seam;
-remove it when the area is finished.
-
-| Module |
-| --- |
-| `agt.tui.commands_data` |
-| `agt.tui.follow` |
-| `agt.tui.goal_prompt` |
-| `agt.tui.hub` |
-| `agt.tui.menu_window` |
-| `agt.tui.minimum_size` |
-| `agt.tui.motion` |
-| `agt.tui.scroll_view` |
-| `agt.tui.terminal` |

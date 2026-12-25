@@ -49,7 +49,7 @@ from agt.tui.items import fill_transcript
 from agt.tui.live_tail import LiveTails, LiveTailTicker
 from agt.tui.mentions import route_mention, unknown_mention_at_start
 from agt.tui.pages.base import PageBase
-from agt.tui.parts import construct
+from agt.tui.parts import construct, declare_limit, limit
 from agt.tui.permission_actions import Decision, prompt_for
 from agt.tui.permission_prompt_widget import PermissionPrompt
 from agt.tui.plan_prompt import PlanState, editor_name, planning_header, planning_state
@@ -64,7 +64,7 @@ from agt.tui.transcript import Transcript, queued_rows, sticky_prompt_row
 #: wasted work, so a delta arriving inside this window joins the next paint
 #: instead of causing one. 30 frames a second is above what a reader perceives
 #: and far below what the socket can deliver.
-STREAM_PAINT_SECONDS = 1 / 30
+STREAM_PAINT_SECONDS = declare_limit("session.paint_seconds", 1 / 30)
 
 __all__ = ["SessionPage"]
 
@@ -209,7 +209,7 @@ class SessionPage(PageBase):
             # (TERM-09). Empty and zero-height while the prompt is visible, so
             # it costs no row in the common case.
             yield Static("", id="sticky-prompt")
-            with ConversationScroll(id="conversation"):
+            with construct("tui.conversation", ConversationScroll, id="conversation"):
                 yield Static("", id="conversation-text")
             # The running turn's line and its tip, in the transcript's own slot
             # beside the composer rather than scrolled away inside it (REND-05):
@@ -1383,13 +1383,14 @@ class SessionPage(PageBase):
         """Repaint the streaming answer, at most once per paint window."""
         now = time.monotonic()
         elapsed = now - self._last_stream_paint
-        if elapsed >= STREAM_PAINT_SECONDS:
+        interval = limit("session.paint_seconds", STREAM_PAINT_SECONDS)
+        if elapsed >= interval:
             self._last_stream_paint = now
             self._redraw_transcript()
             return
         if self._stream_paint_timer is not None:
             return  # a paint is already queued for the end of this window
-        delay = STREAM_PAINT_SECONDS - elapsed
+        delay = interval - elapsed
         self._stream_paint_timer = self.set_timer(delay, self._flush_stream_paint)
 
     def _flush_stream_paint(self) -> None:

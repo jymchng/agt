@@ -16,6 +16,8 @@ owns the widget and the scroll calls.
 
 from __future__ import annotations
 
+from agt.tui.parts import declare_limit, limit, part
+
 __all__ = [
     "JUMP_PILL",
     "NEW_PILL",
@@ -32,7 +34,7 @@ NEW_PILL = "{count} new {noun} (ctrl+End) ↓"
 #: How close to the bottom still counts as "at the bottom". Textual's scroll
 #: offsets are floats and the last row is often a partial one, so an exact
 #: comparison would report "paused" on a view that is visually at the end.
-FOLLOW_SLACK = 1.0
+FOLLOW_SLACK = declare_limit("follow.slack", 1.0)
 
 
 def follows(*, scroll_y: float, viewport_height: int, max_scroll_y: float) -> bool:
@@ -41,7 +43,7 @@ def follows(*, scroll_y: float, viewport_height: int, max_scroll_y: float) -> bo
         # Everything fits: there is nowhere to be but the bottom.
         return True
     del viewport_height  # the offset and the maximum already account for it
-    return scroll_y >= max_scroll_y - FOLLOW_SLACK
+    return scroll_y >= max_scroll_y - limit("follow.slack", FOLLOW_SLACK)
 
 
 def new_content_pill(count: int) -> str:
@@ -52,6 +54,7 @@ def new_content_pill(count: int) -> str:
     return NEW_PILL.format(count=count, noun=noun)
 
 
+@part("follow.pill", "text")
 def pill_text(*, paused: bool, new_count: int = 0) -> str:
     """The pill to draw, or ``""`` when the view is following."""
     if not paused:
