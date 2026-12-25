@@ -20,7 +20,7 @@ ones is a reviewer's question.
 | `agt.ipc.endpoint_env` | Names of the variables a parent hands its children, which both sides must agree on. Use `ipc.endpoint` or `process.environment`. |
 | `agt.ipc.messages` | The shape of frame payloads. Add or replace a method in `ipc.methods`. |
 | `agt.ipc.protocol` | The wire format, which both sides must agree on. Use `ipc.request` and `ipc.client.request`. |
-| `agt.plugins.patching` | The patcher itself. |
+| `agt.plugins` | The kernel's own names; its one function loads the patcher on first use. |
 | `agt.plugins.points` | The points themselves. |
 | `agt.providers.anthropic` | Reached by name through the `providers` table; `provider.http.request` and `provider.stream` see its traffic. |
 | `agt.providers.chatgpt` | As above, and `auth.credential_source` supplies its credential. |
