@@ -102,6 +102,14 @@ class Points:
     def has(self, kind: str, name: str) -> bool:
         return (kind, name) in self._handlers
 
+    def handlers(self) -> dict[tuple[str, str], list[str]]:
+        """Who handles what: ``(kind, name)`` -> the owners, lowest priority first.
+
+        Events and filters run in that order. Around handlers nest in it: the
+        last owner is the outermost.
+        """
+        return {key: [item.owner for item in items] for key, items in list(self._handlers.items())}
+
     # ── events ───────────────────────────────────────────────────────────────
     def emit(self, name: str, /, **context: Any) -> None:
         for handler in self._handlers.get(("event", name), ()):

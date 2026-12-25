@@ -124,6 +124,9 @@ patch the class rather than the instance.
   `priority=`.
 - If `activate` raises, everything it did is undone and the plugin is listed as
   failed. The others load.
+- If a component's factory raises, that is recorded against its plugin and agt
+  builds its own part instead. (What an `async` method of the part raises later
+  is the part's own error.)
 - A failing observer or filter is recorded against its plugin and skipped. An
   *around* handler owns its operation, so what it raises is the operation's error.
 

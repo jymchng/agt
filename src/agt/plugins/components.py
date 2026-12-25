@@ -14,8 +14,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from agt.plugins.points import points
-from agt.plugins.registry import registry
+from agt.plugins.points import PluginVeto, points
+from agt.plugins.registry import BASE_OWNER, registry
 
 __all__ = ["COMPONENTS", "build", "component"]
 
@@ -31,7 +31,7 @@ def component(name: str, default: Callable[..., Any]) -> Callable[..., Any]:
 
     A removed component falls back to agt's own: something is always built.
     """
-    if name not in COMPONENTS._base:
+    if BASE_OWNER not in COMPONENTS.owners(name):
         COMPONENTS[name] = default
     try:
         return COMPONENTS.resolve(name, default)
@@ -40,5 +40,32 @@ def component(name: str, default: Callable[..., Any]) -> Callable[..., Any]:
 
 
 def build(name: str, default: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
-    """Construct *name* with the factory in effect, then let plugins decorate it."""
-    return points.apply(BUILT, component(name, default)(*args, **kwargs), name=name)
+    """Construct *name* with the factory in effect, then let plugins decorate it.
+
+    A plugin's factory that raises is recorded against the plugin, and agt's own
+    is used. If that raises too, the arguments were at fault and not the plugin:
+    the error is the caller's, as it would be without plugins.
+    """
+    factory = component(name, default)
+    try:
+        built = factory(*args, **kwargs)
+    except PluginVeto:
+        raise
+    except Exception as exc:
+        if factory is default:
+            raise
+        built = default(*args, **kwargs)
+        for owner in _makers(name):
+            points.report(owner, f"components[{name}]", exc)
+    return points.apply(BUILT, built, name=name)
+
+
+def _makers(name: str) -> list[str]:
+    """The plugins whose code the factory in effect is made of."""
+    makers: list[str] = []
+    for owner, kind in COMPONENTS.layers(name):
+        if kind != "wrap":
+            makers.clear()
+        if kind != "remove" and owner not in makers:
+            makers.append(owner)
+    return makers

@@ -29,9 +29,7 @@ def list_plugins() -> dict:
 
 def plugin_points() -> dict:
     """Every seam of this process, and which plugin is on it."""
-    handlers = {
-        key: [handler.owner for handler in items] for key, items in list(points._handlers.items())
-    }
+    handlers = points.handlers()
     declared = {key: point.doc for key, point in list(points.declared.items())}
     return {
         "points": [
@@ -53,7 +51,7 @@ def plugin_points() -> dict:
                 # What a plugin removed is listed too, with who has a hand in it.
                 "entries": [
                     {"key": str(key), "owners": table.owners(key), "present": key in table}
-                    for key in dict.fromkeys((*table._base, *table._layers))
+                    for key in table.all_keys()
                 ],
             }
             for table in registries()

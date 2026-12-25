@@ -120,6 +120,16 @@ class Registry[V](MutableMapping[str, V]):
             base = [BASE_OWNER] if key in self._base else []
             return base + [layer.owner for layer in self._layers.get(key, ())]
 
+    def layers(self, key: str) -> list[tuple[str, str]]:
+        """What plugins did to *key*, bottom first: ``(owner, "set" | "wrap" | "remove")``."""
+        with self._lock:
+            return [(layer.owner, layer.kind) for layer in self._layers.get(key, ())]
+
+    def all_keys(self) -> list[str]:
+        """Every key anyone provides or touched, those a plugin removed included."""
+        with self._lock:
+            return list(dict.fromkeys((*self._base, *self._layers)))
+
     # ── agt's own layer ──────────────────────────────────────────────────────
     def __setitem__(self, key: str, value: V) -> None:
         with self._lock:
