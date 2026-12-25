@@ -13,6 +13,7 @@ import logging
 import os
 import signal
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 
 from agt.config.models import AgentsSection, RestartPolicy
 from agt.events.models import (
@@ -41,8 +42,8 @@ OUTPUT_BUFFER_LINES = 200
 
 LIMITS = registry(
     "processes.limits",
-    {"liveness_interval": 5.0, "stuck_grace": 5.0},
-    "Seconds between liveness checks (at most) and to stop a silent process; output_lines kept per process.",
+    {"liveness_interval": 5.0, "stuck_grace": 5.0, "output_drain": 0.5},
+    "Seconds between liveness checks (at most) and to stop a silent process, to read what is left of an exited one's output; output_lines kept per process.",
 )
 
 SPAWN = points.declare(
@@ -172,6 +173,7 @@ class ProcessSupervisor:
     # ------------------------------------------------------------ spawning
     async def spawn(self, spec: ProcessSpec, *, parent_instance_id: str | None = None) -> ProcessInstance:
         """Spawn a process asynchronously; does not block the event loop."""
+        spec = replace(spec, requested=replace(spec, argv=list(spec.argv), env=dict(spec.env), requested=None))
         return await points.call(SPAWN, self._spawn, spec, parent_instance_id=parent_instance_id)
 
     async def _spawn(self, spec: ProcessSpec, *, parent_instance_id: str | None = None) -> ProcessInstance:
@@ -187,6 +189,7 @@ class ProcessSupervisor:
             # never register or heartbeat, so the liveness monitor must not
             # mistake it for a stuck start (BG-01).
             kind=spec.kind,
+            spec=spec.requested or spec,
         )
         self.instances[instance.instance_id] = instance
         self.latest_by_agent[spec.agent_id] = instance.instance_id
@@ -369,7 +372,18 @@ class ProcessSupervisor:
                 signal_name = signal.Signals(-returncode).name
             except ValueError:
                 signal_name = f"signal {-returncode}"
+        await self._drain_output(instance.instance_id)
         await self.monitor_exit(instance.instance_id, returncode if returncode is not None else None, signal_name)
+
+    async def _drain_output(self, instance_id: str) -> None:
+        """Let the output pumps finish: the last lines may arrive after the exit.
+
+        Bounded, because a grandchild that inherited the pipe keeps it open for
+        as long as it lives, and the exit must not wait for that.
+        """
+        pumps = [task for task in self._pump_tasks.get(instance_id, ()) if not task.done()]
+        if pumps:
+            await asyncio.wait(pumps, timeout=LIMITS["output_drain"])
 
     async def monitor_exit(self, instance_id: str, exit_code: int | None, signal_name: str | None) -> None:
         """Called when an OS process exits (from an exit watcher task)."""
@@ -483,14 +497,25 @@ class ProcessSupervisor:
         self._restart_tasks.pop(instance.agent_id, None)
         if self._stopping:
             return
-        spec = ProcessSpec(
+        requested = instance.spec or ProcessSpec(
             agent_id=instance.agent_id,
             session_id=instance.session_id or "",
             argv=instance.argv,
-            restart_policy=self._policy_for(instance.agent_id, instance),
             kind=instance.kind,
         )
-        new_instance = await self.spawn(spec, parent_instance_id=instance.instance_id)
+        spec = replace(
+            requested,
+            argv=list(requested.argv),
+            env=dict(requested.env),
+            restart_policy=self._policy_for(instance.agent_id, instance),
+        )
+        try:
+            new_instance = await self.spawn(spec, parent_instance_id=instance.instance_id)
+        except ProcessError:
+            # Its directory may be gone, for one. ``spawn`` has logged why.
+            instance.status = ProcessStatus.FAILED
+            self._sync_status(instance)
+            return
         new_instance.restart_count = instance.restart_count + 1
         await self.repo.update_fields(
             new_instance.instance_id, restart_count=new_instance.restart_count
