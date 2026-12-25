@@ -301,6 +301,13 @@ async def tui_app(runtime: Runtime):
     app = AgtApp(str(runtime.config.runtime.socket_path))
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.pause()
+        # The first page opens from a worker, after the daemon has answered. A
+        # test that opens another before that would find the first on top of it.
+        for _ in range(1000):
+            if app.navigator is not None and app.navigator.history:
+                break
+            await asyncio.sleep(0.01)
+        await pilot.pause()
         yield app, pilot
     # No ``app.exit()`` here: leaving ``run_test()`` already shuts the app down,
     # and calling exit() afterwards reaches for a screen on a stack that has been
