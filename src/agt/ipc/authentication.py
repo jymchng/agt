@@ -13,10 +13,18 @@ from typing import Protocol
 
 from agt.exceptions import AgentIdentityError, AuthenticationError
 from agt.ipc.protocol import KIND_AGENT, KIND_CLI, KIND_TUI
+from agt.plugins import points, registry
 
 logger = logging.getLogger(__name__)
 
-VALID_KINDS = {KIND_TUI, KIND_CLI, KIND_AGENT}
+VALID_KINDS = registry(
+    "ipc.client_kinds",
+    dict.fromkeys((KIND_TUI, KIND_CLI, KIND_AGENT), True),
+    "Client kinds the hello handshake accepts (the keys).",
+)
+AUTHENTICATE = points.declare(
+    "ipc.authenticate", "around", "A client says hello: (connection, payload) -> welcome; raise to refuse."
+)
 
 
 class AgentRegistrationValidator(Protocol):
@@ -45,6 +53,9 @@ class AuthManager:
 
     async def authenticate(self, conn, payload: dict) -> dict:
         """Process a ``runtime.hello`` payload; returns the welcome payload."""
+        return await points.call(AUTHENTICATE, self._authenticate, conn, payload)
+
+    async def _authenticate(self, conn, payload: dict) -> dict:
         if conn.authenticated:
             raise AuthenticationError("connection already authenticated")
         if self.expected_token:

@@ -399,7 +399,7 @@ async def test_an_agent_connection_cannot_decide_a_plan(runtime, client):
         payload={"session_id": session_id, "choice": "accept_edits"},
     )
     with pytest.raises(AuthorizationError):
-        await runtime.api._session_plan_decide(_AgentConn(), frame)
+        await runtime.api.handle_frame(_AgentConn(), frame)
     assert await runtime.modes.get(session_id) == "plan"
 
 

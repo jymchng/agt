@@ -9,13 +9,12 @@ from __future__ import annotations
 import json
 import logging
 import time
+from collections.abc import Awaitable, Callable
 
 from agt import PROTOCOL_VERSION, __version__
 from agt.agents.definitions import load_definitions
 from agt.agents.orchestrator import inbox_queue
 from agt.exceptions import (
-    AuthenticationError,
-    AuthorizationError,
     NotFoundError,
     ProtocolError,
     WorkspaceTrustRequiredError,
@@ -23,6 +22,9 @@ from agt.exceptions import (
 from agt.ipc.authentication import AuthManager
 from agt.ipc.connection import Connection
 from agt.ipc.protocol import KIND_AGENT, Frame
+from agt.plugins import build, points, registry
+from agt.runtime.authorization import authorize
+from agt.runtime.plugin_admin import list_plugins, plugin_points, reload_plugins
 from agt.runtime.registry import ClientRegistry
 from agt.runtime.reload import reload_config, set_config_value
 from agt.runtime.usage import stats_report, usage_report
@@ -39,160 +41,42 @@ from agt.workspaces.references import parse_references
 
 logger = logging.getLogger(__name__)
 
+CAPABILITIES = points.declare(
+    "ipc.capabilities", "filter", "What the daemon says it supports (context: runtime, connection)."
+)
+DISCONNECT = points.declare("ipc.disconnected", "event", "A client went away (context: runtime, connection).")
 
 class ApiRouter:
     """Maps frame types to handler coroutines and enforces identity rules."""
 
     def __init__(self, runtime) -> None:
         self.runtime = runtime
-        self.auth = AuthManager(runtime.supervisor)
-        self.registry = ClientRegistry()
+        self.auth = build("ipc.auth", AuthManager, runtime.supervisor)
+        self.registry = build("ipc.clients", ClientRegistry)
         # The resume picker (SESS-03) and the sessions page read one enriched
         # list: branch, last activity/outcome, model, goal phase and live state
         # are joined here, in batch, rather than by each client.
-        self.session_overview = SessionOverview(
+        self.session_overview = build(
+            "runtime.session_overview",
+            SessionOverview,
             runtime.db,
             turn_engine=getattr(runtime, "turn_engine", None),
             registry=self.registry,
         )
         self.started_at = time.monotonic()
-        self._routes = {
-            "runtime.hello": self._hello,
-            "runtime.status": self._status,
-            "runtime.capabilities": self._capabilities,
-            "runtime.shutdown": self._shutdown,
-            "events.subscribe": self._events_subscribe,
-            "events.history": self._events_history,
-            "session.create": self._session_create,
-            "session.list": self._session_list,
-            "session.get": self._session_get,
-            "session.messages": self._session_messages,
-            "session.undo": self._session_undo,
-            "session.rename": self._session_rename,
-            "session.fork": self._session_fork,
-            "session.compact": self._session_compact,
-            "session.archive": self._session_archive,
-            "session.resume": self._session_resume,
-            "session.suspend": self._session_suspend,
-            "session.terminate": self._session_terminate,
-            "session.delete": self._session_delete,
-            "agent.spawn": self._agent_spawn,
-            "agent.list": self._agent_list,
-            "agents.definitions": self._agents_definitions,
-            "session.peers": self._session_peers,
-            "commands.list": self._commands_list,
-            "agent.get": self._agent_get,
-            "agent.message": self._agent_message,
-            "agent.interrupt": self._agent_interrupt,
-            "agent.resume": self._agent_resume,
-            "agent.terminate": self._agent_terminate,
-            "agent.complete": self._agent_complete,
-            "agent.fail": self._agent_fail,
-            "agent.progress": self._agent_progress,
-            "agent.heartbeat": self._agent_heartbeat,
-            "agent.output": self._agent_output,
-            "task.create": self._task_create,
-            "task.list": self._task_list,
-            "task.get": self._task_get,
-            "task.assign": self._task_assign,
-            "task.progress": self._task_progress,
-            "task.complete": self._task_complete,
-            "task.fail": self._task_fail,
-            "task.cancel": self._task_cancel,
-            "tool.execute": self._tool_execute,
-            "permission.pending": self._permission_pending,
-            "permission.respond": self._permission_respond,
-            "workspace.files": self._workspace_files,
-            "workspace.register": self._workspace_register,
-            "workspace.list": self._workspace_list,
-            "workspace.worktrees": self._workspace_worktrees,
-            "workspace.status": self._workspace_status,
-            "workspace.review": self._workspace_review,
-            "workspace.diff": self._workspace_diff,
-            "workspace.log": self._workspace_log,
-            "workspace.commit": self._workspace_commit,
-            "workspace.merge": self._workspace_merge,
-            "workspace.cleanup": self._workspace_cleanup,
-            "broker.publish": self._broker_publish,
-            "broker.create_queue": self._broker_create_queue,
-            "broker.subscribe_queue": self._broker_subscribe_queue,
-            "broker.unsubscribe_queue": self._broker_unsubscribe_queue,
-            "broker.subscribe_topic": self._broker_subscribe_topic,
-            "broker.unsubscribe_topic": self._broker_unsubscribe_topic,
-            "broker.ack": self._broker_ack,
-            "broker.nack": self._broker_nack,
-            "broker.reject": self._broker_reject,
-            "broker.status": self._broker_status,
-            "broker.queues": self._broker_queues,
-            "broker.inspect": self._broker_inspect,
-            "broker.drain": self._broker_drain,
-            "config.get": self._config_get,
-            "config.reload": self._config_reload,
-            "config.set": self._config_set,
-            "runtime.usage": self._runtime_usage,
-            "runtime.stats": self._runtime_stats,
-            # ── Claude Code parity (see AGENTS.md) ───────────────────────────
-            "turn.submit": self._turn_submit,
-            "turn.list": self._turn_list,
-            "turn.get": self._turn_get,
-            "turn.cancel": self._turn_cancel,
-            "turn.take_back": self._turn_take_back,
-            "turn.queue": self._turn_queue,
-            "turn.send_now": self._turn_send_now,
-            "items.list": self._items_list,
-            "items.hide": self._items_hide,
-            "session.mode": self._session_mode_get,
-            "session.mode.set": self._session_mode_set,
-            "session.mode.cycle": self._session_mode_cycle,
-            "session.autocompact": self._session_autocompact,
-            "model.list": self._model_list,
-            "model.get": self._model_get,
-            "model.set": self._model_set,
-            "effort.set": self._effort_set,
-            "session.plan": self._session_plan_get,
-            "session.plan.set": self._session_plan_set,
-            "session.plan.decide": self._session_plan_decide,
-            "session.rewind": self._session_rewind,
-            "session.checkpoints": self._session_checkpoints,
-            "session.usage": self._session_usage,
-            "session.recap": self._session_recap,
-            "session.shell": self._session_shell,
-            "grant.list": self._grant_list,
-            "grant.add": self._grant_add,
-            "grant.remove": self._grant_remove,
-            "todos.get": self._todos_get,
-            "todos.replace": self._todos_replace,
-            "todos.update": self._todos_update,
-            "question.pending": self._questions_pending,
-            "question.answer": self._questions_answer,
-            "monitor.start": self._monitor_start,
-            "monitor.list": self._monitor_list,
-            "monitor.stop": self._monitor_stop,
-            "goal.get": self._goal_get,
-            "goal.set": self._goal_set,
-            "goal.clear": self._goal_clear,
-            "schedule.create": self._schedule_create,
-            "schedule.list": self._schedule_list,
-            "schedule.delete": self._schedule_delete,
-            "schedule.pause": self._schedule_pause,
-            "trust.status": self._trust_status,
-            "trust.set": self._trust_set,
-            "instructions.list": self._instructions_list,
-            "skills.list": self._skills_list,
-            "skills.reload": self._skills_reload,
-        }
 
     # ------------------------------------------------------------- dispatch
     async def handle_frame(self, conn: Connection, frame: Frame) -> dict | None:
-        handler = self._routes.get(frame.type)
+        handler = METHODS.get(frame.type)
         if handler is None:
             raise ProtocolError(f"unknown request type {frame.type!r}")
-        self.auth.assert_authorized_source(conn, frame)
-        return await handler(conn, frame)
+        await authorize(self, conn, frame)
+        return await handler(self, conn, frame)
 
     def on_disconnect(self, conn: Connection) -> None:
         self.registry.remove(conn.connection_id)
         self.runtime.broker.on_connection_closed(conn.connection_id)
+        points.emit(DISCONNECT, runtime=self.runtime, connection=conn)
         logger.info("cleaned up connection %s", conn.connection_id)
 
     # ------------------------------------------------------------- runtime
@@ -242,13 +126,14 @@ class ApiRouter:
         than a stale daemon. Reporting the route table lets a client say
         "restart the daemon" instead.
         """
-        _ = conn, frame
-        return {
+        _ = frame
+        report = {
             "version": __version__,
             "protocol_version": PROTOCOL_VERSION,
-            "methods": sorted(self._routes),
+            "methods": sorted(METHODS),
             "pid": None,
         }
+        return await points.apply_async(CAPABILITIES, report, runtime=self.runtime, connection=conn)
 
     async def _shutdown(self, conn: Connection, frame: Frame) -> dict:
         _ = conn, frame
@@ -546,7 +431,6 @@ class ApiRouter:
 
     async def _agent_complete(self, conn: Connection, frame: Frame) -> dict:
         agent_id = self._require(frame.payload, "agent_id")
-        self._require_own_agent(conn, agent_id)
         return {
             "agent": await self.runtime.orchestrator.handle_agent_completed(
                 agent_id, frame.payload.get("result")
@@ -555,7 +439,6 @@ class ApiRouter:
 
     async def _agent_fail(self, conn: Connection, frame: Frame) -> dict:
         agent_id = self._require(frame.payload, "agent_id")
-        self._require_own_agent(conn, agent_id)
         return {
             "agent": await self.runtime.orchestrator.handle_agent_failed(
                 agent_id, frame.payload.get("reason", "unspecified")
@@ -564,7 +447,6 @@ class ApiRouter:
 
     async def _agent_progress(self, conn: Connection, frame: Frame) -> dict:
         agent_id = self._require(frame.payload, "agent_id")
-        self._require_own_agent(conn, agent_id)
         await self.runtime.agents.report_progress(
             agent_id,
             frame.payload.get("message", ""),
@@ -574,8 +456,6 @@ class ApiRouter:
 
     async def _agent_heartbeat(self, conn: Connection, frame: Frame) -> dict:
         _ = frame
-        if conn.client_kind != KIND_AGENT or not conn.agent_id:
-            raise AuthorizationError("agent.heartbeat is reserved for agent connections")
         await self.runtime.supervisor.heartbeat(conn.agent_id, conn.process_instance_id)
         return {"ok": True}
 
@@ -650,8 +530,6 @@ class ApiRouter:
 
     # ------------------------------------------------------------- tools
     async def _tool_execute(self, conn: Connection, frame: Frame) -> dict:
-        if conn.client_kind != KIND_AGENT or not conn.agent_id:
-            raise AuthorizationError("tool.execute is reserved for agent connections")
         payload = frame.payload
         agent_row = await self.runtime.agents.get(conn.agent_id)
         sandbox = payload.get("sandbox_root") or agent_row.get("workspace_path")
@@ -911,6 +789,19 @@ class ApiRouter:
         """
         _ = conn, frame
         return await reload_config(self.runtime)
+
+    # ------------------------------------------------------------- plugins
+    async def _plugins_list(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn, frame
+        return list_plugins()
+
+    async def _plugins_reload(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn, frame
+        return await reload_plugins(self.runtime)
+
+    async def _plugins_points(self, conn: Connection, frame: Frame) -> dict:
+        _ = conn, frame
+        return plugin_points()
 
     # ------------------------------------------------------------- usage
     async def _runtime_usage(self, conn: Connection, frame: Frame) -> dict:
@@ -1254,7 +1145,7 @@ class ApiRouter:
 
         The approval is a daemon permission request (``category="plan"``,
         ``operation="ExitPlanMode"``) that *any* client may decide, and agent
-        connections may not (:meth:`_refuse_agent_caller` — a model must never
+        connections may not (:mod:`agt.runtime.authorization` — a model must never
         approve its own plan). This route wraps the request decision and the
         two effects Claude Code's dialog has: approving switches the mode
         (``acceptEdits`` for option 1, ``default`` for option 2) and names an
@@ -1265,7 +1156,6 @@ class ApiRouter:
         ``feedback``, ``clear_context``); a bare ``approve: bool`` is accepted
         too, for a client that only has a yes/no.
         """
-        self._refuse_agent_caller(conn, "session.plan.decide")
         payload = frame.payload
         session_id = self._require(payload, "session_id")
         choice = str(payload.get("choice") or "")
@@ -1704,20 +1594,147 @@ class ApiRouter:
             raise ProtocolError(f"missing required field {key!r}")
         return str(value)
 
-    @staticmethod
-    def _refuse_agent_caller(conn: Connection, route: str) -> None:
-        """A model may not answer a human's approval request, so no agent may.
 
-        The plan approval (PLAN-04) is a *human* decision, and Claude Code's
-        own rule is that an agent message can never stand in for one; an agent
-        connection that tried would be approving its own plan.
-        """
-        if conn.client_kind == KIND_AGENT or conn.agent_id:
-            raise AuthorizationError(f"{route} is reserved for client connections")
+def _method(name: str) -> Callable[[ApiRouter, Connection, Frame], Awaitable[dict]]:
+    """agt's own handler for a route, looked up when called so a subclass counts."""
 
-    @staticmethod
-    def _require_own_agent(conn: Connection, agent_id: str) -> None:
-        if conn.client_kind != KIND_AGENT or conn.agent_id != agent_id:
-            raise AuthenticationError(
-                "only the agent's own connection may report completion or failure"
-            )
+    def handler(api: ApiRouter, conn: Connection, frame: Frame) -> Awaitable[dict]:
+        return getattr(api, name)(conn, frame)
+
+    handler.__name__ = name
+    return handler
+
+
+#: Read on every request, so a plugin's method is served as soon as it loads.
+METHODS = registry(
+    "ipc.methods",
+    {
+        "runtime.hello": _method("_hello"),
+        "runtime.status": _method("_status"),
+        "runtime.capabilities": _method("_capabilities"),
+        "runtime.shutdown": _method("_shutdown"),
+        "events.subscribe": _method("_events_subscribe"),
+        "events.history": _method("_events_history"),
+        "session.create": _method("_session_create"),
+        "session.list": _method("_session_list"),
+        "session.get": _method("_session_get"),
+        "session.messages": _method("_session_messages"),
+        "session.undo": _method("_session_undo"),
+        "session.rename": _method("_session_rename"),
+        "session.fork": _method("_session_fork"),
+        "session.compact": _method("_session_compact"),
+        "session.archive": _method("_session_archive"),
+        "session.resume": _method("_session_resume"),
+        "session.suspend": _method("_session_suspend"),
+        "session.terminate": _method("_session_terminate"),
+        "session.delete": _method("_session_delete"),
+        "agent.spawn": _method("_agent_spawn"),
+        "agent.list": _method("_agent_list"),
+        "agents.definitions": _method("_agents_definitions"),
+        "session.peers": _method("_session_peers"),
+        "commands.list": _method("_commands_list"),
+        "agent.get": _method("_agent_get"),
+        "agent.message": _method("_agent_message"),
+        "agent.interrupt": _method("_agent_interrupt"),
+        "agent.resume": _method("_agent_resume"),
+        "agent.terminate": _method("_agent_terminate"),
+        "agent.complete": _method("_agent_complete"),
+        "agent.fail": _method("_agent_fail"),
+        "agent.progress": _method("_agent_progress"),
+        "agent.heartbeat": _method("_agent_heartbeat"),
+        "agent.output": _method("_agent_output"),
+        "task.create": _method("_task_create"),
+        "task.list": _method("_task_list"),
+        "task.get": _method("_task_get"),
+        "task.assign": _method("_task_assign"),
+        "task.progress": _method("_task_progress"),
+        "task.complete": _method("_task_complete"),
+        "task.fail": _method("_task_fail"),
+        "task.cancel": _method("_task_cancel"),
+        "tool.execute": _method("_tool_execute"),
+        "permission.pending": _method("_permission_pending"),
+        "permission.respond": _method("_permission_respond"),
+        "workspace.files": _method("_workspace_files"),
+        "workspace.register": _method("_workspace_register"),
+        "workspace.list": _method("_workspace_list"),
+        "workspace.worktrees": _method("_workspace_worktrees"),
+        "workspace.status": _method("_workspace_status"),
+        "workspace.review": _method("_workspace_review"),
+        "workspace.diff": _method("_workspace_diff"),
+        "workspace.log": _method("_workspace_log"),
+        "workspace.commit": _method("_workspace_commit"),
+        "workspace.merge": _method("_workspace_merge"),
+        "workspace.cleanup": _method("_workspace_cleanup"),
+        "broker.publish": _method("_broker_publish"),
+        "broker.create_queue": _method("_broker_create_queue"),
+        "broker.subscribe_queue": _method("_broker_subscribe_queue"),
+        "broker.unsubscribe_queue": _method("_broker_unsubscribe_queue"),
+        "broker.subscribe_topic": _method("_broker_subscribe_topic"),
+        "broker.unsubscribe_topic": _method("_broker_unsubscribe_topic"),
+        "broker.ack": _method("_broker_ack"),
+        "broker.nack": _method("_broker_nack"),
+        "broker.reject": _method("_broker_reject"),
+        "broker.status": _method("_broker_status"),
+        "broker.queues": _method("_broker_queues"),
+        "broker.inspect": _method("_broker_inspect"),
+        "broker.drain": _method("_broker_drain"),
+        "config.get": _method("_config_get"),
+        "config.reload": _method("_config_reload"),
+        "config.set": _method("_config_set"),
+        "plugins.list": _method("_plugins_list"),
+        "plugins.reload": _method("_plugins_reload"),
+        "plugins.points": _method("_plugins_points"),
+        "runtime.usage": _method("_runtime_usage"),
+        "runtime.stats": _method("_runtime_stats"),
+        # ── Claude Code parity (see AGENTS.md) ───────────────────────────
+        "turn.submit": _method("_turn_submit"),
+        "turn.list": _method("_turn_list"),
+        "turn.get": _method("_turn_get"),
+        "turn.cancel": _method("_turn_cancel"),
+        "turn.take_back": _method("_turn_take_back"),
+        "turn.queue": _method("_turn_queue"),
+        "turn.send_now": _method("_turn_send_now"),
+        "items.list": _method("_items_list"),
+        "items.hide": _method("_items_hide"),
+        "session.mode": _method("_session_mode_get"),
+        "session.mode.set": _method("_session_mode_set"),
+        "session.mode.cycle": _method("_session_mode_cycle"),
+        "session.autocompact": _method("_session_autocompact"),
+        "model.list": _method("_model_list"),
+        "model.get": _method("_model_get"),
+        "model.set": _method("_model_set"),
+        "effort.set": _method("_effort_set"),
+        "session.plan": _method("_session_plan_get"),
+        "session.plan.set": _method("_session_plan_set"),
+        "session.plan.decide": _method("_session_plan_decide"),
+        "session.rewind": _method("_session_rewind"),
+        "session.checkpoints": _method("_session_checkpoints"),
+        "session.usage": _method("_session_usage"),
+        "session.recap": _method("_session_recap"),
+        "session.shell": _method("_session_shell"),
+        "grant.list": _method("_grant_list"),
+        "grant.add": _method("_grant_add"),
+        "grant.remove": _method("_grant_remove"),
+        "todos.get": _method("_todos_get"),
+        "todos.replace": _method("_todos_replace"),
+        "todos.update": _method("_todos_update"),
+        "question.pending": _method("_questions_pending"),
+        "question.answer": _method("_questions_answer"),
+        "monitor.start": _method("_monitor_start"),
+        "monitor.list": _method("_monitor_list"),
+        "monitor.stop": _method("_monitor_stop"),
+        "goal.get": _method("_goal_get"),
+        "goal.set": _method("_goal_set"),
+        "goal.clear": _method("_goal_clear"),
+        "schedule.create": _method("_schedule_create"),
+        "schedule.list": _method("_schedule_list"),
+        "schedule.delete": _method("_schedule_delete"),
+        "schedule.pause": _method("_schedule_pause"),
+        "trust.status": _method("_trust_status"),
+        "trust.set": _method("_trust_set"),
+        "instructions.list": _method("_instructions_list"),
+        "skills.list": _method("_skills_list"),
+        "skills.reload": _method("_skills_reload"),
+    },
+    "IPC methods: request type -> ``async def handler(api, conn, frame) -> dict`` (``api.runtime``).",
+)

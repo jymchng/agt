@@ -7,21 +7,33 @@ import logging
 import os
 from pathlib import Path
 
-from agt.exceptions import ProtocolError
+from agt.exceptions import AuthenticationError, ProtocolError
 from agt.ipc.connection import Connection
 from agt.ipc.messages import error_frame, response_frame
 from agt.ipc.protocol import (
+    ERR_FORBIDDEN,
     ERR_INTERNAL,
     ERR_INVALID_MESSAGE,
-    ERR_UNAUTHORIZED,
     Frame,
 )
 from agt.ipc.sockets import ensure_socket_directory, fallback_socket_path
+from agt.plugins import PluginVeto, build, points, registry
 from agt.utils import new_id
 
 logger = logging.getLogger(__name__)
 
 ANONYMOUS_GRACE_SECONDS = 30.0
+LIMITS = registry(
+    "ipc.limits",
+    {},
+    "Seconds: anonymous_grace (a client that never says hello), connect_timeout, request_timeout (client default).",
+)
+
+REQUEST = points.declare(
+    "ipc.request",
+    "around",
+    "Any frame a client sends, ping and hello included: (connection, frame) -> payload; raise to refuse.",
+)
 
 
 class IPCServer:
@@ -76,12 +88,12 @@ class IPCServer:
         per-uid one (``/tmp/agt-socks-<uid>``) with a warning, and only when
         that is refused too does startup fail - never silently (ARCH-13).
 
-        A TCP endpoint skips the directory rules entirely: there is no socket
+        Any other endpoint skips the directory rules entirely: there is no socket
         file to protect, so the credential in :mod:`agt.ipc.authentication` is
         the boundary instead, and it is *required* there.
         """
-        if self.endpoint is not None and self.endpoint.kind == "tcp":
-            await self._start_tcp()
+        if self.endpoint is not None and self.endpoint.kind != "unix":
+            await self._start_stream()
             return
         verdict = ensure_socket_directory(self.socket_path.parent)
         self.socket_warning = verdict.describe() if verdict.refusal else ""
@@ -117,8 +129,8 @@ class IPCServer:
         os.chmod(self.socket_path, 0o600)
         logger.info("ipc server listening on %s", self.socket_path)
 
-    async def _start_tcp(self) -> None:
-        """Listen on the configured loopback port; the token file is the boundary.
+    async def _start_stream(self) -> None:
+        """Listen where the endpoint says (a loopback port); the token is the boundary.
 
         A port already in use is a real error rather than a fallback: the client
         was told the port, so binding a different one would leave it knocking on
@@ -159,7 +171,9 @@ class IPCServer:
                 conn.send_event(frame)
 
     async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        conn = Connection(
+        conn = build(
+            "ipc.connection",
+            Connection,
             reader,
             writer,
             max_frame_size=self.max_frame_size,
@@ -201,28 +215,16 @@ class IPCServer:
                     logger.exception("disconnect handler failed for %s", conn.connection_id)
 
     async def _anonymous_grace(self, conn: Connection) -> None:
-        await asyncio.sleep(ANONYMOUS_GRACE_SECONDS)
+        await asyncio.sleep(LIMITS.get("anonymous_grace", ANONYMOUS_GRACE_SECONDS))
         if not conn.authenticated and not conn.closed:
             logger.info("closing unauthenticated connection %s", conn.connection_id)
             await conn.close("authentication timeout")
 
     async def _process_frame(self, conn: Connection, frame: Frame) -> None:
-        if frame.type == "ping":
-            conn.send(
-                response_frame(
-                    frame, {"server_time": frame.timestamp, "runtime_id": self.runtime_id}
-                )
-            )
-            return
-        if not conn.authenticated and frame.type != "runtime.hello":
-            conn.send(
-                error_frame(frame, ERR_UNAUTHORIZED, "send runtime.hello before any other request")
-            )
-            return
         try:
-            result = await self.dispatcher(conn, frame)
+            result = await points.call(REQUEST, self._answer, conn, frame)
         except Exception as exc:
-            code = getattr(exc, "code", ERR_INTERNAL)
+            code = ERR_FORBIDDEN if isinstance(exc, PluginVeto) else getattr(exc, "code", ERR_INTERNAL)
             logger.warning(
                 "request %s (%s) failed: %s", frame.type, frame.message_id, exc
             )
@@ -232,3 +234,10 @@ class IPCServer:
             return
         if result is not None:
             conn.send(response_frame(frame, result))
+
+    async def _answer(self, conn: Connection, frame: Frame) -> dict | None:
+        if frame.type == "ping":
+            return {"server_time": frame.timestamp, "runtime_id": self.runtime_id}
+        if not conn.authenticated and frame.type != "runtime.hello":
+            raise AuthenticationError("send runtime.hello before any other request")
+        return await self.dispatcher(conn, frame)

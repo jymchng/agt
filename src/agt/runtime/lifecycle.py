@@ -84,6 +84,12 @@ ASSEMBLED = points.declare(
 )
 READY = points.declare("runtime.ready", "event", "The runtime serves clients (context: runtime).")
 STOPPING = points.declare("runtime.stopping", "event", "Shutdown begins; everything still works (context: runtime).")
+STATUS = points.declare("runtime.status", "filter", "The answer to ``runtime.status`` (context: runtime).")
+CLIENT_EVENT = points.declare(
+    "ipc.event",
+    "filter",
+    "An event frame for one client; PluginVeto keeps it from that client (context: event, connection).",
+)
 SCHEDULE_TICK = points.declare("runtime.schedule_tick", "around", "One minute's scheduled prompts are fired: ().")
 VALIDATE_PATH = points.declare(
     "runtime.validate_tool_path", "around", "Is a tool's path inside its sandbox: (sandbox_root, candidate)."
@@ -609,7 +615,13 @@ class Runtime:
             assert self.api is not None
             for conn in list(self.ipc.connections.values()):
                 if conn.authenticated and self.api.registry.matches(conn.connection_id, event.event_type):
-                    conn.send_event(event_frame(event))
+                    try:
+                        frame = await points.apply_async(
+                            CLIENT_EVENT, event_frame(event), event=event, connection=conn
+                        )
+                    except PluginVeto:
+                        continue
+                    conn.send_event(frame)
 
     async def status(self) -> dict:
         assert self.sessions is not None and self.agents is not None and self.broker is not None
@@ -642,7 +654,7 @@ class Runtime:
             "SELECT COUNT(*) AS n FROM monitors WHERE state = 'running'"
         )
         endpoint = getattr(self, "endpoint", None)
-        return {
+        report = {
             "version": __version__,
             "protocol_version": 1,
             "pid": None,
@@ -683,3 +695,4 @@ class Runtime:
             "database_path": str(self.config.runtime.database_path),
             **usage,
         }
+        return await points.apply_async(STATUS, report, runtime=self)

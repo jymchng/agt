@@ -84,7 +84,6 @@ around `runtime.service`.
 | `runtime.stopping` | event, async | `runtime`; everything still works |
 | `runtime.shutdown` | around, async | `(runtime, grace)`; if the handler raises, the daemon still shuts down |
 | `runtime.service` | around, async | `(service, runtime, name)` |
-| `ipc.endpoint` | filter | the `Endpoint` the daemon listens on and its clients connect to; `section` |
 | `runtime.schedule_tick` | around, async | `()` |
 | `runtime.validate_tool_path` | around | `(sandbox_root, candidate)` -> `Path`, or raises |
 

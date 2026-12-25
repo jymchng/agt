@@ -1,0 +1,114 @@
+# IPC: methods, authorization, frames, clients
+
+The daemon serves the TUI, the CLI and agents over one protocol
+([ipc-protocol.md](../ipc-protocol.md)). Points on the server side run in the
+daemon; `ipc.client.*` run in the process that asks.
+
+## Looking and reloading
+
+| Method | Answer |
+| --- | --- |
+| `plugins.list` | the daemon's plugins, their state and recorded errors |
+| `plugins.points` | every point, table (with the owners of each key) and live patch in the daemon |
+| `plugins.reload` | unloads and loads every plugin; also `restart_required` |
+
+`plugins.points` lists what has been imported so far. A handler on a name nobody
+declared is listed with `declared: false`, which is how a typo shows.
+
+`plugins.reload` may be called by the TUI and the CLI, not by an agent. Anyone
+connected may call `config.reload`, but that reads settings; reloading plugins
+runs whatever code is in the plugin directory, outside every permission check.
+
+After a reload:
+
+| Takes effect at once | Needs a daemon restart |
+| --- | --- |
+| tables: methods, authorization rules, services, backends, limits read when used | components built at start (`runtime.*`, `broker.*`, `processes.*`, `ipc.*` except `ipc.connection`), named in `restart_required` |
+| points and patches | handlers of what happens once: `runtime.start`, `runtime.assembled`, `runtime.ready`, `logging.setup`, `ipc.endpoint` |
+| `[plugins]` settings, read again | |
+
+Only the daemon reloads. A TUI or agent that is already running keeps its
+plugins; the `plugins.reloaded` event tells clients that it happened.
+
+## Tables
+
+| Table | Entries |
+| --- | --- |
+| `ipc.methods` | request type -> `async def handler(api, conn, frame) -> dict`; the runtime is `api.runtime` |
+| `ipc.authorization` | method or pattern (`broker.*`) -> `rule(api, conn, frame)`, plain or `async`, which raises to refuse |
+| `ipc.client_kinds` | client kinds the handshake accepts (the keys) |
+| `ipc.transports` | `[runtime] transport` name -> `agt.ipc.transport.Transport` |
+| `ipc.limits` | `anonymous_grace`, `connect_timeout`, `request_timeout` (seconds) |
+| `config.live_sections`, `config.deferred_sections` | config sections a reload applies at once, or to what starts afterwards |
+| `config.writable_tables` | config tables `config.set` may write |
+| `usage.input_roles` | conversation roles counted as model input |
+
+Every rule whose key matches must pass. A rule that fails for any reason
+refuses. Removing `*`, `agent.*` or `session.plan.decide` rules removes a
+security check: an agent could then speak as another, or approve its own plan.
+
+```python
+from agt.exceptions import AuthorizationError
+
+def activate(api):
+    async def tail(router, conn, frame):
+        rows = await router.runtime.db.fetch_all(
+            "SELECT event_type FROM events ORDER BY seq DESC LIMIT ?", (frame.payload.get("n", 5),)
+        )
+        return {"events": [row["event_type"] for row in rows]}
+
+    def humans_only(router, conn, frame):
+        if conn.client_kind == "agent":
+            raise AuthorizationError("not for agents")
+
+    api.registry("ipc.methods").add("events.tail", tail)
+    api.registry("ipc.authorization").add("events.tail", humans_only)
+```
+
+`runtime.capabilities` lists the methods in the table, so clients see additions.
+
+## Components
+
+`runtime.api`, `runtime.ipc`, `runtime.session_overview`, `ipc.auth`,
+`ipc.clients` (connected clients and their event patterns), and `ipc.connection`
+(framing and buffering; built for each connection, on both sides).
+
+## Points
+
+| Point | Kind | Arguments or context |
+| --- | --- | --- |
+| `ipc.request` | around, async | any frame a client sends, `ping` and `runtime.hello` included: `(connection, frame)` -> payload |
+| `ipc.authenticate` | around, async | `(connection, payload)` -> welcome |
+| `ipc.disconnected` | event | `runtime`, `connection` |
+| `ipc.event` | filter, async | an event frame for one client; `event`, `connection`. `PluginVeto` withholds it |
+| `ipc.capabilities` | filter, async | the `runtime.capabilities` answer; `runtime`, `connection` |
+| `runtime.status` | filter, async | the `runtime.status` answer; `runtime` |
+| `usage.report` | filter, async | a usage report; `runtime`, `scope` (`session`, `runtime`, `usage`, `stats`), `session_id` |
+| `usage.estimate_tokens` | around | `(characters)` -> tokens |
+| `config.reload` | around, async | `(runtime)` -> report |
+| `config.set` | around, async | `(runtime, key, value)` -> result |
+| `ipc.endpoint` | filter | the `Endpoint` the daemon listens on and its clients connect to; `section` |
+| `ipc.socket_directory` | around | `(requested)` -> `SocketDirectory` |
+| `ipc.client.connect` | around, async | `(client, **hello)` -> welcome |
+| `ipc.client.request` | around, async | `(client, request_type, payload, timeout)` -> answer |
+| `ipc.client.push` | filter | a frame the daemon pushed; `client`. `PluginVeto` drops it |
+
+`ipc.endpoint` chooses the transport and its address. For `unix`, daemon and
+clients use `[runtime] socket_path`, so change that setting to move the socket.
+
+The `ipc.request` handler runs before authentication and authorization, so one
+that answers by itself answers anyone who can connect.
+
+```python
+import time
+
+def activate(api):
+    @api.around("ipc.request")
+    async def slow_log(call_next, conn, frame):
+        started = time.monotonic()
+        try:
+            return await call_next(conn, frame)
+        finally:
+            if (took := time.monotonic() - started) > 1:
+                api.log.warning("%s took %.1fs", frame.type, took)
+```

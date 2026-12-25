@@ -17,17 +17,29 @@ so ``/reload`` never claims more than it did.
 from __future__ import annotations
 
 from agt.config import load_config
+from agt.plugins import points, registry
 
 __all__ = ["DEFERRED_SECTIONS", "FIXED_RUNTIME_FIELDS", "RELOADABLE_SECTIONS", "reload_config"]
 
 #: Sections replaced in place: every consumer reads them per use.
-RELOADABLE_SECTIONS = ("model", "ui", "notifications")
+RELOADABLE_SECTIONS = registry(
+    "config.live_sections",
+    dict.fromkeys(("model", "ui", "notifications"), True),
+    "Config sections a reload applies at once (the keys).",
+)
 
 #: Sections that only affect agents spawned after the reload.
-DEFERRED_SECTIONS = ("agents", "workspaces", "broker")
+DEFERRED_SECTIONS = registry(
+    "config.deferred_sections",
+    dict.fromkeys(("agents", "workspaces", "broker"), True),
+    "Config sections a reload applies to what is started afterwards (the keys).",
+)
 
 #: ``[runtime]`` fields bound at startup; a change needs a daemon restart.
 FIXED_RUNTIME_FIELDS = ("socket_path", "database_path", "log_file", "log_level")
+
+RELOAD = points.declare("config.reload", "around", "The configuration file is read again: (runtime) -> report.")
+SET = points.declare("config.set", "around", "One setting is written and applied: (runtime, key, value) -> dict.")
 
 
 def _flatten(section: dict, prefix: str = "") -> dict[str, object]:
@@ -44,6 +56,10 @@ def _flatten(section: dict, prefix: str = "") -> dict[str, object]:
 
 async def reload_config(runtime) -> dict:
     """Re-read the configuration file and report exactly what changed."""
+    return await points.call(RELOAD, _reload_config, runtime)
+
+
+async def _reload_config(runtime) -> dict:
     source = getattr(runtime, "config_path", None)
     if not source:
         return {
@@ -93,7 +109,11 @@ async def reload_config(runtime) -> dict:
 #: The ``config.toml`` tables a settings row may write. A key outside these is
 #: refused rather than invented: the settings screen edits display preferences
 #: and the model block, not the socket the daemon is already bound to.
-WRITABLE_TABLES = ("ui", "notifications", "model")
+WRITABLE_TABLES = registry(
+    "config.writable_tables",
+    dict.fromkeys(("ui", "notifications", "model"), True),
+    "Config tables ``config.set`` may write (the keys).",
+)
 
 
 def _check_writable(key: str) -> tuple[str, str]:
@@ -124,6 +144,10 @@ async def set_config_value(runtime, key: str, value: object) -> dict:
     3. **Re-read the file** and swap the section in place, so what the caller is
        told is what a restart would load, not what we hoped we wrote.
     """
+    return await points.call(SET, _set_config_value, runtime, key, value)
+
+
+async def _set_config_value(runtime, key: str, value: object) -> dict:
     from pydantic import ValidationError
 
     from agt.config import load_config

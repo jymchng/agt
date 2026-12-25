@@ -143,6 +143,9 @@ queue at hello.
 | `broker.ack` / `nack` / `reject` | `{delivery_id, ...}` | delivery state |
 | `broker.status` / `queues` / `inspect` / `drain` | — | broker introspection |
 | `config.get` | — | effective configuration |
+| `plugins.list` | — | the daemon's plugins: `{enabled, plugins: [{name, source, state, version, description, requires, priority, error, errors}], problems}` |
+| `plugins.reload` | — (client connections only) | unloads and loads every plugin of the daemon; the `plugins.list` answer plus `{reloaded, message, restart_required: [component]}` |
+| `plugins.points` | — | `{points: [{name, kind, doc, declared, handlers: [plugin]}], registries: [{name, doc, entries: [{key, owners, present}]}], patches: [{target, owners, applied}]}` |
 | `ping` | — | `{server_time}` |
 
 ## Error codes
