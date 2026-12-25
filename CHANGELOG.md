@@ -24,6 +24,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - A directory next to the workspace whose name starts with the workspace's
   (`/ws-evil` and `/ws`) no longer counts as inside it.
 - `Grep` and `Glob` no longer follow symlinks to files outside the workspace.
+- An agent can no longer run a tool that its definition's `tools` list leaves out
+  by calling it anyway.
 
 ### Changed
 
@@ -35,6 +37,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 - A restarted agent process keeps its environment, directory and backend.
 - The last lines of a short-lived process are no longer lost.
+- A model that calls a tool that does not exist is told which tools it has; before,
+  the whole turn failed.
+- `Grep` finds files in a workspace below a dot-directory, where the worktrees of
+  subagents are.
 
 ## [0.1.1] - 2026-12-21
 
