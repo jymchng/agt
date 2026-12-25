@@ -29,7 +29,9 @@ from __future__ import annotations
 
 import json
 
+from agt.plugins import registry
 from agt.sessions.plans import is_placeholder_name, plan_path_if_exists, title_from_plan
+from agt.turns.seams import around
 from agt.utils import iso_now
 
 __all__ = ["apply_plan_decision", "mode_for_choice"]
@@ -41,16 +43,21 @@ FEEDBACK = "feedback"
 CLEAR_CONTEXT = "clear_context"
 REJECT = "reject"
 
+CHOICE_MODES = registry(
+    "plan.choices",
+    {ACCEPT_EDITS: "acceptEdits", ACCEPT_MANUAL: "default", REJECT: "plan"},
+    "The permission mode an answer to a plan leaves the session in. Any other approval counts as accept_edits.",
+)
+
 
 def mode_for_choice(approve: bool, choice: str = "") -> str:
     """The permission mode a decision leaves the session in."""
     if not approve:
-        return "plan"
-    if choice == ACCEPT_MANUAL:
-        return "default"
-    return "acceptEdits"
+        return CHOICE_MODES.get(REJECT, "plan")
+    return CHOICE_MODES.get(choice) or CHOICE_MODES.get(ACCEPT_EDITS, "acceptEdits")
 
 
+@around("plan.decide", "(runtime, session_id, *, approve, choice, by) -> what changed: apply an answer to a plan.")
 async def apply_plan_decision(
     runtime,
     session_id: str,

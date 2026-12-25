@@ -20,6 +20,7 @@ Each step is a named seam a plugin can change (``docs/plugins/turns.md``).
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
 import time
@@ -47,7 +48,9 @@ from agt.providers.base import (
     Usage,
 )
 from agt.sessions.model_service import EFFORT_AUTO, effort_thinking_budget
+from agt.sessions.parity import PERMISSION_MODES
 from agt.sessions.plans import write_plan_file
+from agt.turns.plan_flow import mode_for_choice
 from agt.turns.seams import around, limit
 from agt.turns.tools import (
     ARGS,
@@ -852,7 +855,9 @@ class TurnEngine:
                     duration_ms=0,
                 )
                 return ToolResult(content=f"Blocked: {blocked}", is_error=True)
-            await self._authorize(session_id, agent, tool, args, mode)
+            if await self._authorize(session_id, agent, tool, args, mode) is not True:
+                # A handler that forgot to answer must not count as a yes.
+                raise PermissionDeniedError(f"{tool.name} was not authorised by a plugin")
             await self._snapshot_files(session_id, turn, tool, args)
             ctx = build(
                 "tool.context",
@@ -1017,6 +1022,8 @@ class TurnEngine:
         outcomes = await run_event(
             registry, event, data, workspace=workspace, subject=subject
         )
+        if outcomes is None and event == "PreToolUse":
+            return "a plugin's hooks.run handler gave no answer"
         if not outcomes:
             return ""
         for outcome in outcomes:
@@ -1045,10 +1052,58 @@ class TurnEngine:
                 )
         return ""
 
-    async def _authorize(self, session_id: str, agent: dict, tool, args: dict, mode: str) -> None:
-        """Enforce the permission mode, then grants, then ask a human."""
+    @around(
+        "permission.authorize",
+        "(engine, session_id, agent, tool, args, mode) -> True: may this call run? Anything else refuses it.",
+    )
+    async def _authorize(self, session_id: str, agent: dict, tool, args: dict, mode: str) -> bool:
+        """Enforce the permission mode, then grants, then ask a human.
+
+        Returns True for a call that may run and raises for one that may not.
+        """
+        verdict = await self._mode_verdict(session_id, agent, tool, args, mode)
+        if verdict == "allow":
+            return True
+        if verdict not in {None, "ask"}:
+            raise PermissionDeniedError(f"{tool.name} is not allowed in {mode} mode")
+        if verdict is None and await self._runs_unasked(session_id, tool, args, mode):
+            return True
+        if self.runtime.modes.denies_asks(mode):
+            raise PermissionDeniedError(
+                f"{tool.name} needs approval but the session is in {mode} mode"
+            )
+        decision = await self.runtime.permissions.request(
+            agent_id=agent["id"],
+            session_id=session_id,
+            category=tool.category or "external",
+            operation=tool.name,
+            args=args,
+            reason=f"{tool.name} requested by {agent['name']}",
+            always_ask=verdict == "ask",
+        )
+        if decision.get("status") not in {"approved", "auto_approved"}:
+            # A rejection may carry the comment the user typed (PERM-04): the
+            # tool did not run, and the model is told what to do differently.
+            note = decision.get("note")
+            raise PermissionDeniedError(
+                f"Not run · rejected{': ' + str(note) if note else ''}"
+            )
+        return True
+
+    async def _mode_verdict(
+        self, session_id: str, agent: dict, tool, args: dict, mode: str
+    ) -> str | None:
+        """What the mode's own ``decide`` says; ``None`` when it has none."""
+        rules = PERMISSION_MODES.get(mode)
+        if rules is None or rules.decide is None:
+            return None
+        verdict = rules.decide(tool, args, engine=self, session_id=session_id, agent=agent)
+        return await verdict if inspect.isawaitable(verdict) else verdict
+
+    async def _runs_unasked(self, session_id: str, tool, args: dict, mode: str) -> bool:
+        """Whether the mode or a grant lets the call run; raises when the mode refuses it."""
         if not tool.mutating and tool.category is None:
-            return
+            return True
         if self.runtime.modes.is_plan(mode):
             # Plan mode is read-only. Bash is allowed only for commands on the
             # read-only allow-list (Claude Code behaves the same way); a write
@@ -1057,7 +1112,7 @@ class TurnEngine:
                 if tool.category == "shell" and is_read_only_command(
                     str(args.get("command") or "")
                 ):
-                    return
+                    return True
                 raise PermissionDeniedError(
                     "plan mode is read-only; call ExitPlanMode to get the plan "
                     "approved before changing anything"
@@ -1067,39 +1122,21 @@ class TurnEngine:
                     "plan mode is read-only; call ExitPlanMode to get the plan "
                     "approved before changing anything"
                 )
-            return
+            return True
         if self.runtime.modes.bypasses(mode) and not _is_protected(args):
-            return
-        if self.runtime.modes.allows_edits(mode) and tool.category == "file_write":
-            return
+            return True
+        rules = PERMISSION_MODES.get(mode)
+        if rules is not None and tool.category in rules.allows:
+            return True
         if tool.category is None:
-            return
+            return True
         subject = subject_for(tool.name, args)
         grant = await self.runtime.grants.matches(
             session_id=session_id, kind=tool.category, subject=subject
         )
-        if grant is not None and grant["decision"] == "allow":
-            return
-        if self.runtime.modes.denies_asks(mode):
-            raise PermissionDeniedError(
-                f"{tool.name} needs approval but the session is in dontAsk mode"
-            )
-        decision = await self.runtime.permissions.request(
-            agent_id=agent["id"],
-            session_id=session_id,
-            category=tool.category,
-            operation=tool.name,
-            args=args,
-            reason=f"{tool.name} requested by {agent['name']}",
-        )
-        if decision.get("status") not in {"approved", "auto_approved"}:
-            # A rejection may carry the comment the user typed (PERM-04): the
-            # tool did not run, and the model is told what to do differently.
-            note = decision.get("note")
-            raise PermissionDeniedError(
-                f"Not run · rejected{': ' + str(note) if note else ''}"
-            )
+        return grant is not None and grant["decision"] == "allow"
 
+    @around("plan.approve", "(engine, session_id, turn, agent, plan) -> bool: put a plan to the user.")
     async def _approve_plan(self, session_id: str, turn: dict, agent: dict, plan: str) -> bool:
         """Record the plan, ask the human, and apply the answer.
 
@@ -1195,7 +1232,7 @@ class TurnEngine:
             (stored, iso_now(), session_id),
         )
         if approved and not client_decided:
-            await self.runtime.modes.set(session_id, "acceptEdits", by="plan-approval")
+            await self.runtime.modes.set(session_id, mode_for_choice(True), by="plan-approval")
         # Record the decision on the plan's own item rather than appending a
         # second ``plan`` item whose *content* is a status word: the item log is
         # what the transcript draws, and a "Plan rejected" plan read back as a

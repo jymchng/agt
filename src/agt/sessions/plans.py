@@ -24,6 +24,9 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from agt.plugins import registry
+from agt.turns.seams import around
+
 __all__ = [
     "PLAN_TITLE_LIMIT",
     "is_placeholder_name",
@@ -45,7 +48,11 @@ _UNSAFE = re.compile(r"[^A-Za-z0-9._-]")
 
 #: Session names that are not a name yet: a launch-time placeholder is exactly
 #: the case where naming the session from its plan is an improvement.
-_PLACEHOLDER_NAMES = frozenset({"", "session", "new session", "untitled", "idle"})
+_PLACEHOLDER_NAMES = registry(
+    "plan.placeholder_names",
+    dict.fromkeys(("", "session", "new session", "untitled", "idle"), True),
+    "Session names a plan's title replaces, in lower case; only the keys count.",
+)
 
 
 def plans_dir(config) -> Path:
@@ -53,6 +60,7 @@ def plans_dir(config) -> Path:
     return Path(config.runtime.database_path).parent / "plans"
 
 
+@around("plan.file", "(config, session_id) -> Path: where a plan is kept.")
 def plan_file(config, session_id: str) -> Path:
     """The plan file of *session_id*: ``<data dir>/plans/<session-id>.md``.
 
@@ -98,6 +106,7 @@ def is_placeholder_name(name: str) -> bool:
     return str(name or "").strip().casefold() in _PLACEHOLDER_NAMES
 
 
+@around("plan.title", "(plan) -> str or None: the session name a plan gives.")
 def title_from_plan(plan: str) -> str | None:
     """A session name taken from *plan*, or ``None`` when it has no words.
 

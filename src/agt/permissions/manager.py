@@ -6,8 +6,10 @@ Permissions are enforced by the runtime, never by the TUI (PRD section 12).
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 from collections.abc import Awaitable, Callable
+from typing import Any
 
 from agt.events.models import (
     PERMISSION_APPROVED,
@@ -22,10 +24,18 @@ from agt.permissions.models import (
     new_request_id,
 )
 from agt.persistence.repositories.permissions import PermissionRepository
+from agt.plugins import PluginVeto, points
+from agt.turns.seams import around
 
 logger = logging.getLogger(__name__)
 
 Emitter = Callable[..., Awaitable[None]]
+
+DECIDE = points.declare(
+    "permission.decide",
+    "around",
+    "(request) -> 'allow', 'deny' or 'ask'; request has agent_id, session_id, category, operation, args, reason.",
+)
 
 
 class PermissionManager:
@@ -51,6 +61,28 @@ class PermissionManager:
     def snapshot_policies(self) -> dict[str, str]:
         return self.policies.snapshot()
 
+    async def _decision(self, request: dict[str, Any], *, always_ask: bool) -> PermissionDecision:
+        """The policy's answer. A plugin that fails to give one leaves it to the user."""
+        own = self.policies.decide(request["category"])
+        if always_ask and own is PermissionDecision.ALLOW:
+            own = PermissionDecision.ASK
+        if not points.has("around", DECIDE):
+            return own
+
+        async def base(request: dict[str, Any]) -> PermissionDecision:
+            decision = self.policies.decide(request["category"])
+            return PermissionDecision.ASK if always_ask and decision is PermissionDecision.ALLOW else decision
+
+        try:
+            answer = points.call(DECIDE, base, request)
+            return PermissionDecision(await answer if inspect.isawaitable(answer) else answer)
+        except PluginVeto as exc:
+            raise PermissionDeniedError(str(exc)) from exc
+        except Exception:
+            logger.exception("a permission.decide handler failed on %s", request["operation"])
+            return PermissionDecision.DENY if own is PermissionDecision.DENY else PermissionDecision.ASK
+
+    @around("permission.request", "(manager, **request) -> decision record: judge, and ask the user if needed.")
     async def request(
         self,
         *,
@@ -61,6 +93,7 @@ class PermissionManager:
         args: dict | None = None,
         reason: str | None = None,
         on_requested: Callable[[str], Awaitable[None]] | None = None,
+        always_ask: bool = False,
     ) -> dict:
         """Evaluate a permission request; returns the decision record.
 
@@ -73,8 +106,20 @@ class PermissionManager:
         passes it here so the id it puts in the event is one ``respond`` can
         find: announcing the request before it is inserted, as the plan flow
         used to, produced an answer the daemon could not match.
+
+        *always_ask* turns the policy's ``allow`` into ``ask``; ``deny`` stays.
         """
-        decision = self.policies.decide(category)
+        decision = await self._decision(
+            {
+                "agent_id": agent_id,
+                "session_id": session_id,
+                "category": category,
+                "operation": operation,
+                "args": args or {},
+                "reason": reason,
+            },
+            always_ask=always_ask,
+        )
         request_id = new_request_id()
         if decision is PermissionDecision.ALLOW:
             await self.repo.insert(
@@ -161,6 +206,7 @@ class PermissionManager:
             "note": note,
         }
 
+    @around("permission.respond", "(manager, request_id, approve, *, note, by) -> row: the user's answer.")
     async def respond(self, request_id: str, approve: bool, *, note: str | None = None, by: str = "user") -> dict:
         row = await self.repo.get(request_id)
         if row is None:

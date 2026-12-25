@@ -26,8 +26,11 @@ implements what that measurement showed:
 
 What this module deliberately does not do yet: the ``http``/``prompt``/
 ``agent``/``mcp_tool`` handler types are *read and reported* (``/hooks`` names
-them) but only ``command`` is executed, and there is no per-event async
-execution or OpenCode-style ``state.<id>`` trust hashes.
+them) but not executed, and there is no per-event async execution or
+OpenCode-style ``state.<id>`` trust hashes.
+
+A plugin adds events, handler types and hooks of its own, Python functions
+included (``docs/plugins/permissions.md``).
 
 :func:`agt.runtime.lifecycle.Runtime.hooks_for` is the daemon's entry point: it
 merges ``config.toml``'s ``[hooks]`` with ``<workspace>/.agt/hooks.json``, and
@@ -38,12 +41,21 @@ denies the call), ``PostToolUse`` and ``Stop``.
 from __future__ import annotations
 
 import asyncio
+import copy
+import inspect
 import json
+import logging
 import os
 import shlex
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
+
+from agt.plugins import PluginVeto, points, registry
+from agt.turns.seams import around, limit
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "EVENTS",
@@ -64,13 +76,17 @@ __all__ = [
 #: ``plan``/``bypassPermissions``/``dontAsk``; agt's internal keys differ only in
 #: spelling ``default`` as the manual mode, so this is a translation of the two
 #: agt-only names rather than a second vocabulary.
-_HOOK_PERMISSION_MODE: dict[str, str] = {
-    "auto": "auto",
-    "acceptEdits": "acceptEdits",
-    "plan": "plan",
-    "bypassPermissions": "bypassPermissions",
-    "dontAsk": "dontAsk",
-}
+_HOOK_PERMISSION_MODE = registry(
+    "hooks.mode_names",
+    {
+        "auto": "auto",
+        "acceptEdits": "acceptEdits",
+        "plan": "plan",
+        "bypassPermissions": "bypassPermissions",
+        "dontAsk": "dontAsk",
+    },
+    "Permission mode -> the word a hook payload calls it. Any other is default.",
+)
 
 
 def permission_mode_for_hooks(mode: str) -> str:
@@ -85,18 +101,22 @@ def permission_mode_for_hooks(mode: str) -> str:
 
 #: The events this runtime fires, with the wording the claude-code browser uses
 #: for them, so ``/hooks`` can describe a row without a second table.
-EVENTS: dict[str, str] = {
-    "PreToolUse": "Before a tool executes",
-    "PostToolUse": "After a tool executes",
-    "UserPromptSubmit": "When the user submits a prompt",
-    "Stop": "Right before the agent ends its turn",
-    "SubagentStop": "Right before a subagent ends its turn",
-    "SessionStart": "When a new session starts",
-    "SessionEnd": "Right before a session ends",
-    "PreCompact": "Before context compaction",
-    "PostCompact": "After context compaction",
-    "Notification": "When a notification is raised",
-}
+EVENTS = registry(
+    "hooks.events",
+    {
+        "PreToolUse": "Before a tool executes",
+        "PostToolUse": "After a tool executes",
+        "UserPromptSubmit": "When the user submits a prompt",
+        "Stop": "Right before the agent ends its turn",
+        "SubagentStop": "Right before a subagent ends its turn",
+        "SessionStart": "When a new session starts",
+        "SessionEnd": "Right before a session ends",
+        "PreCompact": "Before context compaction",
+        "PostCompact": "After context compaction",
+        "Notification": "When a notification is raised",
+    },
+    "Hook event -> when it fires.",
+)
 
 #: How much a hook may add to the model's context, in characters. A hook that
 #: prints more than this is truncated rather than allowed to flood the turn.
@@ -106,6 +126,18 @@ DEFAULT_TIMEOUT = 60.0
 #: ``stdout``/``stderr`` kept for a non-blocking failure, so the transcript row
 #: can name what went wrong without carrying a whole log.
 MAX_ERROR_CHARS = 2_000
+
+LIMITS = registry(
+    "hooks.limits",
+    {"context_chars": MAX_CONTEXT_CHARS, "error_chars": MAX_ERROR_CHARS, "timeout": DEFAULT_TIMEOUT},
+    "Sizes and the default timeout of hooks.",
+)
+
+PAYLOAD = points.declare("hooks.payload", "filter", "What a hook receives (context: event).")
+
+#: Events that can refuse something. A Python hook that fails there refuses it:
+#: a guard that is broken must not wave calls through.
+_GATES = frozenset({"PreToolUse"})
 
 
 @dataclass(frozen=True)
@@ -120,7 +152,14 @@ class Hook:
     timeout: float = DEFAULT_TIMEOUT
     #: Where the group came from: ``user``/``project``/``plugin``, for ``/hooks``.
     source: str = "user"
+    #: The function of a ``python`` hook: ``run(data)``, sync or async. It
+    #: returns None, text for the model or a :class:`HookOutcome`, and raises
+    #: :class:`~agt.plugins.PluginVeto` to block.
+    run: Callable[[dict[str, Any]], Any] | None = field(default=None, compare=False)
+    #: The hook's whole table as configured, for handler types agt does not know.
+    options: dict[str, Any] = field(default_factory=dict, compare=False)
 
+    @around("hooks.match", "(hook, subject) -> bool: does a hook run for this tool?")
     def matches(self, subject: str) -> bool:
         """Does this hook run for *subject* (a tool name)?
 
@@ -225,15 +264,18 @@ def _groups(raw: Any) -> list[Hook]:
             if not isinstance(hook, dict):
                 continue
             command = str(hook.get("command") or "")
-            if not command:
+            kind = str(hook.get("type") or "command")
+            # Only a handler type that a plugin added can do without a command.
+            if not command and (kind == "command" or kind not in HANDLER_TYPES):
                 continue
             out.append(
                 Hook(
                     event="",
                     command=command,
                     matcher=matcher,
-                    type=str(hook.get("type") or "command"),
-                    timeout=float(hook.get("timeout") or DEFAULT_TIMEOUT),
+                    type=kind,
+                    timeout=float(hook.get("timeout") or limit(LIMITS, "timeout", DEFAULT_TIMEOUT)),
+                    options=hook,
                 )
             )
     return out
@@ -261,13 +303,26 @@ def build_registry(section: Any, source: str = "user") -> HookRegistry:
                     type=hook.type,
                     timeout=hook.timeout,
                     source=source,
+                    options=hook.options,
                 )
             )
     return registry
 
 
+HOOKS = registry("hooks", doc="Hooks that plugins add: any name -> Hook. They run after the configured ones.")
+
+
+@around("hooks.load", "(workspace, section) -> HookRegistry: the hooks in effect.")
 def load_registry(workspace: str | Path | None, section: Any = None) -> HookRegistry:
-    """The effective hooks: ``config.toml`` plus the workspace's own files.
+    """The effective hooks: the configured ones, then those of plugins."""
+    registry = _load_configured(workspace, section)
+    for name, hook in HOOKS.items():
+        registry.add(replace(hook, command=hook.command or name, source="plugin"))
+    return registry
+
+
+def _load_configured(workspace: str | Path | None, section: Any = None) -> HookRegistry:
+    """The configured hooks: ``config.toml`` plus the workspace's own files.
 
     Claude Code merges hook sources the way it merges settings, so a project can
     add a hook without editing the user's file. agt reads the same two places
@@ -387,7 +442,7 @@ def payload_for(
     if model:
         data["model"] = model
     data.update(extra)
-    return data
+    return points.apply(PAYLOAD, data, event=event)
 
 
 def _env(workspace: str | Path | None) -> dict[str, str]:
@@ -401,6 +456,45 @@ def _env(workspace: str | Path | None) -> dict[str, str]:
 
 
 async def run_hook(hook: Hook, data: dict[str, Any], *, workspace: str | Path | None = None) -> HookOutcome:
+    """Run one hook with the handler of its type."""
+    handler = HANDLER_TYPES.get(hook.type, _run_command)
+    if handler is _run_command:
+        return await _run_command(hook, data, workspace=workspace)
+    try:
+        outcome = await handler(hook, data, workspace=workspace)
+        if not isinstance(outcome, HookOutcome):
+            raise TypeError(f"expected a HookOutcome, got {type(outcome).__name__}")
+        return replace(outcome, hook=hook)
+    except PluginVeto as exc:
+        reason = str(exc) or f"{hook.event} blocked by a hook"
+        return HookOutcome(hook=hook, blocked=True, exit_code=2, message=reason)
+    except Exception as exc:
+        logger.warning("%s hook %s failed", hook.event, hook.command, exc_info=True)
+        reason = f"hook {hook.command} failed: {exc or type(exc).__name__}"
+        if hook.event in _GATES:
+            return HookOutcome(hook=hook, blocked=True, exit_code=2, message=reason)
+        return HookOutcome(hook=hook, exit_code=1, stderr=str(exc) or type(exc).__name__)
+
+
+async def _run_python(
+    hook: Hook, data: dict[str, Any], *, workspace: str | Path | None = None
+) -> HookOutcome:
+    """Call a plugin's function in this process."""
+    if hook.run is None:
+        raise TypeError("a python hook needs run=")
+    # Its own copy: what one hook does to the payload must not reach the tool.
+    result = hook.run(copy.deepcopy(data))
+    if inspect.isawaitable(result):
+        result = await asyncio.wait_for(result, timeout=hook.timeout)
+    if result is None or isinstance(result, str):
+        text = (result or "")[: limit(LIMITS, "context_chars", MAX_CONTEXT_CHARS)]
+        return HookOutcome(exit_code=0, stdout=text, context=text)
+    return result
+
+
+async def _run_command(
+    hook: Hook, data: dict[str, Any], *, workspace: str | Path | None = None
+) -> HookOutcome:
     """Run one command hook and interpret its exit code.
 
     The command is run through a shell (``shlex`` is only used to decide whether
@@ -439,6 +533,8 @@ async def run_hook(hook: Hook, data: dict[str, Any], *, workspace: str | Path | 
     stdout = stdout_b.decode(errors="replace").strip()
     stderr = stderr_b.decode(errors="replace").strip()
     code = process.returncode
+    context_chars = limit(LIMITS, "context_chars", MAX_CONTEXT_CHARS)
+    error_chars = limit(LIMITS, "error_chars", MAX_ERROR_CHARS)
     if code == 2:
         # Blocking. Claude Code shows the reason and hands it to the model; the
         # measured capture is ``⎿ Error: PreToolUse:Bash hook error: [cmd]: …``
@@ -451,26 +547,34 @@ async def run_hook(hook: Hook, data: dict[str, Any], *, workspace: str | Path | 
             exit_code=code,
             stdout=stdout,
             stderr=stderr,
-            context=stdout[:MAX_CONTEXT_CHARS],
-            message=reason[:MAX_CONTEXT_CHARS] or f"{hook.event} blocked by a hook",
+            context=stdout[:context_chars],
+            message=reason[:context_chars] or f"{hook.event} blocked by a hook",
         )
     if code != 0:
         return HookOutcome(
             hook=hook,
             exit_code=code,
-            stdout=stdout[:MAX_ERROR_CHARS],
-            stderr=stderr[:MAX_ERROR_CHARS],
-            context=stdout[:MAX_CONTEXT_CHARS],
+            stdout=stdout[:error_chars],
+            stderr=stderr[:error_chars],
+            context=stdout[:context_chars],
         )
     return HookOutcome(
         hook=hook,
         exit_code=code,
         stdout=stdout,
         stderr=stderr,
-        context=stdout[:MAX_CONTEXT_CHARS],
+        context=stdout[:context_chars],
     )
 
 
+HANDLER_TYPES = registry(
+    "hooks.types",
+    {"command": _run_command, "python": _run_python},
+    "How a hook of each type runs: type -> async (hook, data, *, workspace) -> HookOutcome.",
+)
+
+
+@around("hooks.run", "(registry, event, data, *, workspace, subject) -> outcomes: run every hook of an event.")
 async def run_event(
     registry: HookRegistry | None,
     event: str,
