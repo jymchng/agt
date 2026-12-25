@@ -7,7 +7,8 @@ removing or reloading a plugin changes the screen that is open.
 A plugin is loaded by the daemon too, which has no Textual, and before the TUI
 has filled its tables. So import Textual, `agt.tui.app` and `agt.tui.pages` inside
 the functions that need them, and `wrap` an entry of agt's instead of reading it
-in `activate`. `agt.tui.keys` is safe to import anywhere.
+in `activate`. `agt.tui.keys` is safe to import anywhere. `api.process == "tui"`
+tells the TUI apart.
 
 ## Tables
 

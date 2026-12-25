@@ -23,12 +23,13 @@ After a reload:
 
 | Takes effect at once | Needs a daemon restart |
 | --- | --- |
-| tables: methods, authorization rules, services, backends, limits read when used | components built at start (`runtime.*`, `broker.*`, `processes.*`, `ipc.*` except `ipc.connection`), named in `restart_required` |
+| tables: methods, authorization rules, services, backends, limits read when used | components built at start (`runtime.*`, `broker.*`, `processes.*`, `workspace.*`, `ipc.*` except `ipc.connection`), named in `restart_required` |
 | points and patches | handlers of what happens once: `runtime.start`, `runtime.assembled`, `runtime.ready`, `logging.setup`, `ipc.endpoint` |
 | `[plugins]` settings, read again | |
 
-Only the daemon reloads. A TUI or agent that is already running keeps its
-plugins; the `plugins.reloaded` event tells clients that it happened.
+Only the daemon reloads. `agt plugins reload` calls this method; `/reload-plugins`
+calls it and reloads the TUI too. A TUI or agent that is already running otherwise
+keeps its plugins; the `plugins.reloaded` event tells clients that it happened.
 
 ## Tables
 

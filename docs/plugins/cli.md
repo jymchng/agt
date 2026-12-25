@@ -21,11 +21,12 @@ def count(args):
 | Command | What |
 | --- | --- |
 | `agt plugins list [--json]` | the plugins of this process: state, version, source, errors |
+| `agt plugins reload [--json]` | load the running daemon's plugins again; the errors of the daemon and of this command, and the parts that need a restart. Exit code 1 if a plugin failed |
 | `agt plugins points [--json]` | every declared point, every table with its keys and who changed them, live patches |
 | `agt plugins new <name>` | write a working plugin to the user plugin directory; never overwrites |
 
-They look at the `agt` process they run in and need no daemon. A running daemon
-may have loaded an older version of the same files. Components are listed once
+Except `reload`, they look at the `agt` process they run in and need no daemon. A
+running daemon may have loaded an older version of the same files. Components are listed once
 something has been built from them.
 
 ## Tables
