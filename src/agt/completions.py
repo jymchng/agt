@@ -13,18 +13,14 @@ from __future__ import annotations
 import argparse
 from collections.abc import Iterator
 
+from agt.plugins import registry
+
 __all__ = [
     "SHELLS",
     "complete_words",
     "completion_script",
     "subcommands",
 ]
-
-#: The shells the reference documents (``claude-code-parity`` HEAD-10: bash,
-#: zsh and fish). ``powershell`` is left out deliberately — the reference names
-#: three, and a fourth script nobody asked for is a fourth thing to be wrong.
-SHELLS = ("bash", "zsh", "fish")
-
 
 def _subparsers(parser: argparse.ArgumentParser) -> dict[str, argparse.ArgumentParser]:
     """The parser's subcommands, keyed by name, or ``{}`` when it has none."""
@@ -157,13 +153,21 @@ def _parser_at(parser: argparse.ArgumentParser, path: tuple[str, ...]) -> argpar
     return node
 
 
+#: The shells the reference documents (``claude-code-parity`` HEAD-10: bash,
+#: zsh and fish). ``powershell`` is left out deliberately — the reference names
+#: three, and a fourth script nobody asked for is a fourth thing to be wrong.
+SHELLS = registry(
+    "cli.shells", {"bash": _bash, "zsh": _zsh, "fish": _fish}, "Shell -> function(parser, program) -> completion script."
+)
+
+
 def completion_script(shell: str, parser: argparse.ArgumentParser, *, program: str = "agt") -> str:
     """The completion script for *shell*.
 
     An unknown shell raises rather than returning an empty string: a script with
     no completions in it would look like it worked.
     """
-    build = {"bash": _bash, "zsh": _zsh, "fish": _fish}.get((shell or "").strip().casefold())
+    build = SHELLS.get((shell or "").strip().casefold())
     if build is None:
         raise ValueError(f"unsupported shell {shell!r}: expected one of {', '.join(SHELLS)}")
     return build(parser, program)
