@@ -16,11 +16,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from rich.text import Text
 from textual.widget import Widget
 from textual.widgets import Static
 
-from agt.tui.statusline import StatusLine, StatusState
+from agt.plugins.components import COMPONENTS
+from agt.tui.parts import construct, report
+from agt.tui.statusline import StatusLine, StatusState, second_row
 
 __all__ = ["StatusBar"]
 
@@ -76,19 +77,26 @@ class StatusBar(Widget):
     def redraw(self) -> None:
         """Re-render both rows at the width they have now.
 
-        The second row is *reserved but blank*: the build number left the frame
-        at the owner's request, and keeping the row means the composer, the
+        The second row is *reserved but blank* (``status.second_row``): the build number
+        left the frame at the owner's request, and keeping the row means the composer, the
         transcript and the footer keep the sizes they had (a row appearing or
         disappearing on a rebind would move the prompt). A page that has
         something to put there can still say so — ``#status-version`` exists.
         """
         width = self.size.width or (self.app.size.width if self.is_attached else 80)
-        line = StatusLine(self.model)
+        line = construct("tui.status_line", StatusLine, self.model)
         try:
-            self.query_one("#status-text", Static).update(line.render(width))
+            row = line.render(width)
+        except Exception as exc:
+            if type(line) is StatusLine:
+                raise
+            report(COMPONENTS, "tui.status_line", exc)
+            row = StatusLine(self.model).render(width)
+        try:
+            self.query_one("#status-text", Static).update(row)
         except Exception:  # not mounted yet, or tearing down
             return
         try:
-            self.query_one("#status-version", Static).update(Text(""))
+            self.query_one("#status-version", Static).update(second_row(self.model, width))
         except Exception:
             return

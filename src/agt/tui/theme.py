@@ -18,9 +18,13 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields, replace
+from typing import Any
 
 from rich.color import Color, ColorParseError
 from rich.style import Style
+
+from agt.plugins import points, registry
+from agt.tui.parts import entries, layered, lookup, report
 
 __all__ = [
     "ASCII_GLYPHS",
@@ -314,6 +318,10 @@ class Theme:
     def with_glyphs(self, glyph_set: Glyphs) -> Theme:
         return replace(self, glyphs=glyph_set)
 
+    def with_colors(self, name: str, **tokens: str) -> Theme:
+        """A theme called *name*, like this one but for *tokens* (a plugin's way to add one)."""
+        return replace(self, name=name, palette=replace(self.palette, **tokens))
+
 
 _DARK = Palette(
     text="none",
@@ -413,46 +421,161 @@ _ANSI = Palette(
 #: ``NO_COLOR``: every token removed; bold, dim and reverse still work.
 _NO_COLOR = Palette(**dict.fromkeys(TOKENS, "none"))
 
-BUILTIN_THEMES: Mapping[str, Theme] = {
-    "dark": Theme("dark", _DARK, "monokai"),
-    "light": Theme("light", _LIGHT, "friendly", light=True),
-    "high-contrast": Theme("high-contrast", _HIGH_CONTRAST, "native"),
-    "ansi": Theme("ansi", _ANSI, "ansi_dark"),
-    "no-color": Theme("no-color", _NO_COLOR, "bw"),
-}
+BUILTIN_THEMES = registry(
+    "tui.themes",
+    {
+        "dark": Theme("dark", _DARK, "monokai"),
+        "light": Theme("light", _LIGHT, "friendly", light=True),
+        "high-contrast": Theme("high-contrast", _HIGH_CONTRAST, "native"),
+        "ansi": Theme("ansi", _ANSI, "ansi_dark"),
+        "no-color": Theme("no-color", _NO_COLOR, "bw"),
+    },
+    "Theme name → Theme; what [ui] theme, /theme and the picker choose from.",
+)
 
 #: Reference backgrounds the contrast tests measure against.
-THEME_BACKGROUNDS: Mapping[str, tuple[int, int, int]] = {
-    "dark": (24, 24, 27),
-    "light": (255, 255, 255),
-    "high-contrast": (0, 0, 0),
-}
+THEME_BACKGROUNDS = registry(
+    "tui.theme.backgrounds",
+    {
+        "dark": (24, 24, 27),
+        "light": (255, 255, 255),
+        "high-contrast": (0, 0, 0),
+    },
+    "Theme name → the RGB background its panel tint is derived from.",
+)
 
 
 # ── active theme ──────────────────────────────────────────────────────────────
 
-_current: Theme = BUILTIN_THEMES["dark"]
+_DARK_THEME = Theme("dark", _DARK, "monokai")
+_current: Theme = _DARK_THEME
 _listeners: list[Callable[[Theme], None]] = []
+
+#: Changes to whichever theme is active: a colour or a glyph, or a function
+#: deriving it from the one below, ``fn(value, theme)``. A name that is not one of
+#: :data:`TOKENS` becomes a new token, for a plugin's own rows.
+COLORS = registry("tui.palette", {}, "Token → colour, or fn(colour, theme) -> colour, over every theme.")
+MARKS = registry(
+    "tui.glyphs", {}, "Glyph name → glyph (or frames), or fn(glyph, theme), over every glyph set."
+)
+
+#: ``_current`` with those applied; ``None`` until somebody draws.
+_shown: Theme | None = None
+
+
+def _forget_shown() -> None:
+    global _shown
+    _shown = None
+
+
+COLORS.on_change(_forget_shown)
+MARKS.on_change(_forget_shown)
+
+
+def _override(table: Any, key: str, value: Any, theme: Theme) -> Any:
+    """What *table* makes of *value*; ``None`` when it has nothing usable to say."""
+    try:
+        change = table.resolve(key)
+        return change(value, theme) if callable(change) else change
+    except KeyError:
+        return None
+    except Exception as exc:
+        report(table, key, exc)
+        return None
+
+
+def _valid_color(value: Any) -> bool:
+    if value in ("none", "default"):
+        return True
+    try:
+        Color.parse(value)
+    except (ColorParseError, TypeError, AttributeError):
+        return False
+    return True
+
+
+def _applied(theme: Theme) -> Theme:
+    """*theme* with every plugin's colours and glyphs in place."""
+    colors: dict[str, str] = {}
+    # NO_COLOR is the user's word against every colour, a plugin's included.
+    if theme.palette is not _NO_COLOR:
+        for token in TOKENS:
+            if layered(COLORS, token):
+                value = _override(COLORS, token, theme.palette.get(token), theme)
+                if value is not None and _valid_color(value):
+                    colors[token] = value
+                elif value is not None:
+                    report(COLORS, token, ValueError(f"not a colour: {value!r}"))
+    ascii_only = theme.glyphs is ASCII_GLYPHS
+    marks: dict[str, Any] = {}
+    for field in fields(Glyphs):
+        if not layered(MARKS, field.name):
+            continue
+        own = getattr(theme.glyphs, field.name)
+        value = _override(MARKS, field.name, own, theme)
+        if value is None:
+            continue
+        parts = value if isinstance(value, tuple | list) else (value,)
+        if (
+            isinstance(value, str) == isinstance(own, str)
+            and parts
+            and all(isinstance(part, str) and part for part in parts)
+            and (field.name != "box" or len(parts) == 6)
+        ):
+            # A terminal that cannot draw the Unicode set cannot draw this either.
+            if not ascii_only or all(part.isascii() for part in parts):
+                marks[field.name] = value if isinstance(value, str) else tuple(value)
+        else:
+            report(MARKS, field.name, ValueError(f"not a glyph like {own!r}: {value!r}"))
+    if not colors and not marks:
+        return theme
+    return replace(theme, palette=replace(theme.palette, **colors), glyphs=replace(theme.glyphs, **marks))
+
+
+def _active() -> Theme:
+    """The theme rows are drawn with: the chosen one plus what plugins changed."""
+    global _shown
+    if _shown is None:
+        _shown = _applied(_current) if COLORS._layers or MARKS._layers else _current
+    return _shown
+
+
+def _plugins_changed(**_context: Any) -> None:
+    """Draw the chosen theme as it is now, or the one of that name if a plugin owns it."""
+    try:
+        # NO_COLOR stays what it is, whatever a plugin made of the name.
+        theme = _current if _current.palette is _NO_COLOR else load_theme(_current.name)
+    except ThemeError:
+        # The plugin that brought the active theme is gone.
+        theme = _DARK_THEME
+    use_theme(theme.with_glyphs(ASCII_GLYPHS) if _current.glyphs is ASCII_GLYPHS else theme)
+
+
+points.add("agt", "event", "plugins.changed", _plugins_changed)
 
 
 def current_theme() -> Theme:
-    """The theme every renderer uses right now."""
+    """The theme that was chosen, without what plugins change in every theme.
+
+    :func:`palette` and :func:`glyphs` include those; this is what to hand back to
+    :func:`use_theme`.
+    """
     return _current
 
 
 def palette() -> Palette:
     """The active theme's colour tokens."""
-    return _current.palette
+    return _active().palette
 
 
 def glyphs() -> Glyphs:
     """The active theme's glyph set."""
-    return _current.glyphs
+    return _active().glyphs
 
 
 def key_arrows(text: str) -> str:
     """*text* (a key name such as ``"↑↓"``) with the active glyph set's arrows."""
-    g = _current.glyphs
+    g = glyphs()
     return text.replace("↑", g.up).replace("↓", g.down).replace("←", g.left).replace("→", g.right)
 
 
@@ -486,8 +609,12 @@ def _concrete(token: str) -> str:
     token must not silently become the terminal's default colour.
     """
     try:
-        value = _current.palette.get(token)
+        value = palette().get(token)
     except KeyError:
+        if layered(COLORS, token):
+            added = _override(COLORS, token, "default", _current)
+            if _valid_color(added):
+                return "none" if _current.palette is _NO_COLOR else added
         try:
             Color.parse(token)
         except ColorParseError:
@@ -565,7 +692,7 @@ def style(
 
 def rich_style(token: str, *, bold: bool = False) -> str:
     """The token's Rich style string, ready for markup (``f"[{rich_style('muted')}]"``)."""
-    value = _current.palette.get(token)
+    value = palette().get(token)
     return f"bold {value}" if bold else value
 
 
@@ -573,6 +700,7 @@ def use_theme(theme: Theme) -> None:
     """Make *theme* active and notify every listener (no restart needed)."""
     global _current
     _current = theme
+    _forget_shown()
     for listener in list(_listeners):
         try:
             listener(theme)
@@ -595,13 +723,13 @@ def on_theme_change(listener: Callable[[Theme], None]) -> Callable[[], None]:
 
 
 def available_themes() -> tuple[str, ...]:
-    """Built-in theme names, in the order a picker shows them."""
-    return tuple(BUILTIN_THEMES)
+    """Theme names, in the order a picker shows them: agt's, then plugins'."""
+    return tuple(name for name, _theme in entries(BUILTIN_THEMES, Theme))
 
 
 def load_theme(name: str) -> Theme:
-    """A built-in theme by *name*; raises :class:`ThemeError`."""
-    theme = BUILTIN_THEMES.get(name)
+    """A theme by *name*; raises :class:`ThemeError`."""
+    theme = lookup(BUILTIN_THEMES, name, None, Theme)
     if theme is None:
         raise ThemeError(f"unknown theme {name!r}")
     return theme
@@ -645,14 +773,15 @@ def resolve_theme(
     notices: list[str] = []
     theme: Theme | None = None
     if "NO_COLOR" in environ:
-        theme = BUILTIN_THEMES["no-color"]
+        # agt's own, whatever a plugin made of the name: this is a promise.
+        theme = Theme("no-color", _NO_COLOR, "bw")
     else:
         try:
             theme = load_theme(name)
         except ThemeError as exc:
             notices.append(f"{exc}; using the dark theme")
         if theme is None:
-            theme = BUILTIN_THEMES["dark"]
+            theme = lookup(BUILTIN_THEMES, "dark", _DARK_THEME, Theme)
     ascii_glyphs = (
         glyph_setting == "ascii"
         or screen_reader
@@ -663,7 +792,8 @@ def resolve_theme(
     # its own reason. Anything else is news.
     if ascii_glyphs and not screen_reader and glyph_setting != "ascii":
         notices.append("terminal is not UTF-8; using the ASCII glyph set")
-    return theme.with_glyphs(ASCII_GLYPHS if ascii_glyphs else UNICODE_GLYPHS), tuple(notices)
+    # A theme may bring its own glyphs; every built-in one brings the Unicode set.
+    return theme.with_glyphs(ASCII_GLYPHS) if ascii_glyphs else theme, tuple(notices)
 
 
 #: Locale variables that decide whether the terminal can draw the Unicode set.
@@ -728,7 +858,7 @@ def terminal_has_truecolor(env: Mapping[str, str] | None = None) -> bool:
 
 def _hex_or(token: str, fallback: str, theme: Theme | None = None) -> str:
     """The token as ``#rrggbb``; no-color and non-RGB tokens use defaults."""
-    active = _current if theme is None else theme
+    active = _active() if theme is None or theme is _current else theme
     if active.name == "no-color":
         return "ansi_default"
     value = active.palette.get(token)
@@ -756,8 +886,8 @@ def textual_theme_colors(theme: Theme | None = None) -> dict[str, str]:
     so it is what makes the frame genuinely see-through: the terminal's own
     background shows through every cell the TUI does not paint.
     """
-    active = _current if theme is None else theme
-    background = THEME_BACKGROUNDS.get(active.name, (24, 24, 27))
+    active = _active() if theme is None or theme is _current else theme
+    background = lookup(THEME_BACKGROUNDS, active.name, (24, 24, 27), tuple)
     panel = tuple(min(255, channel + 18) for channel in background)
     clear = "ansi_default"
     return {

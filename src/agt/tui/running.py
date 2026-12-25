@@ -37,8 +37,10 @@ from __future__ import annotations
 
 from rich.text import Text
 
+from agt.plugins import registry
 from agt.tui import motion
 from agt.tui.animation import spinner_frame
+from agt.tui.parts import declare_limit, entries, limit, lookup, part, say
 from agt.tui.sanitize import sanitize
 from agt.tui.theme import glyphs, style
 
@@ -61,22 +63,28 @@ __all__ = [
 #: wider glyph would make the line's mark jitter in column 0.
 RUNNING_MARKS: tuple[str, ...] = ("✢", "✶", "✻", "*", "·", "✽")
 
+SPINNERS = registry(
+    "tui.spinners",
+    {"turn": RUNNING_MARKS},
+    "Spinner → its frames. The tool, hub and compaction spinners are glyphs (tui.glyphs).",
+)
+
 #: How long a turn runs before its parenthetical appears. Claude Code draws the
 #: bare ``✻ Mustering…`` first and adds ``(2s · ↓ N tokens)`` at the two-second
 #: mark (measured live 2026-12-07; ``tool-groups.md`` §5 states the same for a
 #: group's elapsed, "shown once it reaches 2 s"). ``(1s)`` on a turn that has
 #: barely started is a counter with nothing to count yet.
-COUNTERS_AFTER_SECONDS = 2.0
+COUNTERS_AFTER_SECONDS = declare_limit("running.counters_after", 2.0)
 
 #: How long a turn runs before the tip appears under its line. The reference's
 #: captures with a tip are all long turns (26s, 5m 13s); on a 2-second answer the
 #: tip would flash and be gone, which reads as a glitch rather than a hint.
-TIP_SECONDS = 10
+TIP_SECONDS = declare_limit("running.tip_after", 10)
 
 #: How long each tip stays before the next one. Ten seconds is long enough to
 #: read a line this length and short enough that a five-minute turn is not stuck
 #: on one hint.
-TIPS = 10
+TIPS = declare_limit("running.tip_seconds", 10)
 
 #: The hints, in the order they are shown. Every one names a command `agt`
 #: serves: `/permissions`, `/compact`, `/context`, `/rewind`, `/model`, `/diff`,
@@ -93,7 +101,24 @@ RUNNING_TIPS: tuple[str, ...] = (
     "Use /diff to review the changes this session has made",
 )
 
+#: The same hints by the thing each one names, for a plugin to add to.
+_OWN_TIPS = dict(
+    zip(
+        ("permissions", "transcript", "compact", "context", "rewind", "modes", "tasks", "diff"),
+        RUNNING_TIPS,
+        strict=True,
+    )
+)
+TIP_TABLE = registry("tui.tips", _OWN_TIPS, "Name → a tip shown under a long turn.")
 
+
+def _tips() -> tuple[str, ...]:
+    if not TIP_TABLE._layers:
+        return RUNNING_TIPS
+    return tuple(text for _name, text in entries(TIP_TABLE, str))
+
+
+@part("running.tokens", "text")
 def _compact(count: int) -> str:
     """``460`` → ``460``, ``5600`` → ``5.6k``, ``1200000`` → ``1.2M``.
 
@@ -110,6 +135,7 @@ def _compact(count: int) -> str:
     return f"{value}M"
 
 
+@part("running.elapsed", "text")
 def _elapsed(seconds: float) -> str:
     """``26s``, ``5m 13s``, ``1m 43s`` — the reference's own shape.
 
@@ -130,6 +156,7 @@ def _elapsed(seconds: float) -> str:
 elapsed_words = _elapsed
 
 
+@part("running.line", "row")
 def running_line(
     seconds: float,
     *,
@@ -171,7 +198,7 @@ def running_line(
     placeholder.
     """
     g = glyphs()
-    mark = spinner_frame(frame, RUNNING_MARKS) or g.flower
+    mark = spinner_frame(frame, lookup(SPINNERS, "turn", (), tuple)) or g.flower
     if motion.still_marks():
         # Reduced motion freezes the cycle on its most recognisable glyph rather
         # than on whatever frame the clock reached (A11Y-01): a stopped spinner
@@ -179,17 +206,18 @@ def running_line(
         mark = g.flower
     row = Text(no_wrap=True, overflow="crop")
     row.append(f"{mark} ", style=style("accent"))
-    row.append(f"{verb}…", style=style("accent"))
-    if seconds >= COUNTERS_AFTER_SECONDS:
+    row.append(f"{say(verb, 'running')}…", style=style("accent"))
+    if seconds >= limit("running.counters_after", COUNTERS_AFTER_SECONDS):
         details = [_elapsed(seconds)]
         if tokens_out > 0:
             details.append(f"{g.down} {_compact(tokens_out)} tokens")
         if state:
-            details.append(sanitize(state))
+            details.append(sanitize(say(state, "running")))
         row.append(" (" + f" {g.sep} ".join(details) + ")", style=style("subtle"))
     return row
 
 
+@part("running.tip", "text")
 def tip_for(seconds: float, *, turn_seed: str = "") -> str:
     """The tip to show at *seconds* into a turn, or ``""`` for none yet.
 
@@ -199,14 +227,18 @@ def tip_for(seconds: float, *, turn_seed: str = "") -> str:
     :data:`TIPS` seconds, starting from a per-turn offset so two turns do not
     open with the same sentence.
     """
-    if seconds < TIP_SECONDS:
+    if seconds < limit("running.tip_after", TIP_SECONDS):
         return ""
-    if not RUNNING_TIPS:
+    tips = _tips()
+    if not tips:
         return ""
-    index = int(seconds // TIPS) + (sum(ord(ch) for ch in turn_seed) % len(RUNNING_TIPS))
-    return RUNNING_TIPS[index % len(RUNNING_TIPS)]
+    index = int(seconds // max(1, limit("running.tip_seconds", TIPS))) + (
+        sum(ord(ch) for ch in turn_seed) % len(tips)
+    )
+    return tips[index % len(tips)]
 
 
+@part("running.tip_row", "row")
 def tip_row(text: str, *, width: int = 0) -> Text:
     """``  ⎿  Tip: <text>``, wrapped to *width* under the elbow.
 
@@ -221,10 +253,11 @@ def tip_row(text: str, *, width: int = 0) -> Text:
     row.append("  ", style=style("subtle"))
     row.append(f"{g.elbow}  ", style=style("subtle"))
     row.append("Tip: ", style=style("subtle", bold=True))
-    row.append(sanitize(text), style=style("subtle"))
+    row.append(sanitize(say(text, "tip")), style=style("subtle"))
     return row
 
 
+@part("running.rows")
 def running_row(
     seconds: float,
     *,

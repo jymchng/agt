@@ -20,12 +20,14 @@ depends on a glyph or a colour.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, cast
 
 from rich.cells import cell_len
 from rich.console import Console
 from rich.text import Text
 
+from agt.plugins import points, registry
+from agt.tui.parts import lookup, report_point, say
 from agt.tui.sanitize import sanitize
 from agt.tui.theme import glyphs, style
 
@@ -36,19 +38,36 @@ Severity = Literal["error", "warning", "info", "success"]
 #: Every severity, most urgent first.
 SEVERITIES: tuple[Severity, ...] = ("error", "warning", "info", "success")
 
-_TOKEN: dict[Severity, str] = {
-    "error": "danger",
-    "warning": "warning",
-    "info": "muted",
-    "success": "success",
-}
 
-_WORD: dict[Severity, str] = {
-    "error": "Error:",
-    "warning": "Warning:",
-    "info": "Note:",
-    "success": "Done:",
-}
+@dataclass(frozen=True)
+class NoticeKind:
+    """How one severity looks: its colour, its word, and its glyph.
+
+    *glyph* is the name of a :class:`~agt.tui.theme.Glyphs` field, or the mark
+    itself.
+    """
+
+    token: str
+    word: str
+    glyph: str
+    title_token: str = "text"
+
+
+KINDS = registry(
+    "tui.notice.kinds",
+    {
+        "error": NoticeKind("danger", "Error:", "fail"),
+        "warning": NoticeKind("warning", "Warning:", "warn"),
+        "info": NoticeKind("muted", "Note:", "info", "muted"),
+        "success": NoticeKind("success", "Done:", "ok"),
+    },
+    "Severity → NoticeKind. A new name is a severity of its own.",
+)
+_PLAIN = NoticeKind("muted", "Note:", "info", "muted")
+
+SHOWN = points.declare(
+    "tui.notice", "filter", "A Notice about to be drawn; return another, or NONE to draw nothing."
+)
 
 
 def severity_of(value: object, default: Severity = "info") -> Severity:
@@ -56,6 +75,8 @@ def severity_of(value: object, default: Severity = "info") -> Severity:
     for severity in SEVERITIES:
         if value == severity:
             return severity
+    if isinstance(value, str) and value in KINDS._layers and lookup(KINDS, value, None, NoticeKind):
+        return cast("Severity", value)
     return default
 
 
@@ -74,14 +95,15 @@ class Notice:
     glyph: str = ""
     word: str = ""
 
+    def _kind(self) -> NoticeKind:
+        return lookup(KINDS, self.severity, _PLAIN, NoticeKind)
+
     def marker(self) -> str:
         """The severity's glyph, or its word with ``words=True``."""
+        kind = self._kind()
         if self.words:
-            return self.word or _WORD[self.severity]
-        if self.glyph:
-            return self.glyph
-        g = glyphs()
-        return {"error": g.fail, "warning": g.warn, "info": g.info, "success": g.ok}[self.severity]
+            return self.word or say(kind.word, "notice")
+        return self.glyph or getattr(glyphs(), kind.glyph, kind.glyph)
 
     def plain(self) -> str:
         """One line of plain text (the status line, logs and tests)."""
@@ -99,19 +121,32 @@ class Notice:
                or re-run `agt` from the project directory.
               · Session terminated.
         """
-        token = _TOKEN[self.severity]
+        if points.has("filter", SHOWN):
+            try:
+                shown = points.apply(SHOWN, self)
+                if shown is None:
+                    return Text("")
+                if not isinstance(shown, Notice):
+                    raise TypeError(f"expected a Notice, got {type(shown).__name__}")
+                return shown._render(width)
+            except Exception as exc:
+                report_point(SHOWN, exc)
+        return self._render(width)
+
+    def _render(self, width: int) -> Text:
+        kind = self._kind()
         marker = self.marker()
         indent = 1 + cell_len(marker) + 1
         # A notice's title and body are daemon or exception text, so they go
         # through the sanitiser like every other untrusted string (TERM-25).
-        title = sanitize(self.title)
-        body = sanitize(self.body)
+        title = sanitize(say(self.title, "notice"))
+        body = sanitize(say(self.body, "notice"))
 
         line = Text()
         line.append(" ", style("muted"))
-        line.append(marker, style=style(token, bold=True))
+        line.append(marker, style=style(kind.token, bold=True))
         line.append(" ", style("muted"))
-        line.append(title, style("text") if self.severity != "info" else style("muted"))
+        line.append(title, style(kind.title_token))
         if self.actions:
             line.append("   ")
             line.append("  ".join(self.actions), style("accent"))

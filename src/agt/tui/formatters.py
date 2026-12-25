@@ -5,6 +5,9 @@ from __future__ import annotations
 import re
 from datetime import UTC, datetime
 
+from agt.plugins import registry
+from agt.tui.parts import declare_limit, layered, limit, lookup, part
+
 __all__ = [
     "METER_CELLS",
     "compact_duration",
@@ -26,34 +29,47 @@ __all__ = [
 #: Domain status → palette token. Shared so a status reads the same colour in a
 #: page header, an agent tree and a table row; ``running`` is success and
 #: ``idle`` info, which is the pairing the whole TUI already uses.
-STATUS_TOKENS: dict[str, str] = {
-    "running": "success",
-    "active": "success",
-    "online": "success",
-    "completed": "success",
-    "idle": "info",
-    "starting": "info",
-    "created": "muted",
-    "waiting": "warning",
-    "blocked": "warning",
-    "interrupted": "warning",
-    "paused": "warning",
-    "failed": "danger",
-    "error": "danger",
-    "offline": "danger",
-    "terminated": "muted",
-    "cancelled": "muted",
-    "read-only": "muted",
-}
+STATUS_TOKENS = registry(
+    "tui.status.tokens",
+    {
+        "running": "success",
+        "active": "success",
+        "online": "success",
+        "completed": "success",
+        "idle": "info",
+        "starting": "info",
+        "created": "muted",
+        "waiting": "warning",
+        "blocked": "warning",
+        "interrupted": "warning",
+        "paused": "warning",
+        "failed": "danger",
+        "error": "danger",
+        "offline": "danger",
+        "terminated": "muted",
+        "cancelled": "muted",
+        "read-only": "muted",
+    },
+    "Domain status (running, failed, …) → palette token.",
+)
 
 
-def status_token(status: str) -> str:
-    """The palette token a domain *status* should be drawn in."""
-    return STATUS_TOKENS.get(status.strip().lower(), "muted")
+def status_token(status: str, own: str = "") -> str:
+    """The palette token a domain *status* should be drawn in.
+
+    *own* is for a surface with a pairing of its own: it stands unless a plugin
+    has a say in the status.
+    """
+    name = status.strip().lower()
+    if own and not layered(STATUS_TOKENS, name):
+        return own
+    return lookup(STATUS_TOKENS, name, "muted", str)
+
 
 _TOKEN_UNITS = ("k", "M", "B", "T", "P", "E", "Z", "Y", "R", "Q")
 
 
+@part("format.tokens", "text")
 def compact_token_count(count: int) -> str:
     """Return a rounded display value without changing the canonical count."""
     count = max(0, count)
@@ -73,6 +89,7 @@ def compact_token_count(count: int) -> str:
         unit_index += 1
 
 
+@part("format.duration", "text")
 def compact_duration(seconds: float) -> str:
     """Format elapsed seconds with concise, non-redundant time units."""
     remaining = max(0, int(seconds))
@@ -102,6 +119,7 @@ _DATE_SUFFIX = re.compile(r"-\d{8}$")
 _VERSION_SUFFIX = re.compile(r"-(\d+)-(\d+)$")
 
 
+@part("format.model", "text")
 def short_model(label: str, default_provider: str = "anthropic") -> str:
     """The status line's model name: ``anthropic/claude-opus-4-8`` → ``opus-4.8``.
 
@@ -198,6 +216,7 @@ def context_percent(tokens: int, window: int) -> int | None:
     return max(0, round(tokens * 100 / window))
 
 
+@part("format.context_band", "text")
 def context_band(percent: int) -> str:
     """The theme token for a context fill: ``success`` < 60 ≤ ``warning`` < 85 ≤ ``danger``."""
     if percent < 60:
@@ -208,15 +227,17 @@ def context_band(percent: int) -> str:
 
 
 #: Cells in the context meter's bar.
-METER_CELLS = 5
+METER_CELLS = declare_limit("meter.context_cells", 5)
 
 
 def meter_cells(percent: int) -> int:
     """Filled cells of the context bar (any use fills at least one)."""
-    filled = min(METER_CELLS, round(percent * METER_CELLS / 100))
+    cells = max(1, limit("meter.context_cells", METER_CELLS))
+    filled = min(cells, round(percent * cells / 100))
     return max(1, filled) if percent > 0 else 0
 
 
+@part("format.cost", "text")
 def cost_text(cost: float, status: str) -> str:
     """``$0.42`` (``~$0.42`` when estimated), or ``""`` when no cost was reported."""
     if status not in {"authoritative", "estimated"}:
@@ -224,6 +245,7 @@ def cost_text(cost: float, status: str) -> str:
     return f"{'~' if status == 'estimated' else ''}${cost:.2f}"
 
 
+@part("format.relative_time", "text")
 def relative_time(value: str, *, now: datetime | None = None) -> str:
     """``15 seconds ago`` for an ISO timestamp; ``""`` when it cannot be read.
 
@@ -255,6 +277,7 @@ def relative_time(value: str, *, now: datetime | None = None) -> str:
     return f"{size} {unit}{'' if size == 1 else 's'} ago"
 
 
+@part("format.size", "text")
 def human_size(count: int) -> str:
     """``23.1KB``, ``1.2MB``, ``812B`` -- a stored size in Claude Code's shape.
 

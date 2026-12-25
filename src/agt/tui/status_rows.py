@@ -42,10 +42,14 @@ per builder function: nothing here invents a number, a zero or a chart.
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Sequence
+
 from rich.cells import cell_len
 from rich.text import Text
 
 from agt import __version__
+from agt.plugins import registry
+from agt.tui.parts import Section, as_rows, lookup, part, report, say, sections
 from agt.tui.sanitize import sanitize
 from agt.tui.theme import glyphs, style
 
@@ -68,8 +72,25 @@ __all__ = [
     "usage_rows",
 ]
 
+
+class _Tabs(Sequence[str]):
+    """The dialog's tab names, in order, as they are now."""
+
+    def _names(self) -> list[str]:
+        return [name for name, _tab in sections(TAB_ROWS)] or ["Status"]
+
+    def __getitem__(self, index):
+        return self._names()[index]
+
+    def __len__(self) -> int:
+        return len(self._names())
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._names())
+
+
 #: The dialog's tabs, in order. The names are Claude Code's, capitalisation too.
-TABS: tuple[str, ...] = ("Status", "Config", "Usage", "Stats")
+TABS: Sequence[str] = _Tabs()
 
 #: The label column's indent: every row starts two cells in, as in the capture.
 INDENT = "  "
@@ -83,24 +104,32 @@ RENAME_HINT = "/rename to add a name"
 #: The daemon's canonical permission-mode names to Claude Code's words. The
 #: names come from :data:`agt.sessions.parity.PERMISSION_MODES`; the words are
 #: Claude Code's own (``Default``, ``Accept edits``, …).
-MODE_LABELS: dict[str, str] = {
-    "default": "Default",
-    "auto": "Auto",
-    "acceptEdits": "Accept edits",
-    "plan": "Plan mode",
-    "bypassPermissions": "Bypass permissions",
-    "dontAsk": "Don't ask",
-}
+MODE_LABELS = registry(
+    "tui.mode.labels",
+    {
+        "default": "Default",
+        "auto": "Auto",
+        "acceptEdits": "Accept edits",
+        "plan": "Plan mode",
+        "bypassPermissions": "Bypass permissions",
+        "dontAsk": "Don't ask",
+    },
+    "Permission mode → its name in /status and the mode picker.",
+)
 
 #: An instruction file's ``kind`` (``agt.instructions``) to the setting source
 #: Claude Code names. ``memory:*`` kinds are memory, not settings, and are not
 #: listed here.
-SETTING_SOURCE_LABELS: dict[str, str] = {
-    "user": "User settings",
-    "project": "Project settings",
-    "local": "Project local settings",
-    "managed": "Managed settings",
-}
+SETTING_SOURCE_LABELS = registry(
+    "tui.status.sources",
+    {
+        "user": "User settings",
+        "project": "Project settings",
+        "local": "Project local settings",
+        "managed": "Managed settings",
+    },
+    "Instruction file kind → the setting source it is called.",
+)
 
 #: The order the setting sources are listed in (Claude Code's order).
 _SETTING_SOURCE_ORDER = ("user", "project", "local", "managed")
@@ -196,6 +225,7 @@ def _field(
     simply follow their colon. A long value wraps back to that column so a
     second line still reads as the first one's continuation.
     """
+    label, value = say(label, "dialog"), say(value, "dialog")
     prefix = f"{INDENT}{label}: "
     room = max(8, width - cell_len(prefix))
     lines = _wrap(_clean(value), room)
@@ -213,14 +243,16 @@ def _heading(title: str, width: int) -> Text:
     """A block heading inside a tab (``Session``, ``Overview``, ``model``)."""
     row = Text(no_wrap=True, overflow="crop")
     row.append(INDENT, style=style("muted"))
-    row.append(_cut(_clean(title), max(8, width - cell_len(INDENT))), style=style("text", bold=True))
+    row.append(
+        _cut(_clean(say(title, "dialog")), max(8, width - cell_len(INDENT))), style=style("text", bold=True)
+    )
     return row
 
 
 def _plain(text: str, width: int, token: str = "muted") -> Text:
     """A wrapped line that is not a ``Label: value`` row."""
     room = max(8, width - cell_len(INDENT))
-    lines = _wrap(_clean(text), room)
+    lines = _wrap(_clean(say(text, "dialog")), room)
     row = Text(no_wrap=True, overflow="crop")
     for index, line in enumerate(lines):
         if index:
@@ -242,8 +274,8 @@ def mode_label(mode: object) -> str:
     """The daemon's mode name in Claude Code's words (``acceptEdits`` → ``Accept edits``)."""
     key = _clean(mode).strip()
     if not key:
-        return MODE_LABELS["default"]
-    return MODE_LABELS.get(key, key)
+        return lookup(MODE_LABELS, "default", "Default", str)
+    return lookup(MODE_LABELS, key, key, str)
 
 
 def setting_sources(snapshot: dict) -> list[str] | None:
@@ -263,10 +295,11 @@ def setting_sources(snapshot: dict) -> list[str] | None:
         if kind == "managed" and not snapshot.get("managed_settings"):
             continue
         if kind in kinds:
-            labels.append(SETTING_SOURCE_LABELS[kind])
+            labels.append(lookup(SETTING_SOURCE_LABELS, kind, kind, str))
     return labels
 
 
+@part("dialog.features", "any")
 def features(snapshot: dict) -> list[str]:
     """What is unavailable, in words — the ``Features:`` row's content.
 
@@ -286,6 +319,7 @@ def features(snapshot: dict) -> list[str]:
 # ── chrome: tabs and footer ──────────────────────────────────────────────────
 
 
+@part("dialog.tabs", "row")
 def tab_bar(active: str, width: int, *, title: str = "Settings") -> Text:
     """``  Settings Status Config Usage Stats`` with the active tab picked out.
 
@@ -309,6 +343,7 @@ def tab_bar(active: str, width: int, *, title: str = "Settings") -> Text:
     return row
 
 
+@part("dialog.footer", "row")
 def footer_row(width: int) -> Text:
     """``←/→ to switch · Esc to close`` — Claude Code's own words."""
     _ = width
@@ -636,13 +671,26 @@ def stats_rows(snapshot: dict, width: int) -> list[Text]:
 
 def rows_for(tab: str, snapshot: dict, width: int) -> list[Text]:
     """The rows of one tab, by name (``Status``/``Config``/``Usage``/``Stats``)."""
-    builder = {
-        "Status": status_rows,
-        "Config": config_rows,
-        "Usage": usage_rows,
-        "Stats": stats_rows,
-    }.get(tab, status_rows)
-    return builder(snapshot, width)
+    own = _OWN_TABS.get(tab, _OWN_TABS["Status"])
+    section = lookup(TAB_ROWS, tab, own, Section)
+    if section is own:
+        return own.render(snapshot, width)
+    try:
+        return as_rows(section.render(snapshot, width), width)
+    except Exception as exc:
+        report(TAB_ROWS, tab, exc)
+        return own.render(snapshot, width) if tab in _OWN_TABS else []
+
+
+_OWN_TABS: dict[str, Section] = {
+    "Status": Section(0, status_rows),
+    "Config": Section(10, config_rows),
+    "Usage": Section(20, usage_rows),
+    "Stats": Section(30, stats_rows),
+}
+TAB_ROWS = registry(
+    "tui.dialog.tabs", _OWN_TABS, "Tab of the /status dialog → Section(order, fn(snapshot, width) -> rows)."
+)
 
 
 def dialog_rows(tab: str, snapshot: dict, width: int) -> list[Text]:
