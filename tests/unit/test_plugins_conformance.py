@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import importlib
 import inspect
-import pkgutil
+from pathlib import Path
 from types import ModuleType
 from typing import Any
 
@@ -36,7 +36,10 @@ _PATCHER = "agt.plugins.patching"
 
 
 def _modules() -> list[str]:
-    names = ["agt", *(info.name for info in pkgutil.walk_packages(agt.__path__, "agt."))]
+    """Every module, found as a file: ``pkgutil`` skips a directory without ``__init__.py``."""
+    root = Path(agt.__path__[0])
+    paths = (path.relative_to(root).with_suffix("").parts for path in sorted(root.rglob("*.py")))
+    names = [".".join(("agt", *(part for part in parts if part != "__init__"))) for parts in paths]
     # The kernel is included: a plugin may change even that.
     return [name for name in names if name not in _NOT_IMPORTABLE]
 
@@ -64,7 +67,7 @@ def test_every_symbol_can_be_changed_and_is_restored(name):
 def test_the_gate_sees_the_whole_package():
     """Guards the gate itself: it must not pass by looking at nothing."""
     names = _modules()
-    assert {"agt.cli", "agt.runtime.lifecycle", "agt.tui.app", "agt.plugins.host"} <= set(names)
+    assert {"agt.cli", "agt.runtime.lifecycle", "agt.tui.app", "agt.plugins.host", "agt.turns.engine", "agt.tui.pages.hub"} <= set(names)
     assert sum(len(_defined(importlib.import_module(name))) for name in names) > 2000
 
 
