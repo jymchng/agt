@@ -190,3 +190,29 @@ async def test_path_validation_within_workspace(tmp_path):
         manager.validate_within_workspace(inside, outside)
     with pytest.raises(PathSafetyError):
         manager.validate_within_workspace(inside, "../outside/file")
+
+
+def test_a_sibling_that_shares_the_roots_name_is_outside(tmp_path):
+    """``/ws-evil`` starts with the text ``/ws`` and is not inside it."""
+    root, sibling = tmp_path / "ws", tmp_path / "ws-evil"
+    root.mkdir()
+    sibling.mkdir()
+    (sibling / "secret").write_text("x")
+    (root / "link").symlink_to(sibling)
+    for candidate in (sibling, sibling / "secret", "../ws-evil/secret", "link/secret", tmp_path):
+        with pytest.raises(PathSafetyError):
+            WorktreeManager.validate_within_workspace(root, candidate)
+
+
+def test_paths_inside_the_root_are_accepted_through_symlinks(tmp_path):
+    root = tmp_path / "ws"
+    (root / "sub").mkdir(parents=True)
+    (root / "inner").symlink_to(root / "sub")
+    (tmp_path / "alias").symlink_to(root)
+    validate = WorktreeManager.validate_within_workspace
+    assert validate(root, root) == validate(root, ".") == root.resolve()
+    assert validate(root, "inner/new.txt") == root.resolve() / "sub" / "new.txt"
+    # The root itself may be named through a symlink, on either side.
+    assert validate(tmp_path / "alias", root / "sub") == root.resolve() / "sub"
+    assert validate(root, tmp_path / "alias" / "sub") == root.resolve() / "sub"
+    assert validate("/", "/etc") == Path("/etc").resolve()
