@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import sys
 
 import pytest
 
@@ -72,6 +74,40 @@ def test_an_edit_in_the_same_second_and_of_the_same_size_is_read(user_dir):
         file.write_text(f"version = '{text}'\ndef activate(api): pass\n")
         host.reload()
         assert host.plugins["p"].version == text
+
+
+def test_the_same_goes_for_every_module_of_a_package(user_dir):
+    package = user_dir / "pack"
+    (package / "deep" / "er").mkdir(parents=True)
+    sources = {
+        "__init__.py": "from .side import A\nfrom .deep.er.leaf import B\nversion = A + B\ndef activate(api): pass\n",
+        "side.py": "A = '{0}'\n",
+        "deep/__init__.py": "",
+        "deep/er/leaf.py": "B = '{0}'\n",  # and er is a package without an __init__
+    }
+    for text in ("one", "two", "six"):
+        for name, source in sources.items():
+            (package / name).write_text(source.format(text))
+            os.utime(package / name, (1_700_000_000, 1_700_000_000))
+        host.reload()
+        assert host.plugins["pack"].version == text * 2
+
+
+def test_a_deleted_module_of_a_package_is_gone(user_dir):
+    package = user_dir / "pack"
+    (package / "deep").mkdir(parents=True)
+    (package / "__init__.py").write_text("from .deep import gone\ndef activate(api): pass\n")
+    (package / "deep" / "__init__.py").write_text("")
+    (package / "deep" / "gone.py").write_text("")
+    host.reload()
+    assert host.is_active("pack") and "_agt_plugin_pack.deep.gone" in sys.modules
+    (package / "deep" / "gone.py").unlink()
+    host.reload()
+    assert "gone" in host.plugins["pack"].error
+    (package / "__init__.py").write_text("def activate(api): pass\n")
+    host.reload()
+    assert host.is_active("pack")
+    assert [name for name in sys.modules if name.startswith("_agt_plugin_pack")] == ["_agt_plugin_pack"]
 
 
 def test_outdated_components_are_those_built_before_the_change(plugin):

@@ -9,10 +9,13 @@ daemon; `ipc.client.*` run in the process that asks.
 | Method | Answer |
 | --- | --- |
 | `plugins.list` | the daemon's plugins, their state and recorded errors |
-| `plugins.points` | every point, table (with the owners of each key) and live patch in the daemon |
+| `plugins.points` | the daemon's points, tables (with the owners of each key), components and live patches |
 | `plugins.reload` | unloads and loads every plugin; also `restart_required` |
 
-`plugins.points` lists what has been imported so far. A handler on a name nobody
+`plugins.points` lists the points and tables of what the daemon has imported so
+far. `agt plugins points` lists more, because it imports all of agt first; the
+daemon must not, as that would load the TUI. Both list every component, built or
+not. The owners are those of the process that answers. A handler on a name nobody
 declared is listed with `declared: false`, which is how a typo shows.
 
 `plugins.reload` may be called by the TUI and the CLI, not by an agent. Anyone

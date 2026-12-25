@@ -6,6 +6,7 @@ ones in the daemon; a TUI or an agent already running keeps its own.
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from agt.persistence.plugin_data import apply_plugin_migrations
@@ -34,10 +35,17 @@ def list_plugins() -> dict:
     }
 
 
-def plugin_points() -> dict:
-    """Every seam of this process, and which plugin is on it."""
-    from agt.plugins import patcher
+async def plugin_points() -> dict:
+    """Every seam of this process, and which plugin is on it.
 
+    Points and tables are those imported so far: importing the rest would bring
+    the TUI into the daemon. Components come from the source.
+    """
+    from agt.plugins import patcher
+    from agt.plugins.reference import components
+
+    # The first call reads the source, for a quarter of a second or more.
+    parts = await asyncio.to_thread(components)
     handlers = points.handlers()
     declared = {key: point.doc for key, point in list(points.declared.items())}
     return {
@@ -65,6 +73,7 @@ def plugin_points() -> dict:
             }
             for table in registries()
         ],
+        "components": parts,
         "patches": patcher.active(),
     }
 
