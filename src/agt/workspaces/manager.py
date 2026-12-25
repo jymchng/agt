@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import builtins
 import logging
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from agt.events.models import WORKSPACE_UPDATED
 from agt.exceptions import NotFoundError, WorkspaceError
 from agt.persistence.repositories.workspaces import WorkspaceRepository
+from agt.plugins import build, registry
+from agt.seams import operation
 from agt.utils import iso_now, new_id
 from agt.workspaces.git import DiffResult, GitAdapter
 from agt.workspaces.worktrees import WorktreeManager
@@ -22,11 +25,12 @@ class WorkspaceManager:
     def __init__(self, repo: WorkspaceRepository, settings, emitter=None) -> None:
         self.repo = repo
         self.settings = settings
-        self.git = GitAdapter(timeout=settings.git_timeout)
-        self.worktrees = WorktreeManager(repo, self.git, emitter)
+        self.git = build("workspace.git", GitAdapter, timeout=settings.git_timeout)
+        self.worktrees = build("workspace.worktrees", WorktreeManager, repo, self.git, emitter)
         self.emitter = emitter
 
     # ------------------------------------------------------------- registry
+    @operation("workspace.register", "(manager, path, name) -> row.")
     async def register(self, path: str | Path, name: str | None = None) -> dict:
         """Register a project directory as a workspace (path-safety validated)."""
         resolved = Path(path).expanduser().resolve()
@@ -58,6 +62,7 @@ class WorkspaceManager:
         return (await self.get(workspace_id))["path"]
 
     # ------------------------------------------------------------- worktrees
+    @operation("worktree.ensure", "Decide whether an agent gets a worktree: (manager, agent_row) -> row or None.")
     async def ensure_agent_worktree(self, agent_row: dict) -> dict | None:
         """Provision an isolated worktree for an agent when configured."""
         if not self.settings.default_isolated_worktrees:
@@ -70,6 +75,7 @@ class WorkspaceManager:
             workspace["path"], workspace["id"], agent_row
         )
 
+    @operation("worktree.release", "(manager, agent_id, cleanup_git=).")
     async def release_agent_worktree(self, agent_id: str, *, cleanup_git: bool = True) -> dict | None:
         if self.settings.cleanup_completed_worktrees:
             return await self.worktrees.remove_for_agent(agent_id, cleanup_git=cleanup_git)
@@ -114,6 +120,7 @@ class WorkspaceManager:
     async def commit_history(self, path: str | Path, limit: int = 20) -> builtins.list[dict]:
         return await self.git.log(path, limit=limit)
 
+    @operation("workspace.review", "(manager, path, mode) -> {label, diff, files, empty}.")
     async def review(self, path: str | Path, mode: str = "uncommitted") -> dict:
         """The changes ``/review`` shows: uncommitted work, a commit or a branch.
 
@@ -124,27 +131,10 @@ class WorkspaceManager:
         resolved = Path(path).expanduser().resolve()
         if not await self.git.is_repository(resolved):
             raise WorkspaceError(f"{resolved} is not a git repository")
-        if mode == "uncommitted":
-            diff = await self.git.check("diff", "HEAD", "--no-color", cwd=resolved)
-            label = "uncommitted changes"
-        elif mode == "commit":
-            log = await self.git.log(resolved, limit=1)
-            if not log:
-                return {"mode": mode, "label": "no commits", "diff": "", "files": [], "empty": True}
-            commit = log[0]
-            diff = await self.git.check("show", "--no-color", "--format=", commit["full_hash"], cwd=resolved)
-            label = f"commit {commit['hash']} {commit['subject']}"
-        elif mode == "branch":
-            base = await self._base_branch(resolved)
-            current = await self.git.current_branch(resolved) or ""
-            if not base:
-                raise WorkspaceError(
-                    f"no main or master branch in {resolved}; name the base branch to compare against"
-                )
-            diff = await self.git.check("diff", f"{base}...{current}", "--no-color", cwd=resolved)
-            label = f"{current} against {base}"
-        else:
+        changes = REVIEW_MODES.get(mode)
+        if changes is None:
             raise WorkspaceError(f"unknown review mode {mode!r}")
+        label, diff = await changes(self, resolved)
         return {
             "mode": mode,
             "label": label,
@@ -166,12 +156,13 @@ class WorkspaceManager:
         current = await self.git.current_branch(path)
         branches = await self.git.check("branch", "--format=%(refname:short)", cwd=path)
         names = {line.strip() for line in branches.splitlines() if line.strip()}
-        for candidate in ("main", "master"):
+        for candidate in BASE_BRANCHES:
             if candidate in names and candidate != current:
                 return candidate
         return ""
 
     # ------------------------------------------------------------- integration
+    @operation("worktree.commit", "(manager, worktree_path, message, author).")
     async def commit_worktree(self, worktree_path: str | Path, message: str, author: str | None = None) -> dict:
         """Commit all changes in a worktree (associated with its workspace)."""
         worktree = await self.repo.get_worktree_by_path(str(Path(worktree_path).resolve()))
@@ -185,6 +176,7 @@ class WorkspaceManager:
             )
         return {"worktree_id": worktree["id"], "branch": branch, "committed": True}
 
+    @operation("worktree.merge", "(manager, worktree_id) -> {merged, conflicts}.")
     async def merge_worktree_branch(self, worktree_id: str) -> dict:
         """Merge an agent's branch back into the workspace default branch."""
         worktree = await self.repo.get_worktree(worktree_id)
@@ -215,5 +207,43 @@ class WorkspaceManager:
         _ = session_id
         return workspace
 
+
+async def _review_uncommitted(manager: WorkspaceManager, path: Path) -> tuple[str, str]:
+    return "uncommitted changes", await manager.git.check("diff", "HEAD", "--no-color", cwd=path)
+
+
+async def _review_commit(manager: WorkspaceManager, path: Path) -> tuple[str, str]:
+    log = await manager.git.log(path, limit=1)
+    if not log:
+        return "no commits", ""
+    commit = log[0]
+    diff = await manager.git.check("show", "--no-color", "--format=", commit["full_hash"], cwd=path)
+    return f"commit {commit['hash']} {commit['subject']}", diff
+
+
+async def _review_branch(manager: WorkspaceManager, path: Path) -> tuple[str, str]:
+    base = await manager._base_branch(path)
+    current = await manager.git.current_branch(path) or ""
+    if not base:
+        raise WorkspaceError(
+            f"no {' or '.join(BASE_BRANCHES)} branch in {path}; name the base branch to compare against"
+        )
+    diff = await manager.git.check("diff", f"{base}...{current}", "--no-color", cwd=path)
+    return f"{current} against {base}", diff
+
+
+ReviewMode = Callable[[WorkspaceManager, Path], Awaitable[tuple[str, str]]]
+
+REVIEW_MODES = registry(
+    "workspace.review_modes",
+    {"uncommitted": _review_uncommitted, "commit": _review_commit, "branch": _review_branch},
+    "What /review can show: mode -> async (manager, path) -> (label, unified diff).",
+)
+
+BASE_BRANCHES = registry(
+    "workspace.base_branches",
+    {"main": True, "master": True},
+    "Integration branches a feature branch is reviewed against, first found wins (the values are unused).",
+)
 
 _ = iso_now  # referenced for exports

@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from agt.exceptions import PathSafetyError, ProtocolError
+from agt.seams import limit, operation, wording
 
 __all__ = [
     "MAX_FILE_BYTES",
@@ -69,6 +70,7 @@ def _workspace_root(root: str | Path) -> Path:
     return resolved
 
 
+@operation("reference.resolve", "Validate one @ mention: (root, path) -> FileReference, or raise.")
 def resolve_reference(root: str | Path, path: str) -> FileReference:
     """Validate one reference against *root*; raise when it escapes.
 
@@ -134,11 +136,14 @@ def parse_references(root: str | Path | None, raw) -> list[FileReference]:
             continue
         seen.add(reference.path)
         references.append(reference)
-        if len(references) >= MAX_REFERENCES:
+        if len(references) >= limit("reference.count", MAX_REFERENCES):
             break
     return references
 
 
+@operation(
+    "reference.read", "What the model sees of a mentioned file: (reference, budget) -> (text, truncated, note). Read PDFs here."
+)
 def _read_text(reference: FileReference, budget: int) -> tuple[str, bool, str]:
     """``(text, truncated, note)`` for one reference, reading at most *budget* bytes."""
     if reference.kind == "dir":
@@ -167,11 +172,14 @@ def _read_text(reference: FileReference, budget: int) -> tuple[str, bool, str]:
     return text, truncated, ""
 
 
+@operation(
+    "reference.render", "The block for all mentions of a turn: (references, max_file_bytes=, max_total_bytes=) -> str."
+)
 def render_references(
     references: list[FileReference],
     *,
-    max_file_bytes: int = MAX_FILE_BYTES,
-    max_total_bytes: int = MAX_TOTAL_BYTES,
+    max_file_bytes: int | None = None,
+    max_total_bytes: int | None = None,
 ) -> str:
     """The model-facing block for *references*; ``""`` when there are none.
 
@@ -182,7 +190,9 @@ def render_references(
     """
     if not references:
         return ""
-    remaining = max_total_bytes
+    if max_file_bytes is None:
+        max_file_bytes = limit("reference.file_bytes", MAX_FILE_BYTES)
+    remaining = limit("reference.total_bytes", MAX_TOTAL_BYTES) if max_total_bytes is None else max_total_bytes
     blocks: list[str] = []
     for reference in references:
         budget = min(max_file_bytes, remaining)
@@ -205,8 +215,9 @@ def render_references(
         blocks.append(
             f'<file-reference path="{reference.path}">\n{text}{suffix}\n</file-reference>'
         )
-    header = (
+    header = wording(
+        "reference.header",
         "The user referenced these workspace files with @. Their current contents "
-        "are below; read them rather than guessing from the path."
+        "are below; read them rather than guessing from the path.",
     )
     return header + "\n\n" + "\n\n".join(blocks)

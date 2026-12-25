@@ -73,6 +73,9 @@ class ProcessSpec:
     #: :class:`ProcessKind`: a non-agent process is not expected to register
     #: over IPC or to heartbeat, so the liveness monitor leaves it alone.
     kind: str = ProcessKind.AGENT
+    #: The spec as the supervisor was asked for it, before any plugin changed
+    #: it: a restart asks for the same again, and is changed the same way once.
+    requested: ProcessSpec | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if not self.argv:
@@ -99,6 +102,7 @@ class ProcessInstance:
     exit_kind: ProcessExitKind | None = None
     exit_at: str | None = None
     # Runtime-only state
+    spec: ProcessSpec | None = field(default=None, repr=False, compare=False)
     output_buffer: list[str] = field(default_factory=list)
 
     @property

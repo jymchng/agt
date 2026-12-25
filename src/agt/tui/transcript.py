@@ -45,18 +45,34 @@ lists of :class:`rich.text.Text` and can be unit-tested or embedded anywhere.
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Any
 
 from rich.cells import cell_len, split_graphemes
 from rich.console import Console
 from rich.text import Text
 
+from agt.plugins import points, registry
 from agt.tui.animation import flash_token, spinner_frame, tool_marker
 from agt.tui.formatters import compact_duration, middle_truncate, short_model, wrap_display_text
 from agt.tui.markdown import markdown_rows
 from agt.tui.notice import Notice, Severity, severity_of
-from agt.tui.sanitize import sanitize
+from agt.tui.parts import (
+    as_rows,
+    declare_limit,
+    entries,
+    filter_rows,
+    guarded,
+    layered,
+    limit,
+    lookup,
+    part,
+    report,
+    report_point,
+)
+from agt.tui.sanitize import sanitize, sanitize_tree
 from agt.tui.theme import glyphs, style
 
 __all__ = [
@@ -77,11 +93,11 @@ __all__ = [
 ]
 
 #: A user message with more lines than this is condensed.
-USER_BAND_LINES = 12
+USER_BAND_LINES = declare_limit("user.max_lines", 12)
 #: How many of a condensed message's lines stay.
-_USER_KEEP_LINES = 4
+_USER_KEEP_LINES = declare_limit("user.keep_lines", 4)
 #: The most result rows one tool call expands to.
-OUTPUT_ROWS = 6
+OUTPUT_ROWS = declare_limit("tool.output_rows", 6)
 
 #: How many lines of a file's own content a finished change draws before the
 #: ``     … +N lines`` row. Ten, from the live 2026-12-07 ``Write`` of a 15-line
@@ -89,11 +105,11 @@ OUTPUT_ROWS = 6
 #: captures agree on the wording (``     … +6 lines`` in
 #: ``tui/20-bash-long-running.txt``). The other payload rows keep
 #: :data:`OUTPUT_ROWS`.
-DIFF_ROWS = 10
+DIFF_ROWS = declare_limit("tool.diff_rows", 10)
 
 #: The left margin of a diff row: Claude Code draws its lines at five columns
 #: (``'      1 def hello():'``), which is one past the ``⎿`` row's four.
-DIFF_GUTTER = 5
+DIFF_GUTTER = declare_limit("tool.diff_gutter", 5)
 #: The columns between a heavy bar and the text it fences.
 BAR_GAP = 2
 #: How far an answer's *content* sits from the pane's left edge, and how far
@@ -108,7 +124,7 @@ BAR_GAP = 2
 #: mark — which is what agt did — produced a flush-left wall of text where the
 #: user could not tell their own prompt from the reply or the reply from the
 #: closing line.
-INDENT = 2
+INDENT = declare_limit("answer.indent", 2)
 
 #: Claude Code's rotating verbs for a finished turn, taken from the reference
 #: captures rather than invented: every word here appears as
@@ -157,36 +173,41 @@ TURN_VERBS: tuple[str, ...] = (
 #: ``Blanching`` and the rest appear in the captures, and where agt's closing
 #: verb has no attested participle (``Sautéed`` → ``Sautéing``) the regular form
 #: is used rather than a guess at whimsy.
-RUNNING_VERBS: dict[str, str] = {
-    "Worked": "Working",
-    "Cooked": "Cooking",
-    "Cogitated": "Cogitating",
-    "Crunched": "Crunching",
-    "Brewed": "Brewing",
-    "Baked": "Baking",
-    "Noodled": "Noodling",
-    "Lassoed": "Lassoing",
-    "Churned": "Churning",
-    "Tidepooled": "Tidepooling",
-    "Rustled": "Rustling",
-    "Grepped": "Grepping",
-    "Combed": "Combing",
-    "Sautéed": "Sautéing",
-    "Pruned": "Pruning",
-    "Bushwhacked": "Bushwhacking",
-    "Stitched": "Stitching",
-    "Fiddled": "Fiddling",
-    "Scribbled": "Scribbling",
-    "Beachcombed": "Beachcombing",
-    "Sleuthed": "Sleuthing",
-    "Soldered": "Soldering",
-    "Dowsed": "Dowsing",
-    "Chiselled": "Chiselling",
-    "Charted": "Charting",
-    "Calibrated": "Calibrating",
-}
+RUNNING_VERBS = registry(
+    "tui.verbs",
+    {
+        "Worked": "Working",
+        "Cooked": "Cooking",
+        "Cogitated": "Cogitating",
+        "Crunched": "Crunching",
+        "Brewed": "Brewing",
+        "Baked": "Baking",
+        "Noodled": "Noodling",
+        "Lassoed": "Lassoing",
+        "Churned": "Churning",
+        "Tidepooled": "Tidepooling",
+        "Rustled": "Rustling",
+        "Grepped": "Grepping",
+        "Combed": "Combing",
+        "Sautéed": "Sautéing",
+        "Pruned": "Pruning",
+        "Bushwhacked": "Bushwhacking",
+        "Stitched": "Stitching",
+        "Fiddled": "Fiddling",
+        "Scribbled": "Scribbling",
+        "Beachcombed": "Beachcombing",
+        "Sleuthed": "Sleuthing",
+        "Soldered": "Soldering",
+        "Dowsed": "Dowsing",
+        "Chiselled": "Chiselling",
+        "Charted": "Charting",
+        "Calibrated": "Calibrating",
+    },
+    "Verb of a finished turn → its participle on the running line.",
+)
 
 
+@part("turn.running_verb", "text")
 def running_verb(summary_verb: str) -> str:
     """``Brewed`` → ``Brewing``: the participle the live line shows.
 
@@ -194,15 +215,16 @@ def running_verb(summary_verb: str) -> str:
     at: a wrong participle (``Cogitateding``) is worse than a plain one, and the
     caller has no better answer available.
     """
-    return RUNNING_VERBS.get(summary_verb, summary_verb)
+    return lookup(RUNNING_VERBS, summary_verb, summary_verb, str)
+
 
 #: Answers stop growing at this many columns even on a wide terminal, because a
 #: 200-column measure is unreadable prose (REND-22). Claude Code caps the same
 #: way; terminal width wins when there is less room than this.
-MAX_ANSWER_WIDTH = 100
+MAX_ANSWER_WIDTH = declare_limit("answer.max_width", 100)
 
 #: Tool names whose verb reads better than a title-cased identifier.
-_VERBS: dict[str, str] = {
+_VERBS = registry("tui.tool.verbs", {
     "read": "Read",
     "read_file": "Read",
     "view_file": "Read",
@@ -238,20 +260,35 @@ _VERBS: dict[str, str] = {
     "cron_delete": "CronDelete",
     "task": "Task",
     "askuserquestion": "AskUserQuestion",
-}
+}, "Tool name (as called, or lower case) → the verb its row shows.")
+
+
+@dataclass(frozen=True)
+class ToolTraits:
+    """How the rows of one verb are drawn, and what a collapsed run calls them."""
+
+    #: ``Bash(make test)`` rather than ``Read calc.py``.
+    bracket: bool = False
+    #: A numbered diff under the call, for a file change.
+    diff: bool = False
+    #: Which clause of the collapsed summary counts it (``tui.tool.groups``).
+    group: str = "commands"
+    #: ``False`` keeps the call's own row on screen in the collapsed view.
+    collapse: bool = True
+
 
 #: Which tools hang their argument in brackets, Claude Code style —
 #: ``● Bash(make test)``, ``● Update(calc.py)``, ``● Write(scratch.txt)`` — and
 #: which keep the plain ``● Read calc.py`` form. Claude Code brackets a *command*
 #: or a *path it will change*, because those are what the reader needs to judge;
 #: a read's path is already in the sentence.
-BRACKET_VERBS = frozenset(
+_BRACKET_VERBS = frozenset(
     {"Bash", "Update", "Write", "Monitor", "Skill", "CronCreate", "CronDelete", "Task"}
 )
 
 #: Tools whose file changes are worth a numbered diff under the call. Claude Code
 #: shows one for ``Update``/``Write`` (capture 16) and nothing for a read.
-DIFF_VERBS = frozenset({"Update", "Write"})
+_DIFF_VERBS = frozenset({"Update", "Write"})
 #: Claude Code's diff context either side of a change.
 DIFF_CONTEXT = 3
 
@@ -266,16 +303,68 @@ _READ_VERBS = frozenset({"Read", "Search", "Find", "Fetch"})
 _LIST_VERBS = frozenset({"List"})
 #: What the focus view keeps: the user's prompts, the agent's answers and the
 #: divider headers that say which agent spoke (TERM-10).
-_FOCUS_KINDS = frozenset({"user", "agent", "header"})
+FOCUS_KINDS = registry(
+    "tui.focus.kinds", {"user": True, "agent": True, "header": True}, "Row kinds the focus view keeps."
+)
 _WRITE_VERBS = frozenset({"Edit", "Update", "Write", "Patch"})
 #: A delegated call is its own clause: ``Task`` runs no shell command, so the
 #: collapsed row must not say it "ran 1 shell command" (measured in the TUI).
 _AGENT_VERBS = frozenset({"Task"})
 
+_GROUP_OF = {
+    **dict.fromkeys(_READ_VERBS, "reads"),
+    **dict.fromkeys(_LIST_VERBS, "listings"),
+    **dict.fromkeys(_WRITE_VERBS, "writes"),
+    **dict.fromkeys(_AGENT_VERBS, "agents"),
+}
+
+TOOL_TRAITS = registry(
+    "tui.tool.traits",
+    {
+        verb: ToolTraits(verb in _BRACKET_VERBS, verb in _DIFF_VERBS, _GROUP_OF.get(verb, "commands"))
+        for verb in sorted(_BRACKET_VERBS | _DIFF_VERBS | set(_GROUP_OF))
+    },
+    "Verb → ToolTraits. A verb that is not listed counts as a command and wears no brackets.",
+)
+_PLAIN_TOOL = ToolTraits()
+
+#: The clauses of a collapsed run, in the order they are read out: a word before
+#: the count, then the noun for one and for several.
+TOOL_GROUPS = registry(
+    "tui.tool.groups",
+    {
+        "reads": ("read", "file", "files"),
+        # ``  Listed 1 directory`` -- the reference's own clause, in its own
+        # order (after reads). A directory listing is not a read: saying
+        # ``read 1 file`` about an ``ls`` was wrong about what happened.
+        "listings": ("listed", "directory", "directories"),
+        "writes": ("wrote", "file", "files"),
+        "thoughts": ("", "thought", "thoughts"),
+        "commands": ("ran", "shell command", "shell commands"),
+        # A delegated run has its own clause: a ``Task`` call runs no shell
+        # command, and the collapsed row said ``Ran 1 shell command`` about a
+        # subagent — misreporting the one thing the line is read for.
+        "agents": ("ran", "agent", "agents"),
+    },
+    "Collapsed-run clause → (word before the count, noun for one, noun for several).",
+)
+
+#: Whole calls, by tool name, by verb, or ``*`` for every tool. A renderer is
+#: ``fn(draw, tool, args, **fields) -> rows``; ``draw`` is agt's own row, taking
+#: the same arguments. ``fields`` are :func:`tool_row`'s, plus ``details``.
+TOOL_ROWS = registry("tui.tool.rows", {}, "Tool name, verb or * → fn(draw, tool, args, **fields) -> rows.")
+
 
 # ── small formatting helpers ──────────────────────────────────────────────────
 
 
+def _traits(tool: str) -> ToolTraits:
+    """How *tool*'s rows are drawn: under its verb, or under its own name."""
+    key = tool if layered(TOOL_TRAITS, tool) else _verb(tool)
+    return lookup(TOOL_TRAITS, key, _PLAIN_TOOL, ToolTraits)
+
+
+@part("tool.verb", "text")
 def _verb(tool: str) -> str:
     """The word that names the action: ``read_file`` → ``Read``, ``my_tool`` → ``My tool``."""
     name = (tool or "").strip()
@@ -285,12 +374,13 @@ def _verb(tool: str) -> str:
     # (``edit_file``) and Claude Code's capitalised ones (``Edit``), which is what
     # the tool loop actually calls them. One lookup, so ``Edit`` and ``edit_file``
     # cannot end up as two different verbs in two rows of the same run.
-    known = _VERBS.get(name) or _VERBS.get(name.lower())
+    known = lookup(_VERBS, name, "", str) or lookup(_VERBS, name.lower(), "", str)
     if known:
         return known
     return name.replace("_", " ").replace("-", " ").capitalize()
 
 
+@part("tool.duration", "text")
 def _duration_text(duration_ms: float | None) -> str:
     """``12 ms`` under a second, ``1.2s`` beside it, ``1m 4s`` beyond a minute."""
     if duration_ms is None:
@@ -354,12 +444,13 @@ def _target(args: str, room: int) -> str:
 
 def _indent(width: int) -> int:
     """The gutter an answer starts at, never wider than the row itself."""
-    return min(INDENT, max(0, width - 8))
+    return min(limit("answer.indent", INDENT), max(0, width - 8))
 
 
 # ── user message ──────────────────────────────────────────────────────────────
 
 
+@part("user.band")
 def user_band(text: str, width: int) -> list[Text]:
     """The user's message echoed under a ``❯`` caret, as Claude Code draws it.
 
@@ -380,10 +471,11 @@ def user_band(text: str, width: int) -> list[Text]:
     room = max(1, width - gutter)
 
     lines = (text or "").splitlines() or [""]
-    condensed = len(lines) > USER_BAND_LINES
+    condensed = len(lines) > limit("user.max_lines", USER_BAND_LINES)
     if condensed:
-        hidden = len(lines) - _USER_KEEP_LINES
-        lines = [*lines[:_USER_KEEP_LINES], f"[+{hidden} more lines]"]
+        keep = max(0, min(len(lines), limit("user.keep_lines", _USER_KEEP_LINES)))
+        hidden = len(lines) - keep
+        lines = [*lines[:keep], f"[+{hidden} more lines]"]
 
     # The user's own words sit on a dark grey band so they are findable by
     # shape when scrolling a long transcript; the band runs the full width of
@@ -414,6 +506,7 @@ def user_band(text: str, width: int) -> list[Text]:
 # ── the collapsed tool run & the metadata footer ─────────────────────────────
 
 
+@part("tool.summary", "row")
 def summary_row(
     commands: int = 0,
     thoughts: int = 0,
@@ -425,6 +518,7 @@ def summary_row(
     seconds: float | None = None,
     width: int = 0,
     expandable: bool = True,
+    others: Mapping[str, int] | None = None,
 ) -> Text:
     """``  Ran 1 shell command``: collapsed activity, in Claude Code's words.
 
@@ -450,36 +544,26 @@ def summary_row(
     work already done* rather than as one more call. agt drew ``● `` here,
     which put a finished row in the same visual class as a live tool call.
     """
-    g = glyphs()  # noqa: F841 — kept for the running-group glyph (see below)
     clauses: list[str] = []
     if seconds is not None:
         # A measured span, even a sub-second one, is still a measurement:
         # showing "1 thought" instead would hide the duration the daemon
         # recorded. Zero rounds up to 1s rather than printing "0s".
         clauses.append(f"Thought for {max(1, round(seconds))}s")
-    if reads:
-        noun = "file" if reads == 1 else "files"
-        clauses.append(f"read {reads} {noun}")
-    if listings:
-        # ``  Listed 1 directory`` -- the reference's own clause, in its own
-        # order (after reads). A directory listing is not a read: saying
-        # ``read 1 file`` about an ``ls`` was wrong about what happened.
-        noun = "directory" if listings == 1 else "directories"
-        clauses.append(f"listed {listings} {noun}")
-    if writes:
-        noun = "file" if writes == 1 else "files"
-        clauses.append(f"wrote {writes} {noun}")
-    if thoughts and seconds is None:
-        clauses.append(f"{thoughts} thought" + ("" if thoughts == 1 else "s"))
-    if commands:
-        noun = "shell command" if commands == 1 else "shell commands"
-        clauses.append(f"ran {commands} {noun}")
-    if agents:
-        # A delegated run has its own clause: a ``Task`` call runs no shell
-        # command, and the collapsed row said ``Ran 1 shell command`` about a
-        # subagent — misreporting the one thing the line is read for.
-        noun = "agent" if agents == 1 else "agents"
-        clauses.append(f"ran {agents} {noun}")
+    counts = {
+        **(others or {}),
+        "reads": reads,
+        "listings": listings,
+        "writes": writes,
+        "thoughts": thoughts if seconds is None else 0,
+        "commands": commands,
+        "agents": agents,
+    }
+    for group, words in entries(TOOL_GROUPS, tuple):
+        word, one, several = (*words, "", "", "")[:3]
+        count = counts.get(group, 0)
+        if count:
+            clauses.append(f"{word} {count} {one if count == 1 else several}".strip())
     row = Text()
     # The activity summary is a flush-left transcript block, unlike the indented
     # assistant prose: ``  Ran 3 shell commands, read 1 file, wrote 2 files``.
@@ -501,6 +585,7 @@ def summary_row(
     return row
 
 
+@part("answer.metadata", "row")
 def assistant_metadata(
     *,
     mode: str = "",
@@ -537,10 +622,10 @@ def assistant_metadata(
     row = Text()
     if width:
         row.append(" " * _indent(width))
-    for index, field in enumerate(fields):
+    for index, shown in enumerate(fields):
         if index:
             row.append(f" {g.sep} ", style=style("subtle"))
-        row.append(field, style=style("subtle"))
+        row.append(shown, style=style("subtle"))
     return row
 
 
@@ -548,6 +633,7 @@ def assistant_metadata(
 QUEUE_HINT = "Queued · ctrl+x ctrl+s to send now"
 
 
+@part("queue.rows")
 def queued_rows(queued: list[dict], width: int) -> list[Text]:
     """The user's queued prompts, grey, under the running activity (COMP-28).
 
@@ -581,6 +667,7 @@ def queued_rows(queued: list[dict], width: int) -> list[Text]:
     return rows
 
 
+@part("answer.rows")
 def _answer_rows(text: str, width: int, *, marker: bool = True) -> list[Text]:
     """The assistant's answer, marked ``●`` and indented to :data:`INDENT`.
 
@@ -621,6 +708,7 @@ def _answer_rows(text: str, width: int, *, marker: bool = True) -> list[Text]:
 # ── tool rows ────────────────────────────────────────────────────────────────
 
 
+@part("reasoning.rows")
 def reasoning_rows(
     text: str,
     *,
@@ -653,6 +741,7 @@ def reasoning_rows(
     return [row]
 
 
+@part("sticky.prompt", "row")
 def sticky_prompt_row(text: str, *, width: int = 80) -> Text:
     """The sticky header's row: ``❯ <prompt…>``, one dim line (TERM-09).
 
@@ -674,6 +763,85 @@ def sticky_prompt_row(text: str, *, width: int = 80) -> Text:
 
 
 def tool_row(
+    tool: str,
+    args: str = "",
+    *,
+    ok: bool = True,
+    duration_ms: float | None = None,
+    width: int = 80,
+    output: str = "",
+    frame: int | None = None,
+    awaiting: bool = False,
+    replaying: bool = False,
+    flash_since: int | None = None,
+    running: bool | None = None,
+    result: str = "",
+    timeout: float | None = None,
+    background: bool = False,
+    rejected: bool = False,
+    rejection_reason: str = "",
+    before: str = "",
+    after: str = "",
+    path: str = "",
+    task_id: str = "",
+    details: Mapping[str, Any] | None = None,
+) -> list[Text]:
+    """One tool call's rows, through its renderer in ``tui.tool.rows`` if it has one.
+
+    *details* is the call as the daemon recorded it (``input``, ``output``,
+    ``data``). agt's own row does not read it; a renderer of a plugin's own tool
+    needs more than the one-line summary, and gets it sanitised like the rest.
+    """
+    fields: dict[str, Any] = {
+        "ok": ok,
+        "duration_ms": duration_ms,
+        "width": width,
+        "output": output,
+        "frame": frame,
+        "awaiting": awaiting,
+        "replaying": replaying,
+        "flash_since": flash_since,
+        "running": running,
+        "result": result,
+        "timeout": timeout,
+        "background": background,
+        "rejected": rejected,
+        "rejection_reason": rejection_reason,
+        "before": before,
+        "after": after,
+        "path": path,
+        "task_id": task_id,
+    }
+    if TOOL_ROWS._layers:
+        # The most specific name wins: this tool, then its verb, then every tool.
+        for key in (tool, _verb(tool), "*"):
+            if layered(TOOL_ROWS, key):
+                return _custom_tool_rows(key, tool, args, fields, details)
+    return _tool_rows(tool, args, **fields)
+
+
+def _custom_tool_rows(
+    key: str, tool: str, args: str, fields: dict[str, Any], details: Mapping[str, Any] | None
+) -> list[Text]:
+    """A plugin's rows for one call; agt's own when it fails."""
+
+    def draw(tool: str, args: str = "", *, details: Any = None, **fields: Any) -> list[Text]:
+        del details  # agt's row is drawn from the fields alone
+        return _tool_rows(tool, args, **fields)
+
+    try:
+        try:
+            renderer = TOOL_ROWS.resolve(key)
+        except KeyError:
+            return []  # removed: the tool draws nothing
+        drawn = renderer(draw, tool, args, details=sanitize_tree(dict(details or {})), **fields)
+        return as_rows(drawn, fields["width"])
+    except Exception as exc:
+        report(TOOL_ROWS, key, exc)
+        return _tool_rows(tool, args, **fields)
+
+
+def _tool_rows(
     tool: str,
     args: str = "",
     *,
@@ -763,7 +931,7 @@ def tool_row(
     row.append(verb, style=style(verb_token, bold=True))
     room = width - row.cell_len - (len(duration) + 2 if duration else 0) - 1
     target = _target(args, room)
-    if target and verb in BRACKET_VERBS:
+    if target and _traits(tool).bracket:
         row.append(f"({_cut(target, max(1, room - 2))})", style=style("muted"))
     elif target:
         row.append(" ")
@@ -797,6 +965,7 @@ def tool_row(
     ]
 
 
+@part("tool.result")
 def _result_rows(
     tool: str,
     *,
@@ -829,6 +998,7 @@ def _result_rows(
     output of a call that never ran would be the transcript inventing work.
     """
     from agt.tui.tool_result import (
+        RESULTS,
         background_line,
         rejected_line,
         running_line,
@@ -843,7 +1013,8 @@ def _result_rows(
         return [_lead(background_line(), width=width)]
     if running:
         return [_lead(running_line(seconds=seconds, timeout=timeout), width=width)]
-    lead = result or _composed(
+    # The daemon's own sentence wins, except over a plugin that words this tool.
+    lead = ("" if layered(RESULTS, tool) else result) or _composed(
         tool, ok=ok, output=output, before=before, after=after, path=path, task_id=task_id, timeout=timeout
     )
     # A call with nothing to report wears no ``⎿`` row at all: the reference's
@@ -857,7 +1028,7 @@ def _result_rows(
         rows.append(_lead(lead, width=width, ok=ok))
     if verb_is_diff(tool) and after:
         rows.extend(_diff_rows(before, after, width=width))
-    elif tool in _SHELL_VERBS or not verb_is_diff(tool):
+    elif not verb_is_diff(tool):
         rows.extend(_output_rows(output, width=width, ok=ok, skip_first=lead == first_of(output)))
     return rows
 
@@ -874,10 +1045,10 @@ def _composed(
     timeout: float | None = None,
 ) -> str:
     """Ask :mod:`agt.tui.tool_result` for the words; it owns the vocabulary."""
-    from agt.tui.tool_result import result_summary
+    from agt.tui.tool_result import RESULTS, result_summary
 
     return result_summary(
-        _verb(tool),
+        tool if layered(RESULTS, tool) else _verb(tool),
         ok=ok,
         output=output,
         before=before,
@@ -890,10 +1061,7 @@ def _composed(
 
 def verb_is_diff(tool: str) -> bool:
     """Whether *tool*'s change is drawn as a numbered diff (``Update``/``Write``)."""
-    return _verb(tool) in DIFF_VERBS
-
-
-_SHELL_VERBS = frozenset({"Bash"})
+    return _traits(tool).diff
 
 
 def first_of(text: str) -> str:
@@ -905,6 +1073,7 @@ def first_of(text: str) -> str:
     return ""
 
 
+@part("tool.lead", "row")
 def _lead(text: str, *, width: int, ok: bool = True) -> Text:
     """``⎿  Added 4 lines``: the elbow, two spaces, then the words."""
     from agt.tui.tool_result import RESULT_GAP, RESULT_INDENT, first_line_cut
@@ -918,6 +1087,7 @@ def _lead(text: str, *, width: int, ok: bool = True) -> Text:
     return row
 
 
+@part("tool.diff")
 def _diff_rows(before: str, after: str, *, width: int) -> list[Text]:
     """The numbered diff under an ``Update``/``Write`` (capture 16).
 
@@ -928,7 +1098,9 @@ def _diff_rows(before: str, after: str, *, width: int) -> list[Text]:
     """
     from agt.tui.tool_result import DIFF_CONTEXT
 
-    gutter_width = DIFF_GUTTER
+    gutter_width = limit("tool.diff_gutter", DIFF_GUTTER)
+    most = max(0, limit("tool.diff_rows", DIFF_ROWS))
+    context = max(0, limit("tool.diff_context", DIFF_CONTEXT))
     rows: list[Text] = []
     old = before.splitlines()
     new = after.splitlines()
@@ -940,10 +1112,10 @@ def _diff_rows(before: str, after: str, *, width: int) -> list[Text]:
     # command's output) keep the tighter cap; a written file's own preview is
     # what a reader asked to see.
     if not old:
-        for index, line in enumerate(new[:DIFF_ROWS], start=1):
+        for index, line in enumerate(new[:most], start=1):
             rows.append(_diff_line(gutter_width, index, " ", line, width=width))
-        if len(new) > DIFF_ROWS:
-            rows.append(_elision(gutter_width, len(new) - DIFF_ROWS))
+        if len(new) > most:
+            rows.append(_elision(gutter_width, len(new) - most))
         return rows
     from agt.tui.tool_result import changed_spans
 
@@ -953,12 +1125,12 @@ def _diff_rows(before: str, after: str, *, width: int) -> list[Text]:
     shown = 0
     last_shown = -1
     for start, end in changes:
-        low = max(0, start - DIFF_CONTEXT)
-        high = min(len(new), end + DIFF_CONTEXT)
+        low = max(0, start - context)
+        high = min(len(new), end + context)
         if last_shown >= 0 and low > last_shown + 1:
             rows.append(_elision(gutter_width, low - last_shown - 1))
         for index in range(low, high):
-            if shown >= DIFF_ROWS:
+            if shown >= most:
                 rows.append(_elision(gutter_width, len(new) - index))
                 return rows
             marker = "+" if start <= index < end else " "
@@ -968,6 +1140,7 @@ def _diff_rows(before: str, after: str, *, width: int) -> list[Text]:
     return rows
 
 
+@part("tool.diff.line", "row")
 def _diff_line(gutter: int, number: int, marker: str, text: str, *, width: int) -> Text:
     """``16 +def mod(a, b):`` with the marker in the change's colour.
 
@@ -1020,6 +1193,7 @@ def _diff_number_width(number: int) -> int:
     return max(DIFF_NUMBER_WIDTH, len(str(abs(number))))
 
 
+@part("tool.elision", "row")
 def _elision(gutter: int, count: int, *, hint: bool = False) -> Text:
     """``     … +12 lines`` between hunks, so a reader knows what is missing.
 
@@ -1041,6 +1215,7 @@ def _elision(gutter: int, count: int, *, hint: bool = False) -> Text:
     return row
 
 
+@part("tool.output")
 def _output_rows(output: str, *, width: int, ok: bool, skip_first: bool = False) -> list[Text]:
     """The ``⎿ `` rows under a tool call: at most :data:`OUTPUT_ROWS`, wrapped not cut.
 
@@ -1057,7 +1232,8 @@ def _output_rows(output: str, *, width: int, ok: bool, skip_first: bool = False)
         lines = lines[1:]
         if not lines:
             return []
-    shown = lines[:OUTPUT_ROWS] if ok else lines[-OUTPUT_ROWS:]
+    most = max(1, limit("tool.output_rows", OUTPUT_ROWS))
+    shown = lines[:most] if ok else lines[-most:]
     hidden = len(lines) - len(shown)
     pieces = [row for line in shown for row in _wrap_plain(line, width - 2)]
     if not pieces:
@@ -1090,6 +1266,7 @@ def _output_rows(output: str, *, width: int, ok: bool, skip_first: bool = False)
 # ── notices ──────────────────────────────────────────────────────────────────
 
 
+@part("notice.rows")
 def _notice_rows(text: str, body: str, severity: Severity, width: int) -> list[Text]:
     """A :class:`Notice`'s rows; its body may wrap onto several."""
     notice = Notice(severity, text, body)
@@ -1167,6 +1344,10 @@ class TranscriptEntry:
     #: as the daemon counted it (BG-01). Zero draws nothing.
     shells_running: int = 0
     monitors_running: int = 0
+    #: On a tool: the call as the daemon recorded it (``input``, ``output``,
+    #: ``data``), for a plugin that draws its own tool. Untrusted until
+    #: :func:`tool_row` hands it over, so agt's own rows must not read it.
+    details: dict[str, Any] = field(default_factory=dict)
 
     def sanitized(self) -> TranscriptEntry:
         """A copy with every untrusted string passed through the sanitiser.
@@ -1215,6 +1396,7 @@ class TranscriptEntry:
             after=sanitize(self.after),
             path=sanitize(self.path),
             task_id=sanitize(self.task_id),
+            details=self.details,
         )
 
 
@@ -1342,6 +1524,7 @@ class Transcript:
         after: str = "",
         path: str = "",
         task_id: str = "",
+        details: dict[str, Any] | None = None,
     ) -> TranscriptEntry:
         """Append one tool call: a row of its own, or part of a collapsed run.
 
@@ -1371,6 +1554,7 @@ class Transcript:
                 after=after,
                 path=path,
                 task_id=task_id,
+                details=details or {},
             )
         )
 
@@ -1429,6 +1613,7 @@ class Transcript:
                 entry.output = sanitize(output)
                 entry.before = sanitize(before) if before else ""
                 entry.after = sanitize(after) if after else ""
+                entry.details = {**entry.details, "output": output}
                 # The flash is the completion being noticed (REND-18).
                 entry.flash_since = frame
                 return entry
@@ -1495,8 +1680,9 @@ class Transcript:
         the terminal.
         """
         width = max(1, width)
-        if self.max_answer_width and self.max_answer_width > 0:
-            return min(width, self.max_answer_width)
+        cap = limit("answer.max_width", self.max_answer_width or 0)
+        if cap > 0:
+            return min(width, cap)
         return width
 
     def render(self, width: int, *, marks: dict | None = None) -> list[Text]:
@@ -1522,12 +1708,13 @@ class Transcript:
         reads = 0
         listings = 0
         writes = 0
+        others: dict[str, int] = {}
         thoughts_seconds: float | None = None
         last_prompt: tuple[int, str] | None = None
 
         def flush_tools() -> None:
             nonlocal commands, thoughts, reads, listings, writes, agents, thoughts_seconds
-            if commands or thoughts or reads or listings or writes or agents:
+            if commands or thoughts or reads or listings or writes or agents or others:
                 if rows and _needs_gap(previous_kind, "summary"):
                     rows.append(Text(""))
                 rows.append(
@@ -1540,6 +1727,7 @@ class Transcript:
                         agents=agents,
                         seconds=thoughts_seconds,
                         width=width,
+                        others=dict(others),
                     )
                 )
             commands = 0
@@ -1548,10 +1736,11 @@ class Transcript:
             reads = 0
             listings = 0
             writes = 0
+            others.clear()
             thoughts_seconds = None
 
-        for entry in self.entries:
-            if self.focus_view and entry.kind not in _FOCUS_KINDS:
+        for entry in self._shown_entries():
+            if self.focus_view and entry.kind not in FOCUS_KINDS:
                 # Focus view: only what the user said and what the agent
                 # answered, so a long autonomous turn reads as a conversation.
                 continue
@@ -1564,8 +1753,7 @@ class Transcript:
                 if entry.seconds is not None:
                     thoughts_seconds = (thoughts_seconds or 0.0) + entry.seconds
                 continue
-            if entry.kind == "tool" and self.collapse_tools:
-                verb = _verb(entry.tool)
+            if entry.kind == "tool" and self.collapse_tools and (traits := _traits(entry.tool)).collapse:
                 thoughts += entry.thoughts
                 # A call still in flight is not counted: the line is past tense
                 # (``Ran 1 shell command``), and the live tail below it already
@@ -1576,16 +1764,19 @@ class Transcript:
                 # The verbs are separate counters: a turn that read two files
                 # did not "run 2 commands", and saying so would misreport the
                 # one thing a user checks a collapsed run for.
-                if verb in _READ_VERBS:
-                    reads += 1
-                elif verb in _LIST_VERBS:
-                    listings += 1
-                elif verb in _WRITE_VERBS:
-                    writes += 1
-                elif verb in _AGENT_VERBS:
-                    agents += 1
-                else:
-                    commands += 1
+                match traits.group:
+                    case "reads":
+                        reads += 1
+                    case "listings":
+                        listings += 1
+                    case "writes":
+                        writes += 1
+                    case "agents":
+                        agents += 1
+                    case "commands":
+                        commands += 1
+                    case group:
+                        others[group] = others.get(group, 0) + 1
                 continue
             flush_tools()
             if rows and _needs_gap(previous_kind, entry.kind):
@@ -1611,70 +1802,98 @@ class Transcript:
             marks["last_prompt"] = last_prompt
         return rows
 
+    def _shown_entries(self) -> list[TranscriptEntry]:
+        """The recorded entries, after any plugin has hidden, changed or added some."""
+        if not points.has("filter", ENTRIES):
+            return self.entries
+        try:
+            shown = list(points.apply(ENTRIES, list(self.entries), transcript=self) or [])
+            if not all(isinstance(entry, TranscriptEntry) for entry in shown):
+                raise TypeError("expected a list of TranscriptEntry")
+            return shown
+        except Exception as exc:
+            report_point(ENTRIES, exc)
+            return self.entries
+
     def render_entry(self, entry: TranscriptEntry, width: int) -> list[Text]:
-        """One entry's rows at *width*, including an answer's metadata footer."""
+        """One entry's rows at *width*, including an answer's metadata footer.
+
+        The kind's renderer comes from ``tui.rows``; a kind nobody draws reads as
+        an answer. ``tui.row.lines`` then has the last word on the finished rows.
+        """
         width = max(1, width)
         # Every string here came from the daemon, so none of it is trusted: the
         # sanitiser runs on the way in (``_add``) *and* here, because a caller
         # may build a ``TranscriptEntry`` directly (TERM-25). It is idempotent,
         # so the second pass on already-clean text costs one search.
         entry = entry.sanitized()
-        kind = entry.kind
-        if kind == "user":
-            return user_band(entry.text, width)
-        if kind == "header":
-            return [agent_metadata_or_blank(entry, width)]
-        if kind == "tool":
-            return tool_row(
-                entry.tool,
-                entry.args,
-                ok=entry.ok,
-                duration_ms=entry.duration_ms,
-                width=width,
-                output=entry.output,
-                # The ``⎿`` block's own inputs. ``sanitized()`` used to drop
-                # them and this call used to omit them, so a ``Write`` row drew
-                # its result line but never the numbered preview Claude Code
-                # puts under it, and a rejected call lost its reason.
-                result=entry.result,
-                before=entry.before,
-                after=entry.after,
-                path=entry.path,
-                task_id=entry.task_id,
-                timeout=entry.timeout,
-                background=entry.background,
-                rejected=entry.rejected,
-                rejection_reason=entry.rejection_reason,
-                # The marker spins only while the call really is in flight
-                # (REND-18) — a row rebuilt from the item log has no duration
-                # *and* is not running, and a spinner there would never stop.
-                frame=self.frame,
-                running=entry.running,
-                awaiting=entry.awaiting,
-                replaying=self.replaying,
-                flash_since=entry.flash_since,
-            )
-        if kind == "reasoning":
-            return reasoning_rows(entry.text, width=width)
-        if kind == "notice":
-            return _notice_rows(entry.text, entry.output, severity_of(entry.severity), width)
-        if kind == "plan":
-            # The plan the daemon recorded, in its box, under its decision
-            # (PLAN-04). An *awaiting* plan carries no closing row: the answer
-            # has not arrived, and drawing "Plan rejected" over a question the
-            # user was still being asked is the transcript inventing state.
-            from agt.tui.plan_prompt import plan_decision_row, rejected_plan_rows
+        own = _OWN_ROWS.get(entry.kind, Transcript._agent_rows)
+        rows = guarded(ROWS, entry.kind, own, "rows", self, entry, width)
+        return filter_rows(LINES, rows, width, entry=entry, transcript=self)
 
-            return rejected_plan_rows(
-                entry.text,
-                width,
-                note=plan_decision_row(
-                    approved=entry.ok,
-                    decision=entry.decision or entry.mode,
-                    awaiting=entry.awaiting,
-                ),
-                assistant=entry.agent or "Claude",
-            )
+    def _user_rows(self, entry: TranscriptEntry, width: int) -> list[Text]:
+        return user_band(entry.text, width)
+
+    def _header_rows(self, entry: TranscriptEntry, width: int) -> list[Text]:
+        return [agent_metadata_or_blank(entry, width)]
+
+    def _tool_rows(self, entry: TranscriptEntry, width: int) -> list[Text]:
+        return tool_row(
+            entry.tool,
+            entry.args,
+            ok=entry.ok,
+            duration_ms=entry.duration_ms,
+            width=width,
+            output=entry.output,
+            # The ``⎿`` block's own inputs. ``sanitized()`` used to drop
+            # them and this call used to omit them, so a ``Write`` row drew
+            # its result line but never the numbered preview Claude Code
+            # puts under it, and a rejected call lost its reason.
+            result=entry.result,
+            before=entry.before,
+            after=entry.after,
+            path=entry.path,
+            task_id=entry.task_id,
+            timeout=entry.timeout,
+            background=entry.background,
+            rejected=entry.rejected,
+            rejection_reason=entry.rejection_reason,
+            # The marker spins only while the call really is in flight
+            # (REND-18) — a row rebuilt from the item log has no duration
+            # *and* is not running, and a spinner there would never stop.
+            frame=self.frame,
+            running=entry.running,
+            awaiting=entry.awaiting,
+            replaying=self.replaying,
+            flash_since=entry.flash_since,
+            details=entry.details,
+        )
+
+    def _reasoning_rows(self, entry: TranscriptEntry, width: int) -> list[Text]:
+        return reasoning_rows(entry.text, width=width)
+
+    def _notice_rows(self, entry: TranscriptEntry, width: int) -> list[Text]:
+        return _notice_rows(entry.text, entry.output, severity_of(entry.severity), width)
+
+    def _plan_rows(self, entry: TranscriptEntry, width: int) -> list[Text]:
+        # The plan the daemon recorded, in its box, under its decision
+        # (PLAN-04). An *awaiting* plan carries no closing row: the answer
+        # has not arrived, and drawing "Plan rejected" over a question the
+        # user was still being asked is the transcript inventing state.
+        from agt.tui.plan_prompt import plan_decision_row, rejected_plan_rows
+
+        return rejected_plan_rows(
+            entry.text,
+            width,
+            note=plan_decision_row(
+                approved=entry.ok,
+                decision=entry.decision or entry.mode,
+                awaiting=entry.awaiting,
+            ),
+            assistant=entry.agent or "Claude",
+        )
+
+    def _agent_rows(self, entry: TranscriptEntry, width: int) -> list[Text]:
         rows = _answer_rows(entry.text, width)
         # The turn summary is Claude Code's closing line; the older metadata row
         # stays available but only prints when there is no duration to report,
@@ -1697,6 +1916,29 @@ class Transcript:
         return rows
 
 
+#: agt's own renderer per entry kind; ``agent`` also draws every other kind.
+_OWN_ROWS: dict[str, Callable[[Transcript, TranscriptEntry, int], list[Text]]] = {
+    "user": Transcript._user_rows,
+    "agent": Transcript._agent_rows,
+    "header": Transcript._header_rows,
+    "tool": Transcript._tool_rows,
+    "reasoning": Transcript._reasoning_rows,
+    "notice": Transcript._notice_rows,
+    "plan": Transcript._plan_rows,
+}
+ROWS = registry("tui.rows", _OWN_ROWS, "Transcript entry kind → fn(transcript, entry, width) -> rows.")
+
+ENTRIES = points.declare(
+    "tui.transcript.entries",
+    "filter",
+    "The transcript's entries before a repaint; return the list to draw (context: transcript).",
+)
+LINES = points.declare(
+    "tui.row.lines", "filter", "One entry's finished rows (context: entry, width, transcript)."
+)
+
+
+@part("format.clock", "text")
 def _clock(timestamp: float) -> str:
     """``12:58 PM`` for a unix *timestamp*; empty when the entry has none."""
     if not timestamp:
@@ -1709,6 +1951,7 @@ def _clock(timestamp: float) -> str:
     return f"{hour}:{moment.strftime('%M %p')}"
 
 
+@part("format.turn_seconds", "text")
 def _short_seconds(seconds: float) -> str:
     """``7s``, ``1m 32s``, ``2m 7s`` — the form a turn summary uses."""
     total = int(max(0.0, seconds))
@@ -1718,16 +1961,21 @@ def _short_seconds(seconds: float) -> str:
     return f"{minutes}m {rest}s" if rest else f"{minutes}m"
 
 
+@part("turn.verb", "text")
 def turn_verb(seconds: float, *, seed: str = "") -> str:
     """Which verb a finished turn reports, stable for the same turn."""
     if seconds < 1:
         # A turn that took under a second reports the plainest verb; "Cogitated
         # for 0s" is a claim the turn did not earn.
         return "Worked"
-    index = (sum(ord(ch) for ch in seed) + int(seconds)) % len(TURN_VERBS)
-    return TURN_VERBS[index]
+    verbs = TURN_VERBS
+    if RUNNING_VERBS._layers:
+        verbs = tuple(verb for verb, _participle in entries(RUNNING_VERBS, str)) or TURN_VERBS
+    index = (sum(ord(ch) for ch in seed) + int(seconds)) % len(verbs)
+    return verbs[index]
 
 
+@part("turn.summary", "row")
 def turn_summary(
     *,
     seconds: float | None = None,
@@ -1798,6 +2046,7 @@ def agent_metadata_or_blank(entry: TranscriptEntry, width: int = 0) -> Text:
     )
 
 
+@part("row.gap", "flag")
 def _needs_gap(previous: str, current: str) -> bool:
     """Whether a blank row separates an entry of *current* from one of *previous*."""
     if not previous or previous == "header":

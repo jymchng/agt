@@ -25,6 +25,7 @@ from __future__ import annotations
 from rich.text import Text
 
 from agt.tui.motion import still_marks
+from agt.tui.parts import part, say
 from agt.tui.theme import glyphs, style
 
 __all__ = [
@@ -69,6 +70,7 @@ def _compact(count: int) -> str:
     return str(count)
 
 
+@part("meter.cells", "text")
 def meter_cells_at(frame: int, cells: int = METER_CELLS, lit: int = LIT_CELLS) -> str:
     """The meter at *frame*: a run of *lit* cells that moves right and wraps.
 
@@ -91,6 +93,7 @@ def meter_cells_at(frame: int, cells: int = METER_CELLS, lit: int = LIT_CELLS) -
     )
 
 
+@part("meter.usage", "text")
 def usage_segment(tokens: int, window: int) -> str:
     """``15.9K (8%)`` — the context the working row reports, or ``""`` without a window."""
     if window <= 0:
@@ -101,9 +104,10 @@ def usage_segment(tokens: int, window: int) -> str:
 
 def interrupt_label() -> str:
     """The words after the meter (``esc interrupt``)."""
-    return INTERRUPT_LABEL
+    return say(INTERRUPT_LABEL, "meter")
 
 
+@part("meter.row", "row")
 def working_row(
     frame: int,
     width: int,

@@ -15,37 +15,46 @@ Item kinds mirror Claude Code's transcript:
 
 from __future__ import annotations
 
+import asyncio
 import builtins
 import json
 from dataclasses import dataclass, field
 from typing import Any
 
+from agt.plugins import points, registry
 from agt.utils import iso_now, new_id
 
 __all__ = ["ITEM_KINDS", "ItemStore"]
 
-ITEM_KINDS = (
-    "user",
-    "assistant",
-    "tool_use",
-    "tool_result",
-    "thinking",
-    "notice",
-    "turn_summary",
-    "compaction",
-    "rewind",
-    "question",
-    "answer",
-    "inbound_message",
-    "subagent",
-    "monitor",
-    "skill",
-    "plan",
-    "mode",
-    "system",
-    "user_shell",
-    "goal",
-    "schedule",
+CREATING = points.declare("item.creating", "filter", "An Item about to be stored (context: store).")
+CREATED = points.declare("item.created", "event", "An Item was stored (context: item, store).")
+
+ITEM_KINDS = registry(
+    "item.kinds",
+    dict.fromkeys((
+        "user",
+        "assistant",
+        "tool_use",
+        "tool_result",
+        "thinking",
+        "notice",
+        "turn_summary",
+        "compaction",
+        "rewind",
+        "question",
+        "answer",
+        "inbound_message",
+        "subagent",
+        "monitor",
+        "skill",
+        "plan",
+        "mode",
+        "system",
+        "user_shell",
+        "goal",
+        "schedule",
+    ), True),
+    "The kinds of transcript item; only the keys count. turn.message_kinds decides what the model sees.",
 )
 
 
@@ -88,6 +97,9 @@ class ItemStore:
 
     def __init__(self, db) -> None:
         self.db = db
+        #: A plugin may run tool calls at the same time; two appends must not
+        #: read the same last number.
+        self._appending = asyncio.Lock()
 
     async def _next_seq(self, session_id: str) -> int:
         row = await self.db.fetch_one(
@@ -109,11 +121,10 @@ class ItemStore:
         item_id: str | None = None,
         created_at: str | None = None,
     ) -> Item:
-        seq = await self._next_seq(session_id)
         item = Item(
             id=item_id or new_id("item"),
             session_id=session_id,
-            seq=seq,
+            seq=0,
             kind=kind,
             role=role,
             content=content,
@@ -122,6 +133,14 @@ class ItemStore:
             turn_id=turn_id,
             created_at=created_at or iso_now(),
         )
+        item = await points.apply_async(CREATING, item, store=self)
+        async with self._appending:
+            item.seq = await self._next_seq(session_id)
+            await self._insert(item)
+        await points.emit_async(CREATED, item=item, store=self)
+        return item
+
+    async def _insert(self, item: Item) -> None:
         await self.db.execute(
             "INSERT INTO conversation_items (id, session_id, agent_id, turn_id, seq, kind, role,"
             " content, payload, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -138,7 +157,6 @@ class ItemStore:
                 item.created_at,
             ),
         )
-        return item
 
     async def list(
         self,

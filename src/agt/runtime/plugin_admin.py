@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from agt.persistence.plugin_data import apply_plugin_migrations
 from agt.plugins import host, patcher, points, registries, registry
 from agt.plugins.registry import BASE_OWNER
 
@@ -15,8 +16,8 @@ __all__ = ["list_plugins", "plugin_points", "reload_plugins"]
 
 #: Components of these families are built once, when the daemon starts…
 _BUILT_ONCE = ("runtime", "broker.", "processes.", "ipc.")
-#: …except these, which are built for every connection.
-_BUILT_OFTEN = {"ipc.connection"}
+#: …except these, which are built whenever one is needed.
+_BUILT_OFTEN = {"ipc.connection", "runtime.plugin_store"}
 
 
 def list_plugins() -> dict:
@@ -29,9 +30,7 @@ def list_plugins() -> dict:
 
 def plugin_points() -> dict:
     """Every seam of this process, and which plugin is on it."""
-    handlers = {
-        key: [handler.owner for handler in items] for key, items in list(points._handlers.items())
-    }
+    handlers = points.handlers()
     declared = {key: point.doc for key, point in list(points.declared.items())}
     return {
         "points": [
@@ -53,7 +52,7 @@ def plugin_points() -> dict:
                 # What a plugin removed is listed too, with who has a hand in it.
                 "entries": [
                     {"key": str(key), "owners": table.owners(key), "present": key in table}
-                    for key in dict.fromkeys((*table._base, *table._layers))
+                    for key in table.all_keys()
                 ],
             }
             for table in registries()
@@ -83,6 +82,7 @@ async def reload_plugins(runtime: Any) -> dict:
     """
     before = _replaced_components()
     host.reload()
+    await apply_plugin_migrations(runtime.db)
     restart = sorted(before | _replaced_components())
     result = {**list_plugins(), "reloaded": host.enabled, "restart_required": restart}
     active = [plugin.name for plugin in host.plugins.values() if plugin.state == "active"]

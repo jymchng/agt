@@ -48,8 +48,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Any
 
 from rich.cells import cell_len
+
+from agt.plugins import points, registry
+from agt.tui.parts import declare_limit, guarded, limit, report_point
 
 __all__ = [
     "MAX_LINE_CELLS",
@@ -57,13 +61,14 @@ __all__ = [
     "expand_tabs",
     "has_hidden_characters",
     "sanitize",
+    "sanitize_tree",
     "strip_carriage_returns",
 ]
 
 #: A logical line longer than this many cells is cut. The design's number: one
 #: line of 10,000 cells is already far beyond a readable transcript, and beyond
 #: that an embedded blob costs more to lay out than it can possibly tell a user.
-MAX_LINE_CELLS = 10_000
+MAX_LINE_CELLS = declare_limit("sanitize.max_line_cells", 10_000)
 
 #: Introducers whose payload runs to a string terminator: OSC, DCS, SOS, PM and
 #: APC. These are the dangerous ones - ``OSC 52`` writes the clipboard and
@@ -166,20 +171,21 @@ def expand_tabs(text: str, tabstop: int = 8) -> str:
 
 def _cut_long_lines(text: str) -> tuple[str, int]:
     """Cut logical lines over :data:`MAX_LINE_CELLS`; ``(text, lines cut)``."""
-    if all(cell_len(line) <= MAX_LINE_CELLS for line in text.split("\n")):
+    most = max(1, limit("sanitize.max_line_cells", MAX_LINE_CELLS))
+    if all(cell_len(line) <= most for line in text.split("\n")):
         return text, 0
     out: list[str] = []
     cut = 0
     for line in text.split("\n"):
         width = cell_len(line)
-        if width <= MAX_LINE_CELLS:
+        if width <= most:
             out.append(line)
             continue
         kept: list[str] = []
         used = 0
         for character in line:
             size = max(1, cell_len(character))
-            if used + size > MAX_LINE_CELLS:
+            if used + size > most:
                 break
             kept.append(character)
             used += size
@@ -265,6 +271,66 @@ def _strip_escapes(text: str) -> tuple[str, int]:
     return "".join(out), removed
 
 
+def _drop_escapes(text: str, _tabstop: int, report: SanitizeReport) -> str:
+    text, removed = _strip_escapes(text)
+    report.controls += removed
+    return text
+
+
+def _drop_c1(text: str, _tabstop: int, _report: SanitizeReport) -> str:
+    return _C1.sub("", text) if _C1.search(text) else text
+
+
+def _show_c0(text: str, _tabstop: int, report: SanitizeReport) -> str:
+    if not _C0.search(text):
+        return text
+    text, shown = _C0.subn(lambda match: _caret(match.group(0)), text)
+    report.controls += shown
+    return text
+
+
+def _drop_invisible(text: str, _tabstop: int, report: SanitizeReport) -> str:
+    if not _INVISIBLE.search(text):
+        return text
+    text, removed = _INVISIBLE.subn("", text)
+    report.invisible += removed
+    return text
+
+
+def _cut_lines(text: str, _tabstop: int, report: SanitizeReport) -> str:
+    text, cut = _cut_long_lines(text)
+    report.truncated_lines += cut
+    return text
+
+
+#: What the sanitiser does, in order. ``carriage_returns`` must come first (the
+#: escape scanner sees whole lines) and ``long_lines`` last (it counts cells).
+_OWN_RULES = {
+    "carriage_returns": lambda text, _tabstop, _report: strip_carriage_returns(text),
+    "escapes": _drop_escapes,
+    "c1": _drop_c1,
+    "c0": _show_c0,
+    "invisible": _drop_invisible,
+    "tabs": lambda text, tabstop, _report: expand_tabs(text, tabstop),
+    "long_lines": _cut_lines,
+}
+RULES = registry(
+    "tui.sanitize.rules",
+    _OWN_RULES,
+    "Sanitising step → fn(text, tabstop, report) -> text, in order; a new one runs last.",
+)
+TEXT = points.declare(
+    "tui.sanitize.text",
+    "filter",
+    "Untrusted text after sanitising, before it is drawn. Runs on every repaint and must be idempotent.",
+)
+
+
+def _unruled(text: str, _tabstop: int, _report: SanitizeReport) -> str:
+    """What a plugin's own rule falls back to when it fails: no change."""
+    return text
+
+
 def sanitize(text: str, *, tabstop: int = 8, report: SanitizeReport | None = None) -> str:
     """Return *text* safe to draw: no escape sequences, no invisible characters.
 
@@ -274,31 +340,52 @@ def sanitize(text: str, *, tabstop: int = 8, report: SanitizeReport | None = Non
     """
     if not text:
         return ""
-    text = strip_carriage_returns(str(text))
-
-    text, escapes = _strip_escapes(text)
-    controls = 0
-    invisible = 0
-    if _C1.search(text):
-        text = _C1.sub("", text)
-    if _C0.search(text):
-
-        def caret(match: re.Match[str]) -> str:
-            nonlocal controls
-            controls += 1
-            return _caret(match.group(0))
-
-        text = _C0.sub(caret, text)
-    if _INVISIBLE.search(text):
-        invisible = len(_INVISIBLE.findall(text))
-        text = _INVISIBLE.sub("", text)
-    text = expand_tabs(text, tabstop)
-    text, cut = _cut_long_lines(text)
-    if report is not None:
-        report.controls += escapes + controls
-        report.invisible += invisible
-        report.truncated_lines += cut
+    text = str(text)
+    found = report if report is not None else SanitizeReport()
+    if not RULES._layers:
+        for rule in _OWN_RULES.values():
+            text = rule(text, tabstop, found)
+    else:
+        for name in (*_OWN_RULES, *(key for key in list(RULES._layers) if key not in _OWN_RULES)):
+            if name in RULES._layers and _removed(name):
+                continue
+            text = guarded(RULES, name, _OWN_RULES.get(name, _unruled), "text", text, tabstop, found)
+    if points.has("filter", TEXT):
+        text = _filtered(text)
     return text
+
+
+def _removed(name: str) -> bool:
+    """Whether a plugin took the rule away (a broken one is ``guarded``'s to report)."""
+    try:
+        RULES.resolve(name)
+    except KeyError:
+        return True
+    except Exception:
+        return False
+    return False
+
+
+def _filtered(text: str) -> str:
+    try:
+        changed = points.apply(TEXT, text)
+        if not isinstance(changed, str):
+            raise TypeError(f"expected a string, got {type(changed).__name__}")
+        return changed
+    except Exception as exc:
+        report_point(TEXT, exc)
+        return text
+
+
+def sanitize_tree(value: Any) -> Any:
+    """*value* with every string in it sanitised, for JSON a plugin will draw."""
+    if isinstance(value, str):
+        return sanitize(value)
+    if isinstance(value, dict):
+        return {sanitize_tree(key): sanitize_tree(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [sanitize_tree(item) for item in value]
+    return value
 
 
 def has_hidden_characters(text: str) -> str | None:

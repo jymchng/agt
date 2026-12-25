@@ -28,10 +28,19 @@ import time
 from typing import Any, TextIO
 
 from agt.ipc.client import RuntimeClient
+from agt.plugins import points, registry
 
-__all__ = ["OutputFormat", "format_result", "run_headless"]
+__all__ = ["FORMATS", "OutputFormat", "Writer", "format_result", "run_headless"]
 
-FORMATS = ("text", "json", "stream-json")
+RUN = points.declare(
+    "headless.run", "around", "One headless run: (client, prompt, session_id=, output_format=, ...) -> result dict."
+)
+RESULT = points.declare(
+    "headless.result", "filter", "The result object before it is written (context: session_id, items)."
+)
+
+#: The events a headless run follows.
+TOPICS = ("turn.*", "session.mode_changed", "permission.*", "monitor.*")
 
 
 class OutputFormat:
@@ -40,7 +49,37 @@ class OutputFormat:
     STREAM_JSON = "stream-json"
 
 
-async def run_headless(
+class Writer:
+    """One output format: told what happens in the run, writes what it likes to ``stream``."""
+
+    #: Event topics to subscribe to.
+    topics: tuple[str, ...] = TOPICS
+
+    def __init__(self, stream: TextIO, session_id: str) -> None:
+        self.stream = stream
+        self.session_id = session_id
+
+    def start(self, info: dict[str, Any]) -> None:
+        """The run begins; *info* has the model and the permission mode asked for."""
+
+    def on_event(self, payload: dict[str, Any]) -> None:
+        """One daemon event, as it happens."""
+
+    def finish(self, result: dict[str, Any]) -> None:
+        """The run is over."""
+
+    @staticmethod
+    def render(result: dict[str, Any]) -> str:
+        """*result* as one string, for :func:`format_result`."""
+        return json.dumps(result, ensure_ascii=False)
+
+
+async def run_headless(client: RuntimeClient, prompt: str, **options: Any) -> dict:
+    """Run one prompt headlessly and return the result object; see :func:`_run` for the options."""
+    return await points.call(RUN, _run, client, prompt, **options)
+
+
+async def _run(
     client: RuntimeClient,
     prompt: str,
     *,
@@ -59,8 +98,9 @@ async def run_headless(
     The result is also written to ``out`` in the requested format, so callers
     (tests, the CLI) can inspect the same data the user sees.
     """
-    if output_format not in FORMATS:
-        raise ValueError(f"unknown output format {output_format!r}; expected one of {FORMATS}")
+    make_writer = FORMATS.get(output_format)
+    if make_writer is None:
+        raise ValueError(f"unknown output format {output_format!r}; expected one of {tuple(FORMATS)}")
     stream = out or sys.stdout
     started = time.monotonic()
 
@@ -80,16 +120,14 @@ async def run_headless(
             "session.mode.set", {"session_id": session_id, "mode": permission_mode}
         )
 
-    emitter = _StreamEmitter(stream, session_id, enabled=output_format == OutputFormat.STREAM_JSON)
-    emitter.system("init", {"model": model, "permission_mode": permission_mode})
+    writer = make_writer(stream, session_id)
+    writer.start({"model": model, "permission_mode": permission_mode})
 
     def on_event(frame) -> None:
-        emitter.on_event(frame.payload)
+        writer.on_event(frame.payload)
 
     client.on_push("event", on_event)
-    await client.subscribe_events(
-        ["turn.*", "session.mode_changed", "permission.*", "monitor.*"]
-    )
+    await client.subscribe_events(list(writer.topics))
 
     submitted = await client.request(
         "turn.submit",
@@ -123,14 +161,8 @@ async def run_headless(
     if not result["is_error"]:
         result["subtype"] = "success"
 
-    if output_format == OutputFormat.TEXT:
-        if answer:
-            print(answer, file=stream)
-    elif output_format == OutputFormat.JSON:
-        print(json.dumps(result, ensure_ascii=False), file=stream)
-    else:
-        emitter.result(result)
-    _ = turn
+    result = points.apply(RESULT, result, session_id=session_id, items=items["items"])
+    writer.finish(result)
     return result
 
 
@@ -181,30 +213,43 @@ def _final_text(items: list[dict], turn_id: str) -> str:
     return ""
 
 
-class _StreamEmitter:
+class _Text(Writer):
+    """Only the answer."""
+
+    def finish(self, result: dict[str, Any]) -> None:
+        if result["result"]:
+            print(result["result"], file=self.stream)
+
+    @staticmethod
+    def render(result: dict[str, Any]) -> str:
+        return result.get("result") or ""
+
+
+class _Json(Writer):
+    """One object at the end."""
+
+    def finish(self, result: dict[str, Any]) -> None:
+        print(json.dumps(result, ensure_ascii=False), file=self.stream)
+
+
+class _StreamJson(Writer):
     """Emits ``stream-json`` lines as the daemon reports progress."""
 
-    def __init__(self, stream: TextIO, session_id: str, *, enabled: bool) -> None:
-        self.stream = stream
-        self.session_id = session_id
-        self.enabled = enabled
+    def __init__(self, stream: TextIO, session_id: str) -> None:
+        super().__init__(stream, session_id)
         self._partial: dict[str, list[str]] = {}
 
     def _emit(self, payload: dict[str, Any]) -> None:
-        if not self.enabled:
-            return
         payload.setdefault("session_id", self.session_id)
         print(json.dumps(payload, ensure_ascii=False), file=self.stream, flush=True)
 
-    def system(self, subtype: str, extra: dict[str, Any]) -> None:
-        self._emit({"type": "system", "subtype": subtype, **extra})
+    def start(self, info: dict[str, Any]) -> None:
+        self._emit({"type": "system", "subtype": "init", **info})
 
-    def result(self, payload: dict[str, Any]) -> None:
-        self._emit(payload)
+    def finish(self, result: dict[str, Any]) -> None:
+        self._emit(result)
 
     def on_event(self, payload: dict[str, Any]) -> None:
-        if not self.enabled:
-            return
         event_type = payload.get("event_type") or payload.get("type")
         data = payload.get("payload") or {}
         if event_type == "turn.delta":
@@ -260,10 +305,13 @@ class _StreamEmitter:
             )
 
 
+FORMATS = registry(
+    "headless.formats",
+    {OutputFormat.TEXT: _Text, OutputFormat.JSON: _Json, OutputFormat.STREAM_JSON: _StreamJson},
+    "--output-format -> Writer class (or factory(stream, session_id)).",
+)
+
+
 def format_result(result: dict, output_format: str) -> str:
     """Render a result object for printing (used by the CLI and tests)."""
-    if output_format == OutputFormat.JSON:
-        return json.dumps(result, ensure_ascii=False)
-    if output_format == OutputFormat.STREAM_JSON:
-        return json.dumps(result, ensure_ascii=False)
-    return result.get("result") or ""
+    return getattr(FORMATS.get(output_format, _Text), "render", _Text.render)(result)

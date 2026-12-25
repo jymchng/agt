@@ -80,20 +80,22 @@ async def _reload_config(runtime) -> dict:
 
     current = runtime.config
     changed: list[str] = []
-    for name in RELOADABLE_SECTIONS:
-        old = _flatten(getattr(current, name).model_dump(), f"{name}.")
-        new = _flatten(getattr(fresh, name).model_dump(), f"{name}.")
+    # A plugin reads its own table when it needs it, so that is live too.
+    live = (*RELOADABLE_SECTIONS, *current.plugin_sections())
+    for name in live:
+        old = _flatten(current.section(name).model_dump(), f"{name}.")
+        new = _flatten(fresh.section(name).model_dump(), f"{name}.")
         changed.extend(key for key, value in new.items() if old.get(key) != value)
     restart_required = [
         f"runtime.{field}"
         for field in FIXED_RUNTIME_FIELDS
         if getattr(current.runtime, field) != getattr(fresh.runtime, field)
     ]
-    for name in (*RELOADABLE_SECTIONS, *DEFERRED_SECTIONS):
+    for name in (*live, *DEFERRED_SECTIONS):
         # Assigning the section object in place matters: subsystems hold a
         # reference to the parent config (the orchestrator keeps
         # ``config.agents``), so a rebuild would leave them on the old values.
-        setattr(current, name, getattr(fresh, name))
+        current.adopt(name, fresh)
     return {
         "reloaded": True,
         "changed": sorted(changed),
@@ -154,7 +156,7 @@ async def _set_config_value(runtime, key: str, value: object) -> dict:
     from agt.config.writer import write_table_setting
 
     table, name = _check_writable(key)
-    current_section = getattr(runtime.config, table)
+    current_section = runtime.config.section(table)
     candidate = {**current_section.model_dump(), name: value}
     section_type = type(current_section)
     try:
@@ -167,10 +169,10 @@ async def _set_config_value(runtime, key: str, value: object) -> dict:
     source = getattr(runtime, "config_path", None)
     path = write_table_setting(table, name, value, source or None)
     fresh = load_config(source or path)
-    setattr(runtime.config, table, getattr(fresh, table))
+    runtime.config.adopt(table, fresh)
     return {
         "key": key,
-        "value": getattr(getattr(runtime.config, table), name),
+        "value": getattr(runtime.config.section(table), name),
         "path": str(path),
         "table": table,
     }

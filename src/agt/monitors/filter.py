@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import re
 
+from agt.plugins import build
+
 __all__ = [
     "LineFilter",
     "compile_filter",
@@ -76,7 +78,7 @@ def compile_filter(pattern: str | None, *, is_regex: bool = False) -> LineFilter
     text = str(pattern)
     if not text.strip():
         return None
-    return LineFilter(text, is_regex=is_regex)
+    return build("monitor.filter", LineFilter, text, is_regex=is_regex)
 
 
 def matches(line_filter: LineFilter | None, line: str) -> bool:

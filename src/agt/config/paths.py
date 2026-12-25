@@ -6,7 +6,12 @@ import os
 import tempfile
 from pathlib import Path
 
+from agt.plugins.points import points
 from agt.utils import expand_path
+
+PATH = points.declare(
+    "config.path", "filter", "Where agt keeps something (context: name: config_file | data_dir | runtime_dir)."
+)
 
 
 def home_or_none() -> Path | None:
@@ -95,20 +100,19 @@ def config_file_path() -> Path:
     everything else rather than a stray ``~/.config`` (LAUNCH-22). ``~/.config``
     is the fallback when the variable is unset, which is the XDG default.
     """
-    return _xdg("XDG_CONFIG_HOME", ".config") / "agt" / "config.toml"
+    return points.apply(PATH, _xdg("XDG_CONFIG_HOME", ".config") / "agt" / "config.toml", name="config_file")
 
 
 def data_dir() -> Path:
     """Runtime data directory (``~/.local/share/agt``)."""
-    return _xdg("XDG_DATA_HOME", ".local/share") / "agt"
+    return points.apply(PATH, _xdg("XDG_DATA_HOME", ".local/share") / "agt", name="data_dir")
 
 
 def runtime_dir() -> Path:
     """Sockets directory, honouring ``XDG_RUNTIME_DIR`` with a documented fallback."""
     xdg_runtime = os.environ.get("XDG_RUNTIME_DIR")
-    if xdg_runtime:
-        return Path(xdg_runtime) / "agt"
-    return data_dir() / "runtime"
+    chosen = Path(xdg_runtime) / "agt" if xdg_runtime else data_dir() / "runtime"
+    return points.apply(PATH, chosen, name="runtime_dir")
 
 
 def socket_candidates(socket_path: Path | str) -> list[Path]:

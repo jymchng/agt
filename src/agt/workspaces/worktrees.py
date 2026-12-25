@@ -9,6 +9,7 @@ from pathlib import Path
 from agt.events.models import WORKTREE_CREATED, WORKTREE_REMOVED
 from agt.exceptions import PathSafetyError, WorkspaceError
 from agt.persistence.repositories.workspaces import WorkspaceRepository
+from agt.seams import operation
 from agt.utils import iso_now, new_id
 from agt.workspaces.git import GitAdapter
 
@@ -35,22 +36,31 @@ class WorktreeManager:
         self.git = git
         self.emitter = emitter
 
+    @operation(
+        "worktree.path", "Where an agent worktree goes: (manager, workspace_path, agent_name, agent_id) -> Path."
+    )
     def worktree_path(self, workspace_path: str | Path, agent_name: str, agent_id: str) -> Path:
         """Deterministic worktree location under ``<workspace>/.agt-worktrees``."""
         root = Path(workspace_path).resolve()
         short = agent_id.split("_")[-1][:8]
         return root / WORKTREE_DIRNAME / f"{sanitize(agent_name)}-{short}"
 
+    @operation("worktree.branch", "What its branch is called: (manager, agent_name, agent_id) -> str.")
     def branch_name(self, agent_name: str, agent_id: str) -> str:
         short = agent_id.split("_")[-1][:8]
         return f"agt/{sanitize(agent_name)}-{short}"
 
     @staticmethod
+    @operation(
+        "workspace.validate_path", "Confine a path to a workspace: (root, candidate) -> Path, or raise PathSafetyError."
+    )
     def validate_within_workspace(workspace_path: str | Path, candidate: str | Path) -> Path:
         """Reject paths outside the workspace (path-traversal protection).
 
         Relative candidates are resolved against the sandbox root itself,
-        never against the process working directory.
+        never against the process working directory. Both sides are resolved
+        first, symlinks included, and compared by path component: as text,
+        ``/ws-evil`` starts with ``/ws``.
         """
         root = Path(workspace_path).resolve()
         candidate_path = Path(candidate)
@@ -58,12 +68,13 @@ class WorktreeManager:
             resolved = candidate_path.resolve()
         else:
             resolved = (root / candidate_path).resolve()
-        if not str(resolved).startswith(str(root)):
+        if not resolved.is_relative_to(root):
             raise PathSafetyError(
                 f"path {candidate!r} escapes workspace root {str(root)!r}"
             )
         return resolved
 
+    @operation("worktree.create", "(manager, workspace_path, workspace_id, agent) -> row, or None for no worktree.")
     async def create_for_agent(self, workspace_path: str | Path, workspace_id: str, agent: dict) -> dict | None:
         """Create an isolated worktree for an agent; None when not a git repo."""
         if not await self.git.is_repository(workspace_path):
@@ -98,6 +109,7 @@ class WorktreeManager:
         logger.info("worktree %s created for agent %s", path, agent["id"])
         return await self.repo.get_worktree(worktree_id)
 
+    @operation("worktree.remove", "(manager, agent_id, cleanup_git=) -> row.")
     async def remove_for_agent(self, agent_id: str, *, cleanup_git: bool = True) -> dict | None:
         worktree = await self.repo.worktree_for_agent(agent_id)
         if worktree is None:

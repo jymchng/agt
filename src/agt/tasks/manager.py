@@ -14,6 +14,7 @@ from agt.events.models import (
 )
 from agt.exceptions import NotFoundError, StateTransitionError
 from agt.persistence.repositories.tasks import TaskRepository
+from agt.seams import operation
 from agt.tasks.models import (
     TERMINAL_TASK_STATUSES,
     Task,
@@ -27,9 +28,6 @@ logger = logging.getLogger(__name__)
 
 Emitter = Callable[..., Awaitable[None]]
 
-OPEN_STATUSES = {"pending", "ready", "running", "blocked"}
-
-
 class TaskManager:
     """Creates, assigns and tracks tasks with dependency ordering."""
 
@@ -40,6 +38,9 @@ class TaskManager:
         self.orchestrator = None
         self.agents = None  # AgentManager
 
+    @operation(
+        "task.create", "(manager, session_id=, title=, description=, agent_id=, parent_task_id=, depends_on=) -> row."
+    )
     async def create(
         self,
         *,
@@ -94,6 +95,7 @@ class TaskManager:
     ) -> list[dict]:
         return await self.repo.list_all(session_id=session_id, agent_id=agent_id, status=status)
 
+    @operation("task.evaluate", "Decide whether a task is ready or blocked: (manager, task_id).")
     async def evaluate(self, task_id: str) -> None:
         """Move a task to ready/blocked depending on its dependencies, then dispatch."""
         row = await self.get(task_id)
@@ -114,6 +116,7 @@ class TaskManager:
         if satisfied:
             await self._dispatch(row)
 
+    @operation("task.assign", "(manager, task_id, agent_id) -> row.")
     async def assign(self, task_id: str, agent_id: str) -> dict:
         row = await self.get(task_id)
         if self.agents is not None:
@@ -129,6 +132,7 @@ class TaskManager:
         await self.evaluate(task_id)
         return await self.get(task_id)
 
+    @operation("task.dispatch", "Hand a ready task to its agent: (manager, row).")
     async def _dispatch(self, row: dict) -> None:
         """Hand a ready, assigned task to its agent through the inbox."""
         if row["status"] != TaskStatus.READY.value or not row.get("agent_id"):
@@ -142,6 +146,7 @@ class TaskManager:
         )
         await self.transition(row["id"], TaskStatus.RUNNING, started=True)
 
+    @operation("task.transition", "(manager, task_id, new_status, started=) -> row.")
     async def transition(
         self, task_id: str, new_status: TaskStatus | str, *, started: bool = False
     ) -> dict:
@@ -153,6 +158,7 @@ class TaskManager:
         await self.repo.update_fields(task_id, **fields)
         return await self.get(task_id)
 
+    @operation("task.progress", "(manager, task_id, progress, message) -> row.")
     async def update_progress(
         self, task_id: str, progress: float, message: str | None = None
     ) -> dict:
@@ -168,6 +174,7 @@ class TaskManager:
         )
         return await self.get(task_id)
 
+    @operation("task.complete", "(manager, task_id, result) -> row.")
     async def complete(self, task_id: str, result: str | None = None) -> dict:
         row = await self.get(task_id)
         validate_task_transition(row["status"], TaskStatus.COMPLETED.value)
@@ -184,6 +191,7 @@ class TaskManager:
         await self._evaluate_dependents(row)
         return await self.get(task_id)
 
+    @operation("task.fail", "(manager, task_id, reason) -> row.")
     async def fail(self, task_id: str, reason: str) -> dict:
         row = await self.get(task_id)
         validate_task_transition(row["status"], TaskStatus.FAILED.value)
@@ -193,6 +201,7 @@ class TaskManager:
         await self.emitter(TASK_FAILED, session_id=row["session_id"], task_id=task_id, reason=reason)
         return await self.get(task_id)
 
+    @operation("task.cancel", "(manager, task_id) -> row.")
     async def cancel(self, task_id: str) -> dict:
         row = await self.get(task_id)
         validate_task_transition(row["status"], TaskStatus.CANCELLED.value)
@@ -209,4 +218,4 @@ class TaskManager:
 
     async def is_session_clear(self, session_id: str) -> bool:
         tasks = await self.repo.list_all(session_id=session_id)
-        return all(TaskStatus(t["status"]) in TERMINAL_TASK_STATUSES for t in tasks)
+        return all(t["status"] in TERMINAL_TASK_STATUSES for t in tasks)

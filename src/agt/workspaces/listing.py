@@ -38,6 +38,9 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from agt.plugins import points
+from agt.seams import limit, operation
+
 __all__ = [
     "MAX_DEPTH",
     "MAX_ENTRIES",
@@ -90,6 +93,14 @@ SKIP_DIRS = frozenset(
 #: agent definitions and commands) but hidden *files* are kept: ``.gitignore``
 #: and ``.env.example`` are things a user mentions.
 ALLOWED_HIDDEN_DIRS = frozenset({".agt"})
+
+
+SKIPPED = points.declare(
+    "workspace.skip_dirs", "filter", "Directory names never listed (a set of names, asked once per listing)."
+)
+SHOWN = points.declare(
+    "workspace.hidden_dirs", "filter", "Dot-directories that are listed all the same (a set, asked once per listing)."
+)
 
 
 @dataclass(frozen=True)
@@ -280,7 +291,7 @@ def git_entries(
                 "--exclude-standard",
             ],
             capture_output=True,
-            timeout=GIT_TIMEOUT,
+            timeout=limit("workspace.git_listing_seconds", GIT_TIMEOUT),
             check=False,
         )
     except (OSError, subprocess.SubprocessError) as exc:  # git missing or hung
@@ -289,6 +300,7 @@ def git_entries(
     if completed.returncode != 0:
         logger.debug("git ls-files exited %s in %s", completed.returncode, root)
         return None
+    skipped = points.apply(SKIPPED, SKIP_DIRS)
     names = [name for name in completed.stdout.decode("utf-8", "replace").split("\0") if name]
     entries: list[ListingEntry] = []
     for name in names:
@@ -297,7 +309,7 @@ def git_entries(
         parts = name.split("/")
         if len(parts) > max_depth:
             continue
-        if any(part in SKIP_DIRS for part in parts[:-1]):
+        if any(part in skipped for part in parts[:-1]):
             continue
         entries.append(ListingEntry(name))
     return entries
@@ -317,6 +329,8 @@ def walk_entries(
     leave the workspace.
     """
     root = Path(root)
+    skipped = points.apply(SKIPPED, SKIP_DIRS)
+    shown = points.apply(SHOWN, ALLOWED_HIDDEN_DIRS)
     found: list[ListingEntry] = []
     # (directory, root-relative prefix with trailing slash, depth, rule stack)
     stack: list[tuple[Path, str, int, list[_Rule]]] = [(root, "", 0, [])]
@@ -345,9 +359,9 @@ def walk_entries(
             if honour_gitignore and is_ignored(rules, rel, is_dir):
                 continue
             if is_dir:
-                if name in SKIP_DIRS:
+                if name in skipped:
                     continue
-                if name.startswith(".") and name not in ALLOWED_HIDDEN_DIRS:
+                if name.startswith(".") and name not in shown:
                     continue
                 found.append(ListingEntry(rel, "dir"))
                 if depth + 1 < max_depth and not entry.is_symlink():
@@ -378,6 +392,9 @@ def derive_directories(entries: list[ListingEntry], *, max_depth: int = MAX_DEPT
     return sorted(derived.values(), key=lambda item: item.path)
 
 
+@operation(
+    "workspace.files", "The files @ offers: (root, honour_gitignore=, include_dirs=, max_entries=, query=) -> listing."
+)
 def collect(
     root: Path | str,
     *,

@@ -11,6 +11,8 @@ from pathlib import Path
 
 from agt.ipc.client import RuntimeClient
 from agt.ipc.protocol import KIND_AGENT, PUSH_DELIVER
+from agt.plugins import bootstrap, build
+from agt.seams import limit, operation
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +87,10 @@ class AgentClient:
         heartbeat_interval: float = 5.0,
         name: str = "sdk-agent",
     ) -> None:
+        # An agent is an agt process like any other, so the user's plugins run in
+        # it too (``agt --no-plugins`` arrives through the environment). In a
+        # process that has loaded them already this does nothing.
+        bootstrap(os.environ.get("AGT_CONFIG") or None)
         self.socket_path = socket_path or os.environ.get("AGT_SOCKET_PATH") or ""
         self.agent_id = agent_id or os.environ.get("AGT_AGENT_ID") or ""
         self.process_instance_id = process_instance_id or os.environ.get("AGT_PROCESS_INSTANCE_ID") or ""
@@ -94,7 +100,7 @@ class AgentClient:
         # The endpoint comes from the environment the runtime spawned us with:
         # a Unix path normally, or a TCP address plus a token file on a platform
         # with no ``AF_UNIX`` (WASIX). Absent keys keep the socket path.
-        self.client = RuntimeClient(self.socket_path, endpoint=_endpoint_from_env())
+        self.client = build("agent.sdk.client", RuntimeClient, self.socket_path, endpoint=_endpoint_from_env())
         self.context = AgentContext()
         self._handlers: dict[str, list[MessageHandler]] = {}
         self._heartbeat_task: asyncio.Task | None = None
@@ -102,6 +108,7 @@ class AgentClient:
         self._registered = False
 
     # ------------------------------------------------------------ lifecycle
+    @operation("agent.sdk.start", "An agent process registers: (client) -> AgentContext.")
     async def start(self) -> AgentContext:
         """Connect, register, receive context and start consuming the inbox."""
         # Either transport is enough. A child on WASIX has no ``AF_UNIX`` and is
@@ -157,7 +164,7 @@ class AgentClient:
 
     async def _heartbeat_loop(self) -> None:
         while not self._stopping.is_set():
-            await asyncio.sleep(self.heartbeat_interval)
+            await asyncio.sleep(limit("agent.heartbeat_interval", self.heartbeat_interval))
             if not self.client.connected:
                 return
             try:
@@ -178,13 +185,17 @@ class AgentClient:
         handlers = self._handlers.get(kind, [])
         for handler in handlers:
             try:
-                result = handler(payload)
-                if asyncio.iscoroutine(result):
-                    await result
+                await self._handle(kind, payload, handler)
             except Exception:
                 logger.exception("message handler for kind %s failed", kind)
             finally:
                 await self._safe_ack(frame.payload.get("delivery_id"))
+
+    @operation("agent.sdk.message", "An agent process handles one inbox message: (client, kind, payload, handler).")
+    async def _handle(self, kind: str, payload: dict, handler: MessageHandler) -> None:
+        result = handler(payload)
+        if asyncio.iscoroutine(result):
+            await result
 
     async def _safe_ack(self, delivery_id: str | None) -> None:
         if delivery_id:
@@ -200,6 +211,7 @@ class AgentClient:
             {"agent_id": self.agent_id, "message": message, "progress": progress},
         )
 
+    @operation("agent.sdk.complete", "An agent process reports its result: (client, result).")
     async def complete(self, result: str) -> None:
         """Report successful completion; the runtime marks the agent COMPLETED."""
         await self.client.request(
@@ -214,6 +226,7 @@ class AgentClient:
         )
 
     # ------------------------------------------------------------ tools
+    @operation("agent.sdk.tool", "An agent process calls a runtime tool: (client, tool, args, timeout) -> result.")
     async def run_tool(self, tool: str, args: dict, timeout: float = 60.0) -> dict:
         """Execute a runtime tool with permission enforcement."""
         return await self.client.request(

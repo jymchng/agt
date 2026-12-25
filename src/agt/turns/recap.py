@@ -30,8 +30,10 @@ The daemon owns the composition because the item log is daemon state
 from __future__ import annotations
 
 import re
-from collections import Counter
 from typing import Any
+
+from agt.plugins import registry
+from agt.turns.seams import around
 
 __all__ = ["RECAP_MARK", "RECAP_NOTE", "compose_recap", "recap_from_items"]
 
@@ -47,13 +49,22 @@ RECAP_NOTE = "composed from the session record, not summarised"
 PROMPT_CHARS = 60
 
 #: The tools whose use is worth naming in a recap, and how to count them.
-_FILE_WRITERS = frozenset({"write", "write_file", "edit", "edit_file", "patch", "create_file"})
-_FILE_READERS = frozenset({"read", "read_file", "view"})
-_SHELLS = frozenset({"bash", "shell", "run_command", "execute"})
+TOOL_CLAUSES = registry(
+    "recap.tools",
+    {
+        **dict.fromkeys(
+            ("write", "write_file", "edit", "edit_file", "patch", "create_file"), ("edited", "file")
+        ),
+        **dict.fromkeys(("read", "read_file", "view"), ("read", "file")),
+        **dict.fromkeys(("bash", "shell", "run_command", "execute"), ("ran", "command")),
+    },
+    "Tools a recap counts: lower-case name -> (verb, noun), as in 'edited 2 files'.",
+)
 
 
-def _one_line(text: str, limit: int = PROMPT_CHARS) -> str:
+def _one_line(text: str, limit: int | None = None) -> str:
     """*text* as a single quoted phrase, cut with an ellipsis when long."""
+    limit = PROMPT_CHARS if limit is None else limit
     flat = re.sub(r"\s+", " ", str(text or "")).strip()
     if len(flat) > limit:
         flat = flat[: max(1, limit - 1)].rstrip() + "…"
@@ -66,6 +77,7 @@ def _plural(count: int, singular: str, plural: str | None = None) -> str:
     return f"{count} {word}"
 
 
+@around("recap.compose", "(items, *, session_name) -> str: the recap of a session.")
 def recap_from_items(items: list[dict[str, Any]], *, session_name: str = "") -> str:
     """Compose the recap line from a session's conversation items.
 
@@ -90,19 +102,14 @@ def recap_from_items(items: list[dict[str, Any]], *, session_name: str = "") -> 
         return "No turns yet — nothing has been asked in this session."
 
     turns = len(summaries) or len(prompts)
-    counts = Counter(tools)
-    wrote = sum(n for name, n in counts.items() if name in _FILE_WRITERS)
-    read = sum(n for name, n in counts.items() if name in _FILE_READERS)
-    shells = sum(n for name, n in counts.items() if name in _SHELLS)
+    # In the table's order: edited, read, ran, then what a plugin counts.
+    done = dict.fromkeys(TOOL_CLAUSES.values(), 0)
+    for name in tools:
+        if name in TOOL_CLAUSES:
+            done[TOOL_CLAUSES[name]] += 1
 
     clauses: list[str] = [f"{_plural(turns, 'turn')} in {session_name}" if session_name else _plural(turns, "turn")]
-    work: list[str] = []
-    if wrote:
-        work.append(f"edited {_plural(wrote, 'file')}")
-    if read:
-        work.append(f"read {_plural(read, 'file')}")
-    if shells:
-        work.append(f"ran {_plural(shells, 'command')}")
+    work = [f"{verb} {_plural(count, noun)}" for (verb, noun), count in done.items() if count]
     if work:
         clauses.append(", ".join(work))
     elif prompts:
@@ -124,6 +131,7 @@ def _last_prompt(prompts: list[dict[str, Any]]) -> str:
     return ""
 
 
+@around("recap.line", "(recap) -> str: the recap as it is printed.")
 def compose_recap(line: str) -> str:
     """The line as Claude Code prints it: ``※ recap: <line>``."""
     return f"{RECAP_MARK} recap: {line}"

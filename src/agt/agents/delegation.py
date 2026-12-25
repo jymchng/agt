@@ -13,6 +13,7 @@ import asyncio
 import logging
 from typing import Any
 
+from agt.seams import limit, operation, wording
 from agt.utils import new_id
 
 __all__ = ["MAX_RESULT_CHARS", "DelegationService"]
@@ -33,6 +34,9 @@ class DelegationService:
     def __init__(self, runtime) -> None:
         self.runtime = runtime
 
+    @operation(
+        "agent.delegate", "Run a prompt in a child session: (service, parent_agent_id=, session_id=, prompt=, subagent_type=, ...) -> result."
+    )
     async def run(
         self,
         *,
@@ -44,7 +48,7 @@ class DelegationService:
         background: bool = False,
         model: str | None = None,
         backend: str | None = None,
-        wait_timeout: float = DEFAULT_TIMEOUT,
+        wait_timeout: float | None = None,
     ) -> dict:
         """Spawn a child session for *prompt* and return its (bounded) result.
 
@@ -54,10 +58,14 @@ class DelegationService:
         when it spawns that session's root agent — so the isolation belongs to
         the child, and a grandchild would have to ask for it again.
         """
+        if wait_timeout is None:
+            wait_timeout = limit("delegation.timeout", DEFAULT_TIMEOUT)
         parent = await self.runtime.agents.get(parent_agent_id)
         parent_session = await self.runtime.sessions.get(session_id)
         workspace_id = parent_session.get("workspace_id")
-        title = f"{description} ({subagent_type})"
+        title = wording(
+            "delegation.title", "{description} ({subagent_type})", description=description, subagent_type=subagent_type
+        )
         child = await self.runtime.sessions.create(
             title,
             workspace_id=workspace_id,
@@ -108,9 +116,11 @@ class DelegationService:
                 "status": "running in the background",
                 "child_session_id": child_id,
                 "turn_id": submitted["id"],
-                "result": (
-                    f"Subagent started in the background as session {child_id}. "
-                    "You will be messaged when it finishes."
+                "result": wording(
+                    "delegation.background",
+                    "Subagent started in the background as session {session_id}. "
+                    "You will be messaged when it finishes.",
+                    session_id=child_id,
                 ),
             }
 
@@ -121,7 +131,7 @@ class DelegationService:
             "child_session_id": child_id,
             "turn_id": submitted["id"],
             "result": text,
-            "truncated": len(text) >= MAX_RESULT_CHARS,
+            "truncated": len(text) >= limit("delegation.max_result_chars", MAX_RESULT_CHARS),
         }
 
     async def _wait(self, session_id: str, turn_id: str, timeout: float) -> dict:
@@ -138,6 +148,7 @@ class DelegationService:
                 return {"status": "timeout", "id": turn_id, "error": "timed out"}
             await asyncio.sleep(0.1)
 
+    @operation("agent.report", "The text a finished subagent hands back: (service, session_id, turn_id) -> str.")
     async def _report(self, session_id: str, turn_id: str) -> str:
         """The child's final assistant text, bounded and with a pointer."""
         items = await self.runtime.items.list(session_id, include_hidden=False)
@@ -147,12 +158,14 @@ class DelegationService:
             if item.get("kind") == "assistant" and item.get("turn_id") == turn_id
         ]
         text = (texts[-1] if texts else "").strip()
-        if len(text) <= MAX_RESULT_CHARS:
+        most = limit("delegation.max_result_chars", MAX_RESULT_CHARS)
+        if len(text) <= most:
             return text
-        return (
-            text[:MAX_RESULT_CHARS]
-            + f"\n\n[result truncated at {MAX_RESULT_CHARS} characters; "
-            f"the full transcript is in session {session_id}]"
+        return text[:most] + wording(
+            "delegation.truncated",
+            "\n\n[result truncated at {limit} characters; the full transcript is in session {session_id}]",
+            limit=most,
+            session_id=session_id,
         )
 
     async def children(self, session_id: str) -> list[dict[str, Any]]:

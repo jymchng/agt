@@ -101,6 +101,20 @@ async def test_a_subsystem_can_be_subclassed_and_comes_back(runtime_config, plug
         host.unload(record.name)
 
 
+async def test_a_broken_component_does_not_stop_the_daemon(runtime_config, plugin):
+    def broken(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    record = plugin(lambda api: api.replace_component("runtime.broker", broken))
+    runtime = Runtime(runtime_config, monitor_enabled=False)
+    await runtime.start()
+    try:
+        assert runtime.broker.status()["running"]
+        assert record.errors == ["components[runtime.broker]: RuntimeError: boom"]
+    finally:
+        await runtime.shutdown(1.0)
+
+
 # ── lifecycle ────────────────────────────────────────────────────────────────
 async def test_lifecycle_points_fire_in_order(runtime_config, plugin):
     order: list[str] = []

@@ -12,6 +12,8 @@ from rich.cells import cell_len
 from rich.text import Text
 from textual.widgets import DataTable, Static
 
+from agt.plugins import points
+from agt.tui.parts import part, report_point, say
 from agt.tui.theme import glyphs, style
 
 __all__ = [
@@ -44,8 +46,10 @@ def fit(text: str, width: int) -> str:
     return "".join(out).rstrip() + ellipsis
 
 
+@part("rule", "row")
 def rule_text(width: int, *, title: str = "", note: str = "", token: str = "muted") -> Text:
     """``── title ─────────────────────────────────────────── note ──``."""
+    title, note = say(title, "rule"), say(note, "rule")
     g = glyphs()
     note_part = f" {note} " if note else ""
     head = f"{g.rule}{g.rule} {title} " if title else ""
@@ -61,11 +65,13 @@ def rule_text(width: int, *, title: str = "", note: str = "", token: str = "mute
     return line
 
 
+@part("badge", "row")
 def badge(text: str, token: str = "accent") -> Text:
     """A mode badge (``Safe``) as the composer frame's title shows it."""
     return Text(text, style=style(token, bold=True))
 
 
+@part("kv", "any")
 def kv_rows(pairs: list[tuple[str, str]], width: int) -> Text:
     """Aligned ``label   value`` rows, the value folding under itself when long.
 
@@ -140,6 +146,9 @@ class SectionHeading(Static):
         self.update(rule_text(self.size.width or 0, title=self._title, note=self._note))
 
 
+TABLE = points.declare("tui.table.styled", "event", "A DataTable was given the TUI's look (context: table).")
+
+
 def style_table(table: DataTable) -> None:
     """Give a DataTable the TUI's look: an accent header, no heavy grid.
 
@@ -150,3 +159,7 @@ def style_table(table: DataTable) -> None:
     table.zebra_stripes = False
     table.cursor_type = "row"
     table.show_cursor = True
+    try:
+        points.emit(TABLE, table=table)
+    except Exception as exc:
+        report_point(TABLE, exc)

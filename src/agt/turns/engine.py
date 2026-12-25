@@ -13,6 +13,8 @@ One :meth:`TurnEngine.run` drives one turn:
 
 Everything the engine writes is an item or a turn row; every event it raises is
 durable, so reattach and multi-client replay see the same thing (ARCH-02..08).
+
+Each step is a named seam a plugin can change (``docs/plugins/turns.md``).
 """
 
 from __future__ import annotations
@@ -34,7 +36,7 @@ from agt.events.models import (
 )
 from agt.exceptions import PermissionDeniedError, ProtocolError
 from agt.hooks import payload_for, permission_mode_for_hooks, run_event
-from agt.plugins import PluginVeto, build, points
+from agt.plugins import PluginVeto, build, points, registry
 from agt.providers.base import (
     ContentBlock,
     ModelConfig,
@@ -47,6 +49,7 @@ from agt.providers.base import (
 from agt.providers.models import effective_config, rates_for
 from agt.sessions.model_service import EFFORT_AUTO, effort_thinking_budget
 from agt.sessions.plans import write_plan_file
+from agt.turns.seams import around, limit
 from agt.turns.tools import (
     ARGS,
     ToolContext,
@@ -55,6 +58,7 @@ from agt.turns.tools import (
     is_read_only_command,
     run_tool,
     start_background_shell,
+    subject_for,
     tool_specs,
 )
 from agt.utils import iso_now
@@ -70,6 +74,62 @@ MAX_TOOL_ROUNDS = 64
 MAX_PROVIDER_RETRIES = 3
 #: Approximate characters per token for the streaming output estimate (D19).
 CHARS_PER_TOKEN = 4
+#: The wait before the first retry, in seconds; each later one is twice as long.
+RETRY_DELAY = 0.5
+#: How much of one string in a tool's payload the item log keeps.
+MAX_ITEM_CHARS = 8000
+
+LIMITS = registry(
+    "turn.limits",
+    {
+        "rounds": MAX_TOOL_ROUNDS,
+        "provider_retries": MAX_PROVIDER_RETRIES,
+        "retry_delay": RETRY_DELAY,
+        "item_chars": MAX_ITEM_CHARS,
+        "head_lines": 3,
+    },
+    "Limits of a turn, read every time they apply.",
+)
+
+TURN_RUN = "turn.run"
+NEXT = points.declare(
+    "turn.next", "filter", "The queued turn about to start (context: engine, session_id); NONE holds the queue."
+)
+TOOLS = points.declare("turn.tools", "filter", "The tools of the next request (context: engine, session_id, agent).")
+MODEL = points.declare(
+    "turn.model", "filter", "The ModelConfig of the next request (context: engine, turn, agent, resolved)."
+)
+SKILLS = points.declare("turn.skills", "filter", "The skills the model is told about (context: engine, workspace).")
+BUILDING = points.declare(
+    "turn.request.building",
+    "event",
+    "A request is about to be built from the item log (context: engine, session_id, turn, agent, config).",
+)
+MESSAGES = points.declare(
+    "turn.messages", "filter", "The conversation as the model gets it (context: engine, session_id, agent_id)."
+)
+REQUEST = points.declare(
+    "turn.request", "filter", "The provider Request (context: engine, session_id, turn, agent, config)."
+)
+EVENT = points.declare(
+    "turn.event", "filter", "One StreamEvent as it arrives (context: provider, request, attempt); NONE drops it."
+)
+RETRY = points.declare(
+    "turn.retry",
+    "filter",
+    "Seconds to wait before retrying a failed request (context: error, attempt, provider, request); NONE gives up.",
+)
+FOLLOWUP = points.declare(
+    "turn.followup",
+    "filter",
+    "A prompt to go on with when the model is done; empty ends the turn (context: engine, session_id, turn, agent, answer, stop_reason).",
+)
+COST = points.declare(
+    "usage.cost", "filter", "The price of a turn in micro-USD, or None (context: engine, model, usage)."
+)
+SUMMARY = points.declare(
+    "turn.summary", "filter", "The payload of a turn's closing line (context: engine, session_id, turn, agent, usage)."
+)
 
 
 class _SessionLock(asyncio.Lock):
@@ -111,6 +171,7 @@ class TurnEngine:
         lock = self._locks.get(session_id)
         return getattr(lock, "_turn_id", None) if lock is not None else None
 
+    @around("turn.submit", "(engine, session_id, prompt, **options) -> row: accept a prompt.")
     async def submit(
         self,
         session_id: str,
@@ -162,6 +223,7 @@ class TurnEngine:
         self._start(session_id, row["id"])
         return {**row, "queued": False}
 
+    @around("turn.steer", "(engine, session_id, prompt, *, idempotency_key) -> row: add to the running turn.")
     async def steer(self, session_id: str, prompt: str, *, idempotency_key: str | None = None) -> dict:
         """Inject *prompt* into the running turn at the next tool-round boundary."""
         source = "steer"
@@ -184,6 +246,7 @@ class TurnEngine:
             return {**row, "steered": False, "started": True}
         return {**row, "steered": True}
 
+    @around("turn.cancel", "(engine, session_id, *, reason) -> bool: interrupt the running turn.")
     async def cancel(self, session_id: str, *, reason: str = "interrupted by user") -> bool:
         event = self._cancel.get(session_id)
         task = self._running.get(session_id)
@@ -203,16 +266,20 @@ class TurnEngine:
             return True
         return False
 
+    @around("turn.drain", "(engine, session_id) -> row: start the next queued turn if idle.")
     async def drain_queue(self, session_id: str) -> dict | None:
         """Start the next queued turn for *session_id*, if any and if idle."""
         if self.is_running(session_id):
             return None
         row = await self.runtime.turn_store.next_queued(session_id)
+        if row is not None:
+            row = await points.apply_async(NEXT, row, engine=self, session_id=session_id)
         if row is None:
             return None
         self._start(session_id, row["id"])
         return row
 
+    @around("turn.take_back", "(engine, session_id, turn_id) -> row: unqueue a prompt.")
     async def take_back(self, session_id: str, turn_id: str | None = None) -> dict | None:
         """Remove the newest queued *user* turn and return it (COMP-28).
 
@@ -243,6 +310,7 @@ class TurnEngine:
             )
         return removed
 
+    @around("turn.send_now", "(engine, session_id) -> rows: move queued prompts into the running turn.")
     async def send_now(self, session_id: str) -> list[dict]:
         """Deliver every queued user prompt into the running turn now (COMP-28).
 
@@ -294,7 +362,7 @@ class TurnEngine:
         if turn_id in self._started:
             return
         self._started.add(turn_id)
-        task = asyncio.create_task(self._run_turn(session_id, turn_id), name=f"turn-{turn_id}")
+        task = asyncio.create_task(self._run_started(session_id, turn_id), name=f"turn-{turn_id}")
         self._running[session_id] = task
         task.add_done_callback(
             lambda finished, sid=session_id, tid=turn_id: self._turn_finished(sid, tid, finished)
@@ -326,6 +394,33 @@ class TurnEngine:
             logger.debug("queue drain after turn failed", exc_info=True)
 
     # ── one turn ────────────────────────────────────────────────────────────
+    async def _run_started(self, session_id: str, turn_id: str) -> None:
+        """Run the turn, and never leave its row queued when a plugin did not.
+
+        A row still queued when its task ends is started again by the drain, so
+        a handler that skips the turn or fails before it would loop forever.
+        """
+        if not points.has("around", TURN_RUN):
+            await self._run_turn(session_id, turn_id)
+            return
+        status, error = "cancelled", "skipped by a plugin"
+        try:
+            await self._run_turn(session_id, turn_id)
+        except asyncio.CancelledError:
+            error = "interrupted"
+            raise
+        except Exception as exc:
+            logger.exception("turn %s failed", turn_id)
+            status, error = "failed", str(exc)
+        finally:
+            row = await self.runtime.turn_store.get(turn_id)
+            if row is not None and row["status"] in {"queued", "running"}:
+                await self.runtime.turn_store.finish(turn_id, status=status, error=error)
+                await self.runtime.dispatcher.emit(
+                    f"turn.{status}", session_id=session_id, turn_id=turn_id, error=error, reason=error
+                )
+
+    @around(TURN_RUN, "(engine, session_id, turn_id): one whole turn.")
     async def _run_turn(self, session_id: str, turn_id: str) -> None:
         cancel = asyncio.Event()
         self._cancel[session_id] = cancel
@@ -410,8 +505,12 @@ class TurnEngine:
             if hasattr(lock, "_turn_id"):
                 delattr(lock, "_turn_id")
             # Fire the goal evaluator and drain the queue for this session.
-            await self._after_turn(session_id, turn_id)
+            try:
+                await self._after_turn(session_id, turn_id)
+            except Exception:
+                logger.exception("after-turn work of %s failed", turn_id)
 
+    @around("turn.interrupted", "(engine, session_id, turn_id, turn, *, agent): record an interrupted turn.")
     async def _handle_cancel(self, session_id: str, turn_id: str, turn: dict, *, agent) -> None:
         await self.runtime.turn_store.finish(turn_id, status="cancelled", error="interrupted")
         await self.runtime.dispatcher.emit(
@@ -425,6 +524,7 @@ class TurnEngine:
             turn_id=turn_id,
         )
 
+    @around("turn.after", "(engine, session_id, turn_id): judge the goal, then start the next queued turn.")
     async def _after_turn(self, session_id: str, turn_id: str | None = None) -> None:
         # An interrupted turn is the user saying stop: evaluating the goal
         # afterwards and queueing another continuation would immediately
@@ -450,6 +550,7 @@ class TurnEngine:
             logger.debug("queue drain skipped", exc_info=True)
 
     # ── model loop ──────────────────────────────────────────────────────────
+    @around("turn.loop", "(engine, session_id, turn, agent, usage, cancel, state) -> stop reason: all model rounds of a turn.")
     async def _loop(
         self,
         session_id: str,
@@ -468,9 +569,10 @@ class TurnEngine:
         actually used out to the usage and summary records, so they name what
         answered rather than what was configured when the turn began.
         """
-        tools = self._tools_for(session_id, agent)
         stop_reason = "end_turn"
-        for _round_index in range(MAX_TOOL_ROUNDS):
+        rounds = 0
+        while rounds < limit(LIMITS, "rounds", MAX_TOOL_ROUNDS):
+            rounds += 1
             if cancel.is_set():
                 raise asyncio.CancelledError
             config = await self._resolve_model_config(session_id, turn, agent)
@@ -479,6 +581,10 @@ class TurnEngine:
                 state["effort"] = config.effort
                 state["config"] = config
             provider = self.provider_factory(config)
+            await points.emit_async(
+                BUILDING, engine=self, session_id=session_id, turn=turn, agent=agent, config=config
+            )
+            tools = self._tools_for(session_id, agent)
             request = await self._build_request(session_id, turn, agent, tools, config)
             await self.runtime.dispatcher.emit(
                 "turn.activity",
@@ -548,7 +654,19 @@ class TurnEngine:
                 )
             if not tool_calls:
                 stop_reason = round_stop
-                break
+                followup = await self._followup(session_id, turn, agent, text, stop_reason)
+                if not followup:
+                    break
+                await self.runtime.items.append(
+                    session_id,
+                    "user",
+                    content=followup,
+                    role="user",
+                    agent_id=agent["id"],
+                    turn_id=turn["id"],
+                    payload={"source": "plugin"},
+                )
+                continue
             stop_reason = "tool_use"
             await self._run_tool_calls(session_id, turn, agent, tool_calls)
             # Mid-turn delivery of queued prompts: inject after the tool batch.
@@ -558,26 +676,53 @@ class TurnEngine:
             await self.runtime.items.append(
                 session_id,
                 "notice",
-                content=f"Stopped after {MAX_TOOL_ROUNDS} tool rounds.",
+                content=f"Stopped after {rounds} tool rounds.",
                 turn_id=turn["id"],
             )
         return stop_reason
 
+    async def _followup(
+        self, session_id: str, turn: dict, agent: dict, answer: str, stop_reason: str
+    ) -> str:
+        """What a plugin wants the model to go on with, now that it is done."""
+        return await points.apply_async(
+            FOLLOWUP,
+            "",
+            engine=self,
+            session_id=session_id,
+            turn=turn,
+            agent=agent,
+            answer=answer,
+            stop_reason=stop_reason,
+        )
+
+    @around("turn.stream", "(engine, provider, request) -> events: one model request, with its retries.")
     async def _stream(self, provider: Provider, request: Request) -> list[StreamEvent]:
-        last_error: ProviderError | None = None
-        for attempt in range(MAX_PROVIDER_RETRIES):
+        attempt = 0
+        while True:
             collected: list[StreamEvent] = []
+            filtered = points.has("filter", EVENT)
             try:
                 async for event in provider.stream(request):
-                    collected.append(event)
+                    if filtered:
+                        event = await points.apply_async(
+                            EVENT, event, provider=provider, request=request, attempt=attempt
+                        )
+                    if event is not None:
+                        collected.append(event)
                 return collected
             except ProviderError as exc:
-                last_error = exc
-                if not exc.retryable or attempt == MAX_PROVIDER_RETRIES - 1:
+                retries = limit(LIMITS, "provider_retries", MAX_PROVIDER_RETRIES)
+                delay: float | None = None
+                if exc.retryable and attempt < retries - 1:
+                    delay = limit(LIMITS, "retry_delay", RETRY_DELAY) * 2**attempt
+                delay = await points.apply_async(
+                    RETRY, delay, error=exc, attempt=attempt, provider=provider, request=request
+                )
+                if delay is None:
                     raise
-                delay = 0.5 * (2**attempt)
+                attempt += 1
                 await asyncio.sleep(delay)
-        raise last_error or ProviderError("provider produced no events")
 
     async def _stream_delta(
         self, session_id: str, turn: dict, agent: dict, kind: str, text: str
@@ -600,8 +745,14 @@ class TurnEngine:
                 turn_id=turn["id"],
                 payload={"tool": call.name, "input": call.input, "tool_use_id": call.id},
             )
-        for call in tool_calls:
-            result = await self._execute_tool(session_id, turn, agent, call, mode)
+        ran: set[int] = set()
+
+        async def run(call: StreamEvent) -> None:
+            ran.add(id(call))
+            try:
+                result = await self._execute_tool(session_id, turn, agent, call, mode)
+            except PluginVeto as exc:
+                result = ToolResult(content=str(exc), is_error=True)
             await self.runtime.items.append(
                 session_id,
                 "tool_result",
@@ -620,6 +771,27 @@ class TurnEngine:
                 },
             )
 
+        await self._schedule(tool_calls, run)
+        for call in tool_calls:
+            if id(call) not in ran:
+                # A call without a result makes the next request invalid.
+                await self.runtime.items.append(
+                    session_id,
+                    "tool_result",
+                    content="Not run",
+                    agent_id=agent["id"],
+                    turn_id=turn["id"],
+                    payload={"tool": call.name, "tool_use_id": call.id, "is_error": True},
+                )
+
+    @around("turn.schedule", "(engine, calls, run): await run(call) for each call of a round, once.")
+    async def _schedule(
+        self, tool_calls: list[StreamEvent], run: Callable[[StreamEvent], Awaitable[None]]
+    ) -> None:
+        for call in tool_calls:
+            await run(call)
+
+    @around("turn.tool_call", "(engine, session_id, turn, agent, call, mode) -> ToolResult: one call with its hooks and permission check.")
     async def _execute_tool(
         self, session_id: str, turn: dict, agent: dict, call: StreamEvent, mode: str
     ) -> ToolResult:
@@ -903,7 +1075,7 @@ class TurnEngine:
             return
         if tool.category is None:
             return
-        subject = _subject_for(tool.name, args)
+        subject = subject_for(tool.name, args)
         grant = await self.runtime.grants.matches(
             session_id=session_id, kind=tool.category, subject=subject
         )
@@ -1105,13 +1277,16 @@ class TurnEngine:
         )
         messages = await self._messages(session_id, agent["id"])
         config = config or self._model_config(turn, agent)
-        return Request(
+        request = Request(
             system=system,
             messages=messages,
             tools=[spec.to_provider() for spec in tools],
             max_tokens=config.max_tokens,
             temperature=config.temperature,
             thinking_budget=config.thinking_budget,
+        )
+        return await points.apply_async(
+            REQUEST, request, engine=self, session_id=session_id, turn=turn, agent=agent, config=config
         )
 
     async def _skills_index(self, workspace: str | None) -> list[dict]:
@@ -1125,11 +1300,13 @@ class TurnEngine:
         if registry is None:  # pragma: no cover - wired in lifecycle.start
             return []
         try:
-            return registry.index(workspace)
+            index = registry.index(workspace)
         except Exception:  # a broken manifest must not fail a turn
             logger.warning("could not build the skill index", exc_info=True)
             return []
+        return await points.apply_async(SKILLS, index, engine=self, workspace=workspace)
 
+    @around("turn.references", "(engine, item, workspace_root) -> str: a prompt with what it mentions.")
     def _with_references(self, item: dict, workspace_root: str | None) -> str:
         """The user's words, followed by the current contents of what they mentioned.
 
@@ -1184,54 +1361,31 @@ class TurnEngine:
         for item in items:
             if item.get("compacted_at"):
                 continue
-            kind = item["kind"]
-            if kind == "user" or kind == "inbound_message":
-                flush_tool_results()
-                messages.append(
-                    {"role": "user", "content": self._with_references(item, workspace_root)}
-                )
-            elif kind == "assistant":
-                flush_tool_results()
-                messages.append({"role": "assistant", "content": item["content"]})
-            elif kind == "tool_use":
-                payload = item["payload"]
-                messages.append(
-                    {
-                        "role": "assistant",
-                        "content": [
-                            ContentBlock(
-                                type="tool_use",
-                                id=payload.get("tool_use_id", item["id"]),
-                                name=payload.get("tool", item["content"]),
-                                input=payload.get("input", {}),
-                            )
-                        ],
-                    }
-                )
-            elif kind == "tool_result":
-                payload = item["payload"]
-                pending_tool_results.append(
-                    ContentBlock(
-                        type="tool_result",
-                        id=payload.get("tool_use_id", ""),
-                        content=item["content"],
-                        is_error=bool(payload.get("is_error")),
-                    )
-                )
+            render = MESSAGE_KINDS.get(item["kind"])
+            if render is None:
+                continue
+            message = render(item, lambda row: self._with_references(row, workspace_root))
+            if isinstance(message, ContentBlock):
+                pending_tool_results.append(message)
+            elif message is not None:
+                # A round's results stay together behind all of its calls.
+                if item["kind"] != "tool_use":
+                    flush_tool_results()
+                messages.append(message)
         flush_tool_results()
         # Merge consecutive same-role text messages, which some APIs reject.
-        return _merge_roles(messages)
+        return await points.apply_async(
+            MESSAGES, _merge_roles(messages), engine=self, session_id=session_id, agent_id=agent_id
+        )
 
     def _tools_for(self, session_id: str, agent: dict) -> list:
         names = agent.get("tools") or None
         if isinstance(names, str):
-            import json
-
             try:
                 names = json.loads(names)
             except ValueError:
                 names = None
-        return tool_specs(names)
+        return points.apply(TOOLS, tool_specs(names), engine=self, session_id=session_id, agent=agent)
 
     async def model_config_for(self, session_id: str) -> ModelConfig:
         """The configuration a model request in *session_id* would use right now.
@@ -1267,7 +1421,7 @@ class TurnEngine:
 
         name = str(turn.get("model") or (resolved or {}).get("model") or agent.get("model") or cfg.name)
         effort = str((resolved or {}).get("effort") or "")
-        return ModelConfig(
+        config = ModelConfig(
             name=name,
             base_url=cfg.base_url,
             api_key=cfg.api_key,
@@ -1287,6 +1441,7 @@ class TurnEngine:
             cache_read_price=_num(cfg.cache_read_price),
             cache_write_price=_num(cfg.cache_write_price),
         )
+        return points.apply(MODEL, config, engine=self, turn=turn, agent=agent, resolved=resolved)
 
     # ── persistence helpers ─────────────────────────────────────────────────
     async def _agent_for(self, session_id: str, agent_id: str | None) -> dict:
@@ -1348,6 +1503,7 @@ class TurnEngine:
         except Exception:
             logger.debug("checkpoint creation skipped", exc_info=True)
 
+    @around("turn.inject", "(engine, session_id, turn, agent): deliver a prompt sent during the turn, between rounds.")
     async def _inject_queued(self, session_id: str, turn: dict, agent: dict) -> None:
         row = await self.runtime.db.fetch_one(
             "SELECT * FROM pending_inputs WHERE session_id = ? AND delivered_at IS NULL"
@@ -1371,6 +1527,7 @@ class TurnEngine:
             "turn.queued_delivered", session_id=session_id, turn_id=turn["id"], text=row["content"]
         )
 
+    @around("usage.record", "(engine, session_id, turn, agent, usage, *, model): store what a turn used.")
     async def _record_usage(
         self, session_id: str, turn: dict, agent: dict, usage: Usage, *, model: str | None = None
     ) -> None:
@@ -1406,6 +1563,9 @@ class TurnEngine:
         )
 
     def _cost(self, model: str | None, usage: Usage) -> int | None:
+        return points.apply(COST, self._list_price(model, usage), engine=self, model=model, usage=usage)
+
+    def _list_price(self, model: str | None, usage: Usage) -> int | None:
         cfg = rates_for(model, self.runtime.config.model)
         if cfg.input_price is None or cfg.output_price is None:
             return None
@@ -1458,6 +1618,9 @@ class TurnEngine:
             payload["model"] = state["model"]
         if state and state.get("effort") and state["effort"] != EFFORT_AUTO:
             payload["effort"] = state["effort"]
+        payload = await points.apply_async(
+            SUMMARY, payload, engine=self, session_id=session_id, turn=turn, agent=agent, usage=usage
+        )
         await self.runtime.items.append(
             session_id,
             "turn_summary",
@@ -1485,39 +1648,82 @@ def _usage_fields(usage: Usage) -> dict[str, int]:
     }
 
 
-def _head_lines(text: str, count: int = 3) -> list[str]:
-    return text.splitlines()[:count]
+def _head_lines(text: str, count: int | None = None) -> list[str]:
+    return text.splitlines()[: limit(LIMITS, "head_lines", 3) if count is None else count]
 
 
 def _trim_data(data: dict[str, Any]) -> dict[str, Any]:
     """Keep tool payloads small enough for the item log (diffs truncated)."""
+    longest = limit(LIMITS, "item_chars", MAX_ITEM_CHARS)
     out: dict[str, Any] = {}
     for key, value in data.items():
-        if isinstance(value, str) and len(value) > 8000:
-            out[key] = value[:8000] + "…"
+        if isinstance(value, str) and len(value) > longest:
+            out[key] = value[:longest] + "…"
         else:
             out[key] = value
     return out
 
 
-def _subject_for(tool_name: str, args: dict) -> str:
-    if tool_name == "Bash":
-        return str(args.get("command", "")).strip()
-    return str(args.get("file_path") or args.get("path") or args.get("pattern") or "").strip()
+_PROTECTED = registry(
+    "permissions.protected",
+    dict.fromkeys(
+        ("/etc/", "/usr/", "/bin/", "/sbin/", "/boot/", "/dev/", "/sys/", "rm -rf /", "rm -rf ~"), True
+    ),
+    "Text in a command or path that asks even in a mode that bypasses permissions; only the keys count.",
+)
 
 
-_PROTECTED = ("/etc/", "/usr/", "/bin/", "/sbin/", "/boot/", "/dev/", "/sys/")
-
-
+@around("permission.protected", "(args) -> bool: does this call ask even when the mode bypasses permissions?")
 def _is_protected(args: dict) -> bool:
     command = str(args.get("command") or "")
     path = str(args.get("file_path") or args.get("path") or "")
-    for probe in (command, path):
-        if any(marker in probe for marker in _PROTECTED):
-            return True
-        if "rm -rf /" in probe or "rm -rf ~" in probe:
-            return True
-    return False
+    return any(marker in probe for probe in (command, path) for marker in _PROTECTED)
+
+
+# How each kind of item reaches the model: a message, a ContentBlock (a tool
+# result, sent with the others of its round) or None. ``expand`` gives a
+# prompt's text with the files it mentions.
+def _user_message(item: dict, expand: Callable[[dict], str]) -> dict[str, Any]:
+    return {"role": "user", "content": expand(item)}
+
+
+def _assistant_message(item: dict, expand: Callable[[dict], str]) -> dict[str, Any]:
+    return {"role": "assistant", "content": item["content"]}
+
+
+def _tool_use_message(item: dict, expand: Callable[[dict], str]) -> dict[str, Any]:
+    payload = item["payload"]
+    block = ContentBlock(
+        type="tool_use",
+        id=payload.get("tool_use_id", item["id"]),
+        name=payload.get("tool", item["content"]),
+        input=payload.get("input", {}),
+    )
+    return {"role": "assistant", "content": [block]}
+
+
+def _tool_result_block(item: dict, expand: Callable[[dict], str]) -> ContentBlock:
+    payload = item["payload"]
+    return ContentBlock(
+        type="tool_result",
+        id=payload.get("tool_use_id", ""),
+        content=item["content"],
+        is_error=bool(payload.get("is_error")),
+    )
+
+
+MESSAGE_KINDS = registry(
+    "turn.message_kinds",
+    {
+        "user": _user_message,
+        "inbound_message": _user_message,
+        "assistant": _assistant_message,
+        "tool_use": _tool_use_message,
+        "tool_result": _tool_result_block,
+    },
+    "How an item becomes model context: kind -> (item, expand) -> message, ContentBlock or None. "
+    "A kind that is not listed is not sent.",
+)
 
 
 def _merge_roles(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:

@@ -17,6 +17,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from agt.plugins import points, registry
+from agt.seams import limit, operation, wording
 from agt.utils import iso_now
 
 logger = logging.getLogger(__name__)
@@ -59,7 +61,33 @@ USER_FILES = (
     ("~/.config/agt/AGENTS.md", True),
     ("~/.config/agt/rules", False),
 )
+#: The user's own memory file.
+USER_MEMORY = ("~/.config/agt/memory/MEMORY.md",)
 IMPORT_MAX_DEPTH = 4
+
+SOURCES = registry(
+    "instructions.sources",
+    {},
+    "Name -> function(workspace) returning InstructionFiles, or one text. Read for every prompt, after the files.",
+)
+NAMES = points.declare(
+    "instructions.names",
+    "filter",
+    "The file names looked for, a dict of tuples: project, local, rules, user, memory (context: workspace).",
+)
+FILES = points.declare(
+    "instructions.files", "filter", "The InstructionFiles a prompt will include, in order (context: workspace)."
+)
+MEMORY = points.declare(
+    "instructions.memory", "filter", "The MemoryFiles a prompt will include (context: workspace, agent)."
+)
+SECTIONS = points.declare(
+    "instructions.sections",
+    "filter",
+    "The system prompt as an ordered dict of name -> text: base, agent, instructions, memory, skills"
+    " (context: session_id, agent, workspace, runtime). Add, reorder, change or drop sections.",
+)
+
 _INCLUDE = re.compile(r"^@([\w./~-]+)$")
 
 
@@ -97,15 +125,16 @@ class InstructionLoader:
     def discover(self, workspace: str | None) -> list[InstructionFile]:
         files: list[InstructionFile] = []
         seen: set[str] = set()
+        names = self._names(workspace)
         if workspace:
             for directory in self._chain(Path(workspace)):
-                for name in PROJECT_FILES:
+                for name in names["project"]:
                     files.extend(self._load(Path(directory) / name, seen, "project"))
-                for name in LOCAL_FILES:
+                for name in names["local"]:
                     files.extend(self._load(Path(directory) / name, seen, "local"))
-                for rule_dir in RULE_DIRS:
+                for rule_dir in names["rules"]:
                     files.extend(self._load_rules(Path(directory) / rule_dir, seen))
-        for raw, is_file in USER_FILES:
+        for raw, is_file in names["user"]:
             from agt.config.paths import expand_home
 
             path = expand_home(raw)
@@ -117,7 +146,27 @@ class InstructionLoader:
                 files.extend(self._load(path, seen, "user"))
             else:
                 files.extend(self._load_rules(path, seen, kind="user"))
-        return files
+        for name, source in SOURCES.items():
+            try:
+                provided = source(workspace)
+            except Exception as exc:
+                self.diagnostics.append(f"instructions source {name!r}: {exc}")
+                continue
+            if isinstance(provided, str):
+                provided = [InstructionFile(f"<{name}>", provided, (len(provided) + 3) // 4, "plugin", name)]
+            files.extend(provided or ())
+        return points.apply(FILES, files, workspace=workspace)
+
+    @staticmethod
+    def _names(workspace: str | None) -> dict[str, tuple]:
+        names = {
+            "project": PROJECT_FILES,
+            "local": LOCAL_FILES,
+            "rules": RULE_DIRS,
+            "user": USER_FILES,
+            "memory": USER_MEMORY,
+        }
+        return {**names, **points.apply(NAMES, dict(names), workspace=workspace)}
 
     @staticmethod
     def _chain(workspace: Path) -> list[Path]:
@@ -159,7 +208,7 @@ class InstructionLoader:
         return out
 
     def _expand_imports(self, content: str, base: Path, seen: set[str], depth: int) -> str:
-        if depth >= IMPORT_MAX_DEPTH:
+        if depth >= limit("instructions.import_depth", IMPORT_MAX_DEPTH):
             return content
         lines: list[str] = []
         for line in content.splitlines():
@@ -180,7 +229,7 @@ class InstructionLoader:
     # ── memory ──────────────────────────────────────────────────────────────
     def memory_files(self, workspace: str | None, *, agent: dict | None = None) -> list[MemoryFile]:
         out: list[MemoryFile] = []
-        for raw in ("~/.config/agt/memory/MEMORY.md",):
+        for raw in self._names(workspace)["memory"]:
             from agt.config.paths import expand_home
 
             path = expand_home(raw)
@@ -204,8 +253,9 @@ class InstructionLoader:
                 )
         if agent and agent.get("memory"):
             out.append(MemoryFile(path="<agent>", content=str(agent["memory"]), kind="agent"))
-        return out
+        return points.apply(MEMORY, out, workspace=workspace, agent=agent)
 
+    @operation("instructions.write_memory", "Save a note: (loader, workspace, text, kind=) -> MemoryFile.")
     def write_memory(self, workspace: str | None, text: str, *, kind: str = "project") -> MemoryFile:
         """Append one note to the project (or user) memory file."""
         if kind == "user" or not workspace:
@@ -241,33 +291,36 @@ class InstructionLoader:
             workspace = await owner._resolve_session_workspace(session_id)
         files = self.discover(workspace)
         self.loaded = files
-        parts = [BASE_SYSTEM_PROMPT]
+        sections = {"base": wording("system.base", BASE_SYSTEM_PROMPT)}
         # A subagent spawned from a definition runs with that definition's body
         # as its prompt; the workspace instructions still follow, unless the
         # definition asked to omit them (`omitClaudeMd`).
         definition = self._definition_for(agent, workspace)
         if definition is not None and definition.body:
-            parts.append(f"# Agent: {definition.name}\n")
-            parts.append(definition.description + "\n")
-            parts.append(definition.body + "\n")
+            sections["agent"] = "\n".join(
+                (f"# Agent: {definition.name}\n", definition.description + "\n", definition.body + "\n")
+            )
             if definition.omit_claude_md:
                 files = []
                 self.loaded = []
         if files:
-            parts.append("# Instructions\n")
-            for item in files:
-                parts.append(f"## {item.path}\n{item.content}\n")
+            sections["instructions"] = "\n".join(
+                ("# Instructions\n", *(f"## {item.path}\n{item.content}\n" for item in files))
+            )
         memories = self.memory_files(workspace, agent=agent)
         self.memory = memories
         if memories:
-            parts.append("# Memory\n")
-            for mem in memories:
-                parts.append(f"## {mem.path} ({mem.kind})\n{mem.content}\n")
+            sections["memory"] = "\n".join(
+                ("# Memory\n", *(f"## {mem.path} ({mem.kind})\n{mem.content}\n" for mem in memories))
+            )
         if skills:
-            parts.append("# Skills\n")
-            for skill in skills:
-                parts.append(f"- {skill.get('name')}: {skill.get('description', '')}\n")
-        return "\n".join(parts)
+            sections["skills"] = "\n".join(
+                ("# Skills\n", *(f"- {skill.get('name')}: {skill.get('description', '')}\n" for skill in skills))
+            )
+        sections = await points.apply_async(
+            SECTIONS, sections, session_id=session_id, agent=agent, workspace=workspace, runtime=owner
+        )
+        return "\n".join(text for text in sections.values() if text)
 
     def _definition_for(self, agent: dict | None, workspace: str | None):
         """The definition *agent* was spawned from, when there is one.

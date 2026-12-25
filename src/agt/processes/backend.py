@@ -53,6 +53,7 @@ import os
 import subprocess
 import sys
 import threading
+from pathlib import Path
 from typing import Protocol
 
 from agt.plugins import points, registry
@@ -127,7 +128,7 @@ def package_path_env() -> str:
             continue
         # A stdlib entry a child finds by itself would only add noise here, and
         # passing one can shadow a different stdlib version.
-        stdlib_entry = entry.startswith(sys.prefix) or entry.startswith(sys.base_prefix)
+        stdlib_entry = any(Path(entry).is_relative_to(home) for home in (sys.prefix, sys.base_prefix))
         third_party = "site-packages" in entry or "dist-packages" in entry
         if stdlib_entry and not third_party:
             continue

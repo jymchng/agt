@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from agt.config.models import AgtConfig
+from agt.plugins import points
+
+SAMPLE = points.declare("config.default_toml", "filter", "The sample config.toml that ``agt config`` prints.")
 
 DEFAULT_CONFIG_TOML = """\
 # agt configuration (~/.config/agt/config.toml)
@@ -92,3 +95,8 @@ enabled = true
 def default_config() -> AgtConfig:
     """Return the built-in default configuration."""
     return AgtConfig()
+
+
+def default_config_toml() -> str:
+    """The sample file, with what plugins add to it."""
+    return points.apply(SAMPLE, DEFAULT_CONFIG_TOML)

@@ -23,18 +23,20 @@ from agt.events.models import (
 )
 from agt.exceptions import NotFoundError
 from agt.persistence.repositories.agents import AgentRepository
+from agt.plugins import registry
+from agt.seams import operation
 
 logger = logging.getLogger(__name__)
 
 Emitter = Callable[..., Awaitable[None]]
 
-STATUS_EVENT_MAP = {
+STATUS_EVENT_MAP = registry("agent.status_events", {
     AgentStatus.STARTING: AGENT_STARTED,
     AgentStatus.COMPLETED: AGENT_COMPLETED,
     AgentStatus.FAILED: AGENT_FAILED,
     AgentStatus.INTERRUPTED: AGENT_INTERRUPTED,
     AgentStatus.TERMINATED: AGENT_TERMINATED,
-}
+}, "Agent status -> the event emitted on entering it (agent.updated for the others).")
 
 
 class AgentManager:
@@ -44,6 +46,9 @@ class AgentManager:
         self.repo = repo
         self.emitter = emitter
 
+    @operation(
+        "agent.create", "Create the agent row: (manager, session_id=, name=, role=, parent_id=, model=, ...) -> row."
+    )
     async def create(
         self,
         *,
@@ -100,6 +105,9 @@ class AgentManager:
             return rows
         return await self.repo.list_all(statuses)
 
+    @operation(
+        "agent.transition", "Change an agent status: (manager, agent_id, new_status, reason=, validate_current=) -> row."
+    )
     async def transition(
         self,
         agent_id: str,
@@ -117,7 +125,7 @@ class AgentManager:
         validate_transition(current, new_status)
         status_value = AgentStatus(new_status).value
         await self.repo.update_fields(agent_id, status=status_value)
-        event_type = STATUS_EVENT_MAP.get(AgentStatus(status_value), "agent.updated")
+        event_type = STATUS_EVENT_MAP.get(status_value, "agent.updated")
         await self.emitter(
             event_type,
             session_id=row["session_id"],
@@ -129,6 +137,7 @@ class AgentManager:
         logger.info("agent %s transitioned %s -> %s", agent_id, current, status_value)
         return await self.get(agent_id)
 
+    @operation("agent.progress", "An agent reported progress: (manager, agent_id, message, progress=).")
     async def report_progress(
         self, agent_id: str, message: str, *, progress: float | None = None
     ) -> None:
@@ -149,4 +158,6 @@ class AgentManager:
 
     @staticmethod
     def is_active_status(status: str) -> bool:
-        return AgentStatus(status) in ACTIVE_STATUSES
+        # Not through ``AgentStatus``: a row may hold the status of a plugin that
+        # is no longer loaded, and that must not stop the daemon from starting.
+        return status in ACTIVE_STATUSES

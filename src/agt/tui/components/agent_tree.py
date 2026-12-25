@@ -15,6 +15,7 @@ from rich.text import Text
 from textual.widget import Widget
 from textual.widgets import Tree
 
+from agt.tui.formatters import status_token
 from agt.tui.theme import glyphs, style
 
 __all__ = ["AgentTree"]
@@ -34,7 +35,7 @@ _STATUS_TOKENS = {
 
 
 def _marker(status: str) -> str:
-    token = _STATUS_TOKENS.get(status, "muted")
+    token = status_token(status, _STATUS_TOKENS.get(status, "muted"))
     if token == "danger":
         return glyphs().fail
     if token in ("success", "info"):
@@ -45,7 +46,7 @@ def _marker(status: str) -> str:
 def agent_label(agent: dict) -> Text:
     """One agent as the tree draws it: marker, name, role, status."""
     status = agent.get("status", "")
-    token = _STATUS_TOKENS.get(status, "muted")
+    token = status_token(status, _STATUS_TOKENS.get(status, "muted"))
     label = Text()
     label.append(_marker(status), style=style(token))
     label.append(f" {agent.get('name', 'agent')}")

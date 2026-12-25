@@ -5,6 +5,8 @@ from __future__ import annotations
 from enum import StrEnum
 
 from agt.exceptions import StateTransitionError
+from agt.plugins import registry
+from agt.seams import plugin_state
 from agt.utils import iso_now, new_id
 
 
@@ -20,8 +22,12 @@ class AgentStatus(StrEnum):
     INTERRUPTED = "interrupted"
     TERMINATED = "terminated"
 
+    @classmethod
+    def _missing_(cls, value: object) -> AgentStatus | None:
+        return plugin_state(cls, value, "agent.transitions")
 
-AGENT_TRANSITIONS: dict[AgentStatus, set[AgentStatus]] = {
+
+AGENT_TRANSITIONS = registry("agent.transitions", {
     AgentStatus.CREATED: {AgentStatus.STARTING, AgentStatus.FAILED, AgentStatus.TERMINATED},
     AgentStatus.STARTING: {
         AgentStatus.IDLE,
@@ -73,16 +79,23 @@ AGENT_TRANSITIONS: dict[AgentStatus, set[AgentStatus]] = {
         AgentStatus.TERMINATED,
     },
     AgentStatus.TERMINATED: set(),
-}
+}, "Agent status -> the statuses it may move to. A new key is a new status.")
 
-ACTIVE_STATUSES = {
-    AgentStatus.CREATED,
-    AgentStatus.STARTING,
-    AgentStatus.IDLE,
-    AgentStatus.RUNNING,
-    AgentStatus.WAITING,
-    AgentStatus.BLOCKED,
-}
+ACTIVE_STATUSES = registry(
+    "agent.active_statuses",
+    dict.fromkeys(
+        (
+            AgentStatus.CREATED,
+            AgentStatus.STARTING,
+            AgentStatus.IDLE,
+            AgentStatus.RUNNING,
+            AgentStatus.WAITING,
+            AgentStatus.BLOCKED,
+        ),
+        True,
+    ),
+    "Statuses in which an agent counts as alive (the values are unused).",
+)
 
 
 def validate_transition(current: AgentStatus | str, new: AgentStatus | str) -> None:

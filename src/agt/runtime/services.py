@@ -13,6 +13,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from agt.persistence.plugin_data import apply_plugin_migrations
 from agt.plugins import host, points, registry
 
 __all__ = ["SERVICES", "ServiceRunner"]
@@ -83,6 +84,8 @@ class ServiceRunner:
         owner = SERVICES.owners(name)[-1]
         logger.info("service %s started (%s)", name, owner)
         try:
+            # A plugin loaded into a running daemon brings its tables with it.
+            await apply_plugin_migrations(self.runtime.db)
             await points.call(RUN, _serve, service, self.runtime, name)
         except Exception as exc:
             host.report(owner, f"runtime.services[{name}]", exc)

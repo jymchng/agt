@@ -22,11 +22,15 @@ can simply concatenate the texts.
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
+
+from agt.plugins import registry
+from agt.tui.parts import guarded, layered, lookup, report
 
 #: The languages with a keyword list. A fence tagged with anything else is drawn
 #: in the plain muted style it always was, which is the honest fallback: colouring
 #: unknown code with keywords borrowed from another language would be a lie.
-KEYWORDS: dict[str, frozenset[str]] = {
+KEYWORDS = registry("tui.syntax.keywords", {
     "python": frozenset(
         ["and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif", "else", "except", "finally", "for", "from", "global", "if", "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try", "while", "with", "yield", "match", "case"]
     ),
@@ -63,10 +67,10 @@ KEYWORDS: dict[str, frozenset[str]] = {
     "cpp": frozenset(
         ["auto", "bool", "break", "case", "catch", "char", "class", "const", "constexpr", "continue", "default", "delete", "do", "double", "else", "enum", "explicit", "extern", "false", "float", "for", "friend", "goto", "if", "inline", "int", "long", "namespace", "new", "nullptr", "operator", "private", "protected", "public", "return", "short", "signed", "sizeof", "static", "struct", "switch", "template", "this", "throw", "true", "try", "typedef", "typename", "union", "unsigned", "using", "virtual", "void", "volatile", "while"]
     ),
-}
+}, "Language → its keywords. Adding a language makes its fences colour.")
 
 #: Fence tags that name the same lexer, so a snippet tagged ``py`` colours.
-ALIASES: dict[str, str] = {
+ALIASES = registry("tui.syntax.aliases", {
     "py": "python",
     "python3": "python",
     "js": "javascript",
@@ -88,13 +92,28 @@ ALIASES: dict[str, str] = {
     "c++": "cpp",
     "h": "c",
     "hpp": "cpp",
-}
+}, "Fence tag → language.")
 
 #: Comments per language family. A ``#`` comment is Python's, ``//`` is the C
 #: family's, and a language that uses both (none here) would need its own rule.
 _HASH_LANGS = frozenset({"python", "bash", "yaml", "toml", "ruby"})
 _SLASH_LANGS = frozenset({"javascript", "typescript", "rust", "go", "java", "c", "cpp", "json"})
 _BLOCK_LANGS = frozenset({"javascript", "typescript", "rust", "go", "java", "c", "cpp", "sql"})
+
+#: Where a comment starts, per language: the marker runs to the end of the line,
+#: and ``/*`` to its ``*/``.
+COMMENTS = registry(
+    "tui.syntax.comments",
+    {
+        language: (
+            *(("/*",) if language in _BLOCK_LANGS else ()),
+            *(("#",) if language in _HASH_LANGS else ()),
+            *(("//",) if language in _SLASH_LANGS else ()),
+        )
+        for language in sorted(_HASH_LANGS | _SLASH_LANGS | _BLOCK_LANGS)
+    },
+    "Language → its comment markers.",
+)
 
 #: What a token is, as far as the caller's theme is concerned.
 TOKENS = ("comment", "string", "number", "keyword", "builtin", "plain")
@@ -108,11 +127,18 @@ _BUILTINS = frozenset(
 )
 
 
+#: Whole lexers, for a language five keyword rules cannot colour.
+HIGHLIGHTERS = registry(
+    "tui.syntax.highlighters", {}, "Language → fn(line, language) -> [(text, token)] that concatenates to line."
+)
+
+
 def language_of(tag: str) -> str:
     """``py`` → ``python``; an unknown tag → ``""`` (draw it plain)."""
     name = (tag or "").strip().lower()
-    name = ALIASES.get(name, name)
-    return name if name in KEYWORDS else ""
+    name = lookup(ALIASES, name, name, str)
+    known = lookup(KEYWORDS, name, None, (frozenset, set, list, tuple)) is not None
+    return name if known or layered(HIGHLIGHTERS, name) else ""
 
 
 def highlight(line: str, language: str) -> list[tuple[str, str]]:
@@ -129,8 +155,25 @@ def highlight(line: str, language: str) -> list[tuple[str, str]]:
     lang = language_of(language)
     if not lang or not line:
         return [(line, "plain")]
+    if layered(HIGHLIGHTERS, lang):
+        runs = guarded(HIGHLIGHTERS, lang, _lex, "any", line, lang)
+        try:
+            # Colour must never change the code: runs that do not add up to the
+            # line are not drawn.
+            if "".join(text for text, _token in runs) == line:
+                return list(runs)
+            raise ValueError("the runs do not add up to the line")
+        except (TypeError, ValueError) as exc:
+            report(HIGHLIGHTERS, lang, exc)
+    return _lex(line, lang)
+
+
+def _lex(line: str, lang: str) -> list[tuple[str, str]]:
+    """agt's own lexer for one line of a known language."""
     if lang == "json":
         return _json_line(line)
+    markers = lookup(COMMENTS, lang, (), (tuple, list))
+    keywords = lookup(KEYWORDS, lang, (), (frozenset, set, list, tuple))
     runs: list[tuple[str, str]] = []
     index = 0
     length = len(line)
@@ -140,7 +183,7 @@ def highlight(line: str, language: str) -> list[tuple[str, str]]:
         # A block comment continues from a previous line of the same block; the
         # caller passes one line at a time, so `/* ... */` is matched on the line
         # it opens, which covers every snippet in a transcript.
-        if lang in _BLOCK_LANGS and (rest.startswith("/*") or block_comment):
+        if "/*" in markers and (rest.startswith("/*") or block_comment):
             end = rest.find("*/", 2)
             if end == -1:
                 runs.append((rest, "comment"))
@@ -149,9 +192,7 @@ def highlight(line: str, language: str) -> list[tuple[str, str]]:
             index += end + 2
             block_comment = False
             continue
-        if (lang in _HASH_LANGS and rest.startswith("#")) or (
-            lang in _SLASH_LANGS and rest.startswith("//")
-        ):
+        if any(marker != "/*" and rest.startswith(marker) for marker in markers):
             runs.append((rest, "comment"))
             return runs
         char = line[index]
@@ -168,7 +209,7 @@ def highlight(line: str, language: str) -> list[tuple[str, str]]:
         match = _WORD.match(line, index)
         if match:
             word = match.group()
-            token = _word_token(word, lang)
+            token = _word_token(word, keywords)
             runs.append((word, token))
             index = match.end()
             continue
@@ -182,6 +223,7 @@ def highlight(line: str, language: str) -> list[tuple[str, str]]:
 
 def _json_line(line: str) -> list[tuple[str, str]]:
     """JSON's own shape: keys, strings, numbers and the three literals."""
+    keywords = lookup(KEYWORDS, "json", (), (frozenset, set, list, tuple))
     runs: list[tuple[str, str]] = []
     index = 0
     while index < len(line):
@@ -202,7 +244,7 @@ def _json_line(line: str) -> list[tuple[str, str]]:
         match = _WORD.match(line, index)
         if match:
             word = match.group()
-            runs.append((word, "keyword" if word in KEYWORDS["json"] else "plain"))
+            runs.append((word, "keyword" if word in keywords else "plain"))
             index = match.end()
             continue
         runs.append((char, "plain"))
@@ -210,8 +252,8 @@ def _json_line(line: str) -> list[tuple[str, str]]:
     return _merge(runs)
 
 
-def _word_token(word: str, language: str) -> str:
-    if word in KEYWORDS.get(language, ()):
+def _word_token(word: str, keywords: Collection[str]) -> str:
+    if word in keywords:
         return "keyword"
     if word in _BUILTINS:
         return "builtin"
@@ -256,11 +298,11 @@ def _merge(runs: list[tuple[str, str]]) -> list[tuple[str, str]]:
 #: How a token is styled, named by the theme's own tokens rather than colours:
 #: ``comment`` is dimmer than the code it annotates, a string is the success
 #: colour (what Claude Code uses), a number the accent, a keyword bold text.
-TOKEN_STYLES: dict[str, tuple[str, bool]] = {
+TOKEN_STYLES = registry("tui.syntax.tokens", {
     "comment": ("subtle", True),
     "string": ("success", False),
     "number": ("accent", False),
     "keyword": ("text", True),
     "builtin": ("accent", False),
     "plain": ("muted", False),
-}
+}, "Token → (palette token, bold).")

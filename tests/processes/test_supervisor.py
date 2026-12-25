@@ -302,3 +302,104 @@ def test_read_logs_uses_process_instance_cursor(runtime: Runtime) -> None:
     assert first == {"lines": ["[stdout] one", "[stderr] two"], "next_offset": 2, "status": "running"}
     assert second == {"lines": ["[stdout] three"], "next_offset": 3, "status": "running"}
     assert missing == {"lines": [], "next_offset": 0, "status": "missing"}
+
+
+async def test_a_restart_keeps_the_environment_directory_and_backend(runtime, tmp_path):
+    """The replacement runs what was asked for, not its argv in the daemon's own setting."""
+    log = tmp_path / "runs"
+    code = (
+        "import os, sys; open(sys.argv[1], 'a').write(os.getcwd() + '|' + os.environ.get('MARK', '-') + '\\n');"
+        " raise SystemExit(3)"
+    )
+    used: list[str | None] = []
+    where = tmp_path / "work"
+    where.mkdir()
+
+    from agt.plugins import points
+
+    async def record(call_next, argv, **options):
+        used.append(options["backend"])
+        return await call_next(argv, **options)
+
+    undo = points.add("test", "around", "process.exec", record)
+    try:
+        spec = ProcessSpec(
+            agent_id="agent_restart",
+            session_id="s1",
+            argv=[sys.executable, "-c", code, str(log)],
+            cwd=str(where),
+            env={"MARK": "kept"},
+            backend="thread",
+        )
+        await runtime.supervisor.spawn(spec)
+        await wait_for(lambda: log.exists() and len(log.read_text().splitlines()) >= 2)
+    finally:
+        undo()
+    assert log.read_text().splitlines()[:2] == [f"{where}|kept"] * 2
+    assert used[:2] == ["thread", "thread"]
+
+
+async def test_a_change_made_to_a_spec_is_not_applied_twice_by_a_restart(runtime, plugin):
+    seen: list[list[str]] = []
+
+    def activate(api):
+        @api.filter("process.spec")
+        def prefixed(spec, **_):
+            spec.argv = ["env", *spec.argv]
+            seen.append(spec.argv)
+            return spec
+
+    plugin(activate)
+    await runtime.supervisor.spawn(make_spec(runtime, "agent_twice", "s1", ["false"]))
+    await wait_for(lambda: len(seen) >= 2)
+    assert seen[:2] == [["env", "false"]] * 2
+
+
+async def test_a_restart_that_cannot_start_is_a_failure(runtime, tmp_path):
+    where = tmp_path / "gone"
+    where.mkdir()
+    spec = make_spec(runtime, "agent_gone", "s1", ["sh", "-c", "rmdir ../gone; exit 3"])
+    spec.cwd = str(where)
+    first = await runtime.supervisor.spawn(spec)
+    await wait_for(lambda: runtime.supervisor.get_by_agent("agent_gone") is not first)
+    await wait_for(lambda: first.status is ProcessStatus.FAILED)
+    assert runtime.supervisor.get_by_agent("agent_gone").status is ProcessStatus.FAILED
+
+
+async def test_the_output_of_a_short_lived_process_is_kept(runtime):
+    code = "import sys; [print(n) for n in range(150)]; print('last', file=sys.stderr)"
+    instances = [
+        await runtime.supervisor.spawn(
+            ProcessSpec(agent_id=f"short_{n}", session_id="s1", argv=[sys.executable, "-c", code], kind="background_shell")
+        )
+        for n in range(6)
+    ]
+    await wait_for(lambda: all(item.status is ProcessStatus.EXITED for item in instances))
+    for item in instances:
+        assert "[stderr] last" in item.output_buffer
+        assert [line for line in item.output_buffer if "stdout" in line] == [f"[stdout] {n}" for n in range(150)]
+
+
+async def test_a_grandchild_that_keeps_the_output_open_does_not_hold_the_exit(runtime):
+    import asyncio
+
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    instance = await runtime.supervisor.spawn(
+        ProcessSpec(agent_id="holder", session_id="s1", argv=["sh", "-c", "sleep 8 & echo hi"], kind="background_shell")
+    )
+    await wait_for(lambda: instance.status is ProcessStatus.EXITED)
+    assert loop.time() - started < 5
+    assert instance.output_buffer == ["[stdout] hi"]
+
+
+async def test_a_restart_is_not_confused_by_another_process_of_the_same_agent(runtime):
+    """A background shell runs under its agent's id."""
+    supervisor = runtime.supervisor
+    agent = await supervisor.spawn(make_spec(runtime, "agent_both", "s1", ["sh", "-c", "sleep 0.3; exit 3"]))
+    await supervisor.spawn(
+        ProcessSpec(agent_id="agent_both", session_id="s1", argv=["sleep", "5"], kind="background_shell")
+    )
+    await wait_for(lambda: any(i.parent_instance_id == agent.instance_id for i in supervisor.instances.values()))
+    restarted = next(i for i in supervisor.instances.values() if i.parent_instance_id == agent.instance_id)
+    assert restarted.argv == agent.argv and restarted.kind == "agent"

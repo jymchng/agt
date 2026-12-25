@@ -167,6 +167,81 @@ def test_components_can_be_subclassed_replaced_and_decorated(plugin):
     assert type(build("test.thing", Thing, 3)) is Thing
 
 
+def test_a_factory_that_raises_gives_way_to_agts_own(plugin):
+    def broken(*args):
+        raise RuntimeError("boom")
+
+    record = plugin(lambda api: api.replace_component("test.broken", broken))
+    assert build("test.broken", list, "ab") == ["a", "b"]
+    assert record.errors == ["components[test.broken]: RuntimeError: boom"]
+    # The finished object is still offered to plugins.
+    plugin(lambda api: api.filter("component.built", lambda value, **_: [*value, "c"]), name="decorator")
+    assert build("test.broken", list, "ab") == ["a", "b", "c"]
+
+
+def test_a_broken_factory_is_reported_to_the_plugins_it_is_made_of(plugin):
+    def broken(base):
+        def factory(*args):
+            raise RuntimeError("boom")
+
+        return factory
+
+    replaced = plugin(lambda api: api.replace_component("test.blame", dict), name="replaced")
+    base = plugin(lambda api: api.replace_component("test.blame", list), name="base")
+    top = plugin(lambda api: api.wrap_component("test.blame", broken), name="top")
+    assert build("test.blame", tuple, "ab") == ("a", "b")
+    assert not replaced.errors and len(base.errors) == len(top.errors) == 1
+
+
+def test_an_error_agts_own_factory_shares_is_the_callers(plugin):
+    class Strict:
+        def __init__(self, n):
+            if n < 0:
+                raise ValueError("negative")
+
+    record = plugin(lambda api: api.wrap_component("test.strict", lambda base: type("Mine", (base,), {})))
+    with pytest.raises(ValueError, match="negative"):
+        build("test.strict", Strict, -1)
+    assert record.errors == []
+    host.unload(record.name)
+    with pytest.raises(ValueError, match="negative"):
+        build("test.strict", Strict, -1)
+
+
+def test_a_factory_may_veto(plugin):
+    def refuse():
+        raise PluginVeto("no")
+
+    record = plugin(lambda api: api.replace_component("test.veto", refuse))
+    with pytest.raises(PluginVeto):
+        build("test.veto", list)
+    assert record.errors == []
+
+
+# ── who did what ─────────────────────────────────────────────────────────────
+def test_handlers_and_keys_are_listed_with_their_owners(plugin):
+    table = registry("test.listed", {"kept": 1, "gone": 2})
+
+    def low(api):
+        api.around("test.listed", lambda call_next: call_next(), priority=5)
+        api.registry("test.listed").remove("gone")
+
+    def high(api):
+        api.around("test.listed", lambda call_next: call_next())
+        api.registry("test.listed").add("new", 3)
+        api.registry("test.listed").wrap("new", lambda value: value + 1)
+
+    records = [plugin(low, name="low"), plugin(high, name="high")]
+    assert points.handlers()["around", "test.listed"] == ["high", "low"]
+    assert table.all_keys() == ["kept", "gone", "new"] and list(table) == ["kept", "new"]
+    assert table.layers("gone") == [("low", "remove")]
+    assert table.layers("new") == [("high", "set"), ("high", "wrap")]
+    for record in records:
+        host.unload(record.name)
+    assert ("around", "test.listed") not in points.handlers()
+    assert table.all_keys() == ["kept", "gone"] and table.layers("gone") == []
+
+
 # ── patching ─────────────────────────────────────────────────────────────────
 def test_patching_a_function_reaches_every_from_import(plugin):
     import agt.runtime.api as api_module

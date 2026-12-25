@@ -5,6 +5,8 @@ from __future__ import annotations
 from enum import StrEnum
 
 from agt.exceptions import StateTransitionError
+from agt.plugins import registry
+from agt.seams import plugin_state
 from agt.utils import iso_now, new_id
 
 
@@ -17,8 +19,12 @@ class TaskStatus(StrEnum):
     FAILED = "failed"
     CANCELLED = "cancelled"
 
+    @classmethod
+    def _missing_(cls, value: object) -> TaskStatus | None:
+        return plugin_state(cls, value, "task.transitions")
 
-TASK_TRANSITIONS: dict[TaskStatus, set[TaskStatus]] = {
+
+TASK_TRANSITIONS = registry("task.transitions", {
     TaskStatus.PENDING: {TaskStatus.READY, TaskStatus.BLOCKED, TaskStatus.CANCELLED},
     TaskStatus.READY: {
         TaskStatus.RUNNING,
@@ -36,13 +42,19 @@ TASK_TRANSITIONS: dict[TaskStatus, set[TaskStatus]] = {
     TaskStatus.COMPLETED: set(),
     TaskStatus.FAILED: {TaskStatus.READY, TaskStatus.CANCELLED},
     TaskStatus.CANCELLED: set(),
-}
+}, "Task status -> the statuses it may move to. A new key is a new status.")
 
-TERMINAL_TASK_STATUSES = {
-    TaskStatus.COMPLETED,
-    TaskStatus.FAILED,
-    TaskStatus.CANCELLED,
-}
+TERMINAL_TASK_STATUSES = registry(
+    "task.terminal_statuses",
+    dict.fromkeys((TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELLED), True),
+    "Statuses in which a task is over (the values are unused).",
+)
+
+OPEN_STATUSES = registry(
+    "task.open_statuses",
+    dict.fromkeys((TaskStatus.PENDING, TaskStatus.READY, TaskStatus.RUNNING, TaskStatus.BLOCKED), True),
+    "Statuses in which a task still keeps its session open (the values are unused).",
+)
 
 
 def validate_task_transition(current: str, new: str) -> None:

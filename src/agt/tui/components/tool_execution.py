@@ -41,6 +41,7 @@ from textual.widget import Widget
 from textual.widgets import RichLog
 
 from agt.tui.diff import is_unified_diff, render_diff
+from agt.tui.parts import part
 from agt.tui.theme import glyphs, style
 
 __all__ = ["ToolActivity", "summarise_args"]
@@ -52,6 +53,7 @@ _TARGET_KEYS: tuple[str, ...] = ("path", "command", "pattern", "url")
 _FALLBACK_WIDTH = 80
 
 
+@part("activity.verb", "text")
 def _verb(tool: str) -> str:
     """The word that names the action: ``read_file`` → ``Read File``, ``exec`` → ``Exec``."""
     name = (tool or "").strip()
@@ -63,6 +65,7 @@ def _verb(tool: str) -> str:
     return " ".join(word[:1].upper() + word[1:] for word in words)
 
 
+@part("activity.target", "text")
 def summarise_args(args: Any) -> str:
     """One short description of a call's arguments.
 
@@ -123,6 +126,7 @@ def _cut(text: str, room: int) -> str:
     return text[:keep].rstrip() + ellipsis
 
 
+@part("activity.line", "row")
 def _tool_line(
     verb: str,
     target: str,
@@ -157,6 +161,7 @@ def _tool_line(
     return row
 
 
+@part("activity.error", "row")
 def _detail_line(text: str, *, ok: bool, width: int = _FALLBACK_WIDTH) -> Text:
     """A ``└ detail`` row: the elbow in ``muted``, the error itself in ``danger``."""
     g = glyphs()
@@ -168,6 +173,7 @@ def _detail_line(text: str, *, ok: bool, width: int = _FALLBACK_WIDTH) -> Text:
     return row
 
 
+@part("activity.result")
 def _result_rows(output: str, *, ok: bool, width: int = _FALLBACK_WIDTH, limit: int = 6) -> list[Text]:
     """A tool result's rows: a unified diff through the renderer, else the preview.
 

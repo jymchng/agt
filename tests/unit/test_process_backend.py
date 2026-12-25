@@ -240,3 +240,18 @@ def test_the_package_path_does_not_duplicate_an_existing_entry(
     assert parts.count(root) == 1
     assert "/somewhere/else" in parts
     assert parts[0] == root
+
+
+def test_a_directory_that_only_shares_the_interpreters_prefix_reaches_the_child(monkeypatch, tmp_path):
+    """``/opt/py-libs`` is not part of an interpreter installed in ``/opt/py``."""
+    from agt.processes.backend import package_path_env
+
+    prefix, libs = tmp_path / "py", tmp_path / "py-libs"
+    stdlib = prefix / "lib"
+    stdlib.mkdir(parents=True)
+    libs.mkdir()
+    monkeypatch.setattr(sys, "prefix", str(prefix))
+    monkeypatch.setattr(sys, "base_prefix", str(prefix))
+    monkeypatch.setattr(sys, "path", [str(stdlib), str(libs)])
+    entries = package_path_env().split(os.pathsep)
+    assert str(libs) in entries and str(stdlib) not in entries
