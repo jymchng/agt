@@ -45,7 +45,7 @@ from agt.tui.commands_data import (
     switch_theme,
 )
 from agt.tui.components.context_dialog import open_context_dialog
-from agt.tui.components.external_imports import ask_external_imports
+from agt.tui.components.external_imports import ask_external_imports, plain_name
 from agt.tui.components.goal_dialog import GoalDialog
 from agt.tui.components.plugins_dialog import PluginsDialog, merge_plugins
 from agt.tui.components.scroll_speed_dialog import describe
@@ -101,6 +101,15 @@ _INTERVAL = re.compile(r"^\d+\s*[smhd]$", re.IGNORECASE)
 
 #: The TUI's components that live as long as it does; the others are built per use.
 _TUI_BUILT_ONCE = {"tui.app", "tui.navigator", "tui.runtime_client", "tui.state"}
+
+
+def _skipped(files: list[dict]) -> str:
+    """The files a rewind leaves alone, and why; the first few by name."""
+    if not files:
+        return ""
+    named = ", ".join(f"{plain_name(item.get('path'))} ({plain_name(item.get('reason'))})" for item in files[:3])
+    more = f" and {len(files) - 3} more" if len(files) > 3 else ""
+    return f" · {len(files)} skipped: {named}{more}"
 
 
 class CommandActions:
@@ -688,15 +697,16 @@ class CommandActions:
         except Exception as exc:
             self._say(f"rewind failed: {exc}", "error")
             return
+        skipped = _skipped(result.get("skipped") or [])
         if result.get("dry_run"):
             self._say(
-                f"rewind would restore {len(result.get('files') or [])} file(s);"
+                f"rewind would restore {len(result.get('files') or [])} file(s){skipped};"
                 f" run /rewind {checkpoint_id} confirm to do it",
                 "warning",
             )
             return
         self._say(
-            f"restored {result.get('files_restored', 0)} file(s)", "success"
+            f"restored {result.get('files_restored', 0)} file(s){skipped}", "warning" if skipped else "success"
         )
         await self._refresh_screen()
 

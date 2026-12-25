@@ -53,6 +53,7 @@ while a call is being judged refuses the call or leaves it to you.
 | `question.ask`, `question.answer` | around, async | `(call_next, service, ...)` |
 | `todos.replace` | around, async | `(call_next, service, session_id, items, *, owner_agent_id)` |
 | `checkpoint.create`, `checkpoint.restore` | around, async | `(call_next, service, ...)` |
+| `checkpoint.place` | around | `(call_next, workspace, path, *, resolved, existed)` -> the `Path` a rewind puts a file back to; raise `PathSafetyError` to skip it. One that fails skips it |
 | `plan.approve` | around, async | `(call_next, engine, session_id, turn, agent, plan)` -> bool. agt's own also leaves plan mode; to approve without the dialog answer `permission.request` for category `plan` |
 | `plan.decide` | around, async | `(call_next, runtime, session_id, *, approve, choice, by)` |
 | `plan.file`, `plan.title` | around | `(call_next, config, session_id)`, `(call_next, plan)` |

@@ -1300,7 +1300,7 @@ async def test_a_failed_fork_is_reported(tui, runtime, monkeypatch):
 
 async def test_rewind_lists_previews_and_restores(tui, runtime, tmp_path):
     app, pilot = tui
-    session_id = await _session(runtime, "rewind")
+    session_id = await _session(runtime, "rewind", workspace_path=tmp_path)
     await _open(app, pilot, session_id)
     target = tmp_path / "tracked.txt"
     target.write_text("original\n", encoding="utf-8")

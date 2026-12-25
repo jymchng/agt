@@ -31,6 +31,11 @@ prompt that fails approves nothing: agt's own asks again.
 | `tui.conversation` | `scroll_view.ConversationScroll`, what the transcript scrolls in |
 | `tui.agent_tree`, `tui.status_bar` | `AgentTree`, `StatusBar` |
 
+The trust and external imports dialogs open by themselves: they take no answer for
+`dialog.settle_seconds` (`tui.limits`, 0.5) after they appear or after a letter
+typed at them. Subclass `components.dialog_keys.UnaskedDialog` and close with
+`self.answer(value)` for the same in a dialog of yours.
+
 A dialog of your own needs no table: `app.push_screen(MyScreen())` from a
 command or a key.
 
