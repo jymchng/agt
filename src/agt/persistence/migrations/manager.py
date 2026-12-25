@@ -9,9 +9,14 @@ from __future__ import annotations
 import logging
 
 from agt.persistence.database import Database
+from agt.plugins import points
 from agt.utils import iso_now
 
 logger = logging.getLogger(__name__)
+
+MIGRATE = points.declare(
+    "db.migrate", "around", "The database is opened, checked and migrated: (database) -> versions applied."
+)
 
 MIGRATION_0001_INIT = """
 CREATE TABLE IF NOT EXISTS sessions (
@@ -463,7 +468,7 @@ class Migrator:
             if version in applied:
                 continue
             logger.info("applying migration %s", version)
-            statements = _split_statements(script)
+            statements = split_statements(script)
             # ``ALTER TABLE … ADD COLUMN`` is not replay-safe, and a migration
             # can legitimately find its column already there: SQLite DDL
             # auto-commits, so a crash between the ALTER and the version insert
@@ -492,6 +497,9 @@ class Migrator:
 
     async def migrate(self) -> list[str]:
         """Connect if needed, apply migrations, and handle corruption explicitly."""
+        return await points.call(MIGRATE, self._migrate, self.db)
+
+    async def _migrate(self, _database: Database) -> list[str]:
         if not self.db.connected:
             await self.db.connect()
         healthy = await self.db.integrity_check()
@@ -501,7 +509,12 @@ class Migrator:
                 f"database corruption detected at {self.db.path}; "
                 "restore from a backup or move the file aside"
             )
-        return await self.apply_all()
+        applied = await self.apply_all()
+        # Plugins last: their tables may refer to agt's, never the reverse.
+        from agt.persistence.plugin_data import apply_plugin_migrations
+
+        await apply_plugin_migrations(self.db)
+        return applied
 
 
 def _add_column_target(statement: str) -> tuple[str, str] | None:
@@ -523,7 +536,7 @@ async def _column_exists(db, table: str, column: str) -> bool:
     return any(str(row["name"]).lower() == column.lower() for row in rows)
 
 
-def _split_statements(script: str) -> list[str]:
+def split_statements(script: str) -> list[str]:
     """Split a SQL script on semicolons, keeping non-empty statements."""
     statements = [statement.strip() for statement in script.split(";")]
     return [statement for statement in statements if statement]

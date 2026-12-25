@@ -7,7 +7,16 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ModelWrapValidatorHandler,
+    PrivateAttr,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from agt.plugins import registry
 
@@ -323,6 +332,25 @@ class PluginsSection(BaseModel):
     settings: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
 
+#: The class each ``[table]`` is validated with. A plugin adds a table of its
+#: own, or replaces a core one with a subclass that has more fields.
+SECTIONS = registry(
+    "config.sections",
+    {
+        "runtime": RuntimeSection,
+        "broker": BrokerSection,
+        "agents": AgentsSection,
+        "model": ModelSection,
+        "workspaces": WorkspacesSection,
+        "ui": UiSection,
+        "notifications": NotificationsSection,
+        "permissions": PermissionsSection,
+        "plugins": PluginsSection,
+    },
+    "Typed settings: config.toml table -> pydantic model. Read yours with ``config.section(name)``.",
+)
+
+
 class AgtConfig(BaseModel):
     """Fully-validated agt configuration.
 
@@ -348,6 +376,71 @@ class AgtConfig(BaseModel):
     #: it reads and names what it skipped.
     hooks: dict[str, Any] = Field(default_factory=dict)
     plugins: PluginsSection = Field(default_factory=PluginsSection)
+
+    #: Tables agt has no field for, as they were in the file. Kept so that a
+    #: plugin loaded later still finds its own.
+    _tables: dict[str, Any] = PrivateAttr(default_factory=dict)
+    _sections: dict[str, BaseModel] = PrivateAttr(default_factory=dict)
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _validate_sections(cls, data: Any, handler: ModelWrapValidatorHandler[AgtConfig]) -> AgtConfig:
+        if not isinstance(data, dict):
+            return handler(data)
+        data = dict(data)
+        for name, section in SECTIONS.items():
+            field = cls.model_fields.get(name)
+            if field is not None and field.annotation is not section and isinstance(data.get(name, {}), dict):
+                data[name] = section.model_validate(data.get(name, {}))
+        config = handler(data)
+        config._tables = {name: value for name, value in data.items() if name not in cls.model_fields}
+        # Built now rather than when first read, so that a mistake in a plugin's
+        # table is reported with the file, like one in agt's own.
+        for name in config.plugin_sections():
+            config.section(name)
+        return config
+
+    @classmethod
+    def plugin_sections(cls) -> list[str]:
+        """The tables plugins have declared."""
+        return [name for name in SECTIONS if name not in cls.model_fields]
+
+    def section(self, name: str) -> Any:
+        """The settings of table *name*, agt's own or one a plugin declared."""
+        if name in type(self).model_fields:
+            return getattr(self, name)
+        model = SECTIONS[name]
+        current = self._sections.get(name)
+        if type(current) is not model:
+            try:
+                current = model.model_validate(self._tables.get(name, {}))
+            except ValidationError as exc:
+                raise ValueError(f"[{name}] {exc}") from exc
+            self._sections[name] = current
+        return current
+
+    def adopt(self, name: str, fresh: AgtConfig) -> None:
+        """Take table *name* over from a configuration that was just read."""
+        if name in type(self).model_fields:
+            setattr(self, name, getattr(fresh, name))
+            return
+        self._sections.pop(name, None)
+        self._tables.pop(name, None)
+        if name in fresh._tables:
+            self._tables[name] = fresh._tables[name]
+
+    def report(self) -> dict[str, Any]:
+        """Everything in effect, as JSON: what ``config.get`` answers."""
+        fields = type(self).model_fields
+        extended = [
+            name
+            for name, section in SECTIONS.items()
+            if name not in fields or fields[name].annotation is not section
+        ]
+        return {
+            **self.model_dump(mode="json"),
+            **{name: self.section(name).model_dump(mode="json") for name in extended},
+        }
 
     def model_post_init(self, __context) -> None:
         from agt.config.paths import data_dir, expand_path, runtime_dir
