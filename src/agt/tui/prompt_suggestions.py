@@ -22,6 +22,15 @@ string rather than an invented one.
 
 from __future__ import annotations
 
+from agt.plugins import points
+
+PLACEHOLDER = points.declare(
+    "tui.prompt.placeholder", "filter", "The empty prompt's text (context: shell_mode, index, enabled)."
+)
+GHOST = points.declare(
+    "tui.prompt.ghost", "filter", "The dim continuation of a draft (context: draft, last_prompt, enabled)."
+)
+
 #: Claude Code's default placeholder, quoted example included.
 DEFAULT_PLACEHOLDER = 'Ask anything… "Fix broken tests"'
 
@@ -66,6 +75,12 @@ def example_placeholder(index: int = 0) -> str:
 
 
 def ghost_for(draft: str, *, last_prompt: str = "", enabled: bool = True) -> str:
+    """The dim completion for *draft* that Tab accepts, or ``""``."""
+    ghost = _ghost_for(draft, last_prompt=last_prompt, enabled=enabled)
+    return points.apply(GHOST, ghost, draft=draft or "", last_prompt=last_prompt, enabled=enabled)
+
+
+def _ghost_for(draft: str, *, last_prompt: str, enabled: bool) -> str:
     """The dim completion for *draft*, or ``""`` when there is none to offer.
 
     A ghost is only offered when it is *useful*: the draft must be non-empty (an
@@ -109,7 +124,13 @@ def accept_ghost(draft: str, ghost: str) -> str:
 
 
 def placeholder_for(shell_mode: bool = False, *, index: int = 0, enabled: bool = True) -> str:
-    """The placeholder the composer should show right now.
+    """The placeholder the composer should show right now."""
+    text = _placeholder_for(shell_mode, index=index, enabled=enabled)
+    return points.apply(PLACEHOLDER, text, shell_mode=shell_mode, index=index, enabled=enabled)
+
+
+def _placeholder_for(shell_mode: bool, *, index: int, enabled: bool) -> str:
+    """agt's own placeholder.
 
     *enabled* is Claude Code's ``promptSuggestions`` setting: off means the
     placeholder names the action without quoting an example, because a user who

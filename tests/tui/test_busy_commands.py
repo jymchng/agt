@@ -22,8 +22,8 @@ from __future__ import annotations
 
 import pytest
 
-from agt.tui.command_actions import IMMEDIATE_COMMANDS, CommandActions
-from agt.tui.commands import CommandInfo
+from agt.tui.command_actions import CommandActions
+from agt.tui.commands import TABLE, CommandInfo, resolve_command_name
 
 
 class _FakeApp:
@@ -73,11 +73,12 @@ async def test_a_reading_command_answers_at_once() -> None:
 
 async def test_every_immediate_command_is_one_that_only_reads() -> None:
     """The list is a claim about side effects, so the names are pinned."""
-    assert frozenset(
-        {"status", "tasks", "usage", "cost", "stats", "model", "effort", "context", "autocompact"}
-    ) == IMMEDIATE_COMMANDS
+    immediate = {name for name, command in TABLE.items() if command.immediate}
+    assert immediate == {
+        "status", "tasks", "usage", "cost", "model", "effort", "context", "autocompact", "plugin",
+    }  # fmt: skip
     for name in ("clear", "compact", "rewind", "resume", "exit", "review"):
-        assert name not in IMMEDIATE_COMMANDS, f"/{name} changes the session"
+        assert resolve_command_name(name) not in immediate, f"/{name} changes the session"
 
 
 async def test_an_idle_session_runs_everything() -> None:
@@ -143,7 +144,7 @@ async def test_a_busy_turn_defers_a_prompt_template_turn(tui_app) -> None:
 
 @pytest.mark.parametrize(
     "name",
-    ["status", "tasks", "usage", "cost", "stats", "model", "effort", "context", "autocompact"],
+    ["status", "tasks", "usage", "cost", "stats", "model", "effort", "context", "autocompact", "plugin"],
 )
 async def test_the_advertised_immediate_commands_are_all_real(name: str) -> None:
     """An entry nobody implements would make the gate's own list a lie.
@@ -157,5 +158,5 @@ async def test_the_advertised_immediate_commands_are_all_real(name: str) -> None
     app = _FakeApp(busy=False)
     actions = CommandActions(app)
     assert actions.handles(name) or name in NAVIGATION, (
-        f"/{name} is in IMMEDIATE_COMMANDS but leads nowhere"
+        f"/{name} is immediate but leads nowhere"
     )

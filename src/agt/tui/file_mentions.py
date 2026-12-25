@@ -34,6 +34,8 @@ from __future__ import annotations
 import unicodedata
 from dataclasses import dataclass
 
+from agt.plugins import points
+
 __all__ = [
     "PAGE_SIZE",
     "FileMatch",
@@ -46,6 +48,10 @@ __all__ = [
 #: How many rows one page holds. The popup shows one page at a time
 #: (``MENTION_LIMIT`` is 8 for the same reason: a taller menu is noise).
 PAGE_SIZE = 8
+
+RANK = points.declare(
+    "tui.files.rank", "around", "Rank the @ popup's files: (call_next, entries, query) -> best first."
+)
 
 #: Tier numbers: lower is better. Named so the test and the code agree.
 NAME_PREFIX = 0
@@ -157,6 +163,10 @@ def rank_entries(entries, query: str = "") -> list[FileMatch]:
     *entries* is whatever the daemon's ``workspace.files`` returned — dicts with
     ``path`` and ``kind`` — or plain strings, which the tests use.
     """
+    return points.call(RANK, _rank_entries, entries, query)
+
+
+def _rank_entries(entries, query: str) -> list[FileMatch]:
     ranked: list[tuple[tuple, FileMatch]] = []
     seen: set[str] = set()
     for entry in entries:

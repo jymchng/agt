@@ -20,9 +20,11 @@ from __future__ import annotations
 
 import re
 
+from agt.plugins import registry
+
 #: The shortcodes. GitHub's vocabulary, minus the flag and skin-tone families
 #: (they are hundreds of entries and almost never typed at a prompt).
-SHORTCODES: dict[str, str] = {
+SHORTCODES = registry("tui.emoji", {
     "+1": "👍",
     "-1": "👎",
     "100": "💯",
@@ -86,7 +88,7 @@ SHORTCODES: dict[str, str] = {
     "wrench": "🔧",
     "x": "❌",
     "zap": "⚡",
-}
+}, "Emoji shortcodes: name -> character.")
 
 #: A finished shortcode: two colons with a shortcode's characters between them,
 #: and nothing word-like against either colon (so ``12:30:45`` and ``::1`` stay).
@@ -98,13 +100,18 @@ _CLOSED_BEFORE_CARET = re.compile(r":([a-zA-Z0-9_+-]{1,40}):$")
 #: How many characters of a shortcode open the popup (the reference: two).
 MIN_QUERY = 2
 
+#: How many rows the popup lists. Both numbers are the base of the
+#: ``tui.completion.limits`` table (:mod:`agt.tui.mentions`).
+EMOJI_LIMIT = 12
+_LIMITS = registry("tui.completion.limits")
+
 
 def lookup(name: str) -> str | None:
     """The character for *name*, or ``None`` — never an empty string."""
     return SHORTCODES.get((name or "").strip().lower())
 
 
-def complete(query: str, limit: int = 12) -> list[tuple[str, str]]:
+def complete(query: str, limit: int | None = None) -> list[tuple[str, str]]:
     """``(name, character)`` pairs whose name contains *query*, prefixes first.
 
     A prefix match is what the user is probably typing; a containment match is
@@ -120,7 +127,7 @@ def complete(query: str, limit: int = 12) -> list[tuple[str, str]]:
         for name, char in sorted(SHORTCODES.items())
         if wanted and wanted in name and name not in {n for n, _c in starts}
     ]
-    return (starts + contains)[: max(0, limit)]
+    return (starts + contains)[: max(0, _LIMITS.get("emoji", EMOJI_LIMIT) if limit is None else limit)]
 
 
 def token_at(text: str, cursor: int) -> tuple[int, str] | None:
@@ -150,7 +157,7 @@ def token_at(text: str, cursor: int) -> tuple[int, str] | None:
 def opens_menu(text: str, cursor: int) -> bool:
     """Whether the popup should be up: a shortcode of at least :data:`MIN_QUERY`."""
     found = token_at(text, cursor)
-    return bool(found and len(found[1]) >= MIN_QUERY)
+    return bool(found and len(found[1]) >= _LIMITS.get("emoji_query", MIN_QUERY))
 
 
 def substitute(text: str) -> str:

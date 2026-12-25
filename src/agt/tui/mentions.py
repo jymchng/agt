@@ -34,9 +34,13 @@ not only text.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
+from agt.plugins import points, registry
+from agt.tui.emoji import EMOJI_LIMIT, MIN_QUERY
 from agt.tui.file_mentions import rank_entries
 from agt.tui.sanitize import sanitize
 
@@ -44,7 +48,10 @@ __all__ = [
     "FILE_MARKER",
     "MENTION_LIMIT",
     "Mention",
+    "MentionContext",
     "agents_mention",
+    "collect_completions",
+    "collect_mentions",
     "definitions_mention",
     "file_entries_mention",
     "file_references",
@@ -63,6 +70,29 @@ FILE_MARKER = "+"
 #: How many rows the popup shows at once. A popup taller than this is noise:
 #: the token is the filter, and a user who wants a shorter list types more.
 MENTION_LIMIT = 8
+
+#: The popups' sizes, for a plugin to change: ``mentions`` rows of each kind,
+#: ``emoji`` rows, and ``emoji_query``, the characters that open the emoji popup.
+LIMITS = registry(
+    "tui.completion.limits",
+    {"mentions": MENTION_LIMIT, "emoji": EMOJI_LIMIT, "emoji_query": MIN_QUERY},
+    "How much the completion popups show, and when the emoji one opens.",
+)
+
+
+def _limit(limit: int | None) -> int:
+    return LIMITS["mentions"] if limit is None else limit
+
+
+WALK = points.declare(
+    "tui.files.walk", "around", "List a local workspace for @ when no daemon does: (call_next, root) -> paths."
+)
+ROUTE = points.declare(
+    "tui.mention.route", "around", "Pick the addressee: (call_next, text, agents) -> (agent id or None, text)."
+)
+REFERENCES = points.declare(
+    "tui.mention.references", "filter", "The files a prompt references (context: text, entries, agents)."
+)
 
 #: Directories never walked for file mentions: they are large, generated, and
 #: a match inside one is never what the user meant.
@@ -103,6 +133,89 @@ class Mention:
     detail: str = ""
     #: The mark the row draws before its label (``+`` for a workspace path).
     marker: str = ""
+
+
+@dataclass(frozen=True)
+class MentionContext:
+    """What a mention source may draw on, beside the query."""
+
+    #: ``session.get``'s agent rows and the workspace's agent definitions.
+    agents: list[dict] = field(default_factory=list)
+    definitions: list[dict] = field(default_factory=list)
+    #: The file rows already ranked for this query.
+    files: list[Mention] = field(default_factory=list)
+    #: The composer that asks (``.app``, ``.text``); ``None`` when a sent prompt
+    #: is only being checked for a name some source knows.
+    composer: Any = None
+
+
+#: What ``@`` offers, in order: ``name -> source(query, context)``, giving
+#: :class:`Mention` rows, mappings of its fields, or plain names. A source runs on
+#: each keystroke of a mention, so one that must fetch keeps its answer and calls
+#: ``context.composer.refresh_menu()`` when it lands.
+MENTION_SOURCES = registry(
+    "tui.mention_sources",
+    {
+        "agents": lambda query, context: agents_mention(context.agents, query),
+        "definitions": lambda query, context: definitions_mention(context.definitions, query),
+        "files": lambda query, context: context.files,
+    },
+    "What @ offers: name -> source(query, MentionContext) giving rows.",
+)
+
+#: Completions with a trigger of their own: ``name -> source(text, cursor,
+#: composer)``, giving ``(start, rows)`` or ``None``. The accepted row replaces
+#: ``text[start:cursor]``. Asked before agt's own menus, in order; first one wins.
+COMPLETION_SOURCES = registry(
+    "tui.completion_sources",
+    {},
+    "Popups with their own trigger: name -> source(text, cursor, composer) giving (start, rows) or None.",
+)
+
+
+def _as_mention(row: Any, prefix: str = "") -> Mention:
+    if isinstance(row, Mention):
+        return row
+    if isinstance(row, str):
+        return Mention(f"{prefix}{row}", row)
+    fields = dict(row)
+    label = str(fields.pop("label", "") or fields.get("insert", ""))
+    return Mention(str(fields.pop("insert", "") or f"{prefix}{label}"), label, **fields)
+
+
+def _ask[T](table: Any, key: str, ask: Callable[[Any], T]) -> T | None:
+    """One source's answer; a failing one is reported and costs only its rows."""
+    try:
+        return ask(table[key])
+    except Exception as exc:
+        points.report(table.owners(key)[-1], f"{table.name} {key}", exc)
+        return None
+
+
+def collect_mentions(query: str, context: MentionContext) -> list[Mention]:
+    """The ``@`` popup's rows for *query*, from every registered source."""
+    rows: list[Mention] = []
+    for key in list(MENTION_SOURCES):
+        rows += _ask(MENTION_SOURCES, key, lambda source: _rows(source(query, context), "@")) or []
+    return rows
+
+
+def _rows(found: Iterable[Any] | None, prefix: str = "") -> list[Mention]:
+    return [_as_mention(row, prefix) for row in found or ()]
+
+
+def collect_completions(text: str, cursor: int, composer: Any) -> tuple[int, list[Mention]] | None:
+    """What the first plugin completion source with rows offers at *cursor*."""
+
+    def ask(source: Any) -> tuple[int, list[Mention]] | None:
+        found = source(text, cursor, composer)
+        return None if found is None else (max(0, min(int(found[0]), cursor)), _rows(found[1]))
+
+    for key in list(COMPLETION_SOURCES):
+        offered = _ask(COMPLETION_SOURCES, key, ask)
+        if offered is not None and offered[1]:
+            return offered
+    return None
 
 
 def mention_token(text: str, cursor: int) -> tuple[str, int] | None:
@@ -162,7 +275,7 @@ def agents_mention(
     agents: list[dict],
     query: str = "",
     *,
-    limit: int = MENTION_LIMIT,
+    limit: int | None = None,
 ) -> list[Mention]:
     """Agent rows matching *query*, ready for the popup.
 
@@ -185,14 +298,14 @@ def agents_mention(
         detail = str(agent.get("status") or "")
         rows.append((key, Mention(f"@{name}", name, kind, detail)))
     rows.sort(key=lambda pair: (pair[0], pair[1].label.lower()))
-    return [mention for _key, mention in rows[:limit]]
+    return [mention for _key, mention in rows[: _limit(limit)]]
 
 
 def definitions_mention(
     definitions: list[dict],
     query: str = "",
     *,
-    limit: int = MENTION_LIMIT,
+    limit: int | None = None,
 ) -> list[Mention]:
     """Agent-*definition* rows matching *query*.
 
@@ -212,7 +325,7 @@ def definitions_mention(
         detail = str(definition.get("source") or "file")
         rows.append((key, Mention(f"@{name}", name, "definition", detail)))
     rows.sort(key=lambda pair: (pair[0], pair[1].label.lower()))
-    return [mention for _key, mention in rows[:limit]]
+    return [mention for _key, mention in rows[: _limit(limit)]]
 
 
 def _walk(root: Path) -> list[str]:
@@ -255,7 +368,7 @@ def files_mention(
     root: Path | str | None,
     query: str = "",
     *,
-    limit: int = MENTION_LIMIT,
+    limit: int | None = None,
     paths: list[str] | None = None,
 ) -> list[Mention]:
     """File rows matching *query*, relative to *root*.
@@ -270,7 +383,7 @@ def files_mention(
         base = Path(root)
         if not base.is_dir():
             return []
-        paths = _walk(base)
+        paths = points.call(WALK, _walk, base)
     rows: list[tuple[tuple, Mention]] = []
     for path in paths:
         key = _rank(query, path)
@@ -278,14 +391,14 @@ def files_mention(
             continue
         rows.append((key, Mention(f"@{path}", path, "file")))
     rows.sort(key=lambda pair: (pair[0], pair[1].label.lower()))
-    return [mention for _key, mention in rows[:limit]]
+    return [mention for _key, mention in rows[: _limit(limit)]]
 
 
 def file_entries_mention(
     entries: list[dict] | list[str],
     query: str = "",
     *,
-    limit: int = MENTION_LIMIT,
+    limit: int | None = None,
     page_index: int = 0,
 ) -> list[Mention]:
     """File rows from the daemon's ``workspace.files`` listing (COMP-17).
@@ -304,7 +417,7 @@ def file_entries_mention(
 
     ranked = rank_entries(entries, query)
     rows: list[Mention] = []
-    for match in page_of(ranked, page_index, limit):
+    for match in page_of(ranked, page_index, _limit(limit)):
         # A path is a *daemon-sourced string*, and a filename may contain
         # anything the filesystem allows — including ESC. Sanitising here (not
         # only at draw time) matters because ``insert`` is pasted into the
@@ -374,7 +487,7 @@ def file_references(
             continue
         seen.add(token)
         found.append({"path": token, "kind": kind})
-    return found
+    return points.apply(REFERENCES, found, text=text, entries=entries, agents=agents or [])
 
 
 def route_mention(text: str, agents: list[dict]) -> tuple[str | None, str]:
@@ -390,6 +503,10 @@ def route_mention(text: str, agents: list[dict]) -> tuple[str | None, str]:
     very start of the message, where it is almost certainly a mistyped address
     and the caller reports it (:func:`unknown_mention_at_start`).
     """
+    return points.call(ROUTE, _route_mention, text, agents)
+
+
+def _route_mention(text: str, agents: list[dict]) -> tuple[str | None, str]:
     by_name = {
         str(agent.get("name") or ""): str(agent.get("id") or "")
         for agent in agents
@@ -485,5 +602,9 @@ def unknown_mention_at_start(
         if name.rstrip("/") in listed:
             return None
     if looks_like_path(name):
+        return None
+    if any(row.insert.strip() == head for row in collect_mentions(name, MentionContext())):
+        # A plugin's source offers exactly this: it is a mention, just not of an
+        # agent. (agt's own sources have nothing to offer without a context.)
         return None
     return name
