@@ -545,6 +545,7 @@ def cmd_prompt(args) -> int:
             max_turns=args.max_turns,
             timeout=args.timeout,
         )
+        await _note_external_imports(client, result.get("session_id"))
         if not result["is_error"]:
             return exit_code("success")
         # A plugin may have turned a success into an error by the flag alone.
@@ -573,6 +574,20 @@ def cmd_prompt(args) -> int:
     except Exception as exc:
         print(f"error: {exc}", file=sys.stderr)
         return exit_code("error")
+
+
+async def _note_external_imports(client: RuntimeClient, session_id: str | None) -> None:
+    """Say on stderr which instruction files ``-p`` left out for want of an answer."""
+    try:
+        report = await client.request("instructions.external", {"session_id": session_id})
+        if report["decision"] != "pending":
+            return
+        for item in report["files"]:
+            print(f"note: instructions not loaded, outside the project: {item['target']!r}", file=sys.stderr)
+        if report["files"]:
+            print("Open agt in this workspace to allow them.", file=sys.stderr)
+    except Exception:  # an older daemon, or no workspace: a remark must not fail the run
+        return
 
 
 async def _fork_session(client: RuntimeClient, session_id: str | None) -> str | int:

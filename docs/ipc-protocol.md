@@ -123,6 +123,8 @@ queue at hello.
 | `schedule.create` / `list` / `delete` / `pause` | schedule fields | scheduled turns |
 | `trust.status` / `set` | `{path?, trusted?}` | workspace trust |
 | `instructions.list` | `{session_id?}` | loaded instruction files |
+| `instructions.external` | `{workspace_path?` or `session_id?}` | `{workspace_path, decision, files: [{written, target, source}]}`: the files outside the project that its instruction files name, and the user's answer (`pending`, `approved`, `declined`) |
+| `instructions.external.decide` | the same and `approve` (bool) | records the answer for the project; the same report. Refused on an agent connection |
 | `skills.list` / `skills.reload` | `{session_id?}` \| `{workspace?}` | the `SKILL.md` packages found on disk (CMD-37, EXT-04/05): `{skills: [{name, description, path, directory, source, when_to_use, argument_hint, user_invocable, model_invocable, tokens}], diagnostics, directories, workspace, reloaded, scans}`. `directories` is every path that was searched, in order, whether or not it exists — a client with no skills names them instead of saying "none". `diagnostics` reports a manifest that could not be read or parsed, and a name shadowed by a more specific source; nothing is silently dropped. `skills.list` may answer from the last scan of that workspace and `skills.reload` never does (`reloaded: true`, and `scans` counts them), which is what `/reload-skills` means |
 | `agent.spawn` | `{session_id? , parent_id?, name, role?, model?}` | agent |
 | `agent.list` / `get` | filters | agents (+process, children, context) |

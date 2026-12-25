@@ -25,6 +25,7 @@ screen its methods run as agt's own code would.
 | `tui.goal_dialog` | `components.goal_dialog.GoalDialog` |
 | `tui.scroll_speed_dialog` | `components.scroll_speed_dialog.ScrollSpeedDialog` |
 | `tui.trust_dialog` | `components.workspace_trust.WorkspaceTrustDialog` |
+| `tui.external_imports_dialog` | `components.external_imports.ExternalImportsDialog` |
 | `tui.agent_tree`, `tui.status_bar` | `AgentTree`, `StatusBar` |
 
 A dialog of your own needs no table: `app.push_screen(MyScreen())` from a
