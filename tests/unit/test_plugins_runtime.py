@@ -524,7 +524,7 @@ def test_the_endpoint_moves_for_the_daemon_and_its_clients(runtime_config, plugi
     from agt.ipc.transport import Endpoint, endpoint_from_config
 
     before = endpoint_from_config(runtime_config.runtime)
-    record = plugin(lambda api: api.filter("ipc.endpoint", lambda end, **_: Endpoint("unix", end.address + "2")))
-    assert endpoint_from_config(runtime_config.runtime).address == before.address + "2"
+    record = plugin(lambda api: api.filter("ipc.endpoint", lambda end, **_: Endpoint("tcp", "127.0.0.1:7")))
+    assert endpoint_from_config(runtime_config.runtime).port == 7
     host.unload(record.name)
     assert endpoint_from_config(runtime_config.runtime) == before

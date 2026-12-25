@@ -17,6 +17,7 @@ from __future__ import annotations
 import math
 
 from agt import __version__
+from agt.plugins import points, registry
 
 __all__ = ["CHARS_PER_TOKEN", "estimate_tokens", "runtime_usage", "session_usage", "stats_report", "usage_report"]
 
@@ -24,11 +25,28 @@ __all__ = ["CHARS_PER_TOKEN", "estimate_tokens", "runtime_usage", "session_usage
 CHARS_PER_TOKEN = 4
 
 #: Which conversation roles count as *input* to the model; the rest is output.
-_INPUT_ROLES = ("user", "agent")
+_INPUT_ROLES = registry(
+    "usage.input_roles", {"user": True, "agent": True}, "Conversation roles counted as model input (the keys)."
+)
+
+ESTIMATE = points.declare("usage.estimate_tokens", "around", "Tokens for some text: (characters) -> int.")
+USAGE = points.declare(
+    "usage.report",
+    "filter",
+    "A usage report before it is sent (context: runtime, scope: session | runtime | usage | stats, session_id).",
+)
+
+
+async def _reported(runtime, scope: str, report: dict, session_id: str | None = None) -> dict:
+    return await points.apply_async(USAGE, report, runtime=runtime, scope=scope, session_id=session_id)
 
 
 def estimate_tokens(characters: int) -> int:
     """Tokens a model would roughly charge for *characters* of text."""
+    return points.call(ESTIMATE, _estimate_tokens, characters)
+
+
+def _estimate_tokens(characters: int) -> int:
     return math.ceil(max(0, characters) / CHARS_PER_TOKEN)
 
 
@@ -45,7 +63,7 @@ async def session_usage(runtime, session_id: str) -> dict:
     characters_in = sum(int(row["size"] or 0) for row in rows if row["role"] in _INPUT_ROLES)
     characters_out = sum(int(row["size"] or 0) for row in rows if row["role"] not in _INPUT_ROLES)
     context_tokens = estimate_tokens(characters_in + characters_out)
-    return {
+    report = {
         "session_id": session_id,
         "messages": len(rows),
         "characters_in": characters_in,
@@ -60,6 +78,7 @@ async def session_usage(runtime, session_id: str) -> dict:
         "cost_status": "unavailable",
         "cost_usd": 0.0,
     }
+    return await _reported(runtime, "session", report, session_id)
 
 
 async def runtime_usage(runtime) -> dict:
@@ -71,7 +90,7 @@ async def runtime_usage(runtime) -> dict:
     rows = await runtime.db.fetch_all("SELECT role, LENGTH(content) AS size FROM conversations")
     characters_in = sum(int(row["size"] or 0) for row in rows if row["role"] in _INPUT_ROLES)
     characters_out = sum(int(row["size"] or 0) for row in rows if row["role"] not in _INPUT_ROLES)
-    return {
+    report = {
         "tokens_in": estimate_tokens(characters_in),
         "tokens_out": estimate_tokens(characters_out),
         "context_tokens": estimate_tokens(characters_in + characters_out),
@@ -81,6 +100,7 @@ async def runtime_usage(runtime) -> dict:
         "cost_usd": 0.0,
         "model": runtime.config.model.name,
     }
+    return await _reported(runtime, "runtime", report)
 
 
 async def usage_report(runtime, session_id: str | None = None) -> dict:
@@ -100,7 +120,7 @@ async def usage_report(runtime, session_id: str | None = None) -> dict:
         for key in ("messages", "tokens_in", "tokens_out", "context_tokens")
     }
     window = int(runtime.config.model.context_window)
-    return {
+    report = {
         "sessions": len(per_session),
         "context_window": window,
         "usage_status": "partial" if totals["messages"] else "unavailable",
@@ -110,6 +130,7 @@ async def usage_report(runtime, session_id: str | None = None) -> dict:
         "per_session": per_session,
         **totals,
     }
+    return await _reported(runtime, "usage", report, session_id)
 
 
 async def stats_report(runtime) -> dict:
@@ -129,7 +150,7 @@ async def stats_report(runtime) -> dict:
     messages = await scalar("SELECT COUNT(*) FROM conversations")
     events = await scalar("SELECT COUNT(*) FROM events")
     usage = await usage_report(runtime)
-    return {
+    report = {
         "sessions": sessions,
         "active_sessions": active_sessions,
         "agents": agents,
@@ -147,3 +168,4 @@ async def stats_report(runtime) -> dict:
         "database_path": str(runtime.config.runtime.database_path),
         "socket_path": str(runtime.config.runtime.socket_path),
     }
+    return await _reported(runtime, "stats", report)

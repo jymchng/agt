@@ -31,6 +31,8 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from agt.plugins import points
+
 __all__ = [
     "PRIVATE_DIR_MODE",
     "SocketDirectory",
@@ -40,6 +42,10 @@ __all__ = [
     "fallback_socket_path",
     "vet_directory",
 ]
+
+DIRECTORY = points.declare(
+    "ipc.socket_directory", "around", "The socket's directory is vetted: (requested) -> SocketDirectory."
+)
 
 #: 0700 — the only mode a socket directory may have.
 PRIVATE_DIR_MODE = 0o700
@@ -204,6 +210,10 @@ def ensure_socket_directory(requested: Path) -> SocketDirectory:
     Returns the directory to bind in (``None`` when even the fallback failed),
     the refusal that sent us there, and the path that was asked for first.
     """
+    return points.call(DIRECTORY, _ensure_socket_directory, requested)
+
+
+def _ensure_socket_directory(requested: Path) -> SocketDirectory:
     requested = Path(requested).expanduser()
     refusal = vet_directory(requested)
     if not refusal:

@@ -9,6 +9,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from agt.plugins import registry
+
 
 class RestartPolicy(StrEnum):
     NEVER = "never"
@@ -83,7 +85,7 @@ class RuntimeSection(BaseModel):
     @classmethod
     def _valid_transport(cls, value: str) -> str:
         lower = value.lower()
-        if lower not in {"unix", "tcp"}:
+        if lower not in {"unix", "tcp", *registry("ipc.transports")}:
             raise ValueError(f"transport must be unix or tcp, got {value!r}")
         return lower
 

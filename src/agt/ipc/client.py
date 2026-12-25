@@ -14,11 +14,22 @@ from agt.exceptions import AgtError, OperationTimeoutError, ProtocolError
 from agt.ipc.connection import Connection
 from agt.ipc.messages import new_frame
 from agt.ipc.protocol import Frame
+from agt.plugins import PluginVeto, build, points, registry
 from agt.utils import new_id
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_REQUEST_TIMEOUT = 30.0
+
+CONNECT = points.declare(
+    "ipc.client.connect", "around", "A client connects and says hello: (client, **hello) -> welcome."
+)
+REQUEST = points.declare(
+    "ipc.client.request", "around", "A client asks the daemon: (client, request_type, payload, timeout) -> dict."
+)
+PUSH = points.declare(
+    "ipc.client.push", "filter", "A frame the daemon pushed; PluginVeto drops it (context: client)."
+)
 
 PushHandler = Callable[[Frame], "Awaitable[None] | None"]
 
@@ -85,6 +96,24 @@ class RuntimeClient:
         capabilities: dict | None = None,
     ) -> dict:
         """Connect and perform the hello handshake; returns the welcome payload."""
+        return await points.call(
+            CONNECT,
+            type(self)._connect,
+            self,
+            client_kind=client_kind,
+            agent_id=agent_id,
+            process_instance_id=process_instance_id,
+            capabilities=capabilities,
+        )
+
+    async def _connect(
+        self,
+        *,
+        client_kind: str,
+        agent_id: str | None = None,
+        process_instance_id: str | None = None,
+        capabilities: dict | None = None,
+    ) -> dict:
         if self.endpoint is None:
             try:
                 reader, writer = await asyncio.open_unix_connection(
@@ -104,7 +133,7 @@ class RuntimeClient:
             except TransportError as exc:
                 raise ConnectionError(str(exc)) from exc
         self._closed_by_user = False
-        self.connection = Connection(reader, writer, max_frame_size=self.max_frame_size)
+        self.connection = build("ipc.connection", Connection, reader, writer, max_frame_size=self.max_frame_size)
         self.connection.start_writer()
         self._reader_task = asyncio.get_running_loop().create_task(self._read_loop())
         payload = {
@@ -143,6 +172,10 @@ class RuntimeClient:
                 else:
                     future.set_result(frame.payload)
             return
+        try:
+            frame = points.apply(PUSH, frame, client=self)
+        except PluginVeto:
+            return
         handlers = self._push_handlers.get(frame.type, [])
         for handler in handlers:
             result = handler(frame)
@@ -160,9 +193,14 @@ class RuntimeClient:
         self._push_handlers.setdefault(frame_type, []).append(handler)
 
     async def request(
-        self, request_type: str, payload: dict | None = None, timeout: float = DEFAULT_REQUEST_TIMEOUT
+        self, request_type: str, payload: dict | None = None, timeout: float | None = None
     ) -> dict:
         """Send a request and await the correlated response payload."""
+        if timeout is None:
+            timeout = registry("ipc.limits").get("request_timeout", DEFAULT_REQUEST_TIMEOUT)
+        return await points.call(REQUEST, type(self)._request, self, request_type, payload, timeout)
+
+    async def _request(self, request_type: str, payload: dict | None, timeout: float) -> dict:
         if not self.connected or self.connection is None:
             raise ConnectionError("runtime client is not connected")
         correlation_id = new_id("corr")
