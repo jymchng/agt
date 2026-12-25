@@ -99,6 +99,11 @@ class AckManager:
             )
         return message
 
+    def forget(self, message: Message) -> None:
+        """Drop the in-flight record of a hand-over that failed half-way."""
+        for delivery_id in [key for key, item in self.inflight.items() if item.message is message]:
+            del self.inflight[delivery_id]
+
     def expired_deliveries(self, now: float) -> list[Delivery]:
         return [d for d in self.inflight.values() if d.expires_at <= now]
 

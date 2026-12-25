@@ -10,18 +10,28 @@ from pathlib import Path
 
 from agt import __version__
 from agt.config import ensure_directories, load_config
+from agt.plugins import build, points
 from agt.runtime.lifecycle import Runtime
 from agt.utils import setup_logging
 
 logger = logging.getLogger(__name__)
 
+RUN = points.declare(
+    "daemon.run", "around", "The daemon runs, start to exit code: (config_path, *, monitor_enabled)."
+)
+PID_FILE = points.declare("daemon.pid_file", "filter", "Where the pid is written (context: socket_path).")
+
 
 def _pid_file(socket_path: Path) -> Path:
-    return socket_path.parent / "agt.pid"
+    return points.apply(PID_FILE, socket_path.parent / "agt.pid", socket_path=socket_path)
 
 
 async def run_daemon(config_path: str | None = None, *, monitor_enabled: bool = True) -> int:
     """Run the agt daemon until SIGTERM/SIGINT or an explicit shutdown request."""
+    return await points.call(RUN, _run_daemon, config_path, monitor_enabled=monitor_enabled)
+
+
+async def _run_daemon(config_path: str | None, *, monitor_enabled: bool) -> int:
     logger.info("agt daemon %s starting (pid=%d)", __version__, os.getpid())
     runtime: Runtime | None = None
     stop_signal = asyncio.Event()
@@ -33,7 +43,9 @@ async def run_daemon(config_path: str | None = None, *, monitor_enabled: bool = 
         ensure_directories(config)
         setup_logging(config.runtime.log_level, config.runtime.log_file)
         grace = config.runtime.shutdown_grace_seconds
-        runtime = Runtime(config, monitor_enabled=monitor_enabled, config_path=config_path)
+        runtime = build(
+            "runtime", Runtime, config, monitor_enabled=monitor_enabled, config_path=config_path
+        )
 
         def _handle_signal(sig_name: str) -> None:
             logger.info("received %s; initiating graceful shutdown", sig_name)

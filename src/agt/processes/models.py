@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+from agt.plugins import registry
 from agt.utils import iso_now, new_id
 
 
@@ -42,6 +43,14 @@ class ProcessKind(StrEnum):
     AGENT = "agent"
     BACKGROUND_SHELL = "background_shell"
     MONITOR = "monitor"
+
+
+#: Read by :attr:`ProcessInstance.heartbeats`; a plugin adds its own kinds here.
+PROCESS_KINDS = registry(
+    "processes.kinds",
+    {ProcessKind.AGENT: True, ProcessKind.BACKGROUND_SHELL: False, ProcessKind.MONITOR: False},
+    "Process kinds: name -> whether it registers over IPC and then heartbeats.",
+)
 
 
 @dataclass
@@ -95,7 +104,7 @@ class ProcessInstance:
     @property
     def heartbeats(self) -> bool:
         """Whether this process is expected to register and then heartbeat."""
-        return ProcessKind(self.kind) is ProcessKind.AGENT
+        return PROCESS_KINDS.get(self.kind, False)
 
 
 @dataclass

@@ -42,8 +42,10 @@ from agt.persistence.repositories.processes import ProcessRepository
 from agt.persistence.repositories.sessions import SessionRepository
 from agt.persistence.repositories.tasks import TaskRepository
 from agt.persistence.repositories.workspaces import WorkspaceRepository
+from agt.plugins import PluginVeto, build, points, registry
 from agt.processes.supervisor import ProcessSupervisor
 from agt.runtime.api import ApiRouter
+from agt.runtime.services import ServiceRunner
 from agt.runtime.tools import ToolExecutor
 from agt.runtime.usage import runtime_usage
 from agt.schedules.service import ScheduleService
@@ -67,6 +69,26 @@ from agt.turns.store import TurnStore
 from agt.workspaces.manager import WorkspaceManager
 
 logger = logging.getLogger(__name__)
+
+#: Seconds, read when the part that uses them is built.
+LIMITS = registry(
+    "runtime.limits",
+    {"scheduler_interval": 2.0, "tool_timeout": 30.0, "service_grace": 5.0},
+    "Seconds the runtime waits: task scheduler sweep, tool default timeout, service cancellation.",
+)
+
+START = points.declare("runtime.start", "around", "The daemon assembles and starts every subsystem: (runtime).")
+SHUTDOWN = points.declare("runtime.shutdown", "around", "The daemon stops every subsystem: (runtime, grace).")
+ASSEMBLED = points.declare(
+    "runtime.assembled", "event", "Every subsystem exists, none has started (context: runtime)."
+)
+READY = points.declare("runtime.ready", "event", "The runtime serves clients (context: runtime).")
+STOPPING = points.declare("runtime.stopping", "event", "Shutdown begins; everything still works (context: runtime).")
+ENDPOINT = points.declare("runtime.endpoint", "filter", "Where the daemon listens (context: runtime).")
+SCHEDULE_TICK = points.declare("runtime.schedule_tick", "around", "One minute's scheduled prompts are fired: ().")
+VALIDATE_PATH = points.declare(
+    "runtime.validate_tool_path", "around", "Is a tool's path inside its sandbox: (sandbox_root, candidate)."
+)
 
 
 class _WorkspaceResolverSink(Protocol):
@@ -128,7 +150,10 @@ class Runtime:
         self.delegation: DelegationService | None = None
         self._schedule_tick: asyncio.Task | None = None
         self._event_pump: asyncio.Task | None = None
+        self.services: ServiceRunner = build("runtime.services", ServiceRunner, self)
         self._running = False
+        #: Set while a shutdown is in progress; it is done when that has finished.
+        self._stopped: asyncio.Event | None = None
         self._started_at = time.monotonic()
         self._shutdown_requested = asyncio.Event()
         #: The file the configuration was read from, when the daemon was given
@@ -140,46 +165,55 @@ class Runtime:
     async def start(self) -> None:
         if self._running:
             return
+        await points.call(START, type(self)._start, self)
+
+    async def _start(self) -> None:
         cfg = self.config
-        self.db = Database(cfg.runtime.database_path)
-        await Migrator(self.db).migrate()
+        self.db = build("runtime.db", Database, cfg.runtime.database_path)
+        await build("runtime.migrator", Migrator, self.db).migrate()
 
-        events_repo = EventRepository(self.db)
-        self.bus = EventBus(max_queue_size=cfg.broker.event_buffer)
-        self.events_store = EventStore(events_repo)
-        self.dispatcher = EventDispatcher(self.events_store, self.bus)
+        events_repo = build("runtime.events_repo", EventRepository, self.db)
+        self.bus = build("runtime.bus", EventBus, max_queue_size=cfg.broker.event_buffer)
+        self.events_store = build("runtime.events_store", EventStore, events_repo)
+        self.dispatcher = build("runtime.dispatcher", EventDispatcher, self.events_store, self.bus)
 
-        self.agents_repo = AgentRepository(self.db)
-        sessions_repo = SessionRepository(self.db)
-        tasks_repo = TaskRepository(self.db)
-        processes_repo = ProcessRepository(self.db)
+        self.agents_repo = build("runtime.agents_repo", AgentRepository, self.db)
+        sessions_repo = build("runtime.sessions_repo", SessionRepository, self.db)
+        tasks_repo = build("runtime.tasks_repo", TaskRepository, self.db)
+        processes_repo = build("runtime.processes_repo", ProcessRepository, self.db)
         self.processes_repo = processes_repo
-        permissions_repo = PermissionRepository(self.db)
-        workspaces_repo = WorkspaceRepository(self.db)
-        broker_repo = BrokerRepository(self.db)
-        self.conversations = ConversationRepository(self.db)
+        permissions_repo = build("runtime.permissions_repo", PermissionRepository, self.db)
+        workspaces_repo = build("runtime.workspaces_repo", WorkspaceRepository, self.db)
+        broker_repo = build("runtime.broker_repo", BrokerRepository, self.db)
+        self.conversations = build("runtime.conversations", ConversationRepository, self.db)
 
-        self.broker = Broker(
+        self.broker = build(
+            "runtime.broker",
+            Broker,
             cfg.broker,
             broker_repo,
             connection_provider=self._connection_provider,
             event_emitter=self._emit_event,
         )
-        self.supervisor = ProcessSupervisor(
+        self.supervisor = build(
+            "runtime.supervisor",
+            ProcessSupervisor,
             cfg.agents,
             processes_repo,
             emitter=self._emit_event,
             monitor_enabled=self.monitor_enabled,
         )
-        self.agents = AgentManager(self.agents_repo, self._emit_event)
-        hierarchy = Hierarchy(self.agents_repo, cfg.agents)
+        self.agents = build("runtime.agents", AgentManager, self.agents_repo, self._emit_event)
+        hierarchy = build("runtime.hierarchy", Hierarchy, self.agents_repo, cfg.agents)
         # Where this daemon listens. Decided before the orchestrator so every
         # spawned agent is told the right transport (a WASIX host has no Unix
         # socket, and a child told only AGT_SOCKET_PATH cannot connect).
         from agt.ipc.transport import endpoint_from_config, write_token
 
-        self.endpoint = endpoint_from_config(cfg.runtime)
-        self.orchestrator = AgentOrchestrator(
+        self.endpoint = points.apply(ENDPOINT, endpoint_from_config(cfg.runtime), runtime=self)
+        self.orchestrator = build(
+            "runtime.orchestrator",
+            AgentOrchestrator,
             cfg,
             self.supervisor,
             self.agents,
@@ -192,19 +226,21 @@ class Runtime:
             socket_path=str(cfg.runtime.socket_path),
             endpoint=self.endpoint,
         )
-        self.sessions = SessionManager(sessions_repo, self.agents_repo, tasks_repo, self._emit_event)
+        self.sessions = build("runtime.sessions", SessionManager, sessions_repo, self.agents_repo, tasks_repo, self._emit_event)
         self.sessions.orchestrator = self.orchestrator
         self.sessions.conversations = self.conversations
         self.orchestrator.sessions = self.sessions
-        self.tasks = TaskManager(tasks_repo, self._emit_event)
+        self.tasks = build("runtime.tasks", TaskManager, tasks_repo, self._emit_event)
         self.tasks.orchestrator = self.orchestrator
         self.tasks.agents = self.agents
         self.orchestrator.tasks = self.tasks
-        self.permissions = PermissionManager(
+        self.permissions = build(
+            "runtime.permissions",
+            PermissionManager,
             permissions_repo, self._emit_event,
             policy_overrides=cfg.permissions.model_dump(),
         )
-        self.workspaces = WorkspaceManager(workspaces_repo, cfg.workspaces, self._emit_event)
+        self.workspaces = build("runtime.workspaces", WorkspaceManager, workspaces_repo, cfg.workspaces, self._emit_event)
         # The workspace manager resolves a session to its ``workspace_id`` row;
         # everything else needs the *path*. Two contracts, two methods.
         # The callback is injected through the seam agt.workspaces.manager
@@ -213,54 +249,64 @@ class Runtime:
             self._resolve_session_workspace_id
         )
         self.orchestrator.workspaces = self.workspaces
-        self.tools = ToolExecutor(
+        self.tools = build(
+            "runtime.tools",
+            ToolExecutor,
             self.permissions,
             self._emit_event,
             worktree_validator=self._validate_tool_path,
-            default_timeout=30.0,
+            default_timeout=LIMITS["tool_timeout"],
         )
-        self.scheduler = TaskScheduler(self.tasks, self.agents, interval=2.0)
+        self.scheduler = build(
+            "runtime.scheduler", TaskScheduler, self.tasks, self.agents, interval=LIMITS["scheduler_interval"]
+        )
 
         # ── Claude Code parity services ─────────────────────────────────────
-        self.turn_store = TurnStore(self.db)
-        self.items = ItemStore(self.db)
-        self.modes = ModeService(self.db, self._emit_event)
+        self.turn_store = build("runtime.turn_store", TurnStore, self.db)
+        self.items = build("runtime.items", ItemStore, self.db)
+        self.modes = build("runtime.modes", ModeService, self.db, self._emit_event)
         # The auto-compaction threshold is per session and read on demand, so
         # ``/autocompact`` lands on what ``/context`` reports from the same
         # stored row (CMD-12); the trigger itself is SESS-10.
-        self.autocompact = AutocompactService(
+        self.autocompact = build(
+            "runtime.autocompact",
+            AutocompactService,
             self.db, lambda: self.config.model, self._emit_event
         )
         # The model/effort choice is read per request by the turn engine, so
         # ``/model`` lands on the next request rather than the next daemon run.
-        self.models = ModelService(
+        self.models = build(
+            "runtime.models",
+            ModelService,
             self.db, self._emit_event, config_model=lambda: self.config.model
         )
-        self.grants = GrantService(self.db, self._emit_event)
-        self.todos = TodoService(self.db, self._emit_event)
-        self.questions = QuestionService(self.db, self._emit_event)
-        self.trust = TrustService(self.db, self._emit_event)
-        self.checkpoints = CheckpointService(self.db, self._emit_event)
-        self.instructions = InstructionLoader(
+        self.grants = build("runtime.grants", GrantService, self.db, self._emit_event)
+        self.todos = build("runtime.todos", TodoService, self.db, self._emit_event)
+        self.questions = build("runtime.questions", QuestionService, self.db, self._emit_event)
+        self.trust = build("runtime.trust", TrustService, self.db, self._emit_event)
+        self.checkpoints = build("runtime.checkpoints", CheckpointService, self.db, self._emit_event)
+        self.instructions = build(
+            "runtime.instructions",
+            InstructionLoader,
             user_config_dir=Path(cfg.runtime.database_path).expanduser().parent,
             runtime=self,
         )
         # Skills are files, so the registry only caches a scan: ``/reload-skills``
         # re-reads the same directories and the next ``/skills`` shows the change
         # without a daemon restart (EXT-05).
-        self.skills = SkillRegistry(self)
+        self.skills = build("runtime.skills", SkillRegistry, self)
         # Lifecycle hooks (EXT-01): ``config.toml``'s ``[hooks]`` plus the
         # workspace's ``.agt/hooks.json``. Built per call rather than cached,
         # because the workspace is per session and an edit to either file must
         # take effect on the next event, not the next daemon restart.
         self._hook_section = dict(getattr(cfg, "hooks", {}) or {})
-        self.monitors = MonitorManager(self)
-        self.goals = GoalService(self)
-        self.schedules = ScheduleService(self)
-        self.turn_engine = TurnEngine(self, self._provider_for)
-        self.delegation = DelegationService(self)
+        self.monitors = build("runtime.monitors", MonitorManager, self)
+        self.goals = build("runtime.goals", GoalService, self)
+        self.schedules = build("runtime.schedules", ScheduleService, self)
+        self.turn_engine = build("runtime.turn_engine", TurnEngine, self, self._provider_for)
+        self.delegation = build("runtime.delegation", DelegationService, self)
 
-        self.api = ApiRouter(self)
+        self.api = build("runtime.api", ApiRouter, self)
         # The endpoint decides *where* the daemon listens; the transport module
         # creates the stream. ``unix`` (the default) keeps the historic socket
         # path and its vetting; ``tcp`` exists for platforms without
@@ -271,7 +317,9 @@ class Runtime:
             self.api.auth.expected_token = write_token(self.endpoint.token_path)
             # The daemon log must not carry the secret; the path is safe.
             logger.info("ipc token written to %s", self.endpoint.token_path)
-        self.ipc = IPCServer(
+        self.ipc = build(
+            "runtime.ipc",
+            IPCServer,
             cfg.runtime.socket_path,
             self.api.handle_frame,
             max_frame_size=cfg.broker.max_message_size,
@@ -280,6 +328,8 @@ class Runtime:
             on_disconnect=self.api.on_disconnect,
             endpoint=self.endpoint,
         )
+
+        await points.emit_async(ASSEMBLED, runtime=self)
 
         # Start subsystems: broker first (restores durable queues), then IPC.
         await self.broker.start()
@@ -313,11 +363,41 @@ class Runtime:
             cfg.runtime.socket_path,
             cfg.runtime.database_path,
         )
+        self.services.start()
+        await points.emit_async(READY, runtime=self)
 
     async def shutdown(self, grace: float = 10.0) -> None:
         """Graceful shutdown: agents may checkpoint before termination."""
+        if self._stopped is not None:
+            # The daemon exits when this returns, so a second caller waits for
+            # the shutdown in progress instead of cutting it short.
+            await self._stopped.wait()
+            return
         if not self._running:
             return
+        self._stopped = asyncio.Event()
+        try:
+            await points.call(SHUTDOWN, type(self)._shutdown, self, grace)
+        except Exception:
+            # Skipping this would orphan every child process, so a plugin that
+            # fails around a shutdown does not get to prevent it.
+            if not self._running:
+                raise
+            logger.exception("a plugin failed around the shutdown; shutting down without it")
+            await self._shutdown(grace)
+        finally:
+            self._stopped.set()
+            self._stopped = None
+
+    async def _shutdown(self, grace: float) -> None:
+        if not self._running:
+            return
+        try:
+            await points.emit_async(STOPPING, runtime=self)
+        except PluginVeto as exc:
+            logger.warning("a shutdown cannot be refused from %s: %s", STOPPING, exc)
+        # Plugin services first: whatever they use is still there.
+        await self.services.stop(LIMITS["service_grace"])
         self._running = False
         logger.info("runtime shutdown initiated (grace=%.1fs)", grace)
         try:
@@ -371,6 +451,20 @@ class Runtime:
         return asyncio.get_running_loop().create_task(self.shutdown(self.config.runtime.shutdown_grace_seconds))
 
     # ------------------------------------------------------------ helpers
+    async def emit(
+        self,
+        event_type: str,
+        *,
+        session_id: str | None = None,
+        agent_id: str | None = None,
+        **payload: object,
+    ) -> None:
+        """Emit a runtime event of any type, a plugin's own included.
+
+        It is stored and reaches every subscribed client, like agt's events.
+        """
+        await self._emit_event(event_type, session_id=session_id, agent_id=agent_id, **payload)
+
     async def _emit_event(
         self,
         event_type: str,
@@ -475,7 +569,9 @@ class Runtime:
     def _validate_tool_path(self, sandbox_root: str, candidate: str):
         from agt.workspaces.worktrees import WorktreeManager
 
-        return WorktreeManager.validate_within_workspace(sandbox_root, candidate)
+        return points.call(
+            VALIDATE_PATH, WorktreeManager.validate_within_workspace, sandbox_root, candidate
+        )
 
     def _provider_for(self, config):
         """Build the provider named by *config* (overridable in tests)."""
@@ -497,7 +593,7 @@ class Runtime:
             try:
                 await asyncio.sleep(60 - (time.time() % 60))
                 if self.schedules is not None:
-                    await self.schedules.tick()
+                    await points.call(SCHEDULE_TICK, self.schedules.tick)
             except asyncio.CancelledError:
                 raise
             except Exception:
