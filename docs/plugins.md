@@ -168,6 +168,7 @@ process is never used.
 | --- | --- |
 | `agt plugins new <name>` | writes a working plugin to start from |
 | `agt plugins list` | the plugins found, their state and their errors |
+| `agt plugins reload` | loads the plugins of the running daemon again |
 | `agt plugins reload` | loads the running daemon's plugins again |
 | `agt plugins points` | everything a plugin can change by name, and who changed it |
 | `agt --no-plugins` | starts without them |
