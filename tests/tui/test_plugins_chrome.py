@@ -332,16 +332,16 @@ async def test_the_footers_window_is_the_one_of_the_sessions_model(plugin, tui_a
         app.state.runtime_status = await runtime.status()
         return app.status_state().context_window
 
-    app.session_model = "big"
+    app.set_session_model(None, {"model": "big"})
     assert await window() == configured
     record = plugin(lambda api: api.registry("models").add("big", {"context_window": 3_000_000}))
     assert await window() == 3_000_000
-    app.session_model = "another"
+    app.set_session_model(None, {"model": "another"})
     assert await window() == configured
-    app.session_model = ""
+    app._session_models.clear()
     assert await window() == configured
     host.unload(record.name)
-    app.session_model = "big"
+    app.set_session_model(None, {"model": "big"})
     assert await window() == configured
 
 

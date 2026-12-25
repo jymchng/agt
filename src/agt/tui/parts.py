@@ -21,6 +21,7 @@ import inspect
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
+from weakref import WeakSet
 
 from rich.console import Console
 from rich.text import Text
@@ -279,6 +280,28 @@ def say(text: str, where: str) -> str:
     return filtered(TEXT, text, a_string, where=where) if text else text
 
 
+#: The plugins' classes whose CSS is known to parse.
+_PARSED: WeakSet[type] = WeakSet()
+
+
+def _check_css(made: Any) -> None:
+    """Refuse a widget whose CSS does not parse: on screen it would spoil the app's whole sheet."""
+    from textual._context import active_app
+    from textual.css.stylesheet import Stylesheet, StylesheetParseError
+
+    app = active_app.get(None)
+    if app is None or type(made) in _PARSED or not hasattr(made, "_get_default_css"):
+        return
+    sheet = Stylesheet(variables=app.get_css_variables())
+    for read_from, css, tie_breaker, scope in made._get_default_css():
+        sheet.add_source(css, read_from=read_from, is_default_css=True, tie_breaker=tie_breaker, scope=scope)
+    try:
+        sheet.parse()
+    except StylesheetParseError as exc:
+        raise ValueError("its CSS does not parse") from exc
+    _PARSED.add(type(made))
+
+
 def construct(name: str, own: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
     """The component *name*, or agt's *own* when a plugin's cannot be constructed.
 
@@ -290,6 +313,7 @@ def construct(name: str, own: Callable[..., Any], /, *args: Any, **kwargs: Any) 
         if isinstance(own, type) and not isinstance(made, own):
             raise TypeError(f"expected a {own.__name__}, got {type(made).__name__}")
         if type(made) is not own:
+            _check_css(made)
             # What `Shell.absorb` puts on screen should this one fail there.
             with contextlib.suppress(Exception):
                 made.agt_own = functools.partial(own, *args, **kwargs)

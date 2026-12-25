@@ -139,6 +139,9 @@ class _App:
     def set_goal(self, _goal):
         return None
 
+    def set_session_model(self, _session_id, _choice):
+        return None
+
 
 async def _mounted(items, size=(100, 30)):
     from contextlib import asynccontextmanager

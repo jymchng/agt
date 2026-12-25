@@ -204,6 +204,13 @@ class PageBase(Outlives, Screen):
         if app is not None:
             app.current_session_id = session_id or None
 
+    def on_screen_resume(self) -> None:
+        """Back on top, from a page of another session: the chrome is this one's again."""
+        session_id, app = getattr(self, "session_id", ""), self.agt_app
+        if session_id and app is not None and app.current_session_id != session_id:
+            self.publish_session(session_id)
+            app.run_worker(self.refresh_data(), exclusive=False)
+
     def publish_window_title(self, title: str) -> None:
         """Name the terminal tab after the session this page shows (TERM-14).
 

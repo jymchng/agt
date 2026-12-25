@@ -126,6 +126,8 @@ class SessionManager:
             execution_config=execution_config,
             run_as=await self.agents.get(source["root_agent_id"]) if source.get("root_agent_id") else None,
         )
+        choice = {key: source[key] for key in ("model", "effort") if source.get(key)}
+        await self.repo.update_fields(fork_row["id"], **choice)
         if self.conversations is not None:
             await self.conversations.copy_session(
                 session_id, fork_row["id"], fork_row.get("root_agent_id")

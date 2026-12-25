@@ -11,10 +11,10 @@ from textual.containers import Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Static
 
-from agt.tui.components.dialog_keys import DialogKeys
+from agt.tui.components.dialog_keys import UnaskedDialog
 from agt.tui.parts import construct
 
-__all__ = ["ExternalImportsDialog", "ask_external_imports"]
+__all__ = ["ExternalImportsDialog", "ask_external_imports", "plain_name"]
 
 logger = logging.getLogger(__name__)
 
@@ -22,12 +22,12 @@ logger = logging.getLogger(__name__)
 _asking: set[str] = set()
 
 
-def _plain(value: object) -> str:
+def plain_name(value: object) -> str:
     """A name out of the repository, unable to disguise itself on screen."""
     return "".join(char if char.isprintable() else "\N{REPLACEMENT CHARACTER}" for char in str(value))
 
 
-class ExternalImportsDialog(DialogKeys, ModalScreen[bool]):
+class ExternalImportsDialog(UnaskedDialog, ModalScreen[bool]):
     component_name = "tui.external_imports_dialog"
     BINDINGS: ClassVar[list] = [("escape", "decline", "Do not load them")]
     #: It opens by itself, perhaps under an Enter meant for the prompt.
@@ -47,12 +47,12 @@ class ExternalImportsDialog(DialogKeys, ModalScreen[bool]):
         listing = Text()
         for index, item in enumerate(self.files):
             listing.append("\n" if index else "")
-            listing.append(f"{_plain(item.get('written'))}\n  → {_plain(item.get('target'))}")
-            listing.append(f"\n  in {_plain(item.get('source'))}", style="dim")
+            listing.append(f"{plain_name(item.get('written'))}\n  → {plain_name(item.get('target'))}")
+            listing.append(f"\n  in {plain_name(item.get('source'))}", style="dim")
         with Vertical(id="external-imports-box"):
             yield Static(
                 Text(
-                    f"Load instructions from outside this project?\n{_plain(self.path)}\n\n"
+                    f"Load instructions from outside this project?\n{plain_name(self.path)}\n\n"
                     f"Its instruction and memory files lead to {len(self.files)} outside it. Their text would be sent to the"
                     " model. Do not allow this for a project you did not write or do not trust. The answer holds"
                     " for this project, also for files it names later; /memory external changes it."
@@ -64,10 +64,10 @@ class ExternalImportsDialog(DialogKeys, ModalScreen[bool]):
             yield Button("Do not load them", id="decline")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
-        self.dismiss(event.button.id == "approve")
+        self.answer(event.button.id == "approve", event.button)
 
     def action_decline(self) -> None:
-        self.dismiss(False)
+        self.answer(False)
 
 
 async def ask_external_imports(app: Any, client: Any, *, again: bool = False, **project: str) -> dict | None:

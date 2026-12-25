@@ -165,7 +165,7 @@ async def test_a_page_that_fails_is_closed_and_the_app_goes_on(app, plugin, note
         await _settle(pilot, 10)
         assert app.is_running and app.return_code is None
         assert isinstance(app.screen, NotesPage)
-        assert "plugin broken failed: no such note" in _message(app)
+        assert "plugin broken failed: RuntimeError: no such note" in _message(app)
         assert "no such note" in _problems()
 
 
@@ -226,7 +226,7 @@ async def test_a_replacement_widget_that_fails_gives_way_to_agts_own(app, plugin
         assert app.is_running and app.return_code is None and app.screen is page
         assert type(page.composer) is Composer and page.composer.text == "a draft"
         assert page.restored == 1
-        assert "plugin fancy failed: not today" in _message(app)
+        assert "plugin fancy failed: RuntimeError: not today" in _message(app)
         assert len(record.errors) == 1 and "not today" in record.errors[0]
         # The page and agt's composer both still answer.
         marked = page.marked
@@ -251,7 +251,7 @@ async def test_a_slot_widget_that_cannot_draw_leaves_its_page(app, plugin, notes
         page = await _open(app, pilot)
         await _settle(pilot, 8)
         assert app.is_running and app.screen is page and not page.query("Banner")
-        assert "plugin banner failed: no ink" in _message(app)
+        assert "plugin banner failed: RuntimeError: no ink" in _message(app)
 
 
 async def test_a_dialog_that_fails_answers_as_escape_does(app, tmp_path):

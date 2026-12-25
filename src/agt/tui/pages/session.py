@@ -365,6 +365,8 @@ class SessionPage(PageBase):
         for agent in agents:
             self.store.agents[agent["id"]] = agent
 
+        # An older daemon names only the session's own choice, in its row.
+        self.agt_app.set_session_model(self.session_id, result.get("model") or session)
         self._title = str(session["name"])
         self._status = str(session["status"])
         # The tab names the session, so a row of terminals says which is which

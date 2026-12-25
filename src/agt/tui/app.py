@@ -24,11 +24,15 @@ whatever the TUI shows (PRD 8.2, 14.3).
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
+import sys
 import time
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 from rich.text import Text
 from textual.app import App, ComposeResult, ScreenStackError
@@ -37,7 +41,7 @@ from textual.events import Key, MouseScrollDown, MouseScrollUp
 from textual.widgets import Static
 
 from agt.agents.models import ACTIVE_STATUSES
-from agt.plugins import PluginVeto, build, plugins_differ, points, registry
+from agt.plugins import PluginVeto, build, host, plugins_differ, points, registry
 from agt.tui.clipboard import copy_to_clipboard, copy_to_tmux_buffer
 from agt.tui.command_actions import CommandActions, argument_of
 from agt.tui.commands import NAVIGATION, CommandInfo, resolve_command_name
@@ -55,7 +59,7 @@ from agt.tui.parts import construct
 from agt.tui.restore import SignalRestorer, restore_sequences
 from agt.tui.runtime_client import TuiRuntimeClient
 from agt.tui.scroll_speed import DEFAULT_SPEED, ScrollSpeed, clamp_speed, rows_for_notch, streak_after
-from agt.tui.shell import READY, UNMOUNTED, Outlives, Shell, cause_of, plugin_of
+from agt.tui.shell import READY, UNMOUNTED, Outlives, Shell, cause_of, plugin_of, reason
 from agt.tui.state.store import Notice, UIState
 from agt.tui.statusline import (
     GOAL_BREATH_COARSE_FRAMES,
@@ -322,12 +326,17 @@ class AgtApp(Outlives, App):
         #: arrived: the acceleration state, reset by the clock rather than a timer.
         self._scroll_streak: int = 0
         self._scroll_at: float = 0.0
-        #: The model and effort the open session will send with (CMD-06). The
-        #: daemon owns the choice, so it is followed from ``session.model_changed``
-        #: and never set from what the client asked for; empty until a page or an
-        #: event reports it, so the footer says nothing rather than guessing.
-        self.session_model: str = ""
-        self.session_effort: str = ""
+        #: Session id -> the model and effort it will send with (CMD-06). The
+        #: daemon owns the choice, so it comes from ``session.get`` and
+        #: ``session.model_changed`` and never from what the client asked for.
+        self._session_models: dict[str, tuple[str, str]] = {}
+        #: Whether the app's message loop runs, and whether it ever did: what a
+        #: plugin raises outside it ends the app (see :func:`run_tui`).
+        self.looping = False
+        self.was_up = False
+        self.own_task: asyncio.Task | None = None
+        #: The plugin that ended the app, and what it raised.
+        self.plugin_failure: tuple[str, BaseException] | None = None
         #: The tab title we set, so an exit can put the old one back (TERM-14).
         self._entered_title: str | None = None
         #: Whether the terminal is reporting focus (``CSI ?1004``), which is
@@ -396,19 +405,25 @@ class AgtApp(Outlives, App):
         self.tmux_hints = tmux_advice().hints()
         self.navigator = build("tui.navigator", PageNavigator, self, self.build_page)
         self.shell.start()
-        self.runtime = build(
-            "tui.runtime_client",
-            TuiRuntimeClient,
-            self.socket_path,
-            endpoint=getattr(self, "endpoint", None),
-            on_event=self._on_runtime_event,
-            on_connection_change=self._on_connection_change,
-        )
+        self.runtime = build("tui.runtime_client", TuiRuntimeClient, self.socket_path, **self._client_options())
         self.run_worker(self._start_runtime(), exclusive=False)
         self._spin_timer = self.set_interval(TIMINGS["spinner"], self._tick)
 
+    def _client_options(self) -> dict[str, Any]:
+        return {
+            "endpoint": getattr(self, "endpoint", None),
+            "on_event": self._on_runtime_event,
+            "on_connection_change": self._on_connection_change,
+        }
+
     async def _start_runtime(self) -> None:
-        connected = await self.runtime.start() if self.runtime is not None else False
+        try:
+            connected = await self.runtime.start() if self.runtime is not None else False
+        except Exception as exc:
+            if not self.shell.absorb(exc):
+                raise
+            self.runtime = TuiRuntimeClient(self.socket_path, **self._client_options())
+            connected = await self.runtime.start()
         # Say what fell back before saying the runtime is up: a user who gets
         # the ASCII glyph set or the dark theme instead of the name they asked
         # for should learn it from one line, not from a screen that looks wrong.
@@ -433,7 +448,13 @@ class AgtApp(Outlives, App):
             self._notify("error", f"landing page: {exc}")
         navigator = self.navigator
         assert navigator is not None  # created in on_mount, before this worker
-        await navigator.navigate(page, **params)
+        try:
+            await navigator.navigate(page, **params)
+        except Exception as exc:
+            if not self.shell.absorb(exc):
+                raise
+            self.navigator = PageNavigator(self, self.build_page)
+            await self.navigator.navigate(page, **params)
         self.shell.announce(READY, reloaded=False)
         if self.resume_session == "":
             self.resume_session = None
@@ -824,11 +845,23 @@ class AgtApp(Outlives, App):
         """
         if envelope.get("event_type") != "session.model_changed":
             return
-        if envelope.get("session_id") and envelope.get("session_id") != self.current_session_id:
-            return
-        payload = envelope.get("payload") or {}
-        self.session_model = str(payload.get("model") or self.session_model)
-        self.session_effort = str(payload.get("effort") or self.session_effort)
+        # Another session's change counts too: its page may be under this one.
+        self.set_session_model(envelope.get("session_id"), envelope.get("payload") or {})
+
+    def set_session_model(self, session_id: str | None, choice: dict) -> None:
+        """Remember what the daemon says *session_id* (``None``: the open one) will use."""
+        key = str(session_id or self.current_session_id or "")
+        model, effort = self._session_models.get(key, ("", ""))
+        self._session_models[key] = (str(choice.get("model") or model), str(choice.get("effort") or effort))
+
+    @property
+    def session_model(self) -> str:
+        """The model the open session will send with; empty until the daemon has said."""
+        return self._session_models.get(self.current_session_id or "", ("", ""))[0]
+
+    @property
+    def session_effort(self) -> str:
+        return self._session_models.get(self.current_session_id or "", ("", ""))[1]
 
     def _track_goal(self, envelope: dict) -> None:
         """Keep the footer's goal segment in step with the daemon's record.
@@ -1013,6 +1046,18 @@ class AgtApp(Outlives, App):
         if composer is not None:
             await composer._area._on_key(Key(key, None))
 
+    async def _process_messages(self, *args: Any, **kwargs: Any) -> None:
+        # Textual leaves `_task` unset for an app that was not started by a test.
+        self.own_task = asyncio.current_task()
+        await super()._process_messages(*args, **kwargs)
+
+    async def _process_messages_loop(self) -> None:
+        self.looping = self.was_up = True
+        try:
+            await super()._process_messages_loop()
+        finally:
+            self.looping = False
+
     def _handle_exception(self, error: Exception) -> None:
         """End the app on an unhandled exception, unless it is a plugin's own."""
         cause = cause_of(error)
@@ -1020,8 +1065,19 @@ class AgtApp(Outlives, App):
             # A command or a key for a page whose plugin has gone.
             self._notify("warning", str(cause.args[0]))
             return
-        if not self.shell.absorb(error):
+        if self.shell.absorb(error):
+            return
+        owner = plugin_of(error)
+        if owner is None:
             super()._handle_exception(error)
+            return
+        # As Textual ends the app, but without its traceback: `run_tui` says it.
+        self.plugin_failure = self.plugin_failure or (owner, cause)
+        self._return_code = 1
+        if self._exception is None:
+            self._exception = error
+            self._exception_event.set()
+        self._close_messages_no_wait()
 
     def turn_running(self) -> bool:
         """Whether a turn is in flight in the session on screen (CMD-51).
@@ -1814,6 +1870,17 @@ class AgtApp(Outlives, App):
 
     # ── lifecycle ────────────────────────────────────────────────────────────
 
+    async def _shutdown(self) -> None:
+        try:
+            await super()._shutdown()
+        except Exception as exc:
+            if plugin_of(exc) is not None:
+                # A replacement's `on_unmount` runs before agt's, and stopped it.
+                await AgtApp.on_unmount(self)
+                if self._driver is not None:
+                    self._driver.close()
+            raise
+
     async def on_unmount(self) -> None:
         """Closing the TUI never stops the runtime (PRD section 3.4)."""
         # Put the terminal back before the driver tears down: title, focus
@@ -1854,6 +1921,25 @@ KEYS.set_base(
 )
 
 
+@contextmanager
+def _off_the_terminal() -> Generator[None]:
+    """Keep the log of plugin failures from a terminal nothing else was told to log to.
+
+    Python prints warnings nobody handles on stderr, tracebacks included. What
+    fails in here the user is told in a notice or in one line.
+    """
+    log = logging.getLogger("agt.plugins.host")
+    if log.hasHandlers():
+        yield
+        return
+    silent = logging.NullHandler()
+    log.addHandler(silent)
+    try:
+        yield
+    finally:
+        log.removeHandler(silent)
+
+
 def run_tui(
     socket_path: str,
     default_page: str = "home",
@@ -1873,35 +1959,64 @@ def run_tui(
     resume_session: str | None = None,
 ) -> int:
     """Blocking entry point for the TUI (used by ``agt attach`` and default ``agt``)."""
-    app = build(
-        "tui.app",
-        AgtApp,
-        socket_path,
-        default_page=default_page,
-        theme_name=theme_name,
-        start_session=resume_session is None,
-        motion=motion,
-        glyphs_setting=glyphs_setting,
-        scroll_speed=scroll_speed,
-        scroll_acceleration=scroll_acceleration,
-        endpoint=endpoint,
-        resume_session=resume_session,
-    )
-    # ``ui.progress = false`` turns the tab's OSC 9;4 indicator off (TERM-15);
-    # it is read here so the setting is honoured without the app reading config.
-    app.show_progress = progress
-    # ``ui.show_turn_duration`` is Claude Code's ``showTurnDuration`` (REND-13):
-    # the closing ``✻ Worked for 2s`` line. Same rule — the app never reads a
-    # config file, the launcher hands it what the file said.
-    app.show_turn_duration = show_turn_duration
-    app.syntax_highlighting = syntax_highlighting
-    app.prompt_suggestions = prompt_suggestions
-    # ``ui.spell_check`` is the reference's external-checker spell check
-    # (COMP-25), off by default there and here: the check costs a subprocess per
-    # new word, so a user who has not asked for it should not pay for it.
-    app.spell_check = spell_check
-    app.checker = checker
-    app.run()
+
+    def make() -> AgtApp:
+        app = build(
+            "tui.app",
+            AgtApp,
+            socket_path,
+            default_page=default_page,
+            theme_name=theme_name,
+            start_session=resume_session is None,
+            motion=motion,
+            glyphs_setting=glyphs_setting,
+            scroll_speed=scroll_speed,
+            scroll_acceleration=scroll_acceleration,
+            endpoint=endpoint,
+            resume_session=resume_session,
+        )
+        # ``ui.progress = false`` turns the tab's OSC 9;4 indicator off (TERM-15);
+        # it is read here so the setting is honoured without the app reading config.
+        app.show_progress = progress
+        # ``ui.show_turn_duration`` is Claude Code's ``showTurnDuration`` (REND-13):
+        # the closing ``✻ Worked for 2s`` line. Same rule — the app never reads a
+        # config file, the launcher hands it what the file said.
+        app.show_turn_duration = show_turn_duration
+        app.syntax_highlighting = syntax_highlighting
+        app.prompt_suggestions = prompt_suggestions
+        # ``ui.spell_check`` is the reference's external-checker spell check
+        # (COMP-25), off by default there and here: the check costs a subprocess per
+        # new word, so a user who has not asked for it should not pay for it.
+        app.spell_check = spell_check
+        app.checker = checker
+        return app
+
+    said = ""
+    while True:
+        with _off_the_terminal():
+            app = make()
+        if said:
+            app._launch_notices.append(said)
+        failure = None
+        try:
+            app.run()
+        except Exception as exc:
+            owner = plugin_of(exc)
+            if owner is None:
+                raise
+            failure = owner, exc
+        failure = failure or getattr(app, "plugin_failure", None)
+        if failure is None:
+            break
+        owner, cause = failure
+        with _off_the_terminal():
+            host.report(owner, "tui.app", cause)
+        said = f"plugin {owner} failed: {reason(cause)}"
+        # Before the first frame agt can start again without that plugin.
+        if getattr(app, "was_up", False) or not host.unload(owner):
+            print(f"agt: {said} · to start without plugins: agt --no-plugins", file=sys.stderr)
+            return 1
+        said += " · the TUI runs without it (/plugin)"
     # The exit line is printed only after Textual has restored the terminal
     # (LAUNCH-13): written while the alternate screen is up it would be erased
     # with it. It names the session the user just detached from, not the daemon.

@@ -39,6 +39,15 @@ project adheres to [Semantic Versioning](https://semver.org/).
   are read once, when the agent starts, and an entry that agt cannot enforce, such
   as `Bash(git *)`, gives no tool and is reported. The `Task` tool runs the
   definition that `subagent_type` names, and refuses a name that nobody defined.
+- agt no longer writes through a link that leads out of the project: notes in
+  `.agt/memory`, worktrees of agents, the default `/export` file, and a rewind,
+  which names the files it left alone.
+- A link in `.agt/memory` that leads outside needs the same approval as an import.
+- A tool call an agent asked for no longer runs when it is approved after that
+  agent was stopped, and its connection ends with its process.
+- One client's odd request can no longer end the live updates of the others.
+- The questions that open by themselves (trust, outside files) start on "no" and
+  take no answer in their first half second.
 - An invalid configuration value is not printed in the error any more: it may be a
   misplaced secret.
 
@@ -52,6 +61,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The footer shows the model of the open session after resuming, switching or going
+  back, and a fork keeps the model and effort of its session.
+- A plugin that fails while the TUI starts is named and left out; the TUI opens
+  without it.
 - `agt` says so when it finds a daemon that runs with plugins and it was started
   with `--no-plugins`, or the other way round.
 - A restarted agent process keeps its environment, directory and backend.

@@ -9,10 +9,10 @@ from textual.containers import Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, Static
 
-from agt.tui.components.dialog_keys import DialogKeys
+from agt.tui.components.dialog_keys import UnaskedDialog
 
 
-class WorkspaceTrustDialog(DialogKeys, ModalScreen[bool]):
+class WorkspaceTrustDialog(UnaskedDialog, ModalScreen[bool]):
     component_name = "tui.trust_dialog"
     BINDINGS: ClassVar[list] = [("escape", "decline", "Continue without trusting")]
     #: It opens by itself, perhaps under an Enter meant for the prompt.
@@ -34,7 +34,7 @@ class WorkspaceTrustDialog(DialogKeys, ModalScreen[bool]):
             yield Button("Continue without trusting", id="decline")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
-        self.dismiss(event.button.id == "trust")
+        self.answer(event.button.id == "trust", event.button)
 
     def action_decline(self) -> None:
-        self.dismiss(False)
+        self.answer(False)

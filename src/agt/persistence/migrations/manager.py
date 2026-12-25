@@ -433,6 +433,13 @@ ALTER TABLE monitors ADD COLUMN pattern_is_regex INTEGER NOT NULL DEFAULT 0;
 """
 
 
+#: Whether ``path`` was recorded with every link followed. Then a link found on
+#: it later is new, and a rewind does not go through it.
+MIGRATION_0008_SNAPSHOT_RESOLVED = """
+ALTER TABLE file_snapshots ADD COLUMN resolved INTEGER NOT NULL DEFAULT 0;
+"""
+
+
 #: The tools an agent may use, worked out when it is created
 #: (:mod:`agt.agents.tool_limits`). ``NULL`` is no limit, except beside a
 #: ``definition``: the daemon fills those in when it starts.
@@ -449,6 +456,7 @@ MIGRATIONS: list[tuple[str, str]] = [
     ("0005_turn_payload", MIGRATION_0005_TURN_PAYLOAD),
     ("0006_session_model", MIGRATION_0006_SESSION_MODEL),
     ("0007_monitor_pattern", MIGRATION_0007_MONITOR_PATTERN),
+    ("0008_snapshot_resolved", MIGRATION_0008_SNAPSHOT_RESOLVED),
     ("0009_agent_tools", MIGRATION_0009_AGENT_TOOLS),
 ]
 

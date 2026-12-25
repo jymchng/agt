@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 
-from agt.plugins import registry
+from agt.plugins import PluginVeto, points, registry
 from agt.tui.pages.activity import ActivityPage
 from agt.tui.pages.agent import AgentPage
 from agt.tui.pages.agents import AgentsPage
@@ -61,7 +62,17 @@ class PageRegistry:
         page_cls = self._factories.get(name) or PAGES.get(name)
         if page_cls is None:
             raise UnknownPage(f"unknown page {name!r}")
-        screen = page_cls(app, params)
+        own = self._factories.get(name) or PAGES.own(name)
+        try:
+            screen = page_cls(app, params)
+        except Exception as exc:
+            if own is None or own is page_cls or isinstance(exc, PluginVeto):
+                raise
+            points.report(PAGES.owners(name)[-1], f"{PAGES.name}[{name}]", exc)
+            screen = own(app, params)
+        if own is not None and type(screen) is not own:
+            # What `Shell.absorb` puts on screen should this one fail there.
+            screen.agt_own = partial(own, app, params)
         if getattr(screen, "page_name", "base") == "base":
             # A page that does not name itself takes the name it was opened by:
             # its title, its keys and its slots are all found through it.
