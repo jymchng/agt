@@ -23,6 +23,7 @@ Current migrations:
 | `0003_parity_core` | turns, conversation_items, session_grants, workspace_trust, permission_rules, questions, todo_items, monitors, schedules, goals, usage_records, checkpoints, file_snapshots, settings_values, pending_inputs, session_messages, trust_records + the session columns the parity rows need (`permission_mode`, `plan_state`, `context_state`, `title`, `parent_session_id`, `forked_from_message_id`, `team_id`, `background`) |
 | `0004_agent_definition` | `agents.definition` column |
 | `0005_session_model` | `sessions.model`, `sessions.effort` — a session's own model and effort level (CMD-06/CMD-07). `NULL` means "no choice made here", so the next model request falls back to the user default and then `[model]` |
+| `0008_snapshot_resolved` | `file_snapshots.resolved`: the path was recorded with its links followed, so a rewind refuses a link found on it later |
 
 ## Tables
 

@@ -318,7 +318,8 @@ async def test_session_fork_refuses_revoked_workspace(client, tmp_path):
 async def test_checkpoint_restores_file_content(runtime, tmp_path):
     target = tmp_path / "notes.txt"
     target.write_text("before\n")
-    session = await runtime.sessions.create("rewind")
+    workspace = await runtime.workspaces.register(tmp_path)
+    session = await runtime.sessions.create("rewind", workspace_id=workspace["id"])
     checkpoint = await runtime.checkpoints.create(
         session_id=session["id"], prompt="edit notes", files=[str(target)]
     )
@@ -330,7 +331,8 @@ async def test_checkpoint_restores_file_content(runtime, tmp_path):
 
 async def test_checkpoint_removes_a_file_that_did_not_exist(runtime, tmp_path):
     target = tmp_path / "created.txt"
-    session = await runtime.sessions.create("rewind")
+    workspace = await runtime.workspaces.register(tmp_path)
+    session = await runtime.sessions.create("rewind", workspace_id=workspace["id"])
     checkpoint = await runtime.checkpoints.create(
         session_id=session["id"], prompt="create", files=[str(target)]
     )
@@ -342,7 +344,8 @@ async def test_checkpoint_removes_a_file_that_did_not_exist(runtime, tmp_path):
 async def test_rewind_route_is_dry_run_by_default(client, runtime, tmp_path):
     target = tmp_path / "f.txt"
     target.write_text("one")
-    session = await runtime.sessions.create("rewind")
+    workspace = await runtime.workspaces.register(tmp_path)
+    session = await runtime.sessions.create("rewind", workspace_id=workspace["id"])
     checkpoint = await runtime.checkpoints.create(
         session_id=session["id"], prompt="p", files=[str(target)]
     )

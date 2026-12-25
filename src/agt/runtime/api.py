@@ -1383,7 +1383,8 @@ class ApiRouter:
         """Restore files from a checkpoint and hide the newer transcript.
 
         ``dry_run`` defaults to **true**: restoring overwrites the user's files,
-        so the caller has to ask for it explicitly.
+        so the caller has to ask for it explicitly. ``skipped`` names the files
+        that are (or would be) left alone, with the reason.
         """
         _ = conn
         payload = frame.payload
@@ -1396,8 +1397,7 @@ class ApiRouter:
         if checkpoint is None:
             raise NotFoundError(f"checkpoint {checkpoint_id!r} not found in this session")
         if bool(payload.get("dry_run", True)):
-            files = json.loads(checkpoint["files"] or "[]")
-            return {"dry_run": True, "checkpoint": checkpoint, "files": files, "restored": 0}
+            return {"dry_run": True, **await self.runtime.checkpoints.preview(checkpoint_id), "restored": 0}
         result = await self.runtime.checkpoints.restore(checkpoint_id)
         hidden = await self.runtime.items.hide_after(
             session_id, int(payload.get("after_seq", 0))
@@ -1407,6 +1407,7 @@ class ApiRouter:
             session_id=session_id,
             checkpoint_id=checkpoint_id,
             files_restored=result["files_restored"],
+            files_skipped=len(result.get("skipped") or []),
         )
         return {**result, "dry_run": False, "hidden": hidden}
 

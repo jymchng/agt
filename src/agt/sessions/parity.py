@@ -22,12 +22,15 @@ import builtins
 import inspect
 import json
 import logging
+import os
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
-from agt.exceptions import NotFoundError, ProtocolError
+from agt.exceptions import NotFoundError, PathSafetyError, ProtocolError
+from agt.instructions.external import confine
 from agt.plugins import PluginVeto, points, registry
 from agt.seams import operation as around
 from agt.utils import iso_now, new_id
@@ -502,8 +505,6 @@ class QuestionService:
 @around("trust.path", "(workspace_path) -> str: the identity a workspace is trusted under.")
 def normalize_workspace_path(workspace_path: str) -> str:
     """Return the canonical identity used for workspace trust."""
-    from pathlib import Path
-
     return str(Path(workspace_path).expanduser().resolve())
 
 
@@ -635,6 +636,28 @@ class TrustService:
         return row
 
 
+@around(
+    "checkpoint.place",
+    "(workspace, path, *, resolved, existed) -> Path a rewind puts a file back to, or raise PathSafetyError to skip it.",
+)
+def place_snapshot(workspace: str, path: str, *, resolved: bool, existed: bool) -> Path:
+    """Where the file recorded as *path* is now, if a rewind may touch it.
+
+    *resolved*: the path was recorded with its links followed, so one found on
+    it now has appeared since. Older checkpoints hold the path as the model wrote
+    it; there a link may always have been part of it, and only has to stay
+    inside the project.
+    """
+    try:
+        target = confine(workspace, path)
+    except PathSafetyError as exc:
+        raise PathSafetyError("leads outside the project") from exc
+    # Where there was no file there was no link to one either.
+    if target != Path(path) and (resolved or (not existed and Path(path).is_symlink())):
+        raise PathSafetyError("a link has taken its place")
+    return target
+
+
 class CheckpointService:
     """Pre-image file snapshots for rewind (WP4)."""
 
@@ -675,14 +698,12 @@ class CheckpointService:
         }
 
     async def _snapshot(self, checkpoint_id: str, path: str) -> dict | None:
-        from pathlib import Path
-
-        resolved = Path(path)
+        resolved = Path(path).resolve()
         existed = resolved.is_file()
         content = resolved.read_text(errors="replace") if existed else None
         await self.db.execute(
-            "INSERT INTO file_snapshots (id, checkpoint_id, path, existed, content, created_at)"
-            " VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO file_snapshots (id, checkpoint_id, path, existed, content, created_at, resolved)"
+            " VALUES (?, ?, ?, ?, ?, ?, 1)",
             (new_id("snap"), checkpoint_id, str(resolved), int(existed), content, iso_now()),
         )
         return {"path": str(resolved), "existed": existed}
@@ -695,28 +716,70 @@ class CheckpointService:
             row["files"] = json.loads(row["files"] or "[]")
         return rows
 
+    async def preview(self, checkpoint_id: str) -> dict:
+        """What :meth:`restore` would do: the files it puts back and those it skips."""
+        checkpoint, files, skipped = await self._plan(checkpoint_id)
+        return {"checkpoint": checkpoint, "files": [row["path"] for row, _ in files], "skipped": skipped}
+
     @around("checkpoint.restore", "(service, checkpoint_id, *, files_only): put files back.")
     async def restore(self, checkpoint_id: str, *, files_only: bool = False) -> dict:
-        from pathlib import Path
-
-        rows = await self.db.fetch_all(
-            "SELECT * FROM file_snapshots WHERE checkpoint_id = ?", (checkpoint_id,)
-        )
+        """Put the checkpoint's files back. One that cannot be is skipped, and named with the reason."""
+        checkpoint, files, skipped = await self._plan(checkpoint_id)
         restored = 0
-        for row in rows:
-            target = Path(row["path"])
-            if row["existed"]:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(row["content"] or "")
-            elif target.exists():
-                target.unlink()
-            restored += 1
-        checkpoint = await self.db.fetch_one(
-            "SELECT * FROM checkpoints WHERE id = ?", (checkpoint_id,)
-        )
+        for row, target in files:
+            try:
+                if row["existed"]:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(row["content"] or "")
+                else:
+                    target.unlink(missing_ok=True)
+                restored += 1
+            except OSError as exc:
+                skipped.append({"path": row["path"], "reason": exc.strerror or str(exc)})
+        return {"checkpoint": checkpoint, "files_restored": restored, "skipped": skipped}
+
+    async def _plan(
+        self, checkpoint_id: str
+    ) -> tuple[dict, builtins.list[tuple[dict, Path]], builtins.list[dict]]:
+        """``(checkpoint, [(snapshot, where it goes)], [{path, reason}])``."""
+        checkpoint = await self.db.fetch_one("SELECT * FROM checkpoints WHERE id = ?", (checkpoint_id,))
         if checkpoint is None:
             raise NotFoundError(f"checkpoint {checkpoint_id!r} not found")
-        return {"checkpoint": checkpoint, "files_restored": restored}
+        workspace = await self.db.fetch_one(
+            "SELECT w.path FROM workspaces w JOIN sessions s ON s.workspace_id = w.id WHERE s.id = ?",
+            (checkpoint["session_id"],),
+        )
+        files: list[tuple[dict, Path]] = []
+        skipped: list[dict] = []
+        for row in await self.db.fetch_all(
+            "SELECT * FROM file_snapshots WHERE checkpoint_id = ?", (checkpoint_id,)
+        ):
+            try:
+                if workspace is None:
+                    raise PathSafetyError("the session has no workspace")
+                files.append((row, self._target(workspace["path"], row)))
+            except Exception as exc:  # one file must not keep the others from coming back
+                culprit = points.raised_by(exc, "checkpoint.place")
+                if culprit is not None and not isinstance(exc, PathSafetyError | PluginVeto):
+                    points.report(culprit, "checkpoint.place", exc)
+                reason = exc.strerror if isinstance(exc, OSError) else None
+                skipped.append({"path": row["path"], "reason": reason or str(exc)})
+        return checkpoint, files, skipped
+
+    @staticmethod
+    def _target(workspace: str, row: dict) -> Path:
+        target = place_snapshot(
+            workspace, row["path"], resolved=bool(row["resolved"]), existed=bool(row["existed"])
+        )
+        if target.exists() and not target.is_file():
+            raise PathSafetyError("is not a file any more")
+        # Writing needs the file, making or removing one its folder.
+        needed = target if row["existed"] else target.parent
+        while not needed.exists():
+            needed = needed.parent
+        if (row["existed"] or target.exists()) and not os.access(needed, os.W_OK):
+            raise PathSafetyError("is not writable")
+        return target
 
 
 def now_monotonic() -> float:  # pragma: no cover - convenience for callers
