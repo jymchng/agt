@@ -50,7 +50,9 @@ class WorktreeManager:
         """Reject paths outside the workspace (path-traversal protection).
 
         Relative candidates are resolved against the sandbox root itself,
-        never against the process working directory.
+        never against the process working directory. Both sides are resolved
+        first, symlinks included, and compared by path component: as text,
+        ``/ws-evil`` starts with ``/ws``.
         """
         root = Path(workspace_path).resolve()
         candidate_path = Path(candidate)
@@ -58,7 +60,7 @@ class WorktreeManager:
             resolved = candidate_path.resolve()
         else:
             resolved = (root / candidate_path).resolve()
-        if not str(resolved).startswith(str(root)):
+        if not resolved.is_relative_to(root):
             raise PathSafetyError(
                 f"path {candidate!r} escapes workspace root {str(root)!r}"
             )
