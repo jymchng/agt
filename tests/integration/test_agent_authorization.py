@@ -65,7 +65,7 @@ async def other(runtime, client) -> tuple[str, str]:
     return await _start(runtime, client, "other")
 
 
-async def _refused(connection, method: str, payload: dict | None = None, match: str = "") -> None:
+async def _refused(connection, method: str, payload: dict | None = None, match: str | None = None) -> None:
     with pytest.raises(AgtError, match=match) as refused:
         await connection.request(method, payload or {})
     assert refused.value.code == "FORBIDDEN", f"{method}: {refused.value.code} {refused.value}"
