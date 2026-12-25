@@ -17,7 +17,8 @@ import logging
 from collections import deque
 
 from agt.exceptions import ProtocolError
-from agt.ipc.protocol import Frame
+from agt.ipc.messages import error_frame
+from agt.ipc.protocol import ERR_LIMIT_EXCEEDED, Frame
 from agt.utils import peer_credentials
 
 logger = logging.getLogger(__name__)
@@ -27,6 +28,19 @@ STREAM_LIMIT_SLACK = 4096
 
 class OutboundOverflowError(Exception):
     """Raised when the control outbound buffer is exhausted."""
+
+
+def _encode(frame: Frame) -> bytes:
+    """*frame* as JSON.
+
+    JSON input can hold half of a surrogate pair (``"\\ud800"``), which has no
+    UTF-8. The text of one client is in the events of all the others, so it must
+    not end their connections.
+    """
+    try:
+        return frame.model_dump_json().encode()
+    except ValueError:
+        return json.dumps(frame.model_dump(), default=str, ensure_ascii=False).encode(errors="replace")
 
 
 class Connection:
@@ -94,8 +108,29 @@ class Connection:
         self._drain_event.set()
         return True
 
+    def _line(self, frame: Frame) -> bytes:
+        """*frame* as the peer reads it; one that is too long for the peer is made to fit.
+
+        A client closes its connection on a line over the limit, and what is in
+        an event or an answer was often written by another client.
+        """
+        line = _encode(frame) + b"\n"
+        if len(line) <= self.max_frame_size + STREAM_LIMIT_SLACK:
+            return line
+        if frame.type == "event":
+            short = frame.model_copy(update={"payload": {**frame.payload, "payload": {"too_large": len(line)}}})
+        elif frame.type in ("response", "error"):
+            text = f"the answer is {len(line)} bytes, over the frame limit of {self.max_frame_size}; ask for less"
+            short = error_frame(frame, ERR_LIMIT_EXCEEDED, text)
+        elif frame.correlation_id is None:
+            logger.warning("dropped a %s of %d bytes for connection %s", frame.type, len(line), self.connection_id)
+            return b""
+        else:
+            return line  # a client's request: the daemon says what is wrong with it
+        return _encode(short) + b"\n"
+
     async def _write_frames(self, frames: list[Frame]) -> None:
-        payload = b"".join(frame.model_dump_json().encode() + b"\n" for frame in frames)
+        payload = b"".join(self._line(frame) for frame in frames)
         self.writer.write(payload)
         await self.writer.drain()
 
@@ -171,9 +206,7 @@ class Connection:
                     break
             if pending:
                 try:
-                    payload = b"".join(
-                        frame.model_dump_json().encode() + b"\n" for frame in pending
-                    )
+                    payload = b"".join(self._line(frame) for frame in pending)
                     self.writer.write(payload)
                     await asyncio.wait_for(self.writer.drain(), timeout=0.5)
                 except Exception:

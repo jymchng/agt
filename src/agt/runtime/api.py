@@ -83,6 +83,19 @@ class ApiRouter:
         points.emit(DISCONNECT, runtime=self.runtime, connection=conn)
         logger.info("cleaned up connection %s", conn.connection_id)
 
+    async def on_process_exit(self, instance_id: str) -> None:
+        """An agent's identity ends with its process.
+
+        Another process can hold a connection made with it, a child that was
+        left behind for one. It would go on acting for an agent the user
+        stopped, and take messages from the inbox of the one restarted.
+        """
+        if self.runtime.ipc is None:
+            return
+        for conn in list(self.runtime.ipc.connections.values()):
+            if conn.process_instance_id == instance_id:
+                await conn.close("agent process exited")
+
     # ------------------------------------------------------------- runtime
     async def _hello(self, conn: Connection, frame: Frame) -> dict:
         welcome = await self.auth.authenticate(conn, frame.payload)
@@ -543,6 +556,7 @@ class ApiRouter:
             tool=self._require(payload, "tool"),
             args=payload.get("args") or {},
             sandbox_root=sandbox,
+            still_wanted=lambda: not conn.closed,
         )
 
     async def _sandbox_root(self, agent_row: dict, wanted: object) -> str | None:
@@ -720,10 +734,9 @@ class ApiRouter:
 
     async def _broker_subscribe_queue(self, conn: Connection, frame: Frame) -> dict:
         self.runtime.broker.require_running()
+        tag = frame.payload.get("consumer_tag")
         return await self.runtime.broker.subscribe_queue(
-            conn,
-            self._require(frame.payload, "queue"),
-            frame.payload.get("consumer_tag"),
+            conn, self._require(frame.payload, "queue"), None if tag is None else str(tag)
         )
 
     async def _broker_unsubscribe_queue(self, conn: Connection, frame: Frame) -> dict:
