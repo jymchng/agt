@@ -47,7 +47,7 @@ def activate(api):
 | `runtime.limits` | `scheduler_interval`, `tool_timeout`, `service_grace` (seconds) |
 | `processes.backends` | name -> object with `name`, `has_process_groups`, `async spawn(argv, *, cwd, env, new_session)` |
 | `processes.kinds` | process kind -> whether it registers over IPC and heartbeats |
-| `processes.limits` | `output_lines`, `liveness_interval`, `stuck_grace` |
+| `processes.limits` | `output_lines`, `liveness_interval`, `stuck_grace`, `output_drain` |
 | `sandbox.guest_env` | environment variable -> whether it crosses into a sandbox |
 
 ### Services

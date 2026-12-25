@@ -179,6 +179,38 @@ async def test_spawn_wires_process_pumps_watcher_and_event(supervisor):
     assert supervisor.instances[instance.instance_id].status is ProcessStatus.EXITED
 
 
+async def test_output_that_arrives_after_the_exit_is_kept(supervisor, monkeypatch):
+    stdout = asyncio.StreamReader()
+    process = _FakeProcess(stdout=stdout)
+
+    async def late(argv, **_):
+        return process
+
+    monkeypatch.setattr(supervisor_mod, "spawn", late)
+    instance = await supervisor.spawn(_spec(kind=ProcessKind.BACKGROUND_SHELL))
+    process.exit(0)
+    await asyncio.sleep(0.05)
+    stdout.feed_data(b"last words\n")
+    stdout.feed_eof()
+    await supervisor.drain()
+    assert instance.output_buffer == ["[stdout] last words"]
+    assert instance.status is ProcessStatus.EXITED
+
+
+async def test_an_output_that_stays_open_delays_the_exit_by_a_bounded_time(supervisor, monkeypatch):
+    process = _FakeProcess(stdout=asyncio.StreamReader())
+
+    async def held(argv, **_):
+        return process
+
+    monkeypatch.setattr(supervisor_mod, "spawn", held)
+    monkeypatch.setitem(supervisor_mod.LIMITS, "output_drain", 0.05)
+    instance = await supervisor.spawn(_spec(kind=ProcessKind.BACKGROUND_SHELL))
+    process.exit(0)
+    await asyncio.wait_for(supervisor.drain(), timeout=2)
+    assert instance.status is ProcessStatus.EXITED
+
+
 async def test_spawn_failure_marks_the_instance_failed(supervisor, monkeypatch):
     async def broken(*args, **kwargs):
         raise OSError("exec format error")
