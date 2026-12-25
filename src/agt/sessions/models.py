@@ -5,6 +5,8 @@ from __future__ import annotations
 from enum import StrEnum
 
 from agt.exceptions import StateTransitionError
+from agt.plugins import registry
+from agt.seams import plugin_state
 from agt.utils import iso_now, new_id
 
 
@@ -16,8 +18,12 @@ class SessionStatus(StrEnum):
     FAILED = "failed"
     TERMINATED = "terminated"
 
+    @classmethod
+    def _missing_(cls, value: object) -> SessionStatus | None:
+        return plugin_state(cls, value, "session.transitions")
 
-SESSION_TRANSITIONS: dict[SessionStatus, set[SessionStatus]] = {
+
+SESSION_TRANSITIONS = registry("session.transitions", {
     SessionStatus.ACTIVE: {
         SessionStatus.ARCHIVED,
         SessionStatus.SUSPENDED,
@@ -30,7 +36,7 @@ SESSION_TRANSITIONS: dict[SessionStatus, set[SessionStatus]] = {
     SessionStatus.COMPLETED: {SessionStatus.ACTIVE, SessionStatus.ARCHIVED},
     SessionStatus.FAILED: {SessionStatus.ACTIVE, SessionStatus.TERMINATED},
     SessionStatus.TERMINATED: set(),
-}
+}, "Session status -> the statuses it may move to. A new key is a new status.")
 
 
 def validate_session_transition(current: str, new: str) -> None:

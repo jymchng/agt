@@ -8,6 +8,7 @@ from agt.agents.models import Agent
 from agt.config.models import AgentsSection
 from agt.exceptions import LimitExceededError, NotFoundError
 from agt.persistence.repositories.agents import AgentRepository
+from agt.seams import operation
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +37,9 @@ class Hierarchy:
                 depth += 1
         return depth
 
+    @operation(
+        "agent.check_depth", "Allow a child of an agent: (hierarchy, parent_id) -> its depth, or raise LimitExceededError."
+    )
     async def validate_spawn_depth(self, parent_id: str | None) -> int:
         """Return the depth a child of ``parent_id`` would have; enforce limit."""
         if parent_id is None:
@@ -70,6 +74,7 @@ class Hierarchy:
             annotated.append({**row, "depth": depth})
         return annotated
 
+    @operation("agent.render_tree", "Draw the agent tree as text: (hierarchy, agents) -> str.")
     def render_ascii(self, agents: list[dict]) -> str:
         """Render an ASCII tree for CLI/TUI display."""
         children_map: dict[str | None, list[dict]] = {}

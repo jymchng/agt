@@ -25,6 +25,8 @@ import builtins
 from dataclasses import dataclass
 from typing import Protocol
 
+from agt.seams import operation
+
 __all__ = ["AmbiguousHandle", "Messenger", "UnknownAgent", "resolve_handle"]
 
 
@@ -89,6 +91,7 @@ def _strip(handle: str) -> str:
     return text[1:] if text.startswith("@") else text
 
 
+@operation("agent.resolve_handle", "Turn what a sender typed into one agent: (handle, agents) -> agent row.")
 def resolve_handle(handle: str, agents: list[dict]) -> dict:
     """The one agent *handle* names, or raise.
 
@@ -125,6 +128,7 @@ class Messenger:
 
     runtime: _Runtime
 
+    @operation("agent.directory", "What ListAgents shows a model: (messenger, session_id, me=) -> rows.")
     async def list_agents(self, session_id: str, *, me: str = "") -> list[dict]:
         """Every agent in the session with who it is and what it can address.
 
@@ -160,6 +164,9 @@ class Messenger:
             return 0
         return int(info.get("pending") or 0)
 
+    @operation(
+        "agent.message", "SendMessage from one agent to another: (messenger, sender_agent_id=, session_id=, target=, content=, ...)."
+    )
     async def send(
         self,
         *,

@@ -33,6 +33,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from agt.plugins import points, registry
+
 __all__ = [
     "AGENT_DIRS",
     "MAX_NAME",
@@ -54,11 +56,23 @@ AGENT_DIRS: tuple[tuple[str, str], ...] = (
 #: ``name`` is capped by the reference (``sub-agents#frontmatter-reference``).
 MAX_NAME = 256
 
+DEFINITIONS = registry("agents.definitions", {}, "Name -> Definition (or its Markdown text): subagents a plugin provides.")
+SOURCES = registry(
+    "agents.sources", {}, "Name -> function(workspace) returning Definitions, asked whenever definitions are read."
+)
+DIRECTORIES = points.declare(
+    "agents.directories", "filter", "Where definition files are read: ((directory, source), ...), first wins (context: workspace)."
+)
+LOADED = points.declare(
+    "agents.loaded", "filter", "The DefinitionSet for a workspace, files and plugins together (context: workspace)."
+)
+
 #: Fields the reference documents (A10). A field outside this set is ignored,
 #: which is what "unknown fields are ignored silently" asks for — but it is
 #: listed in the diagnostics so a user can see the typo.
-KNOWN_FIELDS = frozenset(
-    {
+KNOWN_FIELDS = registry(
+    "agents.fields",
+    dict.fromkeys((
         "name",
         "description",
         "tools",
@@ -77,7 +91,8 @@ KNOWN_FIELDS = frozenset(
         "isolation",
         "color",
         "initialPrompt",
-    }
+    ), True),
+    "Frontmatter fields a definition may use without a diagnostic; every field is kept in Definition.raw.",
 )
 
 #: Frontmatter fields whose value is a list.
@@ -251,6 +266,12 @@ def load_definition(path: Path | str, *, source: str = "") -> tuple[Definition |
         text = file_path.read_text(encoding="utf-8")
     except OSError as exc:
         return None, f"{file_path}: {exc}"
+    return parse_definition(text, path=str(file_path), source=source)
+
+
+def parse_definition(text: str, *, path: str, source: str = "") -> tuple[Definition | None, str | None]:
+    """:func:`load_definition` for text that is already in hand; *path* names it in problems."""
+    file_path = path
     data, body, problem = parse_frontmatter(text)
     if problem is not None:
         return None, f"{file_path}: {problem}"
@@ -268,12 +289,12 @@ def load_definition(path: Path | str, *, source: str = "") -> tuple[Definition |
     if not description:
         return None, f"{file_path}: `description` is required"
 
-    unknown = sorted(set(data) - KNOWN_FIELDS)
+    unknown = sorted(set(data) - set(KNOWN_FIELDS))
     definition = Definition(
         name=name,
         description=description,
         body=body,
-        path=str(file_path),
+        path=file_path,
         source=source,
         model=str(data.get("model") or ""),
         effort=str(data.get("effort") or ""),
@@ -311,7 +332,7 @@ def load_definitions(workspace: str | None = None) -> DefinitionSet:
     """Every definition for *workspace*, project shadowing user on a name clash."""
     found = DefinitionSet()
     seen: dict[str, str] = {}
-    for directory, source in AGENT_DIRS:
+    for directory, source in points.apply(DIRECTORIES, AGENT_DIRS, workspace=workspace):
         base = _expand(directory, workspace)
         if base is None or not base.is_dir():
             continue
@@ -330,4 +351,26 @@ def load_definitions(workspace: str | None = None) -> DefinitionSet:
                 continue
             seen[definition.name] = definition.path
             found.definitions[definition.name] = definition
-    return found
+    _add_provided(found, workspace)
+    return points.apply(LOADED, found, workspace=workspace)
+
+
+def _add_provided(found: DefinitionSet, workspace: str | None) -> None:
+    """What plugins provide, below every file: a user's own definition wins."""
+    provided: list[Definition] = []
+    for name, value in DEFINITIONS.items():
+        if isinstance(value, str):
+            parsed, problem = parse_definition(value, path=f"<plugin:{name}>", source="plugin")
+            if problem is not None:
+                found.diagnostics.append(problem)
+            if parsed is None:
+                continue
+            value = parsed
+        provided.append(value)
+    for name, source in SOURCES.items():
+        try:
+            provided.extend(source(workspace))
+        except Exception as exc:
+            found.diagnostics.append(f"agents source {name!r}: {exc}")
+    for definition in provided:
+        found.definitions.setdefault(definition.name, definition)

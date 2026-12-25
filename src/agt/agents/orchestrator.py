@@ -22,8 +22,11 @@ from agt.exceptions import (
     ProcessError,
 )
 from agt.persistence.repositories.agents import AgentRepository
+from agt.plugins import NO_PLUGINS_ENV, host, points
 from agt.processes.models import ProcessSpec
 from agt.processes.supervisor import ProcessSupervisor
+from agt.seams import limit, operation, wording
+from agt.tasks.models import OPEN_STATUSES
 
 if TYPE_CHECKING:
     from agt.broker import Broker
@@ -34,6 +37,18 @@ logger = logging.getLogger(__name__)
 Emitter = Callable[..., Awaitable[None]]
 
 ROOT = 0
+
+#: Tells a child which configuration file to read its ``[plugins]`` from.
+CONFIG_ENV = "AGT_CONFIG"
+
+PROCESS_SPEC = points.declare(
+    "agent.process",
+    "filter",
+    "The ProcessSpec an agent is about to be started with (context: agent). Its env holds the API key: never log it.",
+)
+CONTEXT = points.declare(
+    "agent.context", "filter", "What a registering agent is told about itself (context: agent)."
+)
 
 
 def inbox_queue(agent_id: str) -> str:
@@ -86,6 +101,9 @@ class AgentOrchestrator:
         """The model a new root agent uses: the ``[model]`` name, else the agents default."""
         return self.model_settings.name or self.settings.default_model
 
+    @operation(
+        "agent.spawn_root", "Start the main agent of a session: (orchestrator, session_row, model=) -> agent row."
+    )
     async def spawn_root(self, session_row: dict, *, model: str | None = None) -> dict:
         agent = await self.agents.create(
             session_id=session_row["id"],
@@ -105,6 +123,9 @@ class AgentOrchestrator:
         )
         return agent
 
+    @operation(
+        "agent.spawn", "Start a child agent: (orchestrator, parent_id, name, role=, model=, definition=) -> agent row."
+    )
     async def spawn_subagent(
         self,
         parent_id: str,
@@ -125,11 +146,7 @@ class AgentOrchestrator:
         """
         parent = await self.agents.get(parent_id)
         await self.hierarchy.validate_spawn_depth(parent_id)
-        active = await self.agents.count_active_global()
-        if active >= self.settings.max_concurrent_agents:
-            raise LimitExceededError(
-                f"concurrent agent limit {self.settings.max_concurrent_agents} reached"
-            )
+        await self.check_capacity(parent_id)
         workspace_path = await self._workspace_path_for(parent)
         spec = None
         if definition:
@@ -167,6 +184,14 @@ class AgentOrchestrator:
         )
         return agent
 
+    @operation("agent.check_capacity", "Allow one more agent: (orchestrator, parent_id), or raise LimitExceededError.")
+    async def check_capacity(self, parent_id: str) -> None:
+        active = await self.agents.count_active_global()
+        if active >= self.settings.max_concurrent_agents:
+            raise LimitExceededError(
+                f"concurrent agent limit {self.settings.max_concurrent_agents} reached"
+            )
+
     async def _workspace_path_for(self, agent_row: dict) -> str | None:
         if self.workspaces is None:
             return None
@@ -193,6 +218,7 @@ class AgentOrchestrator:
         await self.agents.transition(agent_id, AgentStatus.STARTING)
         spec = self._build_spec(agent_row, worktree_path)
         await self._apply_session_isolation(agent_row, spec)
+        spec = await points.apply_async(PROCESS_SPEC, spec, agent=agent_row)
         instance = await self.supervisor.spawn(spec)
         try:
             await self.supervisor.wait_ready(agent_id, timeout=self.settings.spawn_timeout)
@@ -275,6 +301,11 @@ class AgentOrchestrator:
             "AGT_MODEL_TIMEOUT": str(self.model_settings.timeout),
             "AGT_MODEL_TEMPERATURE": str(self.model_settings.temperature),
         }
+        # An agent built on the SDK loads the same plugins the daemon did.
+        if not host.enabled:
+            env[NO_PLUGINS_ENV] = "1"
+        elif host._config_path:
+            env[CONFIG_ENV] = os.path.abspath(os.path.expanduser(host._config_path))
         if self.model_settings.api_key:
             env["AGT_MODEL_API_KEY"] = self.model_settings.api_key
         if worktree_path:
@@ -297,6 +328,9 @@ class AgentOrchestrator:
         )
 
     # ------------------------------------------------------------ messaging
+    @operation(
+        "agent.send", "Put a message in an agent inbox: (orchestrator, target_id, content, sender_agent_id=, kind=)."
+    )
     async def send_to_agent(
         self,
         target_agent_id: str,
@@ -347,6 +381,7 @@ class AgentOrchestrator:
         return await self.send_to_agent(root_agent_id, prompt, kind="prompt")
 
     # ------------------------------------------------------------ lifecycle events
+    @operation("agent.completed", "An agent reported its result: (orchestrator, agent_id, result) -> row.")
     async def handle_agent_completed(self, agent_id: str, result: str | None) -> dict:
         row = await self.agents.transition(
             agent_id, AgentStatus.COMPLETED, reason="agent reported completion"
@@ -367,6 +402,7 @@ class AgentOrchestrator:
         await self._maybe_complete_session(row["session_id"])
         return row
 
+    @operation("agent.failed", "An agent reported failure: (orchestrator, agent_id, reason) -> row.")
     async def handle_agent_failed(self, agent_id: str, reason: str) -> dict:
         row = await self.agents.transition(
             agent_id, AgentStatus.FAILED, reason=reason or "agent reported failure"
@@ -374,16 +410,16 @@ class AgentOrchestrator:
         if row.get("parent_id"):
             await self.send_to_agent(
                 row["parent_id"],
-                f"agent {agent_id} failed: {reason}",
+                wording("agent.child_failed", "agent {agent_id} failed: {reason}", agent_id=agent_id, reason=reason),
                 sender_agent_id=agent_id,
                 kind="child_failed",
             )
         await self._maybe_complete_session(row["session_id"])
         return row
 
-    async def _reap_later(self, agent_id: str, grace: float = 5.0) -> None:
+    async def _reap_later(self, agent_id: str, grace: float | None = None) -> None:
         """Give the process a moment to exit on its own, then terminate it."""
-        await asyncio.sleep(grace)
+        await asyncio.sleep(limit("agent.reap_grace", 5.0) if grace is None else grace)
         instance = self.supervisor.get_by_agent(agent_id)
         if instance is not None and instance.status.value in ("starting", "ready", "running"):
             try:
@@ -404,13 +440,14 @@ class AgentOrchestrator:
             open_tasks = [
                 t
                 for t in await self.tasks.list_all(session_id=session_id)
-                if t["status"] in ("pending", "ready", "running", "blocked")
+                if t["status"] in OPEN_STATUSES
             ]
             if open_tasks:
                 return
         await self.sessions.mark_completed(session_id)
 
     # ------------------------------------------------------------ control
+    @operation("agent.interrupt", "(orchestrator, agent_id) -> row.")
     async def interrupt_agent(self, agent_id: str) -> dict:
         row = await self.agents.get(agent_id)
         assert self.broker is not None  # wired by the runtime
@@ -423,6 +460,7 @@ class AgentOrchestrator:
             return await self.agents.transition(agent_id, AgentStatus.WAITING, reason="interrupted")
         return row
 
+    @operation("agent.resume", "(orchestrator, agent_id) -> row.")
     async def resume_agent(self, agent_id: str) -> dict:
         row = await self.agents.get(agent_id)
         assert self.broker is not None  # wired by the runtime
@@ -435,6 +473,7 @@ class AgentOrchestrator:
             return await self.agents.transition(agent_id, AgentStatus.RUNNING, reason="resumed")
         return row
 
+    @operation("agent.terminate", "(orchestrator, agent_id) -> row.")
     async def terminate_agent(self, agent_id: str) -> dict:
         row = await self.agents.get(agent_id)
         try:
@@ -465,6 +504,7 @@ class AgentOrchestrator:
         await self.spawn_root(session, model=model)
 
     # ------------------------------------------------------------ recovery
+    @operation("agent.recover", "Restart the agents a stopped daemon left behind: (orchestrator) -> ids.")
     async def recover(self) -> list[str]:
         """Respawn agents that were mid-flight when the daemon stopped."""
         recovered: list[str] = []
@@ -499,7 +539,7 @@ class AgentOrchestrator:
                 worktree_path = worktree["path"]
         if self.broker is not None:
             await self.broker.queues.ensure(inbox_queue(row["id"]), durable=True)
-        spec = self._build_spec(row, worktree_path)
+        spec = await points.apply_async(PROCESS_SPEC, self._build_spec(row, worktree_path), agent=row)
         await self.supervisor.spawn(spec)
         await self.supervisor.wait_ready(row["id"], timeout=self.settings.spawn_timeout)
         await self.agents.transition(row["id"], AgentStatus.IDLE)
@@ -518,7 +558,7 @@ class AgentOrchestrator:
         if row.get("worktree_id") and self.workspaces is not None:
             worktree = await self.workspaces.worktree_by_id(row["worktree_id"])
             worktree_path = worktree["path"] if worktree else None
-        return {
+        context = {
             "agent_id": agent_id,
             "session_id": row["session_id"],
             "parent_id": row.get("parent_id"),
@@ -530,6 +570,7 @@ class AgentOrchestrator:
             "prompt": session.get("prompt"),
             "inbox_queue": inbox_queue(agent_id),
         }
+        return await points.apply_async(CONTEXT, context, agent=row)
 
 
 def _package_checkout() -> str | None:

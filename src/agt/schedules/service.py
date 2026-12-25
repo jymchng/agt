@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import builtins
 import logging
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from agt.exceptions import NotFoundError, ProtocolError
+from agt.plugins import registry
+from agt.seams import operation
 from agt.utils import iso_now, new_id
 
-__all__ = ["ScheduleService", "describe", "next_run_after", "parse_cron"]
+__all__ = ["SCHEDULE_KINDS", "ScheduleKind", "ScheduleService", "describe", "next_run_after", "parse_cron"]
 
 logger = logging.getLogger(__name__)
 
@@ -105,12 +109,46 @@ def next_run_after(expression: str, after: datetime) -> datetime:
 
 def describe(kind: str, spec: str, recurring: bool) -> str:
     """A short human sentence for a schedule (shown dimmed in the TUI)."""
-    if kind == "interval":
-        return f"every {spec}"
-    if kind == "once":
-        return f"once at {spec}"
-    when = "every" if recurring else "at"
-    return f"{when} {spec}"
+    known = SCHEDULE_KINDS.get(kind)
+    return known.describe(spec, recurring) if known is not None else f"{kind} {spec}"
+
+
+@dataclass(frozen=True)
+class ScheduleKind:
+    """One way to say when a scheduled prompt runs."""
+
+    #: ``(spec, now)`` -> the first run. Raises ``ProtocolError`` for a bad spec.
+    first: Callable[[str, datetime], datetime]
+    #: ``(spec, now)`` -> the run after one at *now*; ``None`` for one that runs once.
+    following: Callable[[str, datetime], datetime] | None
+    #: ``(spec, recurring)`` -> a few words for a list.
+    describe: Callable[[str, bool], str]
+
+
+def _once(spec: str, now: datetime) -> datetime:
+    when = _parse_when(spec)
+    if when <= now:
+        raise ProtocolError(f"scheduled time {spec} is in the past")
+    return when
+
+
+SCHEDULE_KINDS = registry(
+    "schedule.kinds",
+    {
+        "cron": ScheduleKind(
+            lambda spec, now: next_run_after(spec, now),
+            lambda spec, now: next_run_after(spec, now),
+            lambda spec, recurring: f"{'every' if recurring else 'at'} {spec}",
+        ),
+        "interval": ScheduleKind(
+            lambda spec, now: now + _parse_interval(spec),
+            lambda spec, now: now + _parse_interval(spec),
+            lambda spec, _recurring: f"every {spec}",
+        ),
+        "once": ScheduleKind(_once, None, lambda spec, _recurring: f"once at {spec}"),
+    },
+    "Schedule kind -> ScheduleKind(first, following, describe).",
+)
 
 
 # ── service ──────────────────────────────────────────────────────────────────
@@ -121,6 +159,9 @@ class ScheduleService:
         self.runtime = runtime
         self._ticking = False
 
+    @operation(
+        "schedule.create", "(service, session_id, prompt, cron=, every=, at=, kind=, spec=, expires_at=) -> row."
+    )
     async def create(
         self,
         session_id: str,
@@ -131,27 +172,22 @@ class ScheduleService:
         at: str | None = None,
         recurring: bool = True,
         expires_at: str | None = None,
+        kind: str | None = None,
+        spec: str | None = None,
     ) -> dict:
+        """Schedule *prompt*. *kind* and *spec* name any entry of ``schedule.kinds``."""
         if not prompt.strip():
             raise ProtocolError("a schedule needs a prompt")
-        if sum(1 for value in (cron, every, at) if value) != 1:
+        given = {"cron": cron, "interval": every, "once": at, **({kind: spec} if kind else {})}
+        chosen = [(name, str(value).strip()) for name, value in given.items() if value]
+        if len(chosen) != 1:
             raise ProtocolError("give exactly one of cron, every or at")
-        now = datetime.now()
-        if cron:
-            kind, spec = "cron", cron.strip()
-            next_at = next_run_after(spec, now)
-            recurring = True
-        elif every:
-            kind, spec = "interval", every.strip()
-            delta = _parse_interval(spec)
-            next_at = now + delta
-            recurring = True
-        else:
-            kind, spec = "once", str(at).strip()
-            next_at = _parse_when(spec)
-            recurring = False
-            if next_at <= now:
-                raise ProtocolError(f"scheduled time {spec} is in the past")
+        ((kind, spec),) = chosen
+        rule = SCHEDULE_KINDS.get(kind)
+        if rule is None:
+            raise ProtocolError(f"unknown schedule kind {kind!r}; known: {', '.join(SCHEDULE_KINDS)}")
+        next_at = rule.first(spec, datetime.now())
+        recurring = rule.following is not None
         schedule_id = new_id("sched")
         await self.runtime.db.execute(
             "INSERT INTO schedules (id, session_id, kind, spec, prompt, recurring, created_at,"
@@ -196,6 +232,7 @@ class ScheduleService:
             for row in rows
         ]
 
+    @operation("schedule.delete", "(service, schedule_id, session_id=) -> whether it existed.")
     async def delete(self, schedule_id: str, *, session_id: str | None = None) -> bool:
         row = await self.get(schedule_id)
         if row is None or (session_id and row["session_id"] != session_id):
@@ -238,9 +275,13 @@ class ScheduleService:
             self._ticking = False
         return fired
 
+    @operation("schedule.fire", "Run one due schedule: (service, row, now) -> whether it ran.")
     async def _fire(self, row: dict, now: datetime) -> bool:
         if row["expires_at"] and row["expires_at"] <= now.isoformat(timespec="seconds"):
             await self.delete(row["id"])
+            return False
+        if row["kind"] not in SCHEDULE_KINDS:
+            # A plugin's kind, and the plugin is not loaded: keep it for when it is.
             return False
         engine = getattr(self.runtime, "turn_engine", None)
         if engine is None:  # pragma: no cover - engine is always wired
@@ -257,11 +298,11 @@ class ScheduleService:
             return False
         fired_at = now.isoformat(timespec="seconds")
         if row["recurring"]:
+            rule = SCHEDULE_KINDS[row["kind"]]
             try:
-                if row["kind"] == "cron":
-                    following = next_run_after(row["spec"], now)
-                else:
-                    following = now + _parse_interval(row["spec"])
+                if rule.following is None:
+                    raise ProtocolError(f"schedule kind {row['kind']!r} does not repeat")
+                following = rule.following(row["spec"], now)
             except ProtocolError:
                 await self.delete(row["id"])
                 return True
@@ -284,7 +325,7 @@ class ScheduleService:
 
 
 # ── spec helpers ─────────────────────────────────────────────────────────────
-_INTERVAL_UNITS = {
+_INTERVAL_UNITS = registry("schedule.units", {
     "s": "seconds",
     "m": "minutes",
     "h": "hours",
@@ -301,7 +342,7 @@ _INTERVAL_UNITS = {
     "hours": "hours",
     "day": "days",
     "days": "days",
-}
+}, "Interval unit as typed -> a timedelta argument (seconds, minutes, hours, days, weeks).")
 
 
 def _parse_interval(spec: str) -> timedelta:

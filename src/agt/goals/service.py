@@ -25,7 +25,9 @@ from datetime import UTC, datetime
 from typing import Any
 
 from agt.exceptions import NotFoundError
+from agt.plugins import points, registry
 from agt.providers.base import Request
+from agt.seams import limit, operation, wording
 from agt.utils import iso_now
 
 __all__ = ["MAX_ATTEMPTS", "GoalService"]
@@ -60,12 +62,20 @@ Answer with JSON only, no prose, in this shape:
 Judge only from the transcript; do not assume work that is not shown."""
 
 #: The event emitted for each state a goal can move to.
-_STATE_EVENT = {
-    "active": "goal.resumed",
-    "paused": "goal.paused",
-    "blocked": "goal.blocked",
-    "met": "goal.met",
-}
+_STATE_EVENT = registry(
+    "goal.state_events",
+    {
+        "active": "goal.resumed",
+        "paused": "goal.paused",
+        "blocked": "goal.blocked",
+        "met": "goal.met",
+    },
+    "Goal state -> the event emitted on entering it. A new key is a new state.",
+)
+
+EXCERPT = points.declare(
+    "goal.transcript", "filter", "The transcript text the goal evaluator judges from (context: session_id, items)."
+)
 
 
 class GoalService:
@@ -95,6 +105,7 @@ class GoalService:
             task.cancel()
 
     # ── records ─────────────────────────────────────────────────────────────
+    @operation("goal.set", "(service, session_id, condition, replace=) -> row.")
     async def set(self, session_id: str, condition: str, *, replace: bool = True) -> dict:
         async with self._lock(session_id):
             return await self._set_locked(session_id, condition, replace=replace)
@@ -109,8 +120,9 @@ class GoalService:
         condition = condition.strip()
         if not condition:
             raise ValueError("a goal needs a condition")
-        if len(condition) > MAX_CONDITION_CHARS:
-            raise ValueError(f"a goal may be at most {MAX_CONDITION_CHARS} characters")
+        longest = limit("goal.max_condition_chars", MAX_CONDITION_CHARS)
+        if len(condition) > longest:
+            raise ValueError(f"a goal may be at most {longest} characters")
         # A retry for the previous goal must not fire against this one.
         self._cancel_retry(session_id)
         now = iso_now()
@@ -145,6 +157,7 @@ class GoalService:
             "SELECT * FROM goals WHERE session_id = ?", (session_id,)
         )
 
+    @operation("goal.clear", "(service, session_id) -> whether there was one.")
     async def clear(self, session_id: str) -> bool:
         async with self._lock(session_id):
             row = await self.get(session_id)
@@ -164,6 +177,7 @@ class GoalService:
         async with self._lock(session_id):
             return await self._transition(session_id, state)
 
+    @operation("goal.transition", "(service, session_id, state, verdict=, reason=) -> row.")
     async def _transition(
         self,
         session_id: str,
@@ -199,6 +213,9 @@ class GoalService:
         return row
 
     # ── evaluation ──────────────────────────────────────────────────────────
+    @operation(
+        "goal.evaluate", "Judge the goal after a turn and queue the next one: (service, session_id, engine=) -> outcome."
+    )
     async def evaluate(self, session_id: str, *, engine: Any) -> dict:
         """Judge the goal and queue the next turn when it is not yet met.
 
@@ -252,12 +269,12 @@ class GoalService:
                     await self.runtime.items.append(
                         session_id,
                         "goal",
-                        content=f"✔ Goal achieved: {row['condition']}",
+                        content=wording("goal.met", "✔ Goal achieved: {condition}", condition=row["condition"]),
                         payload={"condition": row["condition"], "verdict": verdict, **stats},
                     )
                     return {"attempted": False, "met": True, "verdict": verdict, "stats": stats}
 
-                if attempts >= MAX_ATTEMPTS:
+                if attempts >= limit("goal.max_attempts", MAX_ATTEMPTS):
                     row = await self._transition(
                         session_id, "blocked", verdict=verdict, reason="attempt limit reached"
                     )
@@ -265,9 +282,12 @@ class GoalService:
                     await self.runtime.items.append(
                         session_id,
                         "goal",
-                        content=(
-                            f"Goal not met after {attempts} attempts: {row['condition']}\n"
-                            f"Last verdict: {verdict.get('reason', '')}"
+                        content=wording(
+                            "goal.blocked",
+                            "Goal not met after {attempts} attempts: {condition}\nLast verdict: {reason}",
+                            attempts=attempts,
+                            condition=row["condition"],
+                            reason=verdict.get("reason", ""),
                         ),
                         payload={
                             "condition": row["condition"],
@@ -291,7 +311,7 @@ class GoalService:
                 step = (
                     verdict.get("next")
                     or verdict.get("reason")
-                    or "continue working on the condition"
+                    or wording("goal.default_step", "continue working on the condition")
                 )
                 # The continuation may start and finish before this coroutine
                 # returns; drop the in-flight marker first so its own
@@ -299,8 +319,12 @@ class GoalService:
                 self._evaluating.discard(session_id)
                 await engine.submit(
                     session_id,
-                    f"Continue working towards the goal: {current['condition']}\n"
-                    f"Still to do: {step}",
+                    wording(
+                        "goal.continue",
+                        "Continue working towards the goal: {condition}\nStill to do: {step}",
+                        condition=current["condition"],
+                        step=step,
+                    ),
                     source="goal",
                     payload={"goal": current["condition"], "attempt": attempts},
                     idempotency_key=f"goal-{current['created_at']}-{attempts}",
@@ -329,7 +353,7 @@ class GoalService:
                 previous = {}
             failures = int(previous.get("evaluation_failures") or 0) + 1
             record = json.dumps({"evaluation_failures": failures, "error": error[:400]})
-            if failures >= MAX_EVALUATION_FAILURES:
+            if failures >= limit("goal.max_evaluation_failures", MAX_EVALUATION_FAILURES):
                 # No retry: the goal stops here, and the reason is kept for
                 # ``/goal`` to show.
                 self._cancel_retry(session_id)
@@ -356,7 +380,7 @@ class GoalService:
                 "UPDATE goals SET last_verdict = ?, updated_at = ? WHERE session_id = ?",
                 (record, iso_now(), session_id),
             )
-            delay = RETRY_BASE_SECONDS * (2 ** (failures - 1))
+            delay = limit("goal.retry_seconds", RETRY_BASE_SECONDS) * (2 ** (failures - 1))
             self._schedule_retry(session_id, engine, delay, str(current["condition"]))
             return {
                 "attempted": False,
@@ -421,25 +445,31 @@ class GoalService:
             return ""
         return str(record.get("error") or record.get("reason") or "")
 
+    @operation(
+        "goal.judge", "The verdict itself: (service, session_id, goal, engine) -> {met, reason, next}. A test run can replace the model."
+    )
     async def _judge(self, session_id: str, goal: dict, engine: Any) -> dict:
         config = await engine.model_config_for(session_id)
         provider = engine.provider_factory(config)
         items = await self.runtime.items.list(session_id, include_hidden=True)
-        transcript = _transcript_excerpt(items)
+        transcript = await points.apply_async(
+            EXCERPT, _transcript_excerpt(items), session_id=session_id, items=items
+        )
         request = Request(
             messages=[
                 {
                     "role": "user",
-                    "content": (
-                        f"Goal condition: {goal['condition']}\n\n"
-                        f"Transcript so far:\n{transcript or '(empty)'}\n\n"
-                        "Is the goal met?"
+                    "content": wording(
+                        "goal.question",
+                        "Goal condition: {condition}\n\nTranscript so far:\n{transcript}\n\nIs the goal met?",
+                        condition=goal["condition"],
+                        transcript=transcript or "(empty)",
                     ),
                 }
             ],
-            system=EVALUATOR_PROMPT,
+            system=wording("goal.evaluator", EVALUATOR_PROMPT),
             tools=[],
-            max_tokens=512,
+            max_tokens=limit("goal.verdict_tokens", 512),
             temperature=0.0,
         )
         text_parts: list[str] = []
@@ -484,7 +514,7 @@ class GoalService:
         return bool(row and int(row["n"]) > 0)
 
 
-def _transcript_excerpt(items: list[dict], *, budget: int = TRANSCRIPT_BUDGET) -> str:
+def _transcript_excerpt(items: list[dict], *, budget: int | None = None) -> str:
     """The newest items that fit *budget*, oldest first.
 
     A judge needs the end of the session (what was just tried and what is
@@ -492,10 +522,13 @@ def _transcript_excerpt(items: list[dict], *, budget: int = TRANSCRIPT_BUDGET) -
     the back. Each item is capped so one huge tool result cannot crowd out
     everything else.
     """
+    if budget is None:
+        budget = limit("goal.transcript_chars", TRANSCRIPT_BUDGET)
+    item_chars = limit("goal.transcript_item_chars", TRANSCRIPT_ITEM_CHARS)
     chunks: list[str] = []
     used = 0
     for item in reversed(items):
-        content = str(item.get("content") or "")[:TRANSCRIPT_ITEM_CHARS]
+        content = str(item.get("content") or "")[:item_chars]
         chunk = f"{item.get('kind')}: {content}"
         if used + len(chunk) > budget and chunks:
             break
