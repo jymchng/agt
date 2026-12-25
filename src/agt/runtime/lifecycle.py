@@ -337,6 +337,7 @@ class Runtime:
             on_disconnect=self.api.on_disconnect,
             endpoint=self.endpoint,
         )
+        self.supervisor.on_exit = self.api.on_process_exit
 
         await points.emit_async(ASSEMBLED, runtime=self)
 
