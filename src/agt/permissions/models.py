@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import ClassVar
 
+from agt.plugins import registry
 from agt.utils import iso_now, new_id
 
 
@@ -34,37 +34,44 @@ class RequestStatus(StrEnum):
     EXPIRED = "expired"
 
 
-class PermissionPolicyTable:
-    """Category -> decision mapping with validated defaults."""
+CATEGORIES = registry(
+    "permissions.categories",
+    {
+        PermissionCategory.SHELL.value: PermissionDecision.ASK,
+        PermissionCategory.FILE_WRITE.value: PermissionDecision.ASK,
+        PermissionCategory.FILE_DELETE.value: PermissionDecision.DENY,
+        PermissionCategory.NETWORK.value: PermissionDecision.ASK,
+        PermissionCategory.GIT.value: PermissionDecision.ALLOW,
+        PermissionCategory.AGENT_SPAWN.value: PermissionDecision.ALLOW,
+        PermissionCategory.WORKSPACE_MODIFY.value: PermissionDecision.ASK,
+        PermissionCategory.EXTERNAL.value: PermissionDecision.ASK,
+    },
+    "Permission category -> allow, deny or ask. A plugin's entry is above the user's config file.",
+)
 
-    DEFAULTS: ClassVar[dict[PermissionCategory, PermissionDecision]] = {
-        PermissionCategory.SHELL: PermissionDecision.ASK,
-        PermissionCategory.FILE_WRITE: PermissionDecision.ASK,
-        PermissionCategory.FILE_DELETE: PermissionDecision.DENY,
-        PermissionCategory.NETWORK: PermissionDecision.ASK,
-        PermissionCategory.GIT: PermissionDecision.ALLOW,
-        PermissionCategory.AGENT_SPAWN: PermissionDecision.ALLOW,
-        PermissionCategory.WORKSPACE_MODIFY: PermissionDecision.ASK,
-        PermissionCategory.EXTERNAL: PermissionDecision.ASK,
-    }
+
+class PermissionPolicyTable:
+    """Category -> decision: the table's defaults, the config's choices, then plugins."""
 
     def __init__(self, overrides: dict[str, str] | None = None) -> None:
-        self._policies: dict[PermissionCategory, PermissionDecision] = dict(self.DEFAULTS)
+        self._overrides: dict[str, PermissionDecision] = {}
         for category, decision in (overrides or {}).items():
-            cat = PermissionCategory(category)
-            dec = PermissionDecision(decision)
-            self._policies[cat] = dec
+            if category not in CATEGORIES:
+                PermissionCategory(category)  # raises: a category nobody defined
+            self._overrides[str(category)] = PermissionDecision(decision)
 
     def decide(self, category: PermissionCategory | str) -> PermissionDecision:
+        key = str(category)
         try:
-            cat = PermissionCategory(category)
-        except ValueError:
+            if key in self._overrides:
+                return PermissionDecision(CATEGORIES.resolve(key, self._overrides[key]))
+            return PermissionDecision(CATEGORIES.resolve(key))
+        except (KeyError, ValueError):
             # Unknown categories are conservatively gated behind a prompt.
             return PermissionDecision.ASK
-        return self._policies.get(cat, PermissionDecision.ASK)
 
     def snapshot(self) -> dict[str, str]:
-        return {cat.value: dec.value for cat, dec in self._policies.items()}
+        return {key: self.decide(key).value for key in dict.fromkeys((*CATEGORIES, *self._overrides))}
 
 
 def new_request_id() -> str:

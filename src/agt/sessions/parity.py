@@ -22,50 +22,110 @@ import builtins
 import json
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import Any
 
 from agt.exceptions import NotFoundError, ProtocolError
+from agt.plugins import registry
+from agt.turns.seams import around
 from agt.utils import iso_now, new_id
 
 __all__ = [
-    "MODE_CYCLE",
     "PERMISSION_MODES",
     "CheckpointService",
     "GrantService",
     "ModeService",
+    "PermissionMode",
     "QuestionService",
     "TodoService",
     "TrustService",
+    "mode_cycle",
     "normalize_mode",
 ]
 
 Emitter = Callable[..., Awaitable[None]]
+
+
+@dataclass(frozen=True)
+class PermissionMode:
+    """What a permission mode lets a tool do without asking. The default asks for everything."""
+
+    #: Place in the Shift+Tab order; ``None`` keeps the mode out of it.
+    cycle: int | None = None
+    #: Refuse everything that changes something (plan mode).
+    read_only: bool = False
+    #: Run everything except what touches a protected path.
+    bypasses: bool = False
+    #: Leave the mode out of the cycle where bypassing is not allowed.
+    guarded: bool = False
+    #: Categories that run without asking.
+    allows: frozenset[str] = frozenset()
+    #: Refuse instead of asking.
+    denies_asks: bool = False
+    #: ``(tool, args, **context) -> "allow" | "deny" | "ask" | None``, sync or
+    #: async, asked first about every call, read-only ones too. ``None`` leaves
+    #: the call to the fields above; ``"ask"`` asks whatever grants or policy say.
+    decide: Callable[..., Any] | None = None
+
 
 #: The modes Claude Code offers, in the order it accepts from ``--permission-mode``.
 #: ``auto`` is Claude Code's classifier-driven mode. agt has no classifier, so it
 #: is carried as a *name* and behaves exactly like ``bypassPermissions`` — a
 #: documented divergence, see ``docs/differences-from-cc.md``. It is accepted so
 #: a session started in auto (the hub's default) reports where it really is.
-PERMISSION_MODES = ("default", "auto", "acceptEdits", "plan", "dontAsk", "bypassPermissions")
-
-#: Shift+Tab order. Measured from Claude Code v2.1.337 on 2026-12-07: Shift+Tab
+#:
+#: Shift+Tab order, measured from Claude Code v2.1.337 on 2026-12-07: Shift+Tab
 #: cycles ``auto → manual → accept edits → plan → auto``. ``bypass`` is always in
 #: the cycle; the daemon may still refuse to enter it.
-MODE_CYCLE = ("auto", "default", "acceptEdits", "plan", "bypassPermissions")
+PERMISSION_MODES = registry(
+    "permission.modes",
+    {
+        "default": PermissionMode(cycle=20),
+        "auto": PermissionMode(cycle=10, bypasses=True),
+        "acceptEdits": PermissionMode(cycle=30, allows=frozenset({"file_write"})),
+        "plan": PermissionMode(cycle=40, read_only=True),
+        "dontAsk": PermissionMode(denies_asks=True),
+        "bypassPermissions": PermissionMode(
+            cycle=50, bypasses=True, guarded=True, allows=frozenset({"file_write"})
+        ),
+    },
+    "The permission modes a session can be in: name -> PermissionMode.",
+)
 
-_ALIASES = {
-    "": "default",
-    "manual": "default",
-    "accept_edits": "acceptEdits",
-    "acceptedits": "acceptEdits",
-    "accept-edits": "acceptEdits",
-    "plan": "plan",
-    "dontask": "dontAsk",
-    "dont_ask": "dontAsk",
-    "bypass": "bypassPermissions",
-    "bypasspermissions": "bypassPermissions",
-    "yolo": "bypassPermissions",
-}
+_ALIASES = registry(
+    "permission.mode_aliases",
+    {
+        "": "default",
+        "manual": "default",
+        "accept_edits": "acceptEdits",
+        "acceptedits": "acceptEdits",
+        "accept-edits": "acceptEdits",
+        "plan": "plan",
+        "dontask": "dontAsk",
+        "dont_ask": "dontAsk",
+        "bypass": "bypassPermissions",
+        "bypasspermissions": "bypassPermissions",
+        "yolo": "bypassPermissions",
+    },
+    "Other spellings of a permission mode, in lower case -> its name.",
+)
+
+#: A mode no plugin defines any more asks for everything.
+_STRICT = PermissionMode()
+
+
+def _rules(mode: str) -> PermissionMode:
+    return PERMISSION_MODES.get(mode, _STRICT)
+
+
+def mode_cycle(*, allow_bypass: bool = True) -> list[str]:
+    """The Shift+Tab order."""
+    places = [
+        (rules.cycle, name)
+        for name, rules in PERMISSION_MODES.items()
+        if rules.cycle is not None and (allow_bypass or not rules.guarded)
+    ]
+    return [name for _place, name in sorted(places)]
 
 
 def normalize_mode(value: str | None) -> str:
@@ -94,8 +154,13 @@ class ModeService:
         )
         if row is None:
             raise NotFoundError(f"session {session_id!r} not found")
-        return normalize_mode(row["permission_mode"] or "default")
+        try:
+            return normalize_mode(row["permission_mode"] or "default")
+        except ProtocolError:
+            # Set by a plugin that is gone. The session stays usable, and asks.
+            return "default"
 
+    @around("permission.mode.set", "(service, session_id, mode, *, by) -> name: change a session's mode.")
     async def set(self, session_id: str, mode: str, *, by: str = "user") -> str:
         canonical = normalize_mode(mode)
         await self.db.execute(
@@ -114,7 +179,7 @@ class ModeService:
     async def cycle(self, session_id: str, *, allow_bypass: bool = True) -> str:
         """Advance to the next mode in Shift+Tab order."""
         current = await self.get(session_id)
-        order = [mode for mode in MODE_CYCLE if allow_bypass or mode != "bypassPermissions"]
+        order = mode_cycle(allow_bypass=allow_bypass)
         try:
             index = order.index(current)
         except ValueError:
@@ -123,15 +188,15 @@ class ModeService:
 
     @staticmethod
     def allows_edits(mode: str) -> bool:
-        return mode in {"acceptEdits", "bypassPermissions"}
+        return "file_write" in _rules(mode).allows
 
     @staticmethod
     def denies_asks(mode: str) -> bool:
-        return mode == "dontAsk"
+        return _rules(mode).denies_asks
 
     @staticmethod
     def is_plan(mode: str) -> bool:
-        return mode == "plan"
+        return _rules(mode).read_only
 
     @staticmethod
     def bypasses(mode: str) -> bool:
@@ -143,7 +208,14 @@ class ModeService:
         ``docs/differences-from-cc.md`` records the divergence — a reader must
         not believe agt is judging anything here.
         """
-        return mode in {"bypassPermissions", "auto"}
+        return _rules(mode).bypasses
+
+
+GRANT_SCOPES = registry(
+    "permission.grant_scopes",
+    {"session": False, "workspace": True, "project": True},
+    "Scopes of a \"don't ask again\" rule -> whether it reaches past its own session.",
+)
 
 
 class GrantService:
@@ -153,6 +225,7 @@ class GrantService:
         self.db = db
         self.emitter = emitter
 
+    @around("permission.grant", "(service, **grant) -> row: record a \"don't ask again\" rule.")
     async def add(
         self,
         *,
@@ -163,7 +236,7 @@ class GrantService:
         decision: str = "allow",
         expires_at: str | None = None,
     ) -> dict:
-        if scope not in {"session", "workspace", "project"}:
+        if scope not in GRANT_SCOPES:
             raise ProtocolError(f"unknown grant scope {scope!r}")
         row = {
             "id": new_id("grant"),
@@ -205,13 +278,16 @@ class GrantService:
         if session_id is None:
             rows = await self.db.fetch_all("SELECT * FROM session_grants ORDER BY created_at")
         else:
+            shared = [scope for scope, reaches in GRANT_SCOPES.items() if reaches]
+            marks = ", ".join("?" for _ in shared)
             rows = await self.db.fetch_all(
-                "SELECT * FROM session_grants WHERE session_id = ? OR scope IN ('workspace', 'project')"
+                f"SELECT * FROM session_grants WHERE session_id = ? OR scope IN ({marks})"
                 " ORDER BY created_at",
-                (session_id,),
+                (session_id, *shared),
             )
         return rows
 
+    @around("permission.grant_matches", "(service, *, session_id, kind, subject) -> grant or None: is this call already allowed?")
     async def matches(self, *, session_id: str, kind: str, subject: str) -> dict | None:
         """The first grant that covers *subject*, or ``None``."""
         rows = await self.list(session_id)
@@ -237,6 +313,7 @@ class GrantService:
         return count
 
 
+@around("permission.subject_matches", "(pattern, subject) -> bool: does a rule cover this text?")
 def _subject_matches(pattern: str, subject: str) -> bool:
     """Shell-aware match: ``make test *`` covers ``make test -q``; exact otherwise."""
     pattern = (pattern or "").strip()
@@ -253,6 +330,13 @@ def _subject_matches(pattern: str, subject: str) -> bool:
     return False
 
 
+TODO_STATUSES = registry(
+    "todo.statuses",
+    dict.fromkeys(("pending", "in_progress", "completed"), True),
+    "The states of a todo item; only the keys count. Any other becomes pending.",
+)
+
+
 class TodoService:
     """The session's todo checklist (PLAN-08)."""
 
@@ -260,13 +344,14 @@ class TodoService:
         self.db = db
         self.emitter = emitter
 
+    @around("todos.replace", "(service, session_id, items, *, owner_agent_id) -> rows: write the checklist.")
     async def replace(self, session_id: str, items: builtins.list[dict], *, owner_agent_id: str | None = None) -> builtins.list[dict]:
         await self.db.execute("DELETE FROM todo_items WHERE session_id = ?", (session_id,))
         now = iso_now()
         rows: list[dict] = []
         for position, item in enumerate(items):
             status = str(item.get("status") or "pending")
-            if status not in {"pending", "in_progress", "completed"}:
+            if status not in TODO_STATUSES:
                 status = "pending"
             row = {
                 "id": new_id("todo"),
@@ -326,6 +411,7 @@ class QuestionService:
         self.timeout = timeout
         self._waiters: dict[str, Any] = {}
 
+    @around("question.ask", "(service, *, session_id, agent_id, questions, turn_id) -> answers: ask the user.")
     async def ask(
         self,
         *,
@@ -369,6 +455,7 @@ class QuestionService:
                 )
             return {"question_id": question_id, "answers": [], "expired": True}
 
+    @around("question.answer", "(service, question_id, answers, *, by) -> answers: the user's answer.")
     async def answer(
         self, question_id: str, answers: list[dict], *, by: str = "user"
     ) -> dict:
@@ -408,6 +495,7 @@ class QuestionService:
         return rows
 
 
+@around("trust.path", "(workspace_path) -> str: the identity a workspace is trusted under.")
 def normalize_workspace_path(workspace_path: str) -> str:
     """Return the canonical identity used for workspace trust."""
     from pathlib import Path
@@ -422,6 +510,7 @@ class TrustService:
         self.db = db
         self.emitter = emitter
 
+    @around("trust.check", "(service, workspace_path) -> bool: may agt work here?")
     async def is_trusted(self, workspace_path: str) -> bool:
         workspace_path = normalize_workspace_path(workspace_path)
         row = await self.db.fetch_one(
@@ -429,6 +518,7 @@ class TrustService:
         )
         return bool(row and row["trusted"])
 
+    @around("trust.grant", "(service, workspace_path, *, by): trust a workspace.")
     async def trust(self, workspace_path: str, *, by: str = "user") -> dict:
         workspace_path = normalize_workspace_path(workspace_path)
         await self.db.execute(
@@ -441,6 +531,7 @@ class TrustService:
             await self.emitter("workspace.trusted", workspace_path=workspace_path)
         return {"workspace_path": workspace_path, "trusted": True}
 
+    @around("trust.revoke", "(service, workspace_path): stop trusting a workspace.")
     async def revoke(self, workspace_path: str) -> bool:
         workspace_path = normalize_workspace_path(workspace_path)
         await self.db.execute(
@@ -471,6 +562,7 @@ class TrustService:
         )
         return row
 
+    @around("trust.decide", "(service, record_id, decision) -> row: answer a trust record.")
     async def decide(self, record_id: str, decision: str) -> dict:
         await self.db.execute(
             "UPDATE trust_records SET decision = ? WHERE id = ?", (decision, record_id)
@@ -488,6 +580,7 @@ class CheckpointService:
         self.db = db
         self.emitter = emitter
 
+    @around("checkpoint.create", "(service, *, session_id, prompt, item_id, turn_id, files) -> row: snapshot files.")
     async def create(
         self,
         *,
@@ -540,6 +633,7 @@ class CheckpointService:
             row["files"] = json.loads(row["files"] or "[]")
         return rows
 
+    @around("checkpoint.restore", "(service, checkpoint_id, *, files_only): put files back.")
     async def restore(self, checkpoint_id: str, *, files_only: bool = False) -> dict:
         from pathlib import Path
 
