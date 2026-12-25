@@ -17,10 +17,13 @@ Visual contract
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import Any
 
+from agt.plugins import registry
 from agt.tui.components.status_bar import StatusBar
+from agt.tui.parts import lookup, report
 
 __all__ = [
     "StatusBar",  # re-exported for backward compatibility
@@ -28,15 +31,42 @@ __all__ = [
     "notify_runtime_event",
 ]
 
-#: Preference key guarding each notifiable event type.
-_PREFERENCE_KEYS: dict[str, str] = {
-    "agent.completed": "agent_completed",
-    "agent.failed": "agent_failed",
-    "permission.requested": "permission_requested",
-}
-
 #: How long the approval prompt stays on screen, in seconds.
 _APPROVAL_TIMEOUT = 6
+
+
+@dataclass(frozen=True)
+class Notification:
+    """The news one kind of runtime event makes.
+
+    *build* gets the event's envelope and returns ``(severity, message, actions)``,
+    or ``None`` for an event that is not worth a line after all.
+    """
+
+    build: Callable[[Mapping[str, Any]], tuple[str, str, str] | None]
+    #: The user preference that switches it off; empty means it is always shown.
+    preference: str = ""
+    timeout: float | None = None
+
+
+def _approval(envelope: Mapping[str, Any]) -> tuple[str, str, str]:
+    payload = _as_mapping(envelope.get("payload"))
+    return ("warning", f"approval requested: {payload.get('operation', '?')}", "review")
+
+
+_OWN_NEWS: dict[str, Notification] = {
+    "agent.completed": Notification(
+        lambda envelope: ("information", f"agent {envelope.get('agent_id', '')} completed", ""),
+        "agent_completed",
+    ),
+    "agent.failed": Notification(
+        lambda envelope: ("error", f"agent {envelope.get('agent_id', '')} failed", ""), "agent_failed"
+    ),
+    "permission.requested": Notification(_approval, "permission_requested", _APPROVAL_TIMEOUT),
+}
+NEWS = registry(
+    "tui.notifications", _OWN_NEWS, "Runtime event type → Notification(build, preference, timeout)."
+)
 
 
 def _as_mapping(value: Any) -> Mapping:
@@ -56,19 +86,22 @@ def notice_for(envelope: dict, preferences: dict) -> tuple[str, str, str] | None
     """
     data = _as_mapping(envelope)
     prefs = _as_mapping(preferences)
-    event_type = data.get("event_type", "")
-    agent_id = data.get("agent_id", "")
-    payload = _as_mapping(data.get("payload"))
-
-    key = _PREFERENCE_KEYS.get(str(event_type))
-    if key is None or not prefs.get(key, True):
+    event_type = str(data.get("event_type", ""))
+    news = lookup(NEWS, event_type, None, Notification)
+    if news is None or (news.preference and not prefs.get(news.preference, True)):
         return None
-
-    if event_type == "agent.completed":
-        return ("information", f"agent {agent_id} completed", "")
-    if event_type == "agent.failed":
-        return ("error", f"agent {agent_id} failed", "")
-    return ("warning", f"approval requested: {payload.get('operation', '?')}", "review")
+    try:
+        outcome = news.build(data)
+        if outcome is None:
+            return None
+        severity, message, actions = outcome
+        return str(severity), str(message), str(actions)
+    except Exception as exc:
+        own = _OWN_NEWS.get(event_type)
+        if news is own:
+            raise
+        report(NEWS, event_type, exc)
+        return own.build(data) if own is not None else None
 
 
 def notify_runtime_event(app, envelope: dict, preferences: dict) -> None:
@@ -85,8 +118,9 @@ def notify_runtime_event(app, envelope: dict, preferences: dict) -> None:
         return
     severity, message, _actions = outcome
     keywords: dict[str, Any] = {"severity": severity}
-    if _as_mapping(envelope).get("event_type") == "permission.requested":
-        keywords["timeout"] = _APPROVAL_TIMEOUT
+    news = lookup(NEWS, str(_as_mapping(envelope).get("event_type", "")), None, Notification)
+    if news is not None and news.timeout is not None:
+        keywords["timeout"] = news.timeout
     try:
         app.notify(message, **keywords)
     except Exception:

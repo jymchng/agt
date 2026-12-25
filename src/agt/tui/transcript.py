@@ -173,36 +173,41 @@ TURN_VERBS: tuple[str, ...] = (
 #: ``Blanching`` and the rest appear in the captures, and where agt's closing
 #: verb has no attested participle (``Sautéed`` → ``Sautéing``) the regular form
 #: is used rather than a guess at whimsy.
-RUNNING_VERBS: dict[str, str] = {
-    "Worked": "Working",
-    "Cooked": "Cooking",
-    "Cogitated": "Cogitating",
-    "Crunched": "Crunching",
-    "Brewed": "Brewing",
-    "Baked": "Baking",
-    "Noodled": "Noodling",
-    "Lassoed": "Lassoing",
-    "Churned": "Churning",
-    "Tidepooled": "Tidepooling",
-    "Rustled": "Rustling",
-    "Grepped": "Grepping",
-    "Combed": "Combing",
-    "Sautéed": "Sautéing",
-    "Pruned": "Pruning",
-    "Bushwhacked": "Bushwhacking",
-    "Stitched": "Stitching",
-    "Fiddled": "Fiddling",
-    "Scribbled": "Scribbling",
-    "Beachcombed": "Beachcombing",
-    "Sleuthed": "Sleuthing",
-    "Soldered": "Soldering",
-    "Dowsed": "Dowsing",
-    "Chiselled": "Chiselling",
-    "Charted": "Charting",
-    "Calibrated": "Calibrating",
-}
+RUNNING_VERBS = registry(
+    "tui.verbs",
+    {
+        "Worked": "Working",
+        "Cooked": "Cooking",
+        "Cogitated": "Cogitating",
+        "Crunched": "Crunching",
+        "Brewed": "Brewing",
+        "Baked": "Baking",
+        "Noodled": "Noodling",
+        "Lassoed": "Lassoing",
+        "Churned": "Churning",
+        "Tidepooled": "Tidepooling",
+        "Rustled": "Rustling",
+        "Grepped": "Grepping",
+        "Combed": "Combing",
+        "Sautéed": "Sautéing",
+        "Pruned": "Pruning",
+        "Bushwhacked": "Bushwhacking",
+        "Stitched": "Stitching",
+        "Fiddled": "Fiddling",
+        "Scribbled": "Scribbling",
+        "Beachcombed": "Beachcombing",
+        "Sleuthed": "Sleuthing",
+        "Soldered": "Soldering",
+        "Dowsed": "Dowsing",
+        "Chiselled": "Chiselling",
+        "Charted": "Charting",
+        "Calibrated": "Calibrating",
+    },
+    "Verb of a finished turn → its participle on the running line.",
+)
 
 
+@part("turn.running_verb", "text")
 def running_verb(summary_verb: str) -> str:
     """``Brewed`` → ``Brewing``: the participle the live line shows.
 
@@ -210,7 +215,8 @@ def running_verb(summary_verb: str) -> str:
     at: a wrong participle (``Cogitateding``) is worse than a plain one, and the
     caller has no better answer available.
     """
-    return RUNNING_VERBS.get(summary_verb, summary_verb)
+    return lookup(RUNNING_VERBS, summary_verb, summary_verb, str)
+
 
 #: Answers stop growing at this many columns even on a wide terminal, because a
 #: 200-column measure is unreadable prose (REND-22). Claude Code caps the same
@@ -1962,8 +1968,11 @@ def turn_verb(seconds: float, *, seed: str = "") -> str:
         # A turn that took under a second reports the plainest verb; "Cogitated
         # for 0s" is a claim the turn did not earn.
         return "Worked"
-    index = (sum(ord(ch) for ch in seed) + int(seconds)) % len(TURN_VERBS)
-    return TURN_VERBS[index]
+    verbs = TURN_VERBS
+    if RUNNING_VERBS._layers:
+        verbs = tuple(verb for verb, _participle in entries(RUNNING_VERBS, str)) or TURN_VERBS
+    index = (sum(ord(ch) for ch in seed) + int(seconds)) % len(verbs)
+    return verbs[index]
 
 
 @part("turn.summary", "row")

@@ -24,13 +24,15 @@ from typing import Any
 from rich.console import Console
 from rich.text import Text
 
-from agt.plugins import Registry, points, registry
+from agt.plugins import Registry, build, component, points, registry
+from agt.plugins.components import BUILT, COMPONENTS
 
 __all__ = [
     "LIMITS",
     "PARTS",
     "Section",
     "as_rows",
+    "construct",
     "declare_limit",
     "entries",
     "filter_rows",
@@ -41,6 +43,7 @@ __all__ = [
     "part",
     "report",
     "report_point",
+    "say",
     "sections",
 ]
 
@@ -245,6 +248,40 @@ def filter_rows(point: str, rows: list[Text], width: int, /, **context: Any) -> 
     except Exception as exc:
         report_point(point, exc)
         return rows
+
+
+TEXT = points.declare(
+    "tui.text",
+    "filter",
+    "A string of the interface about to be drawn (context: where); return another, for wording or translation.",
+)
+
+
+def say(text: str, where: str) -> str:
+    """*text* as the user should read it. *where* names the surface it is on."""
+    if not text or not points.has("filter", TEXT):
+        return text
+    try:
+        changed = points.apply(TEXT, text, where=where)
+        return "" if changed is None else _string(changed, 0)
+    except Exception as exc:
+        report_point(TEXT, exc)
+        return text
+
+
+def construct(name: str, own: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
+    """The component *name*, or agt's *own* when a plugin's cannot be constructed.
+
+    What a plugin puts in agt's place subclasses it or quacks like it: the code
+    around it calls the same methods either way.
+    """
+    try:
+        return build(name, own, *args, **kwargs)
+    except Exception as exc:
+        if component(name, own) is own and not points.has("filter", BUILT):
+            raise
+        report(COMPONENTS, name, exc)
+        return own(*args, **kwargs)
 
 
 # ── ordered blocks ───────────────────────────────────────────────────────────

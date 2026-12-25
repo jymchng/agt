@@ -25,14 +25,18 @@ it use a custom statusLine, not the stock footer.
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 from rich.cells import cell_len
 from rich.text import Text
 
+from agt.plugins import registry
 from agt.tui import motion
 from agt.tui.background_shell import FOCUSED_WORDS, manage_hint
 from agt.tui.formatters import context_percent, short_model
+from agt.tui.parts import declare_limit, entries, limit, lookup, part, report, say
 from agt.tui.sanitize import sanitize
 from agt.tui.theme import blend_toward_black, glyphs, style
 
@@ -41,9 +45,11 @@ __all__ = [
     "GOAL_BREATH_FRAMES",
     "GOAL_BREATH_SECONDS",
     "StatusLine",
+    "StatusSegment",
     "StatusState",
     "goal_breath",
     "mode_segment",
+    "second_row",
     "status_sentence",
 ]
 
@@ -52,14 +58,18 @@ _RUNNING = frozenset({"working", "thinking", "recovering"})
 
 #: ``(mode, mark, words, colour token)`` — Claude Code's footer pills, verbatim.
 #: ``default`` is Claude Code's "manual": it asks before every tool.
-MODE_PILLS: dict[str, tuple[str, str, str]] = {
-    "default": ("pause", "manual mode on", "muted"),
-    "auto": ("go", "auto mode on", "agent"),
-    "acceptEdits": ("go", "accept edits on", "agent"),
-    "plan": ("pause", "plan mode on", "info"),
-    "bypassPermissions": ("go", "bypass permissions on", "danger"),
-    "dontAsk": ("go", "don't ask on", "warning"),
-}
+MODE_PILLS = registry(
+    "tui.status.modes",
+    {
+        "default": ("pause", "manual mode on", "muted"),
+        "auto": ("go", "auto mode on", "agent"),
+        "acceptEdits": ("go", "accept edits on", "agent"),
+        "plan": ("pause", "plan mode on", "info"),
+        "bypassPermissions": ("go", "bypass permissions on", "danger"),
+        "dontAsk": ("go", "don't ask on", "warning"),
+    },
+    "Permission mode → (mark: go or pause, words, palette token) of its footer pill.",
+)
 
 #: The parenthetical Claude Code attaches to modes Shift+Tab can leave. It is not
 #: a segment of its own: it hugs the pill with a space, and it is the first thing
@@ -138,6 +148,7 @@ class StatusState:
     notice: str = ""
 
 
+@part("format.goal_elapsed", "text")
 def goal_elapsed(since: float, *, now: float | None = None) -> str:
     """The goal's age in the largest unit only: ``45s``, ``3m``, ``1h``, ``2d``.
 
@@ -164,12 +175,12 @@ def goal_elapsed(since: float, *, now: float | None = None) -> str:
 #: *duration* is what a reader perceives, so the breath is measured in seconds
 #: rather than in frames. The app's tick rate has changed once already (0.2 s to
 #: 0.12 s), and a breath tied to it would have sped up with it.
-GOAL_BREATH_SECONDS = 4.0
+GOAL_BREATH_SECONDS = declare_limit("goal.breath_seconds", 4.0)
 
 #: How far the mark may dim: Claude Code never takes more than 18 % of the
 #: colour away, so the mark stays unmistakably the permission colour. A mark
 #: faded toward black reads as a *missing* goal on its darkest frames.
-GOAL_BREATH_DEPTH = 0.18
+GOAL_BREATH_DEPTH = declare_limit("goal.breath_depth", 0.18)
 
 #: How many shades one breath passes through at full motion — the reference's
 #: own "20 frames over 4 s". The phase is quantised, not the shade, so the mark
@@ -188,9 +199,10 @@ def goal_breath_step(elapsed: float, *, frames: int = GOAL_BREATH_FRAMES) -> int
     mark would actually look different (BG-26): the breath is four seconds long
     and twenty steps deep, while the tick is 0.12 s.
     """
-    if frames <= 0 or GOAL_BREATH_SECONDS <= 0:
+    breath = limit("goal.breath_seconds", GOAL_BREATH_SECONDS)
+    if frames <= 0 or breath <= 0:
         return 0
-    phase = (max(0.0, float(elapsed)) % GOAL_BREATH_SECONDS) / GOAL_BREATH_SECONDS
+    phase = (max(0.0, float(elapsed)) % breath) / breath
     return int(phase * frames + 0.5) % frames
 
 
@@ -207,18 +219,33 @@ def goal_breath(step: int, *, frames: int = GOAL_BREATH_FRAMES) -> float:
         return 1.0
     phase = (max(0, int(step)) % frames) / frames
     triangle = 1.0 - abs(2.0 * phase - 1.0)
-    return min(1.0, max(0.0, 1.0 - GOAL_BREATH_DEPTH * triangle))
+    return min(1.0, max(0.0, 1.0 - limit("goal.breath_depth", GOAL_BREATH_DEPTH) * triangle))
 
 
 def mode_segment(mode: str) -> tuple[str, str]:
     """``("⏵⏵ accept edits on", "agent")``: the pill's text and its colour token."""
 
-    mark, words, token = MODE_PILLS.get(mode, ("", "", "muted"))
+    mark, words, token = (*lookup(MODE_PILLS, mode, ("", "", "muted"), tuple), "", "", "muted")[:3]
     if not mark:
         return "", "muted"
     glyph = glyphs()
     symbol = glyph.mode_go if mark == "go" else glyph.mode_pause
     return f"{symbol} {words}", token
+
+
+@dataclass(frozen=True)
+class StatusSegment:
+    """One fragment of the footer, placed by *order* on its *side*.
+
+    *render* gets the :class:`StatusLine` (its ``state`` has everything the footer
+    knows) and returns ``None``, a string, ``(text, token)``,
+    ``(text, token, joiner)``, or a list of those. As the row narrows the left
+    side gives up its highest orders first, and the first segment never.
+    """
+
+    order: float
+    render: Callable[[StatusLine], Any]
+    side: str = "left"
 
 
 class StatusLine:
@@ -245,38 +272,24 @@ class StatusLine:
         *joiner* is ``"sep"`` for a `` · ``-joined segment and ``"space"`` for
         the one fragment that hugs the pill (``(shift+tab to cycle)``).
         """
-        state = self.state
+        return self._side("left")
+
+    def _side(self, side: str) -> list[tuple[str, str, str]]:
+        """The fragments of one side, from ``tui.status.segments`` in order."""
+        found = [item for item in entries(SEGMENTS, StatusSegment) if item[1].side == side]
+        found.sort(key=lambda item: item[1].order)
         parts: list[tuple[str, str, str]] = []
-        pill, token = mode_segment(state.mode)
-        if pill:
-            parts.append((pill, token, "sep"))
-            if state.mode != "default":
-                parts.append((CYCLE_HINT, "subtle", "space"))
-        if self.running():
-            parts.append((INTERRUPT_HINT, "subtle", "sep"))
-        if state.transcript:
-            parts.append(("Showing detailed transcript", "subtle", "sep"))
-            parts.append((TRANSCRIPT_HINT, "subtle", "sep"))
-        goal = self._goal_words()
-        if goal:
-            parts.append((goal, self._goal_colour(), "sep"))
-        if state.agents > 0:
-            agents = "1 agent" if state.agents == 1 else f"{state.agents} agents"
-            parts.append((f"{glyphs().left} {agents}", "subtle", "sep"))
-        tasks = self._task_words()
-        if tasks:
-            parts.append((tasks, "subtle", "sep"))
-            hint = self._manage_hint()
-            # ``↓ to manage`` rides with the count in Claude Code's footer
-            # (``1 shell · ↓ to manage``, BG-01); it is a segment of its own so
-            # the drop order at narrow widths still gives up the hint before
-            # the count.
-            if hint:
-                parts.append((hint, "subtle", "sep"))
-        if state.flash:
-            parts.append((state.flash, "subtle", "sep"))
-        elif not self.running() and not state.transcript:
-            parts.append((SHORTCUTS_HINT, "subtle", "sep"))
+        for name, segment in found:
+            own = _OWN_SEGMENTS.get(name)
+            if segment is own:
+                parts.extend(_fragments(own.render(self)))
+                continue
+            try:
+                parts.extend(_fragments(segment.render(self)))
+            except Exception as exc:
+                report(SEGMENTS, name, exc)
+                if own is not None and own.side == side:
+                    parts.extend(_fragments(own.render(self)))
         return parts
 
     def _goal_words(self) -> str:
@@ -367,15 +380,15 @@ class StatusLine:
         status while it is up, because a toast is news and the status is
         wallpaper.
         """
-        parts: list[str] = []
+        return [text for text, _token in self._right()]
+
+    def _right(self) -> list[tuple[str, str]]:
         if self.state.toast:
             # A toast *replaces* the right status while it is up
             # (``tui-design.md`` §2.1, region 9): it is news, and the model name
             # is wallpaper.
-            return [self.state.toast]
-        if self.state.model:
-            parts.append(short_model(self.state.model))
-        return parts
+            return [(self.state.toast, "subtle")]
+        return [(text, token) for text, token, _joiner in self._side("right")]
 
     def render(self, cols: int) -> Text:
         """The footer at *cols*, never wider: Claude Code's single mode row.
@@ -391,13 +404,15 @@ class StatusLine:
             return Text(" " * cols, style=style("muted"), no_wrap=True)
         line.append("  ")
         used = 2
-        right = sanitize("  ".join(self.right_segments()))
+        status = [(sanitize(say(text, "footer")), token) for text, token in self._right()]
+        right = "  ".join(text for text, _token in status)
         room = cols - 2 if not right else cols - 2 - cell_len(right) - 2
 
         # The left side, dropping whole segments from the right until it fits.
         # The parenthetical goes first, then the tail of the list in reverse
         # priority; the pill itself is never dropped.
-        parts = self.segments()
+        parts = [(say(text, "footer"), token, joiner) for text, token, joiner in self.segments()]
+        parts = [part for part in parts if part[0]]
         while parts:
             rendered = self._join(parts, room)
             if rendered is not None:
@@ -431,7 +446,8 @@ class StatusLine:
 
         if right and used + 1 + cell_len(right) <= cols:
             line.append(" " * max(1, cols - used - cell_len(right)), style=style("text"))
-            line.append(right, style=style("subtle"))
+            for index, (text, token) in enumerate(status):
+                line.append(f"  {text}" if index else text, style=style(token))
         return line
 
     @staticmethod
@@ -464,6 +480,82 @@ class StatusLine:
         return Text(" " * pad + version, style=style("subtle"), no_wrap=True, overflow="crop")
 
 
+def _fragments(drawn: Any) -> list[tuple[str, str, str]]:
+    """What a segment returned, as ``(text, token, joiner)`` fragments."""
+    if drawn is None or drawn == "":
+        return []
+    if isinstance(drawn, str):
+        return [(drawn, "subtle", "sep")]
+    if isinstance(drawn, tuple):
+        text, token, joiner = (*drawn, "subtle", "sep")[:3] if len(drawn) == 1 else (*drawn, "sep")[:3]
+        if not isinstance(text, str) or joiner not in ("sep", "space"):
+            raise TypeError(f"not a footer fragment: {drawn!r}")
+        style(token)  # an unknown token must fail here, not while the row is drawn
+        return [(text, token, joiner)] if text else []
+    if isinstance(drawn, list):
+        return [fragment for item in drawn for fragment in _fragments(item)]
+    raise TypeError(f"not a footer fragment: {drawn!r}")
+
+
+def _mode(line: StatusLine) -> Any:
+    pill, token = mode_segment(line.state.mode)
+    return (pill, token)
+
+
+def _cycle_hint(line: StatusLine) -> Any:
+    if line.state.mode == "default" or not mode_segment(line.state.mode)[0]:
+        return None
+    return (CYCLE_HINT, "subtle", "space")
+
+
+def _transcript(line: StatusLine) -> Any:
+    return ["Showing detailed transcript", TRANSCRIPT_HINT] if line.state.transcript else None
+
+
+def _agents(line: StatusLine) -> Any:
+    count = line.state.agents
+    if count <= 0:
+        return None
+    return f"{glyphs().left} {'1 agent' if count == 1 else f'{count} agents'}"
+
+
+def _hint(line: StatusLine) -> Any:
+    if line.state.flash:
+        return line.state.flash
+    return None if line.running() or line.state.transcript else SHORTCUTS_HINT
+
+
+_OWN_SEGMENTS: dict[str, StatusSegment] = {
+    "mode": StatusSegment(0, _mode),
+    "cycle_hint": StatusSegment(10, _cycle_hint),
+    "interrupt": StatusSegment(20, lambda line: INTERRUPT_HINT if line.running() else None),
+    "transcript": StatusSegment(30, _transcript),
+    "goal": StatusSegment(40, lambda line: (line._goal_words(), line._goal_colour())),
+    "agents": StatusSegment(50, _agents),
+    "tasks": StatusSegment(60, lambda line: line._task_words()),
+    # ``↓ to manage`` rides with the count in Claude Code's footer
+    # (``1 shell · ↓ to manage``, BG-01); it is a segment of its own so
+    # the drop order at narrow widths still gives up the hint before
+    # the count.
+    "manage_hint": StatusSegment(70, lambda line: line._manage_hint()),
+    "hint": StatusSegment(80, _hint),
+    "model": StatusSegment(
+        0, lambda line: short_model(line.state.model) if line.state.model else None, side="right"
+    ),
+}
+SEGMENTS = registry(
+    "tui.status.segments", _OWN_SEGMENTS, "Footer segment → StatusSegment(order, render, side)."
+)
+
+
+@part("status.second_row", "row")
+def second_row(state: StatusState, width: int) -> Text:
+    """The row under the footer: reserved, and blank unless a plugin has a use for it."""
+    del state, width
+    return Text("")
+
+
+@part("status.sentence", "text")
 def status_sentence(state: StatusState) -> str:
     """Build the screen-reader sentence, including context percentage when known."""
     words = ["Working" if state.state.casefold() in _RUNNING else "Idle"]
