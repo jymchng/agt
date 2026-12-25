@@ -85,7 +85,7 @@ SECTIONS = points.declare(
     "instructions.sections",
     "filter",
     "The system prompt as an ordered dict of name -> text: base, agent, instructions, memory, skills"
-    " (context: session_id, agent, workspace). Add, reorder, change or drop sections.",
+    " (context: session_id, agent, workspace, runtime). Add, reorder, change or drop sections.",
 )
 
 _INCLUDE = re.compile(r"^@([\w./~-]+)$")
@@ -318,7 +318,7 @@ class InstructionLoader:
                 ("# Skills\n", *(f"- {skill.get('name')}: {skill.get('description', '')}\n" for skill in skills))
             )
         sections = await points.apply_async(
-            SECTIONS, sections, session_id=session_id, agent=agent, workspace=workspace
+            SECTIONS, sections, session_id=session_id, agent=agent, workspace=workspace, runtime=owner
         )
         return "\n".join(text for text in sections.values() if text)
 

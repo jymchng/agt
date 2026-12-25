@@ -347,3 +347,9 @@ def test_a_filter_may_not_make_the_configuration_disappear(plugin, file):
     plugin(lambda api: api.filter("config.raw", lambda table, **_: NONE))
     with pytest.raises(ConfigurationError):
         load_config(file(""))
+
+
+def test_config_get_names_plugin_settings_without_showing_them():
+    config = AgtConfig.model_validate({"plugins": {"settings": {"mail": {"token": "hunter2"}}}})
+    assert config.report()["plugins"]["settings"] == {"mail": {"token": "(set)"}}
+    assert config.plugins.settings["mail"]["token"] == "hunter2"

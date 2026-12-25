@@ -434,17 +434,25 @@ class AgtConfig(BaseModel):
             self._tables[name] = fresh._tables[name]
 
     def report(self) -> dict[str, Any]:
-        """Everything in effect, as JSON: what ``config.get`` answers."""
+        """Everything in effect, as JSON: what ``config.get`` answers.
+
+        Agents may ask it too, so what the user configured for a plugin (where
+        its tokens go) is named and not shown.
+        """
         fields = type(self).model_fields
         extended = [
             name
             for name, section in SECTIONS.items()
             if name not in fields or fields[name].annotation is not section
         ]
-        return {
+        out = {
             **self.model_dump(mode="json"),
             **{name: self.section(name).model_dump(mode="json") for name in extended},
         }
+        out["plugins"]["settings"] = {
+            plugin: dict.fromkeys(values, "(set)") for plugin, values in self.plugins.settings.items()
+        }
+        return out
 
     def model_post_init(self, __context) -> None:
         from agt.config.paths import data_dir, expand_path, runtime_dir

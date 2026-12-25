@@ -78,7 +78,7 @@ def report(**overrides) -> dict:
         "memory_files": [
             {"path": "/srv/code/agt/CLAUDE.md", "kind": "instruction", "tokens": 400},
         ],
-        "unaccounted": [{"name": name, "reason": reason} for name, reason in UNACCOUNTED],
+        "unaccounted": [{"name": name, "reason": reason} for name, reason in UNACCOUNTED.items()],
     }
     base.update(overrides)
     return base
@@ -321,7 +321,7 @@ async def test_the_report_names_what_it_cannot_measure(runtime, tmp_path):
     report_ = await context_report(runtime, session_id)
 
     names = [entry["name"] for entry in report_["unaccounted"]]
-    assert names == [name for name, _ in UNACCOUNTED]
+    assert names == [name for name in UNACCOUNTED]
     assert "mcp tools" in names
     assert "skills" not in names
     for entry in report_["unaccounted"]:

@@ -266,7 +266,7 @@ def test_estimate_rounds_up_by_four_characters():
 
 def test_unaccounted_entries_all_carry_a_reason():
     assert usage_mod.UNACCOUNTED
-    for name, reason in usage_mod.UNACCOUNTED:
+    for name, reason in usage_mod.UNACCOUNTED.items():
         assert name and reason
 
 

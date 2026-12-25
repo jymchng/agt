@@ -36,9 +36,15 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from agt.exceptions import NotFoundError, ProtocolError
+from agt.plugins import points
+from agt.turns.seams import around
 from agt.utils import iso_now
 
 __all__ = ["AUTO", "MIN_TOKENS", "AutocompactService"]
+
+SETTING = points.declare(
+    "autocompact.setting", "filter", "The threshold every surface reads (context: service, value)."
+)
 
 Emitter = Callable[..., Awaitable[None]]
 
@@ -64,6 +70,7 @@ def _bad_value(value: Any) -> ProtocolError:
     )
 
 
+@around("autocompact.parse", "(value) -> 'auto' or a token count: read what a client sent.")
 def parse_setting(value: Any) -> str | int:
     """``"auto"`` or a positive token count → the value to store; else raise.
 
@@ -106,6 +113,7 @@ class AutocompactService:
     def fraction(self) -> float:
         return float(getattr(self.section(), "autocompact_threshold", 0.9) or 0.9)
 
+    @around("autocompact.threshold", "(service) -> int: the token count 'auto' means.")
     def derived(self) -> int:
         """The token count ``auto`` resolves to right now."""
         return int(self.window() * self.fraction())
@@ -164,20 +172,22 @@ class AutocompactService:
         validated against.
         """
         if value is None or value == AUTO:
-            return {
+            setting = {
                 "value": AUTO,
                 "tokens": self.derived(),
                 "floor": MIN_TOKENS,
                 "ceiling": self.window(),
                 "source": "model",
             }
-        return {
-            "value": int(value),
-            "tokens": int(value),
-            "floor": MIN_TOKENS,
-            "ceiling": self.window(),
-            "source": "session",
-        }
+        else:
+            setting = {
+                "value": int(value),
+                "tokens": int(value),
+                "floor": MIN_TOKENS,
+                "ceiling": self.window(),
+                "source": "session",
+            }
+        return points.apply(SETTING, setting, service=self, value=value)
 
     async def get(self, session_id: str) -> dict:
         """The session's effective setting: ``auto`` or its own token count."""

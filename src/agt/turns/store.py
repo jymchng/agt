@@ -16,9 +16,14 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
+from agt.plugins import points
 from agt.utils import iso_now, new_id
 
 __all__ = ["TurnRecord", "TurnStore"]
+
+CREATING = points.declare(
+    "turn.creating", "filter", "A TurnRecord about to be queued, whatever submitted it (context: store)."
+)
 
 TURN_STATUSES = ("queued", "running", "completed", "failed", "cancelled")
 
@@ -102,6 +107,7 @@ class TurnStore:
             queued_at=iso_now(),
             payload=payload or {},
         )
+        record = await points.apply_async(CREATING, record, store=self)
         await self.db.execute(
             "INSERT INTO turns (id, session_id, agent_id, source, prompt, status, permission_mode,"
             " model, effort, queued_at, payload) VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?)",
