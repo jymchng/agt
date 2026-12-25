@@ -297,52 +297,42 @@ def cmd_login(args) -> int:
 
 
 def cmd_models(args) -> int:
-    """Print the models the signed-in plan may use, and which one is in effect.
-
-    A subscription's catalogue belongs to the *account*, so the only honest
-    source is the endpoint. Discovery failures are reported as such rather than
-    papered over with a guessed list.
-    """
-    from agt.auth.credentials import AuthError, load_session
+    """Print the models each signed-in account may use, and which one is in effect."""
+    from agt.auth.credentials import AuthError
+    from agt.auth.flows import AccountModels
+    from agt.auth.http import TransportError
     from agt.config.loader import load_config
     from agt.providers.base import ProviderError
-    from agt.providers.chatgpt import CodexCredential
-    from agt.providers.codex_models import KNOWN_MODELS, discover, pick_default
 
-    config = load_config(args.config)
-    model = config.model
-    try:
-        session = load_session()
-    except AuthError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 1
-    if session is None:
-        print(
-            "no ChatGPT account is signed in. Run `agt login chatgpt` first.",
-            file=sys.stderr,
-        )
-        return 1
-    credential = CodexCredential(
-        access_token=session.access_token, account_id=session.account_id
-    )
-    base = model.base_url.rstrip("/")
-    try:
-        available = discover(base, credential, timeout=model.timeout)
-    except ProviderError as exc:  # pragma: no cover - discover does not raise
-        print(f"error: {exc}", file=sys.stderr)
-        return 1
-    if available is None:
-        print("the catalogue could not be read; these are the measured defaults:", file=sys.stderr)
-        available = list(KNOWN_MODELS)
-    for slug in available:
-        print(f"{'*' if slug == pick_default(model.name, available) else ' '} {slug}")
-    if model.name not in available:
-        print(
-            f"\nconfigured model {model.name!r} is not offered by this plan;"
-            f" agt will use {pick_default(model.name, available)!r}",
-            file=sys.stderr,
-        )
-    return 0
+    model = load_config(args.config).model
+    wanted = getattr(args, "provider", None)
+    flows = {name: LOGINS[name] for name in ([wanted] if wanted else LOGINS)}
+    able = {name: flow.models for name, flow in flows.items() if flow.models is not None}
+    if not able:
+        print(f"error: {', '.join(flows) or 'agt'} cannot list models", file=sys.stderr)
+        return exit_code("error")
+    listed = False
+    for name, ask in able.items():
+        try:
+            found = ask(model)
+        except (AuthError, TransportError, ProviderError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            continue
+        if not isinstance(found, AccountModels):
+            found = AccountModels(list(found))
+        listed = True
+        for note in found.notes:
+            print(note, file=sys.stderr)
+        if len(able) > 1:
+            print(f"{flows[name].title or name}:")
+        in_use = found.in_use or model.name
+        for slug in found.names:
+            print(f"{'*' if slug == in_use else ' '} {slug}")
+        # With several accounts the model may well belong to another one.
+        if len(able) == 1 and model.name not in found.names:
+            instead = f"; agt will use {in_use!r}" if in_use != model.name else ""
+            print(f"\nconfigured model {model.name!r} is not offered by this plan{instead}", file=sys.stderr)
+    return 0 if listed else exit_code("error")
 
 
 def cmd_status(args) -> int:
@@ -1221,8 +1211,14 @@ def _login_arguments(p: argparse.ArgumentParser) -> None:
         help=f"who to sign in to: {', '.join(LOGINS)} (default: chatgpt)",
     )
 
+
 def _logout_arguments(p: argparse.ArgumentParser) -> None:
     p.add_argument("provider", nargs="?", default="chatgpt", choices=list(LOGINS))
+
+
+def _models_arguments(p: argparse.ArgumentParser) -> None:
+    p.add_argument("provider", nargs="?", choices=list(LOGINS), help="only this account's (default: every account's)")
+
 
 def _attach_arguments(p: argparse.ArgumentParser) -> None:
     p.add_argument("--no-start", action="store_true", help="never spawn a daemon")
@@ -1284,14 +1280,15 @@ COMMANDS = registry(
             defaults={"login_command": "start"},
         ),
         "logout": Command(
-            cmd_login, "remove the stored ChatGPT credential", _logout_arguments, defaults={"login_command": "logout"}
+            cmd_login, "remove a stored sign-in", _logout_arguments, defaults={"login_command": "logout"}
         ),
         "auth": Command(
             cmd_login,
-            "show the ChatGPT sign-in state (no credential)",
-            defaults={"login_command": "status", "provider": "chatgpt"},
+            "show the sign-in state (no credential)",
+            _logout_arguments,
+            defaults={"login_command": "status"},
         ),
-        "models": Command(cmd_models, "list the models the signed-in ChatGPT plan may use"),
+        "models": Command(cmd_models, "list the models the signed-in accounts may use", _models_arguments),
         "daemon": Command(cmd_daemon, "start the runtime daemon in this terminal"),
         "attach": Command(
             cmd_attach, "attach a TUI client to the runtime", _attach_arguments, defaults={"no_start": False}

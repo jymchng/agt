@@ -158,7 +158,7 @@ class ToolExecutor:
         try:
             category = TOOL_CATEGORIES[tool]
             if category is not None:
-                await self.permissions.request(
+                decision = await self.permissions.request(
                     agent_id=agent_id,
                     session_id=session_id,
                     category=category,
@@ -166,6 +166,9 @@ class ToolExecutor:
                     args=args,
                     reason=f"tool execution requested by agent {agent_id}",
                 )
+                if decision.get("status") not in {"approved", "auto_approved"}:
+                    note = decision.get("note")
+                    raise PermissionDeniedError(f"Not run · rejected{': ' + str(note) if note else ''}")
             result = await points.call(EXECUTE, self._run, tool, args, sandbox_root)
             result = await points.apply_async(RESULT, result, tool=tool, args=args)
             duration_ms = int((time.monotonic() - started) * 1000)

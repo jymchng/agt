@@ -16,7 +16,7 @@ from typing import Any
 from agt.plugins import points, registry
 from agt.providers.base import ModelConfig
 
-__all__ = ["MODELS", "PRICE_FIELDS", "PUBLIC_FACTS", "effective_config", "rates_for"]
+__all__ = ["MODELS", "PRICE_FIELDS", "PUBLIC_FACTS", "effective_config", "rates_for", "window_for"]
 
 MODELS = registry(
     "models",
@@ -44,6 +44,12 @@ def effective_config(config: ModelConfig) -> ModelConfig:
     facts = MODELS.get(config.name) or {}
     known = {key: value for key, value in facts.items() if key in _CONFIG_FIELDS}
     return points.apply(MODEL_CONFIG, replace(config, **known) if known else config)
+
+
+def window_for(model: str | None, section: Any) -> int:
+    """The context window of *model*; ``[model]``'s where the table does not name one."""
+    facts = MODELS.get(model or "") or {}
+    return int(facts.get("context_window") or getattr(section, "context_window", 0) or 0)
 
 
 def rates_for(model: str | None, section: Any) -> Any:

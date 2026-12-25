@@ -12,9 +12,9 @@ import inspect
 from collections.abc import Callable
 from typing import Any, cast
 
-from agt.plugins import points, registry
+from agt.plugins import Registry, points, registry
 
-__all__ = ["LIMITS", "PROMPTS", "limit", "operation", "plugin_state", "wording"]
+__all__ = ["LIMITS", "PROMPTS", "limit", "operation", "plugin_state", "table_limit", "wording"]
 
 LIMITS = registry("limits", doc="Name -> number: how much, how many, how long. Read at each use.")
 PROMPTS = registry(
@@ -48,8 +48,13 @@ def limit(name: str, default: Any, /) -> Any:
     """The ``limits`` entry *name*, over the caller's own *default*."""
     if name not in LIMITS._base:
         LIMITS[name] = default
+    return table_limit(LIMITS, name, default)
+
+
+def table_limit(table: Registry[Any], name: str, default: Any) -> Any:
+    """The same from an area's own table of limits."""
     try:
-        return LIMITS.resolve(name, default)
+        return table.resolve(name, default)
     except KeyError:  # removed: there is always a limit
         return default
 

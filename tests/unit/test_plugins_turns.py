@@ -410,7 +410,7 @@ def test_the_recap_counts_what_a_plugin_adds(plugin):
 
 async def test_the_autocompact_threshold_follows_a_plugin(runtime, plugin, session):
     before = await runtime.autocompact.get(session)
-    record = plugin(lambda api: api.around("autocompact.threshold", lambda call_next, service: 1234))
+    record = plugin(lambda api: api.around("autocompact.threshold", lambda call_next, service, model: 1234))
     assert (await runtime.autocompact.get(session))["tokens"] == 1234
     host.unload(record.name)
     assert await runtime.autocompact.get(session) == before

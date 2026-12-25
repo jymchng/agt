@@ -28,6 +28,7 @@ from functools import partial
 from pathlib import Path
 
 from agt import __version__
+from agt.auth.flows import LOGINS, LoginFlow
 from agt.plugins import build, host, points
 from agt.tui.clipboard import copy_to_clipboard
 from agt.tui.commands import COMMANDS, TABLE, UNAVAILABLE, CommandInfo, resolve_command_name
@@ -318,10 +319,19 @@ class CommandActions:
             await page.refresh_data()
             page._apply_loaded_settings()
 
-    async def _do_login(self, _argument: str) -> None:
-        """``/login`` — sign in with a ChatGPT subscription, in place.
+    def _account(self, argument: str) -> tuple[str, LoginFlow] | None:
+        """The ``auth.logins`` entry *argument* names, and what to call it."""
+        name = argument.strip() or "chatgpt"
+        flow = LOGINS.get(name)
+        if flow is None:
+            self._say(f"cannot sign in to {name!r}; known: {', '.join(LOGINS) or '(none)'}", "error")
+            return None
+        return flow.title or name, flow
 
-        The device code is the only flow that works from inside a TUI: it needs
+    async def _do_login(self, argument: str) -> None:
+        """``/login [account]`` — sign in, in place; ChatGPT unless another is named.
+
+        The ChatGPT flow is the device-code one ``agt login`` runs: it needs
         no browser on this machine and no listener, so the user can approve the
         code on a phone. The sign-in *waits for a human*, so it runs as a
         background worker — blocking the composer on it would freeze the app for
@@ -334,23 +344,26 @@ class CommandActions:
         """
         import asyncio
 
-        from agt.auth.credentials import AuthError
-        from agt.auth.login import describe_session, login
+        from agt.auth.credentials import ChatGPTSession
+        from agt.auth.login import describe_session
 
-        self._say("starting the ChatGPT device-code sign-in…", "info")
+        account = self._account(argument)
+        if account is None:
+            return
+        title, flow = account
+        device_code = LOGINS.get("chatgpt") is flow
+        self._say(f"starting the {title} {'device-code ' if device_code else ''}sign-in…", "info")
 
         def run() -> None:
             try:
-                session = login(out=self._login_notice)
-            except AuthError as exc:
-                self._login_notice("sign-in failed: " + str(exc))
-                return
+                session = flow.login(out=self._login_notice)
             except Exception as exc:  # a network or store failure is still a sentence
                 self._login_notice("sign-in failed: " + str(exc))
                 return
-            self._login_notice("✓ signed in: " + describe_session(session))
+            who = describe_session(session) if isinstance(session, ChatGPTSession) else title
+            self._login_notice("✓ signed in: " + who)
 
-        # ``login`` is blocking stdlib HTTP plus a sleep between polls, so it
+        # A sign-in is blocking HTTP plus a sleep between polls, so it
         # belongs on a thread; the worker keeps it off the event loop while
         # staying cancellable with the app.
         self.app.run_worker(asyncio.to_thread(run), exclusive=False)
@@ -371,21 +384,25 @@ class CommandActions:
         except Exception:  # the app is shutting down; the line is not worth raising
             logger.debug("sign-in notice dropped at teardown", exc_info=True)
 
-    async def _do_logout(self, _argument: str) -> None:
-        """``/logout`` — remove the stored ChatGPT credential."""
-        from agt.auth.credentials import AuthError
-        from agt.auth.login import logout
+    async def _do_logout(self, argument: str) -> None:
+        """``/logout [account]`` — remove a stored sign-in."""
+        import asyncio
 
+        account = self._account(argument)
+        if account is None:
+            return
+        title, flow = account
         try:
-            removed = logout(out=lambda _line: None)
-        except AuthError as exc:
+            removed = await asyncio.to_thread(flow.logout, out=lambda _line: None)
+        except Exception as exc:
             self._say(f"sign-out failed: {exc}", "error")
             return
+        # Only ``False`` says there was nothing; a flow need not return anything.
         self._say(
-            "signed out: the stored ChatGPT credential was removed"
-            if removed
-            else "not signed in: there is no stored ChatGPT credential",
-            "success" if removed else "info",
+            f"signed out: the stored {title} credential was removed"
+            if removed is not False
+            else f"not signed in: there is no stored {title} credential",
+            "success" if removed is not False else "info",
         )
 
     async def _do_agents(self, argument: str) -> None:

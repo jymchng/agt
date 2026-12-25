@@ -151,10 +151,10 @@ class AgentManager:
         )
 
     async def count_active_global(self) -> int:
-        return await self.repo.count_active_global()
+        return await self.repo.count_active_global(list(ACTIVE_STATUSES))
 
     async def count_active_in_session(self, session_id: str) -> int:
-        return await self.repo.count_active_in_session(session_id)
+        return await self.repo.count_active_in_session(session_id, list(ACTIVE_STATUSES))
 
     @staticmethod
     def is_active_status(status: str) -> bool:

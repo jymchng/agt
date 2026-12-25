@@ -136,6 +136,26 @@ async def test_write_file_requires_permission(db, tmp_path):
         )
 
 
+async def test_a_call_the_user_rejects_does_not_run(db, tmp_path):
+    """The rejection came back as a record that nothing read, and the tool ran."""
+    executor = make_executor(db)
+    root = sandbox(tmp_path)
+    task = asyncio.create_task(
+        executor.execute(
+            agent_row=agent_row(), tool="write_file",
+            args={"path": "x.txt", "content": "y"},
+            sandbox_root=root,
+        )
+    )
+    async with asyncio.timeout(30):
+        while not (pending := await executor.permissions.list_pending()):
+            await asyncio.sleep(0.01)
+    await executor.permissions.respond(pending[0]["id"], False, note="use y.txt")
+    with pytest.raises(PermissionDeniedError, match=r"use y\.txt"):
+        await task
+    assert not (Path(root) / "x.txt").exists()
+
+
 async def test_exec_runs_argv_without_shell(db, tmp_path):
     executor = make_executor(db, overrides={"shell": "allow"})
     result = await executor.execute(

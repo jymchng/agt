@@ -83,7 +83,7 @@ def activate(api):
 | `context.categories` | filter, async | `(counts, *, runtime, session_id)`: before they are summed |
 | `usage.estimate` | around | `(call_next, text)`: tokens in a text |
 | `recap.compose`, `recap.line` | around | `(call_next, items, *, session_name)`, `(call_next, recap)` |
-| `autocompact.threshold` | around | `(call_next, service)`: what `auto` means, in tokens |
+| `autocompact.threshold` | around | `(call_next, service, model)`: what `auto` means, in tokens |
 | `autocompact.parse` | around | `(call_next, value)` |
 | `autocompact.setting` | filter | `(setting, *, service, value)` |
 

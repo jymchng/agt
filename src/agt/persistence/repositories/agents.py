@@ -78,18 +78,19 @@ class AgentRepository:
             (*fields.values(), agent_id),
         )
 
-    async def count_active_in_session(self, session_id: str) -> int:
+    async def count_active_in_session(self, session_id: str, statuses: list[str]) -> int:
+        """How many agents of a session are in one of *statuses* (the active ones, which plugins may extend)."""
+        placeholders = ",".join("?" for _ in statuses)
         row = await self.db.fetch_one(
-            "SELECT COUNT(*) AS n FROM agents WHERE session_id = ?"
-            " AND status IN ('created','starting','idle','running','waiting','blocked')",
-            (session_id,),
+            f"SELECT COUNT(*) AS n FROM agents WHERE session_id = ? AND status IN ({placeholders})",
+            (session_id, *statuses),
         )
         return int(row["n"]) if row else 0
 
-    async def count_active_global(self) -> int:
+    async def count_active_global(self, statuses: list[str]) -> int:
+        placeholders = ",".join("?" for _ in statuses)
         row = await self.db.fetch_one(
-            "SELECT COUNT(*) AS n FROM agents WHERE status IN"
-            " ('created','starting','idle','running','waiting','blocked')"
+            f"SELECT COUNT(*) AS n FROM agents WHERE status IN ({placeholders})", tuple(statuses)
         )
         return int(row["n"]) if row else 0
 
