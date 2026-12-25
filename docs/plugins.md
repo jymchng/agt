@@ -1,0 +1,145 @@
+# Plugins
+
+Everything in agt can be changed by a plugin: the tools the model has, the
+prompt it gets, the provider it runs on, every subsystem of the daemon, every
+IPC method, every command, key, colour, row and dialog of the TUI, and the
+command line itself.
+
+A plugin is a Python file with an `activate(api)` function:
+
+```python
+# ~/.config/agt/plugins/hello.py
+"""Says hello before every command."""
+
+def activate(api):
+    @api.around("cli.run")
+    def hello(call_next, argv):
+        print("hello")
+        return call_next(argv)
+```
+
+There is nothing to register. Files and packages in `~/.config/agt/plugins`
+(`$XDG_CONFIG_HOME` is honoured) load by themselves, in every agt process.
+
+## Trust
+
+A plugin runs inside agt with your full authority. It can read your
+credentials and change what is allowed to run without asking. agt therefore
+loads plugins only from places **you** control:
+
+| Source | How it is enabled |
+| --- | --- |
+| `~/.config/agt/plugins` | putting a file there |
+| `[plugins] paths` | naming the path in your own config file |
+| installed packages | the `agt.plugins` entry-point group; `entry_points = false` turns it off |
+
+A repository's own `.agt/plugins` is **never** loaded because you opened the
+repository. To use it, add its path to `[plugins] paths`. A file or directory
+that every user on the machine can write to is refused.
+
+`agt --no-plugins` (or `AGT_NO_PLUGINS=1`) starts without any plugin. It is read
+before plugins load, so it always works. An already running daemon keeps the
+plugins it started with: stop it first.
+
+## Configuration
+
+```toml
+[plugins]
+enabled = true
+paths = ["~/src/my-plugin"]
+disabled = ["noisy-plugin"]
+entry_points = true
+
+[plugins.settings.my-plugin]   # api.config in my-plugin
+colour = "teal"
+```
+
+## The four ways to change something
+
+Use the first that fits. All of them are undone when the plugin unloads, in
+whatever order plugins unload.
+
+### 1. Tables: `api.registry(name)`
+
+```python
+tools = api.registry("tools")
+tools.add("Weather", spec)               # add, or replace
+tools.wrap("Bash", lambda old: ...)      # derive from what is there
+tools.remove("Write")                    # hide
+```
+
+### 2. Components: the parts agt builds itself from
+
+```python
+def louder(Base):
+    class Broker(Base):
+        async def publish(self, *args, **kwargs): ...
+    return Broker
+
+api.wrap_component("runtime.broker", louder)     # subclass agt's own
+api.replace_component("runtime.broker", MyBroker)
+```
+
+The `component.built` filter receives each finished object, with its `name`.
+
+### 3. Points: moments in a flow
+
+```python
+@api.on("plugins.changed")              # observe; the result is ignored
+def changed(): ...
+
+@api.filter("some.value")               # return the value to use instead
+def shorter(value, **context): ...      # None means "unchanged"; NONE means None
+
+@api.around("some.operation")           # change arguments or result, retry, or skip
+async def timed(call_next, *args, **kwargs):
+    return await call_next(*args, **kwargs)
+```
+
+Take `**context` in handlers: points gain context over time. Raise `PluginVeto`
+to refuse an operation.
+
+### 4. Anything else: `api.patch`, `api.wrap`, `api.overlay`
+
+```python
+api.patch("agt.turns.engine:MAX_TOOL_ROUNDS", 200)
+api.wrap("agt.utils:iso_now", lambda old: lambda: old().replace("T", " "))
+api.overlay("agt.tui.markdown", my_module)     # a whole module
+```
+
+Any module, constant, function, class or method can be named, private ones
+included. Copies made by `from agt.x import y` follow, and a module that is not
+imported yet is patched when it is. Names 1–3 are supported interfaces; a
+patched private name may change in any release.
+
+A patch cannot follow a reference that has no name: a default argument, or a
+bound method already stored on a live object. Patch early (in `activate`), and
+patch the class rather than the instance.
+
+## Order and failure
+
+- Plugins activate dependencies first (`requires = ["other"]`), then by
+  `priority` (low to high), then by name. The highest priority has the last word
+  in a table and is outermost around an operation. Each call also takes
+  `priority=`.
+- If `activate` raises, everything it did is undone and the plugin is listed as
+  failed. The others load.
+- A failing observer or filter is recorded against its plugin and skipped. An
+  *around* handler owns its operation, so what it raises is the operation's error.
+
+## Module attributes
+
+| Name | Meaning |
+| --- | --- |
+| `activate(api)` | required |
+| `deactivate(api)` | optional, before the automatic undo; for sockets, tasks, files |
+| `requires` | names of plugins that must be active first |
+| `priority` | default rank for everything the plugin does |
+| `version`, `description` | shown in listings; the docstring's first line is the fallback |
+
+`api` also has `name`, `config`, `log`, and `own(undo)` to run your own cleanup.
+
+## Areas
+
+Each file in [`plugins/`](./plugins/) lists the tables, components and points of
+one area.

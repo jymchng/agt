@@ -304,6 +304,23 @@ class NotificationsSection(BaseModel):
     permission_requested: bool = True
 
 
+class PluginsSection(BaseModel):
+    """Which plugins load, and their settings (``docs/plugins.md``)."""
+
+    model_config = ConfigDict(validate_assignment=True)
+
+    enabled: bool = True
+    #: Extra plugin files, packages, or directories of either. Naming a path
+    #: here is what trusts it: a plugin runs with the user's full authority.
+    paths: list[str] = Field(default_factory=list)
+    #: Names found but not loaded.
+    disabled: list[str] = Field(default_factory=list)
+    #: Whether installed packages may provide plugins.
+    entry_points: bool = True
+    #: ``[plugins.settings.<name>]``, handed to that plugin as ``api.config``.
+    settings: dict[str, dict[str, Any]] = Field(default_factory=dict)
+
+
 class AgtConfig(BaseModel):
     """Fully-validated agt configuration.
 
@@ -328,6 +345,7 @@ class AgtConfig(BaseModel):
     #: would reject a file Claude Code accepts. :mod:`agt.hooks` validates what
     #: it reads and names what it skipped.
     hooks: dict[str, Any] = Field(default_factory=dict)
+    plugins: PluginsSection = Field(default_factory=PluginsSection)
 
     def model_post_init(self, __context) -> None:
         from agt.config.paths import data_dir, expand_path, runtime_dir
