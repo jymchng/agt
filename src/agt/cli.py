@@ -179,7 +179,7 @@ async def _wait_for_runtime(socket_path: str, timeout: float) -> bool:
         for candidate in candidates:
             if not Path(candidate).exists():
                 continue
-            client = RuntimeClient(candidate)
+            client = build("cli.client", RuntimeClient, candidate)
             try:
                 await client.connect(client_kind="cli")
                 await client.close()
@@ -194,7 +194,7 @@ async def _wait_for_endpoint(endpoint, timeout: float) -> bool:
     """Wait for a TCP daemon, whose readiness is a completed hello, not a file."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        client = RuntimeClient(endpoint.address, endpoint=endpoint)
+        client = build("cli.client", RuntimeClient, endpoint.address, endpoint=endpoint)
         try:
             await client.connect(client_kind="cli")
             await client.close()

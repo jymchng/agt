@@ -23,6 +23,8 @@ without a terminal.
 
 from __future__ import annotations
 
+from agt.tui.parts import declare_limit, limit, part
+
 __all__ = [
     "MIN_COLUMNS",
     "MIN_ROWS",
@@ -36,8 +38,8 @@ __all__ = [
 #: The smallest terminal agt lays its frame out in. The design's mockup says
 #: "at least 40×12"; agt's frame needs 40 columns and 10 rows (title 1,
 #: transcript 1, composer 3, notice 1, footer 2, two rows of slack).
-MIN_COLUMNS = 40
-MIN_ROWS = 10
+MIN_COLUMNS = declare_limit("minimum.columns", 40)
+MIN_ROWS = declare_limit("minimum.rows", 10)
 
 TOO_SMALL_BODY = "The session keeps running."
 TOO_SMALL_FOOTER = "ctrl+c twice to exit"
@@ -48,7 +50,7 @@ INDENT = "  "
 
 def is_too_small(width: int, height: int) -> bool:
     """Whether *width* × *height* is below the size the frame needs."""
-    return width < MIN_COLUMNS or height < MIN_ROWS
+    return width < limit("minimum.columns", MIN_COLUMNS) or height < limit("minimum.rows", MIN_ROWS)
 
 
 def too_small_lines(width: int, height: int) -> list[str]:
@@ -63,13 +65,14 @@ def too_small_lines(width: int, height: int) -> list[str]:
         return []
     return [
         f"{INDENT}Terminal too small: {width}×{height}",
-        f"{INDENT}agt needs at least {MIN_COLUMNS}×{MIN_ROWS}",
+        f"{INDENT}agt needs at least {limit('minimum.columns', MIN_COLUMNS)}×{limit('minimum.rows', MIN_ROWS)}",
         "",
         f"{INDENT}{TOO_SMALL_BODY}",
         f"{INDENT}{TOO_SMALL_FOOTER}",
     ]
 
 
+@part("minimum.notice", "text")
 def too_small_text(width: int, height: int) -> str:
     """The whole notice as one string (the rows joined with newlines)."""
     return "\n".join(too_small_lines(width, height))

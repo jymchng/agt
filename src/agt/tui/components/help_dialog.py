@@ -41,16 +41,11 @@ from agt.plugins import registry
 from agt.tui.commands import suggestions
 from agt.tui.components.dialog_keys import DialogKeys
 from agt.tui.parts import Section, as_rows, report, say, sections
-from agt.tui.shortcuts import NARROW_WIDTH, panel_rows, shortcut_lines
+from agt.tui.shortcuts import NARROW_WIDTH, panel_rows
 from agt.tui.templates import load_templates
 from agt.tui.theme import glyphs, style
 
-__all__ = ["HELP_BODY", "HelpDialog"]
-
-#: The panel's body as plain lines, for callers that only want the text (the pty
-#: harness, and the name this module has always exported). It is the registry's
-#: own single-column form, so a line can never be in one and not the other.
-HELP_BODY = shortcut_lines()
+__all__ = ["HelpDialog"]
 
 #: The three tabs, in Claude Code's order.
 TABS: tuple[str, ...] = ("General", "Commands", "Custom commands")

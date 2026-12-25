@@ -21,6 +21,7 @@ import subprocess
 from functools import lru_cache
 
 from agt.plugins import points
+from agt.tui.parts import declare_limit, limit
 
 __all__ = [
     "CHECKERS",
@@ -43,7 +44,7 @@ SPELLCHECK = points.declare(
 #: How long one checker run may take. A hung checker must not freeze the
 #: composer — typing cannot wait on a subprocess, so a timeout means "no
 #: underline", which is the same answer as a machine without a checker.
-TIMEOUT_SECONDS = 2.0
+TIMEOUT_SECONDS = declare_limit("spellcheck.seconds", 2.0)
 
 
 def find_checker(preferred: str = "") -> str | None:
@@ -121,7 +122,7 @@ def _is_misspelled(word: str, checker: str) -> bool:
             input=f"{word}\n",
             text=True,
             capture_output=True,
-            timeout=TIMEOUT_SECONDS,
+            timeout=limit("spellcheck.seconds", TIMEOUT_SECONDS),
             env=_checker_env(),
             check=False,
         )

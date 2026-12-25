@@ -22,6 +22,9 @@ too: a plugin that fails is recorded once and agt's own words are drawn.
 | `tui.tips` | name → a tip shown under a long turn |
 | `tui.notice.kinds` | severity → `NoticeKind(token, word, glyph, title_token)`; a new name is a new severity |
 | `tui.notifications` | runtime event type → `Notification(build, preference, timeout)` |
+| `tui.hub.states` | session state → `HubState(glyph, token, words, group)` in the agent hub |
+| `tui.hub.groups` | title → `HubGroup(order, blurb)`. A session whose group is not here is shown under `Completed` |
+| `tui.goal.states` | goal state → `GoalState(glyph, words, token)` in `/goal` |
 | `tui.dialog.tabs` | tab of `/status` → `Section(order, fn(snapshot, width) -> rows)` |
 
 Footer segments agt has: `mode` 0, `cycle_hint` 10, `interrupt` 20,
@@ -44,6 +47,8 @@ terminal limited to ASCII a glyph that is not ASCII is ignored.
 | --- | --- | --- |
 | `tui.text` | filter | a string about to be drawn; `where`: `footer`, `running`, `meter`, `tip`, `notice`, `dialog`, `rule` |
 | `tui.notice` | filter | a `Notice` about to be drawn; `NONE` draws nothing |
+| `tui.hub.sessions` | filter | the `HubSession`s of the hub; `rows`, what the daemon said of them. Set a session's `state` here |
+| `tui.motion` | filter | the animation level as the TUI starts: `full`, `reduced` or `off` |
 | `tui.table.styled` | event | `table`: a `DataTable` that was given agt's look |
 
 ## Parts and limits
@@ -55,11 +60,15 @@ In `tui.parts`, each with the signature of the function it stands for:
 `running.tip_row`, `running.rows`, `turn.verb`, `turn.running_verb`,
 `meter.cells`, `meter.usage`, `meter.row`, `status.second_row` (the blank row
 under the footer), `status.sentence`, `dialog.tabs`, `dialog.footer`,
-`dialog.features`, `rule`, `badge`, `kv`.
+`dialog.features`, `rule`, `badge`, `kv`, `hub.counts`, `hub.group`, `hub.row`,
+`goal.summary`, `follow.pill`, `minimum.notice`.
 
 In `tui.limits`: `running.counters_after`, `running.tip_after`,
 `running.tip_seconds`, `goal.breath_seconds`, `goal.breath_depth`,
-`meter.context_cells`.
+`meter.context_cells`, `hub.name_width`, `follow.slack` (rows from the end that
+still count as following), `minimum.columns` and `minimum.rows` (the smallest
+terminal agt draws in), `session.paint_seconds` (between repaints of an answer),
+`compact.keep` (messages a bare `/compact` keeps), `spellcheck.seconds`.
 
 ## Example
 

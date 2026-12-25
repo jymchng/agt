@@ -80,7 +80,17 @@ from agt.tui.mentions import (
     mention_token,
 )
 from agt.tui.menu_window import MENU_VISIBLE_ROWS, more_rows, window_rows
-from agt.tui.parts import a_string, construct, filtered, list_of, report, report_point, say
+from agt.tui.parts import (
+    a_string,
+    construct,
+    declare_limit,
+    filtered,
+    limit,
+    list_of,
+    report,
+    report_point,
+    say,
+)
 from agt.tui.prompt_suggestions import (
     DEFAULT_PLACEHOLDER,
     ghost_for,
@@ -107,7 +117,7 @@ STASH_HINT = "draft stashed"
 #: trip. 150 ms is under the threshold where a person notices a delay and over
 #: the fastest typing interval, so a fast typist produces one request for the
 #: token rather than one per character.
-MENTION_DEBOUNCE_SECONDS = 0.15
+MENTION_DEBOUNCE_SECONDS = declare_limit("composer.mention_seconds", 0.15)
 
 #: Claude Code's newline keys (COMP-01, TERM-19). Enter submits; these four
 #: insert a line break instead. ``enter`` is excluded on purpose.
@@ -120,7 +130,7 @@ PLACEHOLDER = DEFAULT_PLACEHOLDER
 #: The placeholder while prompts are queued behind a running turn (COMP-28).
 QUEUE_PLACEHOLDER = "Press up to edit queued messages"
 #: How long Ctrl+X stays armed for the Ctrl+S half of the send-now chord.
-SEND_CHORD_SECONDS = 2.0
+SEND_CHORD_SECONDS = declare_limit("composer.chord_seconds", 2.0)
 #: The gap between a command name and its description. Claude Code does not
 #: align the descriptions into a column — the longest names
 #: (``/fewer-permission-prompts``, 24 cells) would push every short row far
@@ -703,7 +713,7 @@ class Composer(Widget):
 
     def arm_send_chord(self) -> None:
         """Ctrl+X was pressed: Ctrl+S within a moment sends the queue."""
-        self._send_chord_until = time.monotonic() + SEND_CHORD_SECONDS
+        self._send_chord_until = time.monotonic() + limit("composer.chord_seconds", SEND_CHORD_SECONDS)
 
     def send_chord_armed(self) -> bool:
         return time.monotonic() < self._send_chord_until
@@ -946,7 +956,7 @@ class Composer(Widget):
         self._cancel_file_timer()
         try:
             self._file_timer = self.set_timer(
-                MENTION_DEBOUNCE_SECONDS, lambda: self._fire_file_request(query)
+                limit("composer.mention_seconds", MENTION_DEBOUNCE_SECONDS), lambda: self._fire_file_request(query)
             )
         except Exception:  # pragma: no cover - not mounted
             self._file_timer = None
@@ -1339,7 +1349,10 @@ class Composer(Widget):
             return
         body = Text()
         rows = self._menu_rows
-        window = window_rows(len(rows), self._menu_index, MENU_VISIBLE_ROWS)
+        visible = max(1, limit("menu.rows", MENU_VISIBLE_ROWS))
+        # The stylesheet fits agt's own number of rows and the two that count.
+        menu.styles.max_height = None if visible == MENU_VISIBLE_ROWS else visible + 2
+        window = window_rows(len(rows), self._menu_index, visible)
         labels = more_rows(window.above, window.below)
         lines: list[Text] = []
         if labels and window.above:

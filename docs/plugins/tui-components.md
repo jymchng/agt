@@ -25,6 +25,7 @@ screen its methods run as agt's own code would.
 | `tui.goal_dialog` | `components.goal_dialog.GoalDialog` |
 | `tui.scroll_speed_dialog` | `components.scroll_speed_dialog.ScrollSpeedDialog` |
 | `tui.trust_dialog` | `components.workspace_trust.WorkspaceTrustDialog` |
+| `tui.conversation` | `scroll_view.ConversationScroll`, what the transcript scrolls in |
 | `tui.agent_tree`, `tui.status_bar` | `AgentTree`, `StatusBar` |
 
 A dialog of your own needs no table: `app.push_screen(MyScreen())` from a
@@ -65,7 +66,8 @@ All are filters. `NONE` as an answer means an empty one.
 Parts (`tui.parts`): `permission.rows|title|intent|reason|question|meta|keys`,
 `plan.rows|title|question|header|editor_row|box|decided`,
 `model.rows|row|effort|warning`, `resume.entry`, `agent.label`. Limits:
-`composer.paste_characters`, `composer.paste_lines`, `resume.visible_rows`.
+`composer.paste_characters`, `composer.paste_lines`, `composer.chord_seconds`,
+`composer.mention_seconds`, `menu.rows`, `resume.visible_rows`.
 
 ## Options of a permission prompt
 

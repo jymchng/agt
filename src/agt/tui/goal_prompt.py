@@ -19,9 +19,15 @@ left to get wrong.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
+from agt.plugins import registry
+from agt.tui.parts import lookup, part
 from agt.tui.theme import glyphs
 
 __all__ = [
+    "STATES",
+    "GoalState",
     "compact_count",
     "duration_words",
     "goal_lines",
@@ -30,29 +36,45 @@ __all__ = [
     "state_words",
 ]
 
-#: state → (mark, words, colour token). The words are Claude Code's, except
-#: ``active``, which has no reference wording (the capture is of a met goal).
-_STATES: dict[str, tuple[str, str, str]] = {
-    "active": ("goal", "Goal active", "agent"),
-    "paused": ("mode_pause", "Goal paused", "warning"),
-    "blocked": ("fail", "Goal blocked", "danger"),
-    "met": ("ok", "Goal achieved", "success"),
-}
+
+@dataclass(frozen=True)
+class GoalState:
+    """How a goal's state is shown: a field of ``Glyphs``, words, a palette token."""
+
+    glyph: str
+    words: str
+    token: str
 
 
-def _state(state: object) -> tuple[str, str, str]:
-    return _STATES.get(str(state or "active").strip().casefold(), _STATES["active"])
+_ACTIVE = GoalState("goal", "Goal active", "agent")
+
+#: The words are Claude Code's, except ``active``, which has no reference
+#: wording (the capture is of a met goal).
+STATES = registry(
+    "tui.goal.states",
+    {
+        "active": _ACTIVE,
+        "paused": GoalState("mode_pause", "Goal paused", "warning"),
+        "blocked": GoalState("fail", "Goal blocked", "danger"),
+        "met": GoalState("ok", "Goal achieved", "success"),
+    },
+    "Goal state -> GoalState(glyph, words, token) in the /goal dialog.",
+)
+
+
+def _state(state: object) -> GoalState:
+    return lookup(STATES, str(state or "active").strip().casefold(), _ACTIVE, GoalState)
 
 
 def state_words(state: object) -> str:
     """``✔ Goal achieved``: the state line, mark first."""
-    mark, words, _token = _state(state)
-    return f"{getattr(glyphs(), mark)} {words}"
+    shown = _state(state)
+    return f"{getattr(glyphs(), shown.glyph, glyphs().bullet)} {shown.words}"
 
 
 def state_token(state: object) -> str:
     """The palette token the state line is drawn in."""
-    return _state(state)[2]
+    return _state(state).token
 
 
 def compact_count(value: int) -> str:
@@ -79,6 +101,7 @@ def duration_words(seconds: float) -> str:
     return f"{total // 86400}d"
 
 
+@part("goal.summary", "text")
 def goal_summary(stats: dict | None) -> str:
     """``1m · 1 turn · 1k tokens``, omitting what the daemon did not record.
 

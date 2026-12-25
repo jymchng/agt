@@ -28,13 +28,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from agt.tui.parts import declare_limit, limit
+
 __all__ = ["MENU_VISIBLE_ROWS", "MenuWindow", "more_rows", "window_rows"]
 
 #: How many *candidate* rows the menu shows at once. With up to two indicator
 #: rows around them this is ten lines — the ``#composer-menu`` ``max-height`` —
 #: which still leaves the transcript, the prompt and the footer on screen at 24
 #: lines.
-MENU_VISIBLE_ROWS = 8
+MENU_VISIBLE_ROWS = declare_limit("menu.rows", 8)
 
 
 @dataclass(frozen=True)
@@ -56,7 +58,7 @@ class MenuWindow:
         return self.last <= self.first
 
 
-def window_rows(total: int, selected: int, visible: int = MENU_VISIBLE_ROWS) -> MenuWindow:
+def window_rows(total: int, selected: int, visible: int | None = None) -> MenuWindow:
     """The window over *total* candidates that keeps *selected* on screen.
 
     The list scrolls only as far as it must: at the head it pins to the top (so
@@ -69,7 +71,7 @@ def window_rows(total: int, selected: int, visible: int = MENU_VISIBLE_ROWS) -> 
     key handler, and a stale index must not turn a keystroke into a traceback.
     """
     total = max(0, int(total))
-    visible = max(1, int(visible))
+    visible = max(1, limit("menu.rows", MENU_VISIBLE_ROWS) if visible is None else int(visible))
     if total <= 0:
         return MenuWindow(0, 0, 0, 0)
     selected = min(max(0, int(selected)), total - 1)
