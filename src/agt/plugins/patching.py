@@ -115,8 +115,6 @@ class Patcher:
         self._targets: dict[tuple[str, tuple[str, ...]], _Target] = {}
         self._seq = 0
         self._finder = _PatchOnImport(self)
-        #: ``(owner, where, exception)`` sink; the host records it per plugin.
-        self.report: Callable[[str, str, BaseException], None] = points.report
 
     def patch(
         self,
@@ -180,7 +178,7 @@ class Patcher:
                 # The plugin named something that is not there. That is its
                 # error to report, not a reason for agt's import to fail.
                 owner = entry.layers[-1].owner if entry.layers else "?"
-                self.report(owner, f"patch {entry.module}:{'.'.join(entry.path)}", exc)
+                points.report(owner, f"patch {entry.module}:{'.'.join(entry.path)}", exc)
 
     def _refresh(self, entry: _Target, *, loaded: bool = False) -> None:
         module = sys.modules.get(entry.module)

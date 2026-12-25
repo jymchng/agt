@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
-from dataclasses import dataclass
 from typing import Any
 
 from agt.plugins.points import points
@@ -24,17 +23,19 @@ BASE_OWNER = "agt"
 _MISSING: Any = object()
 
 
-@dataclass
 class _Layer:
-    owner: str
-    kind: str  # "set" | "wrap" | "remove"
-    value: Any
-    priority: int
-    seq: int
-    #: The last value a wrap was given, and what it made of it. An unchanged
-    #: value is not wrapped again, so what is looked up twice is one object.
-    given: Any = None
-    made: Any = _MISSING
+    # Not a dataclass: generating one costs every ``agt`` start more than the
+    # rest of this module does.
+    def __init__(self, owner: str, kind: str, value: Any, priority: int, seq: int) -> None:
+        self.owner = owner
+        self.kind = kind  # "set" | "wrap" | "remove"
+        self.value = value
+        self.priority = priority
+        self.seq = seq
+        #: The last value a wrap was given, and what it made of it. An unchanged
+        #: value is not wrapped again, so what is looked up twice is one object.
+        self.given: Any = None
+        self.made: Any = _MISSING
 
     def wrap(self, value: Any, where: str) -> Any:
         if self.made is _MISSING or self.given is not value:
