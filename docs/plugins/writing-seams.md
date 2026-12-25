@@ -17,4 +17,7 @@ Every behaviour gets a named seam; `api.patch` is the safety net, not the plan.
 - Without a plugin, behaviour must not change.
 - Do not add a per-delta or per-keystroke seam that does work when nobody
   listens; an unhandled point costs one dictionary lookup and nothing else.
+- In code that draws, ask `points.has(...)` or `table._layers` first, and keep
+  what a table works out to (an order, a parsed colour) until its `on_change`.
+  `tests/unit/test_plugins_fast_path.py` counts the calls.
 - `agt.plugins` must not import Textual, and the daemon must not either.

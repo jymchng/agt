@@ -462,10 +462,15 @@ MARKS = registry(
 #: ``_current`` with those applied; ``None`` until somebody draws.
 _shown: Theme | None = None
 
+#: The palette last drawn with, and what :func:`_concrete` made of its tokens:
+#: every styled piece of every row asks. Kept no longer than ``_shown``.
+_parsed: tuple[Palette | None, dict[str, str]] = (None, {})
+
 
 def _forget_shown() -> None:
-    global _shown
+    global _shown, _parsed
     _shown = None
+    _parsed = (None, {})
 
 
 COLORS.on_change(_forget_shown)
@@ -565,12 +570,12 @@ def current_theme() -> Theme:
 
 def palette() -> Palette:
     """The active theme's colour tokens."""
-    return _active().palette
+    return (_shown or _active()).palette
 
 
 def glyphs() -> Glyphs:
     """The active theme's glyph set."""
-    return _active().glyphs
+    return (_shown or _active()).glyphs
 
 
 def key_arrows(text: str) -> str:
@@ -608,8 +613,16 @@ def _concrete(token: str) -> str:
     (:func:`blend_toward_black`). Anything else still raises, because a mistyped
     token must not silently become the terminal's default colour.
     """
+    global _parsed
+    shown = palette()
+    of, known = _parsed
+    if of is not shown:
+        known = {}
+        _parsed = (shown, known)
+    elif token in known:
+        return known[token]
     try:
-        value = palette().get(token)
+        value = shown.get(token)
     except KeyError:
         if layered(COLORS, token):
             added = _override(COLORS, token, "default", _current)
@@ -625,14 +638,17 @@ def _concrete(token: str) -> str:
     # Explicitly colorless tokens must stay colorless: fallback colors are only
     # for CSS/ANSI tokens that cannot be parsed by Rich.
     if value in ("", "none", "default"):
+        known[token] = value
         return value
     try:
         Color.parse(value)
+        known[token] = value
         return value
     except ColorParseError:
         pass
     fallbacks = _TOKEN_FALLBACKS.get("light" if _current.light else "dark", {})
-    return fallbacks.get(token, "default")
+    known[token] = fallback = fallbacks.get(token, "default")
+    return fallback
 
 
 def blend_toward_black(token: str, factor: float) -> str:

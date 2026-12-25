@@ -31,7 +31,6 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from agt.plugins.patching import patcher
 from agt.plugins.points import points
 from agt.plugins.registry import registry
 
@@ -178,6 +177,8 @@ class PluginAPI:
         self, target: str, make: Callable[[Any], Any], *, priority: int | None = None, create: bool = False
     ) -> None:
         """Derive any symbol from the current one: ``make(previous) -> value``."""
+        from agt.plugins.patching import patcher  # not needed until something is patched
+
         self.own(patcher.patch(self.name, target, make, priority=self.rank(priority), create=create))
 
     def overlay(self, module: str, replacement: ModuleType | Mapping[str, Any], *, priority: int | None = None) -> None:
@@ -213,7 +214,6 @@ class PluginHost:
         self.problems: list[str] = []
         self._config_path: str | None = None
         points.report = self.report
-        patcher.report = self.report
 
     # ── configuration ────────────────────────────────────────────────────────
     def _section(self) -> dict[str, Any]:
