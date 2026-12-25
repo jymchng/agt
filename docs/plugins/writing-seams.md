@@ -12,6 +12,9 @@ Every behaviour gets a named seam; `api.patch` is the safety net, not the plan.
 
 - Name points and tables `area.thing`, and declare points once at module level:
   `X = points.declare("area.thing", "filter", "one sentence")`.
+- Write the name out where the seam is declared, and give it a doc. Then run
+  `agt --no-plugins plugins points --markdown > docs/plugins/reference.md` in
+  your checkout; `tests/unit/test_plugins_reference.py` fails until you do.
 - Use the `_async` variants wherever the caller is `async`, so handlers may await.
 - Pass context as keywords. Adding a keyword later is compatible.
 - Without a plugin, behaviour must not change.

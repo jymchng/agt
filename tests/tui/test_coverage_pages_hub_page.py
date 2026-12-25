@@ -194,11 +194,14 @@ async def test_a_short_task_is_refused_before_a_session_is_made(tui, runtime):
     assert len(await runtime.sessions.list()) == before
 
 
-async def test_a_task_starts_a_session_and_submits_it(tui, runtime):
-    import os
+async def test_a_task_starts_a_session_and_submits_it(tui, runtime, tmp_path, monkeypatch):
+    from tests.fixtures.conftest import make_git_workspace
 
     app, pilot = tui
-    await runtime.trust.trust(os.getcwd())
+    # The session gets a worktree of the repository it starts in: not this one's.
+    repo = make_git_workspace(tmp_path)
+    monkeypatch.chdir(repo)
+    await runtime.trust.trust(str(repo))
     await app.navigator.navigate("hub")
     await pilot.pause()
     await app.screen._dispatch("implement the thing")
