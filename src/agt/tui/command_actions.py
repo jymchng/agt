@@ -31,6 +31,7 @@ from agt import __version__
 from agt.auth.flows import LOGINS, LoginFlow
 from agt.plugins import build, host, points
 from agt.plugins.components import outdated_components
+from agt.plugins.host import kept_plugins
 from agt.tui.clipboard import copy_to_clipboard
 from agt.tui.commands import COMMANDS, TABLE, UNAVAILABLE, CommandInfo, resolve_command_name
 from agt.tui.commands_data import (
@@ -1566,7 +1567,10 @@ class CommandActions:
         if failed:
             said.append(f"failed: {', '.join(failed)}")
         said += self._restarts(daemon)
-        self._say(" · ".join(said), "success" if len(said) == 1 else "warning")
+        level = "success" if len(said) == 1 else "warning"
+        kept = kept_plugins([*(plugin.as_dict() for plugin in host.plugins.values()), *(daemon.get("plugins") or ())])
+        said += [kept] if kept else []
+        self._say(" · ".join(said), level)
         if failed:
             self._show_plugins(daemon)
 

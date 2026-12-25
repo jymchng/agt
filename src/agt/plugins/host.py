@@ -18,8 +18,8 @@ the way back from a plugin that breaks startup.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import importlib
+import importlib.machinery
 import importlib.metadata
 import importlib.util
 import inspect
@@ -28,7 +28,7 @@ import os
 import stat
 import sys
 import tomllib
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
@@ -77,6 +77,8 @@ class Plugin:
     priority: int = 0
     error: str = ""
     errors: list[str] = field(default_factory=list)
+    #: An installed package this process had imported before, and so did not read again.
+    kept: bool = False
     module: Any = field(default=None, repr=False)
     api: PluginAPI | None = field(default=None, repr=False)
 
@@ -91,6 +93,7 @@ class Plugin:
             "priority": self.priority,
             "error": self.error,
             "errors": list(self.errors),
+            "kept": self.kept,
         }
 
 
@@ -284,7 +287,10 @@ class PluginHost:
             self._offer_directory(user_dir, offer)
         if section.get("entry_points", True):
             for entry in importlib.metadata.entry_points(group=ENTRY_POINT_GROUP):
-                offer(Plugin(entry.name, f"entry point {entry.value}", entry.load))
+                # Not dropped from ``sys.modules`` on a reload: others may use the
+                # package, and would be left with classes that are no longer its.
+                kept = entry.value.partition(":")[0].strip() in sys.modules
+                offer(Plugin(entry.name, f"entry point {entry.value}", entry.load, kept=kept))
         return list(found.values())
 
     def _offer_directory(self, directory: Path, offer: Callable[[Plugin], None]) -> None:
@@ -450,12 +456,8 @@ class PluginHost:
             self.unload(plugin.name)
         self.plugins.clear()
         for name in [key for key in list(sys.modules) if key.startswith(_MODULE_PREFIX)]:
-            spec = getattr(sys.modules.pop(name), "__spec__", None)
-            # Python takes a cached file for current when its size and second
-            # are, and an edit can keep both.
-            if spec is not None and spec.cached:
-                with contextlib.suppress(OSError):
-                    os.unlink(spec.cached)
+            sys.modules.pop(name, None)
+        _sync_finder()
 
     # ── state ────────────────────────────────────────────────────────────────
     def is_active(self, name: str) -> bool:
@@ -505,20 +507,64 @@ def _untrusted(path: Path, file: Path) -> str:
     return ""
 
 
+class _SourceLoader(importlib.machinery.SourceFileLoader):
+    """Compiles the file as it is now, and keeps no bytecode of it.
+
+    Python takes cached bytecode for current when the size and the second of the
+    file are the same, and an edit can keep both.
+    """
+
+    def get_code(self, fullname: str) -> Any:
+        return self.source_to_code(self.get_data(self.path), self.path)
+
+
+class _PackageFinder:
+    """Gives the other modules of a plugin package the same loader, and no one else's."""
+
+    def find_spec(self, fullname: str, path: Sequence[str] | None, target: ModuleType | None = None) -> Any:
+        if not fullname.startswith(_MODULE_PREFIX):
+            return None
+        spec = importlib.machinery.PathFinder.find_spec(fullname, path, target)
+        if spec is not None and type(spec.loader) is importlib.machinery.SourceFileLoader:
+            spec.loader = _SourceLoader(spec.loader.name, spec.loader.path)
+        return spec
+
+
+_finder = _PackageFinder()
+
+
+def _sync_finder() -> None:
+    """Have the finder on ``sys.meta_path`` while a plugin package is loaded."""
+    modules = [module for name, module in list(sys.modules.items()) if name.startswith(_MODULE_PREFIX)]
+    wanted = any(hasattr(module, "__path__") for module in modules)
+    if wanted and _finder not in sys.meta_path:
+        # Just before Python's own, so after the patcher's, which asks the others.
+        own = importlib.machinery.PathFinder
+        at = sys.meta_path.index(own) if own in sys.meta_path else len(sys.meta_path)
+        sys.meta_path.insert(at, _finder)
+    elif not wanted and _finder in sys.meta_path:
+        sys.meta_path.remove(_finder)
+
+
 def _load_file(name: str, file: Path) -> ModuleType:
     full = _MODULE_PREFIX + name
     spec = importlib.util.spec_from_file_location(
-        full, file, submodule_search_locations=[str(file.parent)] if file.name == "__init__.py" else None
+        full,
+        file,
+        loader=_SourceLoader(full, str(file)),
+        submodule_search_locations=[str(file.parent)] if file.name == "__init__.py" else None,
     )
     if spec is None or spec.loader is None:
         raise ImportError(f"cannot load {file}")
     importlib.invalidate_caches()
     module = importlib.util.module_from_spec(spec)
     sys.modules[full] = module
+    _sync_finder()
     try:
         spec.loader.exec_module(module)
     except BaseException:
         sys.modules.pop(full, None)
+        _sync_finder()
         raise
     return module
 
@@ -543,6 +589,14 @@ def plugins_differ(daemon: object) -> str:
             " run agt stop and start agt --no-plugins again"
         )
     return ""
+
+
+def kept_plugins(rows: Iterable[Mapping[str, Any]]) -> str:
+    """What to say of the plugins in *rows* that a reload did not read again, or ``""``."""
+    names = sorted({row["name"] for row in rows if row.get("kept") and row.get("state") != "disabled"})
+    if not names:
+        return ""
+    return f"installed as a package, so not read again; stop and start agt to change it: {', '.join(names)}"
 
 
 def bootstrap(config_path: str | None = None, *, enabled: bool = True, process: str = "cli") -> PluginHost:

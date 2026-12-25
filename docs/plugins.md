@@ -181,7 +181,15 @@ ends. An agent cannot ask for a reload.
 
 A part that is built when its process starts (a *component* such as
 `workspace.git` or `tui.app`) changes when that process is started again; both
-commands name those. Everything else changes on reload.
+commands name those. Everything else changes on reload, with every module of a
+plugin that is a folder.
+
+A plugin that is an *installed package* is not read again, and both commands say
+so: other code may be using the package, and would be left with classes and state
+that are no longer its. Stop and start agt instead (`agt stop`). While you work
+on one, name its folder in `[plugins] paths`, which goes before the installed one
+of the same name; its modules are then read again if it imports them relatively
+(`from . import x`).
 
 ## Areas
 
