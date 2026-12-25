@@ -36,12 +36,12 @@ def activate(api):
 | Name | Entries |
 | --- | --- |
 | `providers` | protocol → `factory(ModelConfig)`; agt's are `anthropic`, `openai`, `chatgpt`, `fake` |
-| `models` | model name → facts: any `ModelConfig` field but the name, and `provider` (a label). They win over `[model]` for that model. An `api_key` here never leaves the daemon |
+| `models` | model name → facts: any `ModelConfig` field but the name, and `provider` (a label). They win over `[model]` for that model: in requests, recorded costs, `/usage`, `/context` and `/autocompact`. An `api_key` here never leaves the daemon |
 | `models.chatgpt` | fallback names when a ChatGPT plan's catalogue cannot be read |
 | `model.efforts` | level → `agt.sessions.model_service.Effort(budget, description, label, aliases)`, offered in ascending budget |
 | `model.url_schemes` | what `[model] base_url` may start with |
 | `provider.openai.finish_reasons` | `finish_reason` → agt's stop reason |
-| `auth.logins` | name → `agt.auth.flows.LoginFlow(login, logout, status)` for `agt login <name>` |
+| `auth.logins` | name → `agt.auth.flows.LoginFlow(login, logout, status, models, title)` for `agt login\|logout\|auth\|models <name>` and `/login\|/logout <name>`. The TUI calls `login` and `logout` in a thread with `out=`, a function for one line of text: print nothing there. `models([model] section)` returns names or an `AccountModels(names, in_use, notes)` |
 | `auth.chatgpt` | `client_id`, `scope`, `*_url`, `redirect_uri`, `refresh_skew` of the ChatGPT sign-in |
 
 ## Components

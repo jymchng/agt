@@ -67,6 +67,7 @@ from agt.tasks.scheduler import TaskScheduler
 from agt.turns.engine import TurnEngine
 from agt.turns.items import ItemStore
 from agt.turns.store import TurnStore
+from agt.turns.usage import model_in_use
 from agt.workspaces.manager import WorkspaceManager
 
 logger = logging.getLogger(__name__)
@@ -277,7 +278,8 @@ class Runtime:
         self.autocompact = build(
             "runtime.autocompact",
             AutocompactService,
-            self.db, lambda: self.config.model, self._emit_event
+            self.db, lambda: self.config.model, self._emit_event,
+            model_in_use=lambda session_id: model_in_use(self, session_id),
         )
         # The model/effort choice is read per request by the turn engine, so
         # ``/model`` lands on the next request rather than the next daemon run.

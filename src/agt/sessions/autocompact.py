@@ -37,6 +37,7 @@ from typing import Any
 
 from agt.exceptions import NotFoundError, ProtocolError
 from agt.plugins import points
+from agt.providers.models import MODELS, window_for
 from agt.turns.seams import around
 from agt.utils import iso_now
 
@@ -91,13 +92,21 @@ def parse_setting(value: Any) -> str | int:
 class AutocompactService:
     """The daemon's durable per-session auto-compaction threshold."""
 
-    def __init__(self, db, config_model, emitter: Emitter | None = None) -> None:
+    def __init__(
+        self,
+        db,
+        config_model,
+        emitter: Emitter | None = None,
+        model_in_use: Callable[[str], Awaitable[str]] | None = None,
+    ) -> None:
         self.db = db
         #: A callable returning the live ``[model]`` section: ``/reload``
         #: replaces the config object in place, so a snapshot here would go
         #: stale and ``auto`` would keep reporting yesterday's window.
         self._config_model = config_model
         self.emitter = emitter
+        #: ``(session_id)`` -> the model it uses, whose window may differ.
+        self._model_in_use = model_in_use
 
     # ── the model's window ──────────────────────────────────────────────────
     def section(self) -> Any:
@@ -106,17 +115,21 @@ class AutocompactService:
             raise ProtocolError("no [model] configuration is available")
         return section
 
-    def window(self) -> int:
-        """The context window the daemon reports for a model request."""
-        return int(getattr(self.section(), "context_window", 0) or 0)
+    def window(self, model: str = "") -> int:
+        """The context window of *model*, or of the configured one."""
+        section = self.section()
+        return window_for(model or getattr(section, "name", ""), section)
+
+    async def _model(self, session_id: str) -> str:
+        return await self._model_in_use(session_id) if MODELS and self._model_in_use is not None else ""
 
     def fraction(self) -> float:
         return float(getattr(self.section(), "autocompact_threshold", 0.9) or 0.9)
 
-    @around("autocompact.threshold", "(service) -> int: the token count 'auto' means.")
-    def derived(self) -> int:
+    @around("autocompact.threshold", "(service, model) -> int: the token count 'auto' means.")
+    def derived(self, model: str = "") -> int:
         """The token count ``auto`` resolves to right now."""
-        return int(self.window() * self.fraction())
+        return int(self.window(model) * self.fraction())
 
     # ── storage ─────────────────────────────────────────────────────────────
     @staticmethod
@@ -161,7 +174,7 @@ class AutocompactService:
         )
 
     # ── what every surface reads ────────────────────────────────────────────
-    def describe_value(self, value: str | int | None) -> dict:
+    def describe_value(self, value: str | int | None, model: str = "") -> dict:
         """Turn a stored value into the setting the reply reports.
 
         ``value`` is what is *recorded* (``"auto"`` or a token count) and
@@ -174,9 +187,9 @@ class AutocompactService:
         if value is None or value == AUTO:
             setting = {
                 "value": AUTO,
-                "tokens": self.derived(),
+                "tokens": self.derived(model),
                 "floor": MIN_TOKENS,
-                "ceiling": self.window(),
+                "ceiling": self.window(model),
                 "source": "model",
             }
         else:
@@ -184,7 +197,7 @@ class AutocompactService:
                 "value": int(value),
                 "tokens": int(value),
                 "floor": MIN_TOKENS,
-                "ceiling": self.window(),
+                "ceiling": self.window(model),
                 "source": "session",
             }
         return points.apply(SETTING, setting, service=self, value=value)
@@ -192,7 +205,7 @@ class AutocompactService:
     async def get(self, session_id: str) -> dict:
         """The session's effective setting: ``auto`` or its own token count."""
         await self._assert_session(session_id)
-        return self.describe_value(await self.stored(session_id))
+        return self.describe_value(await self.stored(session_id), await self._model(session_id))
 
     async def set(self, session_id: str, value: Any, *, by: str = "user") -> dict:
         """Validate and record *value*; returns the new setting and the old one.
@@ -204,8 +217,9 @@ class AutocompactService:
         """
         await self._assert_session(session_id)
         wanted = parse_setting(value)
+        model = await self._model(session_id)
         if isinstance(wanted, int):
-            window = self.window()
+            window = self.window(model)
             if wanted < MIN_TOKENS:
                 raise ProtocolError(
                     f"autocompact must be at least {MIN_TOKENS} token, not {wanted}",
@@ -221,9 +235,9 @@ class AutocompactService:
                         "requested": wanted,
                     },
                 )
-        previous = self.describe_value(await self.stored(session_id))
+        previous = self.describe_value(await self.stored(session_id), model)
         await self._store(session_id, wanted)
-        setting = self.describe_value(wanted)
+        setting = self.describe_value(wanted, model)
         if self.emitter is not None:
             await self.emitter(
                 "session.autocompact_changed",

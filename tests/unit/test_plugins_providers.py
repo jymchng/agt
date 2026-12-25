@@ -401,3 +401,69 @@ def test_login_flows_reach_the_command_line(plugin, capsys):
     with pytest.raises(SystemExit):
         cli.build_parser().parse_args(["login", "acme"])
     capsys.readouterr()
+
+
+async def test_reports_follow_the_window_of_the_sessions_model(plugin, runtime):
+    from agt.exceptions import ProtocolError
+    from agt.runtime.usage import runtime_usage, stats_report, usage_report
+    from agt.turns.usage import context_report
+
+    session = await runtime.sessions.create("s")
+    other = await runtime.sessions.create("other")
+    sid = session["id"]
+    configured = runtime.config.model.context_window
+
+    record = plugin(lambda api: api.registry("models").add("big", {"context_window": 3_000_000}))
+    await runtime.models.set(sid, model="big")
+    context = await context_report(runtime, sid)
+    assert (context["window"], context["model"]) == (3_000_000, "big")
+    assert context["window_source"] == {"kind": "models", "key": "big"}
+    setting = await runtime.autocompact.get(sid)
+    assert setting["ceiling"] == 3_000_000 and setting["tokens"] == int(3_000_000 * runtime.autocompact.fraction())
+    assert (await runtime.autocompact.set(sid, 2_000_000))["setting"]["tokens"] == 2_000_000
+    with pytest.raises(ProtocolError):
+        await runtime.autocompact.set(other["id"], 2_000_000)
+    usage = await usage_report(runtime, sid)
+    assert (usage["context_window"], usage["model"]) == (3_000_000, "big")
+    windows = {row["session_id"]: row["context_window"] for row in (await usage_report(runtime))["per_session"]}
+    assert windows == {sid: 3_000_000, other["id"]: configured}
+    assert (await runtime_usage(runtime))["context_window"] == configured
+    assert (await stats_report(runtime))["running_agents"] == 2
+
+    host.unload(record.name)
+    assert (await context_report(runtime, sid))["window"] == configured
+    assert (await runtime.autocompact.get(sid))["ceiling"] == configured
+    assert (await usage_report(runtime, sid))["context_window"] == configured
+
+
+def test_models_of_every_account(plugin, capsys, monkeypatch):
+    from agt.auth.flows import AccountModels
+
+    def refuse(section):
+        raise credentials.AuthError("nobody is signed in to down")
+
+    def nothing(**_):
+        return None
+
+    def activate(api):
+        logins = api.registry("auth.logins")
+        logins.add("acme", LoginFlow(nothing, nothing, lambda: "ann", lambda section: ["a1", "a2"], "Acme"))
+        logins.add("zed", LoginFlow(nothing, nothing, nothing, lambda section: AccountModels(["z1"], "z1", ["a note"])))
+        logins.add("down", LoginFlow(nothing, nothing, nothing, refuse))
+        logins.add("mute", LoginFlow(nothing, nothing, nothing))
+
+    before = cli.main(["models"])
+    signed_out = capsys.readouterr().err
+    record = plugin(activate)
+    assert cli.main(["models"]) == 0
+    printed = capsys.readouterr()
+    assert printed.out == "Acme:\n  a1\n  a2\nzed:\n* z1\n"
+    assert "a note" in printed.err and "nobody is signed in to down" in printed.err
+    assert cli.main(["models", "acme"]) == 0
+    assert capsys.readouterr().out == "  a1\n  a2\n"
+    assert cli.main(["models", "down"]) == cli.main(["models", "mute"]) == 1
+    assert cli.main(["auth", "acme"]) == 0 and cli.main(["auth"]) == 1
+    capsys.readouterr()
+    host.unload(record.name)
+    assert cli.main(["models"]) == before == 1
+    assert capsys.readouterr().err == signed_out

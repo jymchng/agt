@@ -48,12 +48,15 @@ async def test_a_plugin_adds_a_status_and_the_row_survives_its_removal(plugin, r
     record = plugin(activate)
     row = await runtime.agents.transition(agent, "reviewing")
     assert row["status"] == "reviewing"
+    assert await runtime.agents.count_active_global() == 1
+    assert await runtime.agents.count_active_in_session(row["session_id"]) == 1
     assert AgentStatus("reviewing") == "reviewing" and runtime.agents.is_active_status("reviewing")
     validate_task_transition("completed", "ready")
 
     host.unload(record.name)
     assert runtime.agents.is_active_status("reviewing") is False
     assert (await runtime.status())["agents"]["active"] == 0
+    assert await runtime.agents.count_active_global() == 0
     with pytest.raises(ValueError):
         AgentStatus("reviewing")
     with pytest.raises(StateTransitionError):
