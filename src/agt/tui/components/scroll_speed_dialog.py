@@ -31,6 +31,7 @@ from textual.containers import Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Static
 
+from agt.tui.components.dialog_keys import DialogKeys
 from agt.tui.scroll_speed import MAX_SPEED, MIN_SPEED, ScrollSpeed, clamp_speed
 from agt.tui.theme import glyphs, style
 
@@ -41,8 +42,10 @@ TITLE = "Scroll speed"
 FOOT_LABEL = "ok enter"
 
 
-class ScrollSpeedDialog(ModalScreen):
+class ScrollSpeedDialog(DialogKeys, ModalScreen):
     """Choose the wheel multiplier and whether a flick accelerates."""
+
+    component_name = "tui.scroll_speed_dialog"
 
     BINDINGS: ClassVar[list] = [
         Binding("up", "move(-1)", "Previous", show=False),

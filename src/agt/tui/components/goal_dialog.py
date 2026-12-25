@@ -17,14 +17,18 @@ from textual.containers import Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Static
 
+from agt.tui.components.dialog_keys import DialogKeys
 from agt.tui.goal_prompt import goal_lines
+from agt.tui.parts import say
 from agt.tui.theme import style
 
 __all__ = ["GoalDialog"]
 
 
-class GoalDialog(ModalScreen):
+class GoalDialog(DialogKeys, ModalScreen):
     """``Goal``, its summary, state and condition, and the way out."""
+
+    component_name = "tui.goal_dialog"
 
     BINDINGS: ClassVar[list] = [
         Binding("escape", "close", "Close"),
@@ -65,7 +69,7 @@ class GoalDialog(ModalScreen):
         ):
             if index:
                 text.append("\n")
-            text.append(line, style=style(token, bold=index == 0))
+            text.append(say(line, "dialog"), style=style(token, bold=index == 0))
         return text
 
     def action_close(self) -> None:

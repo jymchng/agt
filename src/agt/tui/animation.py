@@ -33,6 +33,7 @@ renderer asks: a replayed transcript is history, and history does not move.
 
 from __future__ import annotations
 
+from agt.plugins import points
 from agt.tui.motion import pulses, still_marks
 
 __all__ = [
@@ -56,6 +57,14 @@ BLINK_FRAMES = 4
 #: looking directly at, short enough that a burst of completions does not paint
 #: the transcript.
 FLASH_FRAMES = 6
+
+
+MARKER = points.declare(
+    "tui.animation.marker", "filter", "A running tool's marker (context: frame, awaiting, replaying)."
+)
+FLASH = points.declare(
+    "tui.animation.flash", "filter", "The theme token a just-finished row is tinted with; NONE for no tint (context: frame, since)."
+)
 
 
 def animating(*, replaying: bool = False) -> bool:
@@ -127,12 +136,11 @@ def tool_marker(
     *rest* is the static equivalent used at ``reduced``/``off``, while replaying,
     and while awaiting; it defaults to the marker itself.
     """
-    settled = rest or marker
     if awaiting or not animating(replaying=replaying):
-        return settled
-    if blink and not blink_on(frame):
-        return " "
-    return marker
+        marker = rest or marker
+    elif blink and not blink_on(frame):
+        marker = " "
+    return points.apply(MARKER, marker, frame=frame, awaiting=awaiting, replaying=replaying) or ""
 
 
 def flash_token(frame: int, *, since: int = 0) -> str | None:
@@ -146,6 +154,10 @@ def flash_token(frame: int, *, since: int = 0) -> str | None:
     its own is exactly the motion the setting asks to stop, and the row's
     duration and result already say it finished.
     """
+    return points.apply(FLASH, _flash(frame, since), frame=frame, since=since)
+
+
+def _flash(frame: int, since: int) -> str | None:
     if not pulses():
         return None
     elapsed = max(0, frame - since)

@@ -31,7 +31,9 @@ from textual.containers import VerticalScroll
 from textual.screen import Screen
 from textual.widgets import Static
 
+from agt.tui.components.dialog_keys import DialogKeys
 from agt.tui.context_rows import context_rows
+from agt.tui.parts import construct
 
 logger = logging.getLogger(__name__)
 
@@ -42,8 +44,10 @@ __all__ = ["ContextDialog", "open_context_dialog"]
 CONTEXT_ROUTE = "session.usage"
 
 
-class ContextDialog(Screen):
+class ContextDialog(DialogKeys, Screen):
     """``Context usage`` — the grid, the category rows and the detail sections."""
+
+    component_name = "tui.context_dialog"
 
     BINDINGS: ClassVar[list] = [
         Binding("escape", "close", "Close"),
@@ -178,6 +182,6 @@ class ContextDialog(Screen):
 
 async def open_context_dialog(app, session_id: str | None = None) -> ContextDialog:
     """Open the ``/context`` screen for *session_id* (``/context`` does this)."""
-    dialog = ContextDialog(app, session_id=session_id)
+    dialog = construct("tui.context_dialog", ContextDialog, app, session_id=session_id)
     app.push_screen(dialog)
     return dialog

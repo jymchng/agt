@@ -4,6 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from agt.plugins import points
+
+NAVIGATE = points.declare(
+    "tui.navigate", "around", "Open a page: async (call_next, page, **params)."
+)
+
 
 class PageNavigator:
     """Push/pop based navigation with a visited-pages history.
@@ -19,6 +25,9 @@ class PageNavigator:
         self.history: list[str] = []
 
     async def navigate(self, page: str, **params) -> None:
+        await points.call(NAVIGATE, self._navigate, page, **params)
+
+    async def _navigate(self, page: str, **params) -> None:
         screen = self.builder(page, params)
         self.history.append(page)
         self.app.push_screen(screen)

@@ -16,9 +16,13 @@ from textual.containers import Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Input, Static
 
+from agt.tui.components.dialog_keys import DialogKeys
 
-class HistorySearch(ModalScreen):
+
+class HistorySearch(DialogKeys, ModalScreen):
     """Filter the prompt history and hand the chosen prompt back."""
+
+    component_name = "tui.history_search"
 
     BINDINGS: ClassVar[list] = [
         Binding("escape", "dismiss_search", "Cancel"),

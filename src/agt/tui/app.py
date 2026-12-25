@@ -33,10 +33,10 @@ from typing import cast
 from rich.text import Text
 from textual.app import App, ComposeResult, ScreenStackError
 from textual.binding import BindingType
-from textual.events import MouseScrollDown, MouseScrollUp
+from textual.events import Key, MouseScrollDown, MouseScrollUp
 from textual.widgets import Static
 
-from agt.plugins import PluginVeto, build, points
+from agt.plugins import PluginVeto, build, points, registry
 from agt.tui.clipboard import copy_to_clipboard, copy_to_tmux_buffer
 from agt.tui.command_actions import CommandActions, argument_of
 from agt.tui.commands import NAVIGATION, CommandInfo, resolve_command_name
@@ -45,25 +45,16 @@ from agt.tui.components.help_dialog import HelpDialog
 from agt.tui.components.status_bar import StatusBar
 from agt.tui.components.workspace_trust import WorkspaceTrustDialog
 from agt.tui.items import stamp
+from agt.tui.keys import COMPOSER_KEYS, KEYS, KeyBinding, declared
 from agt.tui.motion import level_from_config, pulses, set_motion, ticks
 from agt.tui.navigation.navigator import PageNavigator
-from agt.tui.pages.activity import ActivityPage
-from agt.tui.pages.agent import AgentPage
-from agt.tui.pages.agents import AgentsPage
-from agt.tui.pages.approvals import ApprovalsPage
 from agt.tui.pages.base import PageBase
-from agt.tui.pages.home import HomePage
-from agt.tui.pages.hub import HubPage
-from agt.tui.pages.registry import PageRegistry
-from agt.tui.pages.session import SessionPage
-from agt.tui.pages.sessions import SessionsPage
-from agt.tui.pages.settings import SettingsPage
-from agt.tui.pages.task import TaskPage
-from agt.tui.pages.tasks import TasksPage
-from agt.tui.pages.workspace import WorkspacePage
+from agt.tui.pages.registry import PAGES, PageRegistry, UnknownPage
+from agt.tui.parts import construct
 from agt.tui.restore import SignalRestorer, restore_sequences
 from agt.tui.runtime_client import TuiRuntimeClient
 from agt.tui.scroll_speed import DEFAULT_SPEED, ScrollSpeed, clamp_speed, rows_for_notch, streak_after
+from agt.tui.shell import READY, UNMOUNTED, Shell, cause_of, plugin_of
 from agt.tui.state.store import Notice, UIState
 from agt.tui.statusline import (
     GOAL_BREATH_COARSE_FRAMES,
@@ -97,6 +88,21 @@ logger = logging.getLogger(__name__)
 COMMAND_RUN = points.declare(
     "tui.command.run", "around", "Settle one slash command: (call_next, app, text), text being '/name argument'."
 )
+EVENT = points.declare(
+    "tui.event", "filter", "A runtime event before the TUI reads it; NONE drops it (context: app). May be async."
+)
+KEY = points.declare(
+    "tui.key", "filter", "A pressed key's name before anything sees it; NONE swallows it (context: app, event)."
+)
+NOTICE = points.declare("tui.notice.show", "around", "Show a line above the footer: (call_next, severity, message).")
+TOAST = points.declare("tui.toast", "around", "Show a hint on the footer: (call_next, text, seconds).")
+STATUS = points.declare("tui.status_state", "filter", "The footer's StatusState before it is drawn (context: app).")
+TERMINAL = points.declare(
+    "tui.terminal.write", "filter", "A control sequence for the terminal; NONE drops it (context: app)."
+)
+WINDOW_TITLE = points.declare("tui.window_title", "filter", "The terminal tab's title (context: app).")
+LANDING = points.declare("tui.landing", "around", "Choose the first page: async (call_next) -> (page, params).")
+EXIT_LINE = points.declare("tui.exit_line", "filter", "What is printed after the TUI closes (context: app).")
 
 GLOBAL_BINDINGS = [
     # Claude Code's global keys, exactly (AGENTS.md ruling 6).
@@ -156,6 +162,19 @@ QUIT_CONFIRM_SECONDS = 0.8
 #: How often the status line's spinner advances while work runs.
 SPINNER_SECONDS = 0.12
 
+#: The same four, by name, for a plugin to change; read on each use (the
+#: spinner's when the app starts).
+TIMINGS = registry(
+    "tui.timings",
+    {
+        "notice": NOTICE_SECONDS,
+        "toast": TOAST_SECONDS,
+        "quit_confirm": QUIT_CONFIRM_SECONDS,
+        "spinner": SPINNER_SECONDS,
+    },
+    "How long notices, toasts and the exit confirmation last, and the spinner's step, in seconds.",
+)
+
 AGT_CSS = """
 App, Screen { background: ansi_default; }
 #status-dock { height: auto; dock: bottom; background: ansi_default; }
@@ -164,6 +183,10 @@ App, Screen { background: ansi_default; }
 #palette-box { width: 60%; margin: 4 10; height: auto; max-height: 16; border: round $accent; background: ansi_default; }
 DataTable > .datatable--even-row, DataTable > .datatable--odd-row { background: ansi_default; }
 DataTable > .datatable--hover { text-style: reverse; }
+.plugin-slot { height: auto; background: ansi_default; }
+#plugin-left { split: left; width: auto; max-width: 40%; height: 100%; }
+#plugin-right { split: right; width: auto; max-width: 40%; height: 100%; }
+#plugin-left > Static, #plugin-right > Static { width: auto; }
 """
 
 
@@ -214,7 +237,8 @@ class AgtApp(App):
         #: Launch into a fresh session (the ``agt`` entry point); tests navigate
         #: for themselves and stay on ``default_page``.
         self.start_session = start_session
-        self.state = UIState()
+        self.state = build("tui.state", UIState)
+        self.shell = Shell(self)
         self.version = version
         #: Claude Code's ``showTurnDuration`` (REND-13): whether a finished
         #: answer wears its ``✻ Worked for 2s`` closing line. The launcher sets
@@ -236,21 +260,6 @@ class AgtApp(App):
         self.runtime: TuiRuntimeClient | None = None
         self.navigator: PageNavigator | None = None
         self.page_registry = PageRegistry()
-        for page_cls in (
-            HomePage,
-            SessionsPage,
-            SessionPage,
-            AgentsPage,
-            HubPage,
-            AgentPage,
-            TasksPage,
-            TaskPage,
-            WorkspacePage,
-            ApprovalsPage,
-            ActivityPage,
-            SettingsPage,
-        ):
-            self.page_registry.register(page_cls.page_name, page_cls)
         #: How much animates (A11Y-01). Set before the first paint so the very
         #: first frame is already still at ``reduced``, rather than animating
         #: once and then freezing.
@@ -359,10 +368,7 @@ class AgtApp(App):
     # ── chrome ───────────────────────────────────────────────────────────────
 
     def build_page(self, page: str, params: dict) -> PageBase:
-        page_cls = self.page_registry._factories.get(page)
-        if page_cls is None:
-            raise KeyError(f"unknown page {page!r}")
-        return page_cls(self, params)
+        return self.page_registry.build(page, params, self)
 
     def compose(self) -> ComposeResult:
         """The app owns no chrome: every page composes its own (see ``PageBase``).
@@ -390,15 +396,18 @@ class AgtApp(App):
         # to happen in the handler (TERM-20).
         self._signal_restorer.install()
         self.tmux_hints = tmux_advice().hints()
-        self.navigator = PageNavigator(self, self.build_page)
-        self.runtime = TuiRuntimeClient(
+        self.navigator = build("tui.navigator", PageNavigator, self, self.build_page)
+        self.shell.start()
+        self.runtime = build(
+            "tui.runtime_client",
+            TuiRuntimeClient,
             self.socket_path,
             endpoint=getattr(self, "endpoint", None),
             on_event=self._on_runtime_event,
             on_connection_change=self._on_connection_change,
         )
         self.run_worker(self._start_runtime(), exclusive=False)
-        self._spin_timer = self.set_interval(SPINNER_SECONDS, self._tick)
+        self._spin_timer = self.set_interval(TIMINGS["spinner"], self._tick)
 
     async def _start_runtime(self) -> None:
         connected = await self.runtime.start() if self.runtime is not None else False
@@ -415,11 +424,18 @@ class AgtApp(App):
         else:
             self._warn_if_stale_daemon()
         page, params = self.default_page, {}
-        if connected and self.start_session:
-            page, params = await self._landing_page()
+        landing = self._landing_page if connected and self.start_session else self._default_landing
+        try:
+            page, params = await points.call(LANDING, landing)
+        except Exception as exc:
+            if not points.has("around", LANDING):
+                raise
+            logger.warning("no landing page", exc_info=True)
+            self._notify("error", f"landing page: {exc}")
         navigator = self.navigator
         assert navigator is not None  # created in on_mount, before this worker
         await navigator.navigate(page, **params)
+        self.shell.announce(READY, reloaded=False)
         if self.resume_session == "":
             self.resume_session = None
             self.call_after_refresh(self._open_resume_picker)
@@ -427,13 +443,18 @@ class AgtApp(App):
             wanted, self.resume_session = self.resume_session, None
             self.run_worker(self._resume_named(wanted), exclusive=False)
 
+    async def _default_landing(self) -> tuple[str, dict]:
+        return self.default_page, {}
+
     def _open_resume_picker(self) -> None:
         """Open the ``/resume`` picker (``agt -r`` with no value)."""
         from agt.tui.components.resume_picker import ResumePicker
 
         row = self.state.sessions.get(self.current_session_id or "") or {}
         self.push_screen(
-            ResumePicker(
+            construct(
+                "tui.resume_picker",
+                ResumePicker,
                 self.runtime,
                 current_workspace_id=str(row.get("workspace_id") or ""),
             ),
@@ -514,7 +535,7 @@ class AgtApp(App):
                 return self.default_page, {}
             details = getattr(exc, "details", None) or {}
             workspace_path = str(details.get("workspace_path") or workspace_path)
-            if not await self.push_screen_wait(WorkspaceTrustDialog(workspace_path)):
+            if not await self.push_screen_wait(construct("tui.trust_dialog", WorkspaceTrustDialog, workspace_path)):
                 self._notify("warning", f"workspace not trusted · {workspace_path}")
                 return self.default_page, {}
             try:
@@ -660,7 +681,7 @@ class AgtApp(App):
             # the session page's own turn is a thing that drives: without this
             # the live line's mark froze on its first frame (REND-18).
             self._driving = True
-        return state
+        return points.apply(STATUS, state, app=self)
 
     def _tick(self) -> None:
         """Advance the spinner and retire a notice that has had its time.
@@ -875,7 +896,11 @@ class AgtApp(App):
             self._notify("success", f"scroll speed: {describe(self.scroll_speed_setting())}")
 
         try:
-            self.push_screen(ScrollSpeedDialog(self.scroll_speed_setting(), on_done=chosen))
+            self.push_screen(
+                construct(
+                    "tui.scroll_speed_dialog", ScrollSpeedDialog, self.scroll_speed_setting(), on_done=chosen
+                )
+            )
         except Exception:  # pragma: no cover - no screen stack in a headless test
             return False
         return True
@@ -933,14 +958,53 @@ class AgtApp(App):
         self.scroll_sensitivity_y = float(rows)
 
     async def on_event(self, event) -> None:
-        """Scale the wheel before forwarding it (CMD-42).
+        """Scale the wheel before forwarding it (CMD-42), and offer keys to plugins.
 
-        Only the two wheel events are intercepted; everything else goes straight
-        through, so this hook stays cheaper than the dispatch it wraps.
+        Only the two wheel events and, when a plugin filters or binds them, key
+        presses are intercepted; everything else goes straight through, so this
+        hook stays cheaper than the dispatch it wraps.
         """
+        if isinstance(event, Key) and not event.is_forwarded:
+            event = self._filtered_key(event)
+            if event is None or await self.shell.press(event):
+                return
         if isinstance(event, (MouseScrollDown, MouseScrollUp)):
             self._scroll_by(1 if isinstance(event, MouseScrollDown) else -1, event)
         await super().on_event(event)
+
+    def _filtered_key(self, event: Key) -> Key | None:
+        """*event* after the plugins' ``tui.key`` filters; ``None`` to ignore it."""
+        if not points.has("filter", KEY):
+            return event
+        try:
+            key = points.apply(KEY, event.key, app=self, event=event)
+        except PluginVeto:
+            return None
+        if not key or key == event.key:
+            return event if key else None
+        from textual.keys import _character_to_key
+
+        return Key(_character_to_key(key), key) if len(key) == 1 else Key(key, None)
+
+    async def action_plugin_key(self, scope: str, key: str) -> None:
+        """Run the function a plugin bound to *key* (``tui.keys``)."""
+        await self.shell.run_key(scope, key)
+
+    async def action_composer_key(self, key: str) -> None:
+        """Do what *key* does in the composer, whatever key was really pressed."""
+        composer = self._focused_composer()
+        if composer is not None:
+            await composer._area._on_key(Key(key, None))
+
+    def _handle_exception(self, error: Exception) -> None:
+        """End the app on an unhandled exception, unless it is a plugin's own."""
+        cause = cause_of(error)
+        if isinstance(cause, UnknownPage):
+            # A command or a key for a page whose plugin has gone.
+            self._notify("warning", str(cause.args[0]))
+            return
+        if not self.shell.absorb(error):
+            super()._handle_exception(error)
 
     def turn_running(self) -> bool:
         """Whether a turn is in flight in the session on screen (CMD-51).
@@ -1028,6 +1092,9 @@ class AgtApp(App):
         driver = getattr(self, "_driver", None)
         if driver is None:
             return
+        sequence = points.apply(TERMINAL, sequence, app=self)
+        if not sequence:
+            return
         try:
             driver.write(sequence)
         except Exception:  # teardown, or a headless run
@@ -1049,6 +1116,10 @@ class AgtApp(App):
         self._write_terminal(set_title(self.format_window_title()))
 
     def format_window_title(self) -> str:
+        """The tab's title, after the plugins' ``tui.window_title`` filters."""
+        return points.apply(WINDOW_TITLE, self._window_title(), app=self) or ""
+
+    def _window_title(self) -> str:
         """``agt · <session title>``, or the hub's ``N need you · agt agents``.
 
         The hub's wording is Claude Code's (TERM-14): a count of the approvals
@@ -1196,8 +1267,18 @@ class AgtApp(App):
 
     def _notify(self, severity: str, message: str) -> None:
         """Show *message* under the status row for a few seconds."""
+        try:
+            points.call(NOTICE, self._post_notice, severity, message)
+        except Exception as exc:
+            # Anything may report a notice, so a plugin's handler that fails
+            # must not make its caller fail too.
+            if not isinstance(exc, PluginVeto):
+                logger.warning("notice handler failed", exc_info=True)
+                self._post_notice(severity, message)
+
+    def _post_notice(self, severity: str, message: str) -> None:
         self.state.notice = Notice(severity, message, created=time.monotonic())
-        self._notice_deadline = time.monotonic() + NOTICE_SECONDS
+        self._notice_deadline = time.monotonic() + TIMINGS["notice"]
         self._redraw_status()
 
     # ── composer toasts ──────────────────────────────────────────────────────
@@ -1210,12 +1291,16 @@ class AgtApp(App):
         means "until the next key", which the composer clears by calling
         :meth:`clear_toast`.
         """
+        try:
+            points.call(TOAST, self._post_toast, text, seconds)
+        except Exception as exc:
+            if not isinstance(exc, PluginVeto):
+                logger.warning("toast handler failed", exc_info=True)
+                self._post_toast(text, seconds)
+
+    def _post_toast(self, text: str, seconds: float | None = None) -> None:
         self._toast = text
-        self._toast_deadline = (
-            time.monotonic() + (TOAST_SECONDS if seconds is None else seconds)
-            if seconds is not None
-            else 0.0
-        )
+        self._toast_deadline = 0.0 if seconds is None else time.monotonic() + seconds
         self._redraw_status()
 
     def clear_toast(self) -> None:
@@ -1278,6 +1363,10 @@ class AgtApp(App):
         from agt.tui.components.notifications import notify_runtime_event
 
         try:
+            if points.has("filter", EVENT):
+                envelope = await points.apply_async(EVENT, envelope, app=self)
+                if envelope is None:
+                    return
             notify_runtime_event(self, envelope, self.state.notifications_enabled)
             self._track_mode(envelope)
             self._track_model(envelope)
@@ -1307,9 +1396,9 @@ class AgtApp(App):
         except PluginVeto as veto:
             self._notify("warning", str(veto) or f"{command.split(' ')[0]} was refused by a plugin")
         except Exception as exc:
-            # Only a plugin's around handler gets here: agt's own handlers
-            # report their failures, and a worker that raises ends the app.
-            if not points.has("around", COMMAND_RUN):
+            # A plugin's around handler, or a page of a plugin that fails or has
+            # gone. agt's own handlers report their failures.
+            if not (points.has("around", COMMAND_RUN) or isinstance(exc, UnknownPage) or plugin_of(exc)):
                 raise
             logger.warning("slash command %s failed", command, exc_info=True)
             self._notify("error", f"{command.split(' ')[0]}: {exc}")
@@ -1337,10 +1426,10 @@ class AgtApp(App):
 
     def show_help(self) -> None:
         """Open OpenCode's help modal: two lines pointing at the palette."""
-        self.push_screen(HelpDialog(self))
+        self.push_screen(construct("tui.help_dialog", HelpDialog, self))
 
     def action_palette(self) -> None:
-        self.push_screen(CommandPalette(self))
+        self.push_screen(construct("tui.command_palette", CommandPalette, self))
 
     def action_quit_confirm(self) -> None:
         """Ctrl+C once arms quitting, twice within a moment exits.
@@ -1356,7 +1445,7 @@ class AgtApp(App):
             self.exit()
             return
         self._quit_armed = True
-        self._quit_armed_until = now + QUIT_CONFIRM_SECONDS
+        self._quit_armed_until = now + TIMINGS["quit_confirm"]
         self._notify("warning", "Press Ctrl-C again to exit")
 
     def action_quit_confirm_d(self) -> None:
@@ -1365,7 +1454,7 @@ class AgtApp(App):
         if now < self._ctrl_d_armed_until:
             self.exit()
             return
-        self._ctrl_d_armed_until = now + QUIT_CONFIRM_SECONDS
+        self._ctrl_d_armed_until = now + TIMINGS["quit_confirm"]
         self._notify("warning", "Press Ctrl-D again to exit")
 
     def action_interrupt(self) -> None:
@@ -1632,7 +1721,11 @@ class AgtApp(App):
                     self.run_worker(refresh(), exclusive=False)
 
         try:
-            self.push_screen(ModelPicker(self.runtime, session_id=session or None, on_done=_done))
+            self.push_screen(
+                construct(
+                    "tui.model_picker", ModelPicker, self.runtime, session_id=session or None, on_done=_done
+                )
+            )
         except Exception:  # pragma: no cover - no screen stack in a headless test
             return False
         return True
@@ -1664,6 +1757,9 @@ class AgtApp(App):
         Empty when no session was open: there is nothing to resume, and a
         made-up id would be worse than no line.
         """
+        return points.apply(EXIT_LINE, self._exit_line(), app=self) or ""
+
+    def _exit_line(self) -> str:
         session_id = self.current_session_id
         if not session_id:
             return ""
@@ -1708,6 +1804,8 @@ class AgtApp(App):
         # app's business any more.
         self._signal_restorer.uninstall()
         self.restore_terminal()
+        self.shell.stop()
+        await self.shell.emit(UNMOUNTED)
         if self._spin_timer is not None:
             self._spin_timer.stop()
             self._spin_timer = None
@@ -1718,6 +1816,24 @@ class AgtApp(App):
         if self.runtime is not None:
             await self.runtime.close()
         self.runtime = None
+
+
+#: Every declared binding, so a plugin can read, move or remove any of them.
+KEYS.set_base(
+    {
+        **declared("app", AgtApp),
+        **{
+            f"composer:{key}": KeyBinding(f"app.composer_key({key!r})", what)
+            for key, what in COMPOSER_KEYS.items()
+        },
+        **{
+            name: binding
+            for page, page_cls in PAGES.items()
+            if isinstance(page_cls, type)
+            for name, binding in declared(page, page_cls).items()
+        },
+    }
+)
 
 
 def run_tui(
@@ -1739,7 +1855,9 @@ def run_tui(
     resume_session: str | None = None,
 ) -> int:
     """Blocking entry point for the TUI (used by ``agt attach`` and default ``agt``)."""
-    app = AgtApp(
+    app = build(
+        "tui.app",
+        AgtApp,
         socket_path,
         default_page=default_page,
         theme_name=theme_name,

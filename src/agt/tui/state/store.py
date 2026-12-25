@@ -9,6 +9,12 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, field
 
+from agt.plugins import points
+
+REFRESHES = points.declare(
+    "tui.event.refreshes", "filter", "Whether an event makes a session page read the daemon again (context: envelope)."
+)
+
 
 @dataclass
 class Notice:
@@ -182,6 +188,10 @@ def changes_the_session(envelope: dict) -> bool:
     The cheap answer the page needs on every frame: an event that only streams
     text, or that the store already folded in, does not earn the round-trip.
     """
+    return points.apply(REFRESHES, _changes_the_session(envelope), envelope=envelope)
+
+
+def _changes_the_session(envelope: dict) -> bool:
     if envelope.get("event_type") in SESSION_CHANGING_EVENTS:
         return True
     # A new conversation item is what the transcript is built from, so the page

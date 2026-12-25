@@ -31,14 +31,17 @@ __all__ = [
     "LIMITS",
     "PARTS",
     "Section",
+    "a_string",
     "as_rows",
     "construct",
     "declare_limit",
     "entries",
     "filter_rows",
+    "filtered",
     "guarded",
     "layered",
     "limit",
+    "list_of",
     "lookup",
     "part",
     "report",
@@ -250,6 +253,38 @@ def filter_rows(point: str, rows: list[Text], width: int, /, **context: Any) -> 
         return rows
 
 
+def filtered[T](point: str, value: T, check: Callable[[Any], T], /, **context: Any) -> T:
+    """*value* after the filters of *point*, or as it was when *check* refuses the answer.
+
+    *check* gets ``None`` for a filter that answered ``NONE``; it returns the value
+    to use, or raises.
+    """
+    if not points.has("filter", point):
+        return value
+    try:
+        return check(points.apply(point, value, **context))
+    except Exception as exc:
+        report_point(point, exc)
+        return value
+
+
+def list_of[T](kind: type[T]) -> Callable[[Any], list[T]]:
+    """A check for :func:`filtered`: a list or tuple whose items are all *kind*."""
+
+    def check(value: Any) -> list[T]:
+        items = [] if value is None else value
+        if not isinstance(items, list | tuple) or not all(isinstance(item, kind) for item in items):
+            raise TypeError(f"expected a list of {kind.__name__}")
+        return list(items)
+
+    return check
+
+
+def a_string(value: Any) -> str:
+    """A check for :func:`filtered`: a string, ``NONE`` meaning an empty one."""
+    return "" if value is None else _string(value, 0)
+
+
 TEXT = points.declare(
     "tui.text",
     "filter",
@@ -259,24 +294,20 @@ TEXT = points.declare(
 
 def say(text: str, where: str) -> str:
     """*text* as the user should read it. *where* names the surface it is on."""
-    if not text or not points.has("filter", TEXT):
-        return text
-    try:
-        changed = points.apply(TEXT, text, where=where)
-        return "" if changed is None else _string(changed, 0)
-    except Exception as exc:
-        report_point(TEXT, exc)
-        return text
+    return filtered(TEXT, text, a_string, where=where) if text else text
 
 
 def construct(name: str, own: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
     """The component *name*, or agt's *own* when a plugin's cannot be constructed.
 
-    What a plugin puts in agt's place subclasses it or quacks like it: the code
-    around it calls the same methods either way.
+    What a plugin puts in agt's place must subclass it: the code around it finds
+    it by type and calls its methods.
     """
     try:
-        return build(name, own, *args, **kwargs)
+        made = build(name, own, *args, **kwargs)
+        if isinstance(own, type) and not isinstance(made, own):
+            raise TypeError(f"expected a {own.__name__}, got {type(made).__name__}")
+        return made
     except Exception as exc:
         if component(name, own) is own and not points.has("filter", BUILT):
             raise

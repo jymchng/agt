@@ -33,6 +33,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from agt.plugins import points
+from agt.tui.keys import touched
+
 __all__ = [
     "NARROW_WIDTH",
     "SHORTCUTS",
@@ -88,13 +91,40 @@ SHORTCUTS: tuple[Shortcut, ...] = (
 )
 
 
+ROWS = points.declare("tui.shortcuts", "filter", "The ? panel's lines, a tuple of agt.tui.shortcuts.Shortcut.")
+
+
+def shortcuts() -> tuple[Shortcut, ...]:
+    """:data:`SHORTCUTS` with the plugins' key bindings (``tui.keys``) worked in.
+
+    A line whose key a plugin removed goes, one it rebound says what it does
+    now, and a new key gets a line of its own, with its scope when that is not
+    the whole app.
+    """
+    changed = {(scope, key): value for scope, keys in touched().items() for key, value in keys.items()}
+    rows: list[Shortcut] = []
+    for row in SHORTCUTS:
+        place = ("composer" if row.composer else "app", "escape" if row.key == "esc" else row.key)
+        if place not in changed:
+            rows.append(row)
+            continue
+        value = changed.pop(place)
+        if value is not None:
+            rows.append(Shortcut(row.key, value.description or row.what, action="plugin_key"))
+    for (scope, key), value in changed.items():
+        if value is not None and value.show and value.description:
+            where = "" if scope in ("app", "composer") else f" ({scope})"
+            rows.append(Shortcut(key, f"{value.description}{where}", action="plugin_key"))
+    return points.apply(ROWS, tuple(rows))
+
+
 def key_column() -> int:
     """The width the key column is padded to.
 
     The longest key plus two spaces: a narrower column makes the "what" column
     ragged, and a wider one wastes the panel's width on a real terminal.
     """
-    return max(len(shortcut.key) for shortcut in SHORTCUTS) + 2
+    return max((len(shortcut.key) for shortcut in shortcuts()), default=0) + 2
 
 
 def shortcut_lines() -> tuple[str, ...]:
@@ -104,7 +134,7 @@ def shortcut_lines() -> tuple[str, ...]:
     renders them, and the test compares them against what the app binds.
     """
     column = key_column()
-    return tuple(f"{shortcut.key:<{column}}{shortcut.what}" for shortcut in SHORTCUTS)
+    return tuple(f"{shortcut.key:<{column}}{shortcut.what}" for shortcut in shortcuts())
 
 
 def panel_rows(width: int) -> tuple[list[tuple[str, str]], int]:

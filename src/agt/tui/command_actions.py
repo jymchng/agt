@@ -48,6 +48,7 @@ from agt.tui.components.scroll_speed_dialog import describe
 from agt.tui.components.workspace_trust import WorkspaceTrustDialog
 from agt.tui.formatters import compact_token_count, context_percent
 from agt.tui.pages.status import open_settings_dialog
+from agt.tui.parts import construct
 from agt.tui.scroll_speed import MAX_SPEED, ScrollSpeed, clamp_speed
 from agt.tui.templates import load_templates
 from agt.turns.recap import RECAP_NOTE
@@ -536,7 +537,9 @@ class CommandActions:
             sessions = getattr(getattr(self.app, "state", None), "sessions", {}) or {}
             current = sessions.get(current_session_id(self.app)) or {}
             self.app.push_screen(
-                ResumePicker(
+                construct(
+                    "tui.resume_picker",
+                    ResumePicker,
                     self.client,
                     current_workspace_id=str(current.get("workspace_id") or ""),
                 ),
@@ -753,7 +756,9 @@ class CommandActions:
                 self._say(f"fork failed: {exc}", "error")
                 return
             workspace_path = str((getattr(exc, "details", None) or {}).get("workspace_path") or "")
-            if not workspace_path or not await self.app.push_screen_wait(WorkspaceTrustDialog(workspace_path)):
+            if not workspace_path or not await self.app.push_screen_wait(
+                construct("tui.trust_dialog", WorkspaceTrustDialog, workspace_path)
+            ):
                 self._say(f"workspace not trusted · {workspace_path}", "warning")
                 return
             try:
@@ -800,7 +805,11 @@ class CommandActions:
                 if not goal:
                     self._say("No goal set. Use /goal <condition> to set one.")
                     return
-                self.app.push_screen(GoalDialog(goal, result.get("stats"), result.get("reason") or ""))
+                self.app.push_screen(
+                    construct(
+                        "tui.goal_dialog", GoalDialog, goal, result.get("stats"), result.get("reason") or ""
+                    )
+                )
                 return
             if typed.lower() == "clear":
                 cleared = (

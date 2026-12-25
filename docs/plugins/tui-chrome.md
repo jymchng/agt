@@ -36,7 +36,7 @@ terminal limited to ASCII a glyph that is not ASCII is ignored.
 
 | Component | Constructed as |
 | --- | --- |
-| `tui.status_line` | `StatusLine(state)`, with `render(width) -> Text` |
+| `tui.status_line` | a subclass of `StatusLine(state)`, with `render(width) -> Text` |
 
 ## Points
 
