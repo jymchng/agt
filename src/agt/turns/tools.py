@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from agt.exceptions import NotFoundError, PathSafetyError, ProtocolError
-from agt.plugins import points, registry
+from agt.plugins import PluginVeto, points, registry
 from agt.processes.backend import spawn
 from agt.turns import seams
 from agt.utils import truncate
@@ -662,10 +662,26 @@ async def _edit(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     )
 
 
+def _files_under(ctx: ToolContext, root: Path) -> Iterator[tuple[Path, Path]]:
+    """``(path as found, path to read)`` of every file below *root* a tool may read.
+
+    Each one passes the check a direct read makes: a link in the workspace may
+    lead out of it.
+    """
+    for candidate in sorted(root.rglob("*")):
+        if not candidate.is_file():
+            continue
+        try:
+            yield candidate, ctx.path(str(candidate))
+        except (PathSafetyError, PluginVeto):
+            continue
+
+
 async def _glob(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     pattern = str(args.get("pattern", "**/*"))
     root = ctx.path(str(args.get("path", ".") or "."))
-    matches = sorted(str(p.relative_to(ctx.path("."))) for p in root.rglob("*") if p.is_file())
+    base = ctx.path(".")
+    matches = sorted(str(found.relative_to(base)) for found, _ in _files_under(ctx, root))
     hits = [m for m in matches if fnmatch.fnmatch(m, pattern) or fnmatch.fnmatch(Path(m).name, pattern)]
     return ToolResult(
         content="\n".join(hits[: limit("glob_results", 500)]) or "(no matches)",
@@ -685,13 +701,11 @@ async def _grep(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     max_hits = int(args.get("head_limit") or limit("grep_results", 250))
     line_chars = limit("grep_line_chars", 200)
     hits: list[str] = []
-    for candidate in sorted(root.rglob("*")):
-        if not candidate.is_file():
-            continue
+    for candidate, readable in _files_under(ctx, root):
         if any(part.startswith(".") and part not in {".", ".."} for part in candidate.parts):
             continue
         try:
-            text = candidate.read_text(errors="replace")
+            text = readable.read_text(errors="replace")
         except OSError:
             continue
         for number, line in enumerate(text.splitlines(), start=1):
