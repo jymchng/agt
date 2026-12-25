@@ -355,8 +355,8 @@ async def test_reload_takes_effect_in_the_running_daemon(runtime, client, user_p
     await wait_for(lambda: runtime.services.names() == ["greeter"], interval=0.02)
 
     user_plugin("greeter", "def activate(api): pass")
-    # The running broker is still the one the old version built.
-    assert (await client.request("plugins.reload"))["restart_required"] == ["runtime.broker"]
+    # The running broker was never built the old version's way, so it is right again.
+    assert (await client.request("plugins.reload"))["restart_required"] == []
     with pytest.raises(AgtError, match="unknown request type"):
         await client.request("greet")
     await wait_for(lambda: runtime.services.names() == [], interval=0.02)

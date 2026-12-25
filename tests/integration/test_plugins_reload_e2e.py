@@ -216,9 +216,9 @@ async def test_an_edited_plugin_reaches_every_process(agt):
         assert code == 0 and "says hello" not in said
         code, said = await agt.run("--no-plugins", "plugins", "reload")
         assert code == 1 and "plugins are off in this daemon" in said, said
+        assert (agt.directory / "seen").read_text() == before
         # Another agt, with plugins, finds that daemon still running.
         code, _status = await agt.run("status")
         assert code == 0 and agt.said.count("plugins are off in the running daemon") == 1
     finally:
         await client.close()
-    assert (agt.directory / "seen").read_text() == before
