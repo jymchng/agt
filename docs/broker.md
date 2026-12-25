@@ -25,8 +25,9 @@ Unix Domain Sockets, no network, no cluster (PRD Non-Goals).
   subscribers.
 - **Request/response**: correlate with `correlation_id`; reply by publishing
   to a reply queue (`reply:<correlation_id>` is the documented convention).
-- **Direct agent communication**: publish to another agent's inbox; the
-  runtime appends to the conversation and emits `agent.message`.
+- **Direct agent communication**: `agent.message`; the runtime publishes to the
+  other agent's inbox, appends to the conversation and emits `agent.message`.
+  An agent may not publish to an inbox itself.
 
 ## Guarantees
 
@@ -83,5 +84,6 @@ and event/broker-message pushes drop the oldest entry.
 ## CLI mapping
 
 `agt broker status` → `broker.status`; `agt broker queues` →
-`broker.queues`. All broker operations are available to any authenticated
-client, including agent processes (that is how agents talk to each other).
+`broker.queues`. Agent processes may publish to and consume from shared queues
+and topics, but not another agent's inbox, and may not inspect or drain
+([who may call what](./ipc-protocol.md#who-may-call-what)).

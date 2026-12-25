@@ -59,6 +59,8 @@ class Connection:
         self.client_kind: str | None = None
         self.agent_id: str | None = None
         self.process_instance_id: str | None = None
+        #: The session of the agent this connection is bound to.
+        self.session_id: str | None = None
         self.capabilities: dict = {}
         creds = peer_credentials(writer.get_extra_info("socket"))
         self.peer_uid: int | None = None

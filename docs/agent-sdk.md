@@ -86,8 +86,9 @@ the level that will actually be applied and where it came from.
 ## What `start()` gives you
 
 `await client.start()` connects, sends `runtime.hello` (client_kind
-`agent`), validates the registration against the supervisor (the runtime
-checks the kernel peer pid — impersonating another agent is impossible),
+`agent`), validates the registration against the supervisor (on Linux, over the
+Unix socket, the kernel's peer pid must be the process the runtime started or a
+child of it, so no other process can register as this agent),
 receives the execution `context` and subscribes to the durable inbox queue
 `agent:<agent_id>`. The context is an `AgentContext` dict with
 `session_id`, `agent_id`, `parent_id`, `worktree_path`, `prompt`,
@@ -127,6 +128,11 @@ Tool calls go through the runtime's permission manager (`allow` executes,
 tools: `exec` (argv list only — shell strings are rejected), `read_file`,
 `list_files`, `write_file`, `delete_file`. Paths are validated against the
 agent's worktree/workspace root; `..` escapes are refused.
+
+Everything else on the connection that is the user's to decide (approving a
+request, the permission mode, grants, trust, configuration, other sessions) is
+refused with `FORBIDDEN`:
+[who may call what](./ipc-protocol.md#who-may-call-what).
 
 ## Lifecycle rules
 
