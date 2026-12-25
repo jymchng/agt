@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from inspect import isawaitable
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from rich.text import Text
 from textual.app import ComposeResult
@@ -36,13 +36,18 @@ from textual.containers import VerticalScroll
 from textual.screen import Screen
 from textual.widgets import Static
 
+from agt.plugins import PluginVeto
+from agt.tui.components.dialog_keys import DialogKeys
+from agt.tui.parts import report_point
 from agt.tui.plan_prompt import (
+    OPTIONS,
     PlanDecision,
     assistant_name,
     decision_for,
     editor_name,
     options_for,
     plan_dialog_rows,
+    plan_text,
     reject_decision,
     rejected_plan_rows,
 )
@@ -53,8 +58,10 @@ __all__ = ["PlanDialog", "RejectedPlanBox"]
 DecideCallback = Callable[[PlanDecision], Awaitable[None] | None]
 
 
-class PlanDialog(Screen):
+class PlanDialog(DialogKeys, Screen):
     """``Ready to code?`` — the plan between dashed rules and four options."""
+
+    component_name = "tui.plan_dialog"
 
     BINDINGS: ClassVar[list] = [
         Binding("up", "move(-1)", "Previous", show=False),
@@ -62,7 +69,7 @@ class PlanDialog(Screen):
         Binding("escape", "reject", "Reject"),
         Binding("enter", "choose", "Choose"),
         Binding("ctrl+g", "edit_plan", "Edit plan", show=False),
-        *[Binding(str(number), f"pick({number - 1})", show=False) for number in range(1, 5)],
+        *[Binding(str(number), f"pick({number - 1})", show=False) for number in range(1, 10)],
     ]
 
     DEFAULT_CSS = """
@@ -100,6 +107,11 @@ class PlanDialog(Screen):
         # has that property and Textual sets it to the focused widget.
         self.index = 0
         self.decision: PlanDecision | None = None
+        #: ``True`` while a plugin's option is being carried out.
+        self._working = False
+        #: The options as they were when the dialog opened: what is drawn is what
+        #: a key carries out, whatever a plugin says later.
+        self.options = options_for(self._assistant, clear_context=clear_context)
 
     # ── layout ───────────────────────────────────────────────────────────────
 
@@ -133,6 +145,7 @@ class PlanDialog(Screen):
             editor=self._editor,
             plan_path=self._plan_path,
             clear_context=self._clear_context,
+            options=self.options,
         )
 
     def _paint(self) -> None:
@@ -150,7 +163,7 @@ class PlanDialog(Screen):
 
     @property
     def option_count(self) -> int:
-        return len(options_for(self._assistant, clear_context=self._clear_context))
+        return len(self.options)
 
     def action_move(self, delta: int) -> None:
         self.index = (self.index + delta) % max(1, self.option_count)
@@ -169,10 +182,39 @@ class PlanDialog(Screen):
             feedback=feedback,
             clear_context=self._clear_context,
             assistant=self._assistant,
+            options=self.options,
         )
 
     def action_choose(self, *, feedback: str = "") -> None:
+        decide = self.options[self.index].decide
+        if callable(decide):
+            if self._working:
+                return
+            self._working = True
+            self.run_worker(self._carry_out(decide), exclusive=False, exit_on_error=False)
+            return
         self._answer(self.current_decision(feedback=feedback))
+
+    async def _carry_out(self, decide: Callable[[str], Any]) -> None:
+        """Run a plugin's option; the dialog stays when it decides nothing or fails."""
+        try:
+            decision = decide(plan_text(self._request_or_plan))
+            if isawaitable(decision):
+                decision = await decision
+            if decision is None:
+                return
+            if not isinstance(decision, PlanDecision) or not isinstance(decision.approve, bool):
+                raise TypeError(f"expected a PlanDecision, got {type(decision).__name__}")
+        except PluginVeto:
+            decision = reject_decision()
+        except Exception as exc:
+            report_point(OPTIONS, exc)
+            self.notify(str(exc), severity="error", markup=False)
+            return
+        finally:
+            self._working = False
+        if self.decision is None and self.is_attached:
+            self._answer(decision)
 
     def action_reject(self) -> None:
         """Esc rejects: plan mode stays on, so the model revises the plan."""

@@ -35,6 +35,7 @@ is what the user sees the prompt promise.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from inspect import isawaitable
 from typing import ClassVar
 
 from rich.text import Text
@@ -44,14 +45,19 @@ from textual.message import Message
 from textual.widget import Widget
 from textual.widgets import Static
 
+from agt.plugins import PluginVeto
+from agt.tui.parts import part, report_point
 from agt.tui.permission_actions import (
+    ACTIONS,
     Decision,
     PromptAction,
     amend_target,
+    answer_of,
     decision_for,
     mode_option,
     move_focus,
     prompt_actions,
+    refusal,
 )
 from agt.tui.permission_prompt import prompt_rows
 from agt.tui.theme import glyphs, style
@@ -62,6 +68,35 @@ __all__ = ["PermissionPrompt"]
 #: thing Claude Code puts in the composer's place (capture 13 is 21 rows at
 #: 120 columns), so the limit is generous and the body scrolls inside it.
 MAX_HEIGHT = 24
+
+
+@part("permission.keys", "row")
+def prompt_keys(amending: bool) -> Text:
+    """What the keys do, under the prompt."""
+    g = glyphs()
+    line = Text(" ")
+    if amending:
+        line.append("amend", style=style("accent", bold=True))
+        line.append(" as you type", style=style("muted"))
+        line.append(f" {g.sep} ", style=style("subtle"))
+        line.append("enter", style=style("accent", bold=True))
+        line.append(" send", style=style("muted"))
+        line.append(f" {g.sep} ", style=style("subtle"))
+        line.append("esc", style=style("accent", bold=True))
+        line.append(" cancel", style=style("muted"))
+    else:
+        line.append("1-9", style=style("accent", bold=True))
+        line.append(" choose", style=style("muted"))
+        line.append(f" {g.sep} ", style=style("subtle"))
+        line.append("enter", style=style("accent", bold=True))
+        line.append(" decide", style=style("muted"))
+        line.append(f" {g.sep} ", style=style("subtle"))
+        line.append("tab", style=style("accent", bold=True))
+        line.append(" amend", style=style("muted"))
+        line.append(f" {g.sep} ", style=style("subtle"))
+        line.append("esc", style=style("accent", bold=True))
+        line.append(" cancel", style=style("muted"))
+    return line
 
 
 class PermissionPrompt(Widget):
@@ -109,6 +144,8 @@ class PermissionPrompt(Widget):
         #: empty — while the rejection comment is being typed.
         self.amending: str | None = None
         self._actions: list[PromptAction] = []
+        #: The request a plugin's option is being carried out for.
+        self._working: dict | None = None
 
     # ── layout ───────────────────────────────────────────────────────────────
 
@@ -177,6 +214,10 @@ class PermissionPrompt(Widget):
             agents=self.agents,
             focused=self.focused,
             amend=self.amending,
+            # Exactly the actions a key carries out, as they were when the
+            # prompt opened: a plugin changing its mind cannot move a row
+            # under the user's finger.
+            options=[action.label for action in self._actions],
         )
 
     def _redraw(self) -> None:
@@ -198,30 +239,7 @@ class PermissionPrompt(Widget):
             buttons = self.query_one("#prompt-buttons", Static)
         except Exception:
             return
-        g = glyphs()
-        line = Text(" ")
-        if self.amending is not None:
-            line.append("amend", style=style("accent", bold=True))
-            line.append(" as you type", style=style("muted"))
-            line.append(f" {g.sep} ", style=style("subtle"))
-            line.append("enter", style=style("accent", bold=True))
-            line.append(" send", style=style("muted"))
-            line.append(f" {g.sep} ", style=style("subtle"))
-            line.append("esc", style=style("accent", bold=True))
-            line.append(" cancel", style=style("muted"))
-        else:
-            line.append("1-9", style=style("accent", bold=True))
-            line.append(" choose", style=style("muted"))
-            line.append(f" {g.sep} ", style=style("subtle"))
-            line.append("enter", style=style("accent", bold=True))
-            line.append(" decide", style=style("muted"))
-            line.append(f" {g.sep} ", style=style("subtle"))
-            line.append("tab", style=style("accent", bold=True))
-            line.append(" amend", style=style("muted"))
-            line.append(f" {g.sep} ", style=style("subtle"))
-            line.append("esc", style=style("accent", bold=True))
-            line.append(" cancel", style=style("muted"))
-        buttons.update(line)
+        buttons.update(prompt_keys(self.amending is not None))
 
     # ── keys ─────────────────────────────────────────────────────────────────
 
@@ -323,20 +341,47 @@ class PermissionPrompt(Widget):
     def _decide(self, index: int) -> None:
         if not self.request:
             return
-        decision = decision_for(
-            self.request, self._actions, index, note=self.amending or ""
-        )
+        if 0 <= index < len(self._actions) and self._actions[index].handler is not None:
+            if self._working is not self.request:
+                self._working = self.request
+                self.run_worker(
+                    self._carry_out(self._actions[index], self.request), exclusive=False, exit_on_error=False
+                )
+            return
+        self._answer(decision_for(self.request, self._actions, index, note=self.amending or ""))
+
+    def _answer(self, decision: Decision) -> None:
         self.hide()
         self.post_message(self.Decided(decision))
+
+    async def _carry_out(self, action: PromptAction, request: dict) -> None:
+        """Run a plugin's option. Whatever goes wrong, the prompt is still there.
+
+        The other options and Esc keep working meanwhile; when one of them has
+        answered the request, what the plugin says afterwards is dropped.
+        """
+        decision = None
+        try:
+            assert action.handler is not None
+            answer = action.handler(dict(request))
+            if isawaitable(answer):
+                answer = await answer
+            decision = answer_of(request, answer)
+        except PluginVeto as veto:
+            decision = refusal(request, str(veto))
+        except Exception as exc:
+            report_point(ACTIONS, exc)
+            self.notify(f"{action.label}: {exc}", severity="error", markup=False)
+        finally:
+            if self._working is request:
+                self._working = None
+        if decision is not None and self.request is request:
+            self._answer(decision)
 
     def _cancel(self) -> None:
         """Esc: reject this call outright, which is what the hint promises."""
         if self.request and self._actions:
-            rejection = next(
-                (index for index, action in enumerate(self._actions) if not action.approve),
-                len(self._actions) - 1,
-            )
-            self._decide(rejection)
+            self._answer(refusal(self.request))
             return
         self.hide()
         self.post_message(self.Cancelled())

@@ -33,12 +33,15 @@ from textual.containers import VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Static
 
+from agt.plugins import points
+from agt.tui.components.dialog_keys import DialogKeys
 from agt.tui.model_picker import (
     apply_choice,
     effort_index,
     load_state,
     model_picker_rows,
 )
+from agt.tui.parts import filtered, list_of
 
 __all__ = ["ModelPicker"]
 
@@ -59,8 +62,17 @@ def _model_rows(value: object) -> list[dict]:
     return [row for row in value if isinstance(row, dict)]
 
 
-class ModelPicker(ModalScreen):
+ENTRIES = points.declare(
+    "tui.model.entries",
+    "filter",
+    "The models the picker lists, as dicts (context: state). Return them sorted, hidden or added to.",
+)
+
+
+class ModelPicker(DialogKeys, ModalScreen):
     """The model list with its effort bar, in Claude Code's shape."""
+
+    component_name = "tui.model_picker"
 
     BINDINGS: ClassVar[list] = [
         Binding("up", "move(-1)", "Previous", show=False),
@@ -96,7 +108,7 @@ class ModelPicker(ModalScreen):
         super().__init__(**kwargs)
         self.client = client
         self.session_id = session_id or None
-        self.state = state or {}
+        self.state: dict = state or {}
         self._on_done = on_done
         #: The model row the cursor is on, and the effort level armed on the bar.
         self.index = 0
@@ -131,6 +143,9 @@ class ModelPicker(ModalScreen):
         bar reads ``Auto effort`` for a session that follows the endpoint's
         default rather than claiming the first level.
         """
+        if points.has("filter", ENTRIES):
+            listed = filtered(ENTRIES, self.models, list_of(dict), state=self.state)
+            self.state = {**self.state, "models": listed}
         models = self.models
         current = str(_mapping(self.state.get("current")).get("model") or "")
         self.index = next(

@@ -26,6 +26,7 @@ from textual.widgets import Input, Static, Tree
 
 from agt.tui.components.agent_tree import AgentTree
 from agt.tui.pages.base import PageBase
+from agt.tui.parts import construct
 from agt.tui.theme import glyphs, style
 
 __all__ = ["AgentsPage"]
@@ -84,7 +85,7 @@ class AgentsPage(PageBase):
         yield from self.compose_base()
         with Vertical(id="agents-body"):
             yield Static("", id="agents-summary")
-            yield AgentTree(id="agents-tree")
+            yield construct("tui.agent_tree", AgentTree, id="agents-tree")
             yield Static("", id="agents-hint")
             yield Input(placeholder="filter by name, role or status…", id="agents-filter")
         yield from self.compose_dock()

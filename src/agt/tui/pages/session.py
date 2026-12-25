@@ -49,6 +49,7 @@ from agt.tui.items import fill_transcript
 from agt.tui.live_tail import LiveTails, LiveTailTicker
 from agt.tui.mentions import route_mention, unknown_mention_at_start
 from agt.tui.pages.base import PageBase
+from agt.tui.parts import construct
 from agt.tui.permission_actions import Decision, prompt_for
 from agt.tui.permission_prompt_widget import PermissionPrompt
 from agt.tui.plan_prompt import PlanState, editor_name, planning_header, planning_state
@@ -224,8 +225,8 @@ class SessionPage(PageBase):
             yield Static("", id="plan-header", markup=False)
             # The approval prompt takes the composer's place while a request is
             # pending (PERM-01): exactly one of the two is displayed at a time.
-            yield PermissionPrompt(id="permission-prompt")
-            yield Composer(target_label="root agent", id="session-composer")
+            yield construct("tui.permission_prompt", PermissionPrompt, id="permission-prompt")
+            yield construct("tui.composer", Composer, target_label="root agent", id="session-composer")
         yield from self.compose_dock()
 
     def title_row(self) -> Text:
@@ -1448,7 +1449,9 @@ class SessionPage(PageBase):
             {},
         )
         assistant = str(root.get("name") or "Claude")
-        dialog = PlanDialog(
+        dialog = construct(
+            "tui.plan_dialog",
+            PlanDialog,
             {"args": {"plan": plan}},
             decide=self._decide_plan,
             assistant=assistant,

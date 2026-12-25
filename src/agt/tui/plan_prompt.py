@@ -54,14 +54,16 @@ width, with no Textual import, so the dialog is testable at 40×12 as well as
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 from rich.cells import cell_len
 from rich.text import Text
 
+from agt.plugins import points
 from agt.tui.markdown import markdown_rows
+from agt.tui.parts import filtered, part
 from agt.tui.sanitize import sanitize
 from agt.tui.theme import glyphs, style
 
@@ -235,6 +237,7 @@ def _wrapped(label: str, width: int, *, indent: str = DIALOG_INDENT, token: str 
 # ── PLAN-02: the planning header ─────────────────────────────────────────────
 
 
+@part("plan.header")
 def planning_header(
     plan_state: PlanState | Mapping[str, Any] | None,
     session_id: str = "",
@@ -277,6 +280,10 @@ class PlanOption:
     label: str
     hint: str = ""
     """A hint row drawn under the option (option 3's ``shift+tab …``)."""
+    decide: PlanDecision | Callable[[str], Any] | None = None
+    """A plugin's own option: the decision it stands for, or ``fn(plan)``, sync or
+    async, returning one. ``None`` from it goes on asking; anything else that is
+    not a decision, an exception included, answers nothing."""
 
 
 @dataclass(frozen=True)
@@ -302,6 +309,29 @@ class PlanDecision:
         return not self.approve
 
 
+OPTIONS = points.declare(
+    "tui.plan.options",
+    "filter",
+    "The options of the plan dialog, a tuple of PlanOption (context: assistant). Return your own sequence.",
+)
+
+
+def _usable_options(value: Any) -> tuple[PlanOption, ...]:
+    if not isinstance(value, list | tuple) or not value or len(value) > 9:
+        raise TypeError("expected one to nine PlanOptions")
+    for option in value:
+        if not isinstance(option, PlanOption) or not option.label:
+            raise TypeError(f"not a PlanOption with a label: {option!r}")
+        if option.decide is None and option.key not in _OWN_KEYS:
+            raise TypeError(f"option {option.key!r} says nothing about what it decides")
+        if isinstance(option.decide, PlanDecision) and not isinstance(option.decide.approve, bool):
+            raise TypeError(f"approve must be a bool: {option.decide!r}")
+    return tuple(value)
+
+
+_OWN_KEYS = frozenset({"accept_edits", "accept_manual", "feedback", "clear_context"})
+
+
 def options_for(assistant: str = "Claude", *, clear_context: bool = False) -> list[PlanOption]:
     """The dialog's options in order: focus starts on index 0."""
     options = [
@@ -311,7 +341,7 @@ def options_for(assistant: str = "Claude", *, clear_context: bool = False) -> li
     ]
     if clear_context:
         options.append(PlanOption("clear_context", OPTION_CLEAR_CONTEXT))
-    return options
+    return list(filtered(OPTIONS, tuple(options), _usable_options, assistant=assistant))
 
 
 def decision_for(
@@ -320,15 +350,20 @@ def decision_for(
     feedback: str = "",
     clear_context: bool = False,
     assistant: str = "Claude",
+    options: Sequence[PlanOption] | None = None,
 ) -> PlanDecision:
     """The decision a numbered option maps to (out-of-range → option 1).
 
     Claude Code's own mapping: option 1 approves and switches to ``acceptEdits``,
     option 2 approves but keeps asking per edit (``default``), option 3 keeps
-    planning so the model can revise.
+    planning so the model can revise. *options* are the ones on screen, when the
+    caller holds them.
     """
-    options = options_for(assistant, clear_context=clear_context)
+    if options is None:
+        options = options_for(assistant, clear_context=clear_context)
     chosen = options[index] if 0 <= index < len(options) else options[0]
+    if isinstance(chosen.decide, PlanDecision):
+        return chosen.decide
     if chosen.key == "accept_edits":
         return PlanDecision("accept_edits", True, "acceptEdits", label=chosen.label)
     if chosen.key == "accept_manual":
@@ -347,6 +382,7 @@ def reject_decision() -> PlanDecision:
     return PlanDecision("reject", False, "plan")
 
 
+@part("plan.title", "text")
 def dialog_title() -> str:
     """The dialog's title row, verbatim."""
     return "Ready to code?"
@@ -371,6 +407,7 @@ def editor_name(value: str | None = None, *, default: str = "vi") -> str:
     return base
 
 
+@part("plan.question", "text")
 def closing_question(assistant: str = "Claude") -> str:
     """The sentence under the plan, verbatim from the capture."""
     return (
@@ -379,6 +416,7 @@ def closing_question(assistant: str = "Claude") -> str:
     )
 
 
+@part("plan.editor_row")
 def editor_row(editor: str = "vi", plan_path: str = "", *, width: int = 80) -> list[Text]:
     """``ctrl+g to edit in <editor> · <plan path>`` — the dialog's last row.
 
@@ -431,6 +469,7 @@ def plan_text(request_or_plan: Any) -> str:
     return ""
 
 
+@part("plan.rows")
 def plan_dialog_rows(
     request_or_plan: Any,
     width: int,
@@ -440,6 +479,7 @@ def plan_dialog_rows(
     editor: str = "vi",
     plan_path: str = "",
     clear_context: bool = False,
+    options: Sequence[PlanOption] | None = None,
 ) -> list[Text]:
     """The whole ``Ready to code?`` dialog as rows of at most *width* cells.
 
@@ -453,7 +493,8 @@ def plan_dialog_rows(
     width = max(1, int(width))
     name = assistant_name(assistant)
     plan = plan_text(request_or_plan)
-    options = options_for(name, clear_context=clear_context)
+    if options is None:
+        options = options_for(name, clear_context=clear_context)
     focus = focused if 0 <= focused < len(options) else 0
 
     rows: list[Text] = [_rule_row(width)]
@@ -514,6 +555,7 @@ def plan_dialog_rows(
 # ── the rejected plan, in a rounded box ──────────────────────────────────────
 
 
+@part("plan.box")
 def rejected_plan_rows(
     plan: str,
     width: int,
@@ -558,6 +600,7 @@ def rejected_plan_rows(
 _DECISION_MODES = {"acceptEdits": "accept edits on", "default": "manual mode on"}
 
 
+@part("plan.decided", "text")
 def plan_decision_row(
     *,
     approved: bool,

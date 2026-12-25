@@ -60,6 +60,7 @@ from agt.tui.pages.settings import SettingsPage
 from agt.tui.pages.task import TaskPage
 from agt.tui.pages.tasks import TasksPage
 from agt.tui.pages.workspace import WorkspacePage
+from agt.tui.parts import construct
 from agt.tui.restore import SignalRestorer, restore_sequences
 from agt.tui.runtime_client import TuiRuntimeClient
 from agt.tui.scroll_speed import DEFAULT_SPEED, ScrollSpeed, clamp_speed, rows_for_notch, streak_after
@@ -428,7 +429,9 @@ class AgtApp(App):
 
         row = self.state.sessions.get(self.current_session_id or "") or {}
         self.push_screen(
-            ResumePicker(
+            construct(
+                "tui.resume_picker",
+                ResumePicker,
                 self.runtime,
                 current_workspace_id=str(row.get("workspace_id") or ""),
             ),
@@ -509,7 +512,7 @@ class AgtApp(App):
                 return self.default_page, {}
             details = getattr(exc, "details", None) or {}
             workspace_path = str(details.get("workspace_path") or workspace_path)
-            if not await self.push_screen_wait(WorkspaceTrustDialog(workspace_path)):
+            if not await self.push_screen_wait(construct("tui.trust_dialog", WorkspaceTrustDialog, workspace_path)):
                 self._notify("warning", f"workspace not trusted · {workspace_path}")
                 return self.default_page, {}
             try:
@@ -870,7 +873,11 @@ class AgtApp(App):
             self._notify("success", f"scroll speed: {describe(self.scroll_speed_setting())}")
 
         try:
-            self.push_screen(ScrollSpeedDialog(self.scroll_speed_setting(), on_done=chosen))
+            self.push_screen(
+                construct(
+                    "tui.scroll_speed_dialog", ScrollSpeedDialog, self.scroll_speed_setting(), on_done=chosen
+                )
+            )
         except Exception:  # pragma: no cover - no screen stack in a headless test
             return False
         return True
@@ -1319,10 +1326,10 @@ class AgtApp(App):
 
     def show_help(self) -> None:
         """Open OpenCode's help modal: two lines pointing at the palette."""
-        self.push_screen(HelpDialog(self))
+        self.push_screen(construct("tui.help_dialog", HelpDialog, self))
 
     def action_palette(self) -> None:
-        self.push_screen(CommandPalette(self))
+        self.push_screen(construct("tui.command_palette", CommandPalette, self))
 
     def action_quit_confirm(self) -> None:
         """Ctrl+C once arms quitting, twice within a moment exits.
@@ -1614,7 +1621,11 @@ class AgtApp(App):
                     self.run_worker(refresh(), exclusive=False)
 
         try:
-            self.push_screen(ModelPicker(self.runtime, session_id=session or None, on_done=_done))
+            self.push_screen(
+                construct(
+                    "tui.model_picker", ModelPicker, self.runtime, session_id=session or None, on_done=_done
+                )
+            )
         except Exception:  # pragma: no cover - no screen stack in a headless test
             return False
         return True

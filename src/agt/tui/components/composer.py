@@ -43,6 +43,7 @@ defines the queuing semantics.
 from __future__ import annotations
 
 import time
+from inspect import isawaitable
 from typing import ClassVar
 
 from rich.cells import cell_len
@@ -53,6 +54,7 @@ from textual.message import Message
 from textual.widget import Widget
 from textual.widgets import Static, TextArea
 
+from agt.plugins import PluginVeto, points, registry
 from agt.tui.commands import argument_hint, suggestions
 from agt.tui.composer_text import (
     KillRing,
@@ -76,6 +78,7 @@ from agt.tui.mentions import (
     mention_token,
 )
 from agt.tui.menu_window import MENU_VISIBLE_ROWS, more_rows, window_rows
+from agt.tui.parts import a_string, construct, filtered, list_of, report, report_point, say
 from agt.tui.prompt_suggestions import (
     DEFAULT_PLACEHOLDER,
     ghost_for,
@@ -127,6 +130,22 @@ MENU_NAME_GAP = 1
 #: indents its menu rows two cells (``  ❯ /…``, ``    /add-dir …``), so the
 #: overhang count lines up under the names it counts.
 MENU_MORE_INDENT = 2
+
+
+KEYS = registry(
+    "tui.composer.keys",
+    {},
+    "Key, or *, → fn(composer, event), before agt sees it. Return False to let agt handle it as usual.",
+)
+SUBMIT = points.declare(
+    "tui.composer.submit",
+    "filter",
+    "The text about to be sent (context: composer, shell). NONE sends nothing; raise PluginVeto to keep the draft.",
+)
+PASTE = points.declare("tui.composer.paste", "filter", "Pasted text, before it is cleaned and collapsed (composer).")
+HISTORY = points.declare("tui.composer.history", "filter", "The prompts Up and Ctrl+R offer, oldest first (composer).")
+EMPTY = points.declare("tui.composer.placeholder", "filter", "What the empty prompt says (composer, shell).")
+GHOST = points.declare("tui.composer.ghost", "filter", "The dim continuation after the caret (composer, draft).")
 
 
 def _cut(text: str, width: int) -> str:
@@ -182,6 +201,10 @@ class _PromptArea(TextArea):
         key = getattr(event, "key", None)
         composer = self._composer()
         if composer is not None:
+            if KEYS._layers and await composer.plugin_key(event):
+                event.stop()
+                event.prevent_default()
+                return
             # The queued-prompt keys (COMP-28): Ctrl+X then Ctrl+S sends the
             # queue into the running turn now, and Up on an empty prompt takes
             # the newest queued message back for editing. Both are handled
@@ -600,7 +623,9 @@ class Composer(Widget):
         yield Static(self._rule(), id="composer-rule-top")
         with Horizontal(id="composer-line"):
             yield Static(self._prompt_glyph(), id="composer-lead")
-            yield _PromptArea(
+            yield construct(
+                "tui.composer_input",
+                _PromptArea,
                 id="composer-input",
                 placeholder=PLACEHOLDER,
                 show_line_numbers=False,
@@ -640,13 +665,33 @@ class Composer(Widget):
         if self.queued_count and not self.shell_mode:
             # Claude Code: an empty prompt with a queue says what Up will do
             # (COMP-28), instead of suggesting a new prompt.
-            return QUEUE_PLACEHOLDER
+            return self._empty_words(QUEUE_PLACEHOLDER)
         seed = abs(hash(getattr(self.app, "current_session_id", "") or ""))
-        return placeholder_for(
-            self.shell_mode,
-            index=seed,
-            enabled=self.suggestions_enabled,
+        return self._empty_words(
+            placeholder_for(
+                self.shell_mode,
+                index=seed,
+                enabled=self.suggestions_enabled,
+            )
         )
+
+    def _empty_words(self, text: str) -> str:
+        return filtered(EMPTY, text, a_string, composer=self, shell=self.shell_mode)
+
+    async def plugin_key(self, event) -> bool:
+        """Offer a key to ``tui.composer.keys``; ``True`` when a plugin took it."""
+        for name in (event.key, "*"):
+            if name not in KEYS._layers:
+                continue
+            try:
+                result = KEYS.resolve(name)(self, event)
+                if isawaitable(result):
+                    result = await result
+                if result is not False:
+                    return True
+            except Exception as exc:
+                report(KEYS, name, exc)
+        return False
 
     def set_queued(self, count: int) -> None:
         """Draw *count* queued prompts' hint, without touching the queue."""
@@ -1114,6 +1159,7 @@ class Composer(Widget):
                 last_prompt=self.last_prompt,
                 enabled=self.suggestions_enabled,
             )
+        ghost = filtered(GHOST, ghost, a_string, composer=self, draft=self.text)
         try:
             self._area.suggestion = ghost
         except Exception:  # pragma: no cover - not mounted yet, or tearing down
@@ -1376,13 +1422,13 @@ class Composer(Widget):
         search opens as a small overlay listing matching prompts; picking one
         replaces the draft.
         """
-        if not self.history:
+        if not self.recalled():
             return
         search = getattr(self, "_history_search", None)
         if search is None:
             from agt.tui.components.history_search import HistorySearch
 
-            self._history_search = HistorySearch(self, list(self.history))
+            self._history_search = construct("tui.history_search", HistorySearch, self, self.recalled())
             self.app.push_screen(self._history_search)
             return
         self.app.push_screen(search)
@@ -1396,14 +1442,14 @@ class Composer(Widget):
         model. Esc leaves it without running anything.
         """
         self.shell_mode = True
-        self._area.placeholder = "Run a shell command…"
+        self._area.placeholder = self._empty_words("Run a shell command…")
         self._redraw_frame()
         self._notify_toast("shell mode · Enter runs the command")
 
     def leave_shell_mode(self) -> None:
         """Leave shell mode and restore the message placeholder."""
         self.shell_mode = False
-        self._area.placeholder = PLACEHOLDER
+        self._area.placeholder = self._empty_words(PLACEHOLDER)
         self._redraw_frame()
 
     def submit_shell(self) -> None:
@@ -1415,13 +1461,30 @@ class Composer(Widget):
             # the *next* Enter.
             self.leave_shell_mode()
             return
+        outgoing = self._outgoing(text, shell=True)
+        if outgoing is None:
+            return
         self.history.append(text)
         self.history_index = None
         self.close_menu()
         self.pastes.clear()
         self._area.text = ""
         self.leave_shell_mode()
-        self.post_message(self.Submitted(text, [], shell=True))
+        if outgoing:
+            self.post_message(self.Submitted(outgoing, [], shell=True))
+
+    def _outgoing(self, text: str, *, shell: bool) -> str | None:
+        """What is sent for *text*: ``""`` for nothing, ``None`` to keep the draft."""
+        if not points.has("filter", SUBMIT):
+            return text
+        try:
+            return a_string(points.apply(SUBMIT, text, composer=self, shell=shell)).strip()
+        except PluginVeto as veto:
+            self._notify_toast(str(veto) or "not sent")
+            return None
+        except Exception as exc:
+            report_point(SUBMIT, exc)
+            return text
 
     def submit(self) -> None:
         """Post the current text and clear the buffer (empty input is a no-op)."""
@@ -1435,17 +1498,21 @@ class Composer(Widget):
         # user must be able to type ``:ta``, pick from the popup or finish the
         # name by hand, and see the colon they typed until they send it.
         expanded = substitute(self.pastes.expand_all(self.text)).strip()
+        outgoing = self._outgoing(expanded or text, shell=False)
+        if outgoing is None:
+            return
         self.history.append(expanded)
         self.history_index = None
         self.close_menu()
         self.pastes.clear()
-        files = self.mentioned_files(expanded or text)
+        files = self.mentioned_files(outgoing)
         self._area.text = ""
         # The buffer is empty now, so the hint for the command just run must go
         # with it: ``/scroll-speed`` is submitted and its ``[1-10|…]`` would
         # otherwise sit under an empty composer describing nothing (COMP-16).
         self._show_argument_hint()
-        self.post_message(self.Submitted(expanded or text, files))
+        if outgoing:
+            self.post_message(self.Submitted(outgoing, files))
 
     def mentioned_files(self, text: str | None = None) -> list[dict]:
         """The workspace paths *text* mentions, as structured references.
@@ -1468,7 +1535,7 @@ class Composer(Widget):
         shower = getattr(self.app, "show_toast", None)
         if shower is not None:
             include = {} if seconds is None else {"seconds": seconds}
-            shower(text, **include)
+            shower(say(text, "toast"), **include)
 
     def clear_toast_on_key(self, key: str | None) -> None:
         """Retire "until the next key" hints (``draft stashed``, the paste hint)."""
@@ -1495,7 +1562,7 @@ class Composer(Widget):
         ``paste again to expand``; and a paste that *is* the whole draft while a
         token already stands there expands that token in place.
         """
-        clean, removed = sanitize_pasted(text)
+        clean, removed = sanitize_pasted(filtered(PASTE, text, a_string, composer=self))
         if not clean:
             if removed:
                 self._notify_toast(stripped_note(removed), seconds=TOAST_SECONDS)
@@ -1701,24 +1768,30 @@ class Composer(Widget):
 
     # ── history ──────────────────────────────────────────────────────────────
 
+    def recalled(self) -> list[str]:
+        """The prompts history offers, oldest first."""
+        return filtered(HISTORY, list(self.history), list_of(str), composer=self)
+
     def history_up(self) -> None:
-        if not self.history:
+        history = self.recalled()
+        if not history:
             return
         if self.history_index is None:
-            self.history_index = len(self.history) - 1
+            self.history_index = len(history) - 1
         else:
-            self.history_index = max(0, self.history_index - 1)
-        self._area.text = self.history[self.history_index]
+            self.history_index = max(0, min(self.history_index, len(history)) - 1)
+        self._area.text = history[self.history_index]
 
     def history_down(self) -> None:
         if self.history_index is None:
             return
+        history = self.recalled()
         self.history_index += 1
-        if self.history_index >= len(self.history):
+        if self.history_index >= len(history):
             self.history_index = None
             self._area.text = ""
         else:
-            self._area.text = self.history[self.history_index]
+            self._area.text = history[self.history_index]
 
     def action_history_up(self) -> None:
         self.history_up()

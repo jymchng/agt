@@ -46,13 +46,16 @@ from textual.containers import Vertical
 from textual.screen import Screen
 from textual.widgets import Input, Static
 
+from agt.plugins import points, registry
+from agt.tui.components.dialog_keys import DialogKeys
 from agt.tui.formatters import cut_cells, human_size, relative_time
+from agt.tui.parts import Section, declare_limit, filtered, limit, list_of, part, report, sections
 from agt.tui.theme import glyphs, style
 
 __all__ = ["ResumePicker", "session_entry", "session_metadata"]
 
 #: How many two-line entries the list shows before scrolling.
-VISIBLE_ROWS = 10
+VISIBLE_ROWS = declare_limit("resume.visible_rows", 10)
 
 #: A turn status in one short word for the row's outcome chip.
 _OUTCOME_WORDS = {
@@ -68,6 +71,53 @@ def _workspace_label(row: dict) -> str:
     return str(row.get("workspace_name") or "") or str(row.get("workspace_path") or "")
 
 
+def _size(row: dict) -> str:
+    size = int(row.get("size_bytes") or 0)
+    return human_size(size) if size else ""
+
+
+def _live_state(row: dict) -> str:
+    live = row.get("live") or {}
+    if int(live.get("pending_approvals") or 0):
+        return "needs you"
+    return "live" if live.get("turn_running") or int(live.get("agents") or 0) else "idle"
+
+
+def _clients(row: dict) -> str:
+    attached = int((row.get("live") or {}).get("attached_clients") or 0)
+    return f"{attached} client" + ("" if attached == 1 else "s") if attached else ""
+
+
+def _outcome(row: dict) -> str:
+    status = str((row.get("last_outcome") or {}).get("status") or "")
+    return f"last: {_OUTCOME_WORDS.get(status, status)}" if status else ""
+
+
+def _goal(row: dict) -> str:
+    goal = row.get("goal") or {}
+    return f"goal: {goal['state']}" if goal.get("state") else ""
+
+
+_OWN_COLUMNS: dict[str, Section] = {
+    "age": Section(0, lambda row: relative_time(str(row.get("last_activity_at") or ""))),
+    "branch": Section(10, lambda row: str(row.get("branch") or "")),
+    "size": Section(20, _size),
+    "model": Section(30, lambda row: str(row.get("model") or "")),
+    "state": Section(40, _live_state),
+    "clients": Section(50, _clients),
+    "outcome": Section(60, _outcome),
+    "goal": Section(70, _goal),
+}
+COLUMNS = registry(
+    "tui.resume.columns", _OWN_COLUMNS, "Fact under a session in /resume → Section(order, fn(row) -> str)."
+)
+SESSIONS = points.declare(
+    "tui.resume.sessions",
+    "filter",
+    "The sessions /resume lists, as dicts, after its own scope and search (context: picker, query). Sort, hide or add.",
+)
+
+
 def session_metadata(row: dict, *, width: int = 120) -> str:
     """The second line of a row: age, branch, size, model, state, outcome, goal.
 
@@ -75,42 +125,25 @@ def session_metadata(row: dict, *, width: int = 120) -> str:
     *width* by whole graphemes. No field is ever a placeholder.
     """
     parts: list[str] = []
-    age = relative_time(str(row.get("last_activity_at") or ""))
-    if age:
-        parts.append(age)
-    branch = str(row.get("branch") or "")
-    if branch:
-        parts.append(branch)
-    size = int(row.get("size_bytes") or 0)
-    if size:
-        parts.append(human_size(size))
-    model = str(row.get("model") or "")
-    if model:
-        parts.append(model)
-    live = row.get("live") or {}
-    running = bool(live.get("turn_running"))
-    agents = int(live.get("agents") or 0)
-    attached = int(live.get("attached_clients") or 0)
-    pending = int(live.get("pending_approvals") or 0)
-    if pending:
-        parts.append("needs you")
-    elif running or agents:
-        parts.append("live")
-    else:
-        parts.append("idle")
-    if attached:
-        parts.append(f"{attached} client" + ("" if attached == 1 else "s"))
-    outcome = row.get("last_outcome") or {}
-    status = str(outcome.get("status") or "")
-    if status:
-        parts.append(f"last: {_OUTCOME_WORDS.get(status, status)}")
-    goal = row.get("goal") or {}
-    if goal.get("state"):
-        parts.append(f"goal: {goal['state']}")
+    for name, column in sections(COLUMNS):
+        own = _OWN_COLUMNS.get(name)
+        if column is own:
+            text = own.render(row)
+        else:
+            try:
+                text = column.render(row)
+                if text is not None and not isinstance(text, str):
+                    raise TypeError(f"expected a string, got {type(text).__name__}")
+            except Exception as exc:
+                report(COLUMNS, name, exc)
+                text = own.render(row) if own is not None else ""
+        if text:
+            parts.append(text)
     line = f" {glyphs().sep} ".join(parts)
     return cut_cells(line, max(1, width)) if width else line
 
 
+@part("resume.entry")
 def session_entry(row: dict, *, width: int = 120, selected: bool = False) -> list[Text]:
     """One picker entry: the prompt line, then the metadata line.
 
@@ -157,8 +190,10 @@ class _SearchInput(Input):
         await super()._on_key(event)
 
 
-class ResumePicker(Screen):
+class ResumePicker(DialogKeys, Screen):
     """Searchable, scoped session list with preview, rename and a checked resume."""
+
+    component_name = "tui.resume_picker"
 
     BINDINGS: ClassVar[list] = [
         Binding("escape", "close", "Close"),
@@ -247,7 +282,8 @@ class ResumePicker(Screen):
             rows = [row for row in rows if row.get("worktree")]
         if needle:
             rows = [row for row in rows if needle in self._search_text(row)]
-        self.filtered = rows
+        self.filtered = filtered(SESSIONS, list(rows), list_of(dict), picker=self, query=needle)
+        rows = self.filtered
         self.index = min(self.index, max(0, len(rows) - 1))
         self._paint()
 
@@ -286,15 +322,14 @@ class ResumePicker(Screen):
             )
             body.append(empty, style=style("muted"))
         else:
-            start = max(0, min(self.index - VISIBLE_ROWS // 2, len(self.filtered) - VISIBLE_ROWS))
-            window = self.filtered[start : start + VISIBLE_ROWS]
+            visible = max(1, limit("resume.visible_rows", VISIBLE_ROWS))
+            start = max(0, min(self.index - visible // 2, len(self.filtered) - visible))
+            window = self.filtered[start : start + visible]
             for offset, row in enumerate(window):
                 if body.plain:
                     body.append("\n")
                 rows = session_entry(row, width=width - 2, selected=start + offset == self.index)
-                body.append_text(rows[0])
-                body.append("\n")
-                body.append_text(rows[1])
+                body.append_text(Text("\n").join(rows))
         self._set("#resume-list", body)
 
         preview = self._preview_rows(width) if self.preview_open else []

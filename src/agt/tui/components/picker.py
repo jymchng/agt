@@ -36,8 +36,10 @@ different list.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import ClassVar
+from inspect import isawaitable
+from typing import Any, ClassVar
 
 from rich.cells import cell_len
 from rich.text import Text
@@ -47,6 +49,9 @@ from textual.screen import Screen
 from textual.widgets import Input, OptionList, Static
 from textual.widgets.option_list import Option
 
+from agt.plugins import points
+from agt.tui.components.dialog_keys import DialogKeys
+from agt.tui.parts import filtered, list_of, report_point
 from agt.tui.theme import glyphs, key_arrows, style
 
 __all__ = ["Picker", "PickerGroup", "PickerRow"]
@@ -62,6 +67,8 @@ class PickerRow:
     label: str
     #: The binding that does the same thing without the dialog, when there is one.
     key: str = ""
+    #: What choosing the row does, ``run(picker)``, when it is a plugin's own row.
+    run: Callable[[Any], Any] | None = None
 
 
 @dataclass
@@ -72,8 +79,17 @@ class PickerGroup:
     rows: list[PickerRow]
 
 
-class Picker(Screen):
+GROUPS = points.declare(
+    "tui.picker.groups",
+    "filter",
+    "The PickerGroups a list dialog shows for a query (context: picker, query). picker.component_name says which.",
+)
+
+
+class Picker(DialogKeys, Screen):
     """A titled, searchable, grouped list with a ``▪`` cursor and an ``ok enter`` footer."""
+
+    component_name = "tui.picker"
 
     BINDINGS: ClassVar[list] = [("escape", "close", "Close")]
 
@@ -188,7 +204,7 @@ class Picker(Screen):
             rows = [row for row in group.rows if self._matches(row, wanted)]
             if rows:
                 result.append(PickerGroup(group.title, rows))
-        return result
+        return filtered(GROUPS, result, list_of(PickerGroup), picker=self, query=wanted)
 
     def _paint_rows(self, query: str = "") -> None:
         """Rebuild the option list from the groups, then mark the cursor row."""
@@ -310,13 +326,29 @@ class Picker(Screen):
     def _activate_highlighted(self) -> None:
         row = self.highlighted_row()
         if row is not None:
-            self._activate(row)
+            self._choose(row)
 
     def _activate_index(self, index: int) -> None:
         if 0 <= index < len(self._layout):
             item = self._layout[index]
             if isinstance(item, PickerRow):
-                self._activate(item)
+                self._choose(item)
+
+    def _choose(self, row: PickerRow) -> None:
+        if row.run is None:
+            self._activate(row)
+            return
+        self.app.run_worker(self._run_row(row.run), exclusive=False, exit_on_error=False)
+        self.close()
+
+    async def _run_row(self, run: Callable[[Any], Any]) -> None:
+        try:
+            result = run(self)
+            if isawaitable(result):
+                await result
+        except Exception as exc:
+            report_point(GROUPS, exc)
+            self.app.notify(str(exc), severity="error", markup=False)
 
     def _activate(self, row: PickerRow) -> None:
         """Run the chosen row; the default is to close the dialog."""
