@@ -17,10 +17,12 @@ the way back from a plugin that breaks startup.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import importlib
-import importlib.machinery
 import importlib.metadata
 import importlib.util
+import inspect
 import logging
 import os
 import stat
@@ -54,6 +56,9 @@ ENTRY_POINT_GROUP = "agt.plugins"
 MAX_ERRORS = 20
 
 CHANGED = points.declare("plugins.changed", "event", "The set of active plugins changed (load, unload, reload).")
+#: What a plugin's own code may raise without stopping agt. ``CancelledError`` is
+#: no ``Exception``, but loading is synchronous, so it is nobody else's here.
+_FAILURES = (Exception, SystemExit, asyncio.CancelledError)
 #: Loaded plugin modules live under this name, away from anything importable.
 _MODULE_PREFIX = "_agt_plugin_"
 
@@ -129,12 +134,17 @@ class PluginAPI:
         self.process = process
         self._priority = plugin.priority
         self._undo: list[Callable[[], None]] = []
+        self._closed = False
 
     def rank(self, priority: int | None) -> int:
         return self._priority if priority is None else priority
 
     def own(self, undo: Callable[[], None]) -> None:
         """Run *undo* when this plugin unloads (most recent first)."""
+        if self._closed:
+            # A timer or a thread that outlived the plugin: nobody would undo it.
+            undo()
+            raise RuntimeError(f"plugin {self.name!r} is unloaded")
         self._undo.append(undo)
 
     # ── tables ───────────────────────────────────────────────────────────────
@@ -191,18 +201,22 @@ class PluginAPI:
         For a module, "defines" excludes dunders and what it merely imported
         from *module* itself unchanged.
         """
+        target = None if isinstance(replacement, Mapping) else sys.modules.get(module)
         names = replacement if isinstance(replacement, Mapping) else vars(replacement)
         for name, value in list(names.items()):
+            if target is not None and name in vars(target) and vars(target)[name] is value:
+                continue
             if not (name.startswith("__") and name.endswith("__")) and not isinstance(value, ModuleType):
                 self.patch(f"{module}:{name}", value, priority=priority, create=True)
 
-    def dispose(self) -> list[Exception]:
+    def dispose(self) -> list[BaseException]:
         """Undo everything this plugin did. Never raises; returns what failed."""
-        failures: list[Exception] = []
+        self._closed = True
+        failures: list[BaseException] = []
         while self._undo:
             try:
                 self._undo.pop()()
-            except Exception as exc:
+            except _FAILURES as exc:
                 failures.append(exc)
         return failures
 
@@ -221,17 +235,19 @@ class PluginHost:
         points.report = self.report
 
     # ── configuration ────────────────────────────────────────────────────────
+    def _config_file(self) -> Path:
+        from agt.config.paths import config_file_path
+
+        return Path(self._config_path).expanduser() if self._config_path else config_file_path()
+
     def _section(self) -> dict[str, Any]:
         """``[plugins]`` straight from the file: plugins load before validation.
 
         They may be what makes the rest of the file valid. An unreadable file is
         ``load_config``'s to report, with its usual message.
         """
-        from agt.config.paths import config_file_path
-
-        path = Path(self._config_path).expanduser() if self._config_path else config_file_path()
         try:
-            section = tomllib.loads(path.read_text(encoding="utf-8")).get("plugins", {})
+            section = tomllib.loads(self._config_file().read_text(encoding="utf-8")).get("plugins", {})
         except (OSError, ValueError):
             return {}
         return section if isinstance(section, dict) else {}
@@ -242,7 +258,7 @@ class PluginHost:
         from agt.config.paths import config_file_path, expand_home
 
         found: dict[str, Plugin] = {}
-        self.problems = []
+        base = self._config_file().absolute().parent
 
         def offer(plugin: Plugin) -> None:
             if plugin.name in found:
@@ -255,7 +271,8 @@ class PluginHost:
             self.problems.append("[plugins] paths must be a list")
             paths = []
         for raw in paths:
-            path = expand_home(str(raw))
+            # Never the working directory: that may be anybody's repository.
+            path = base / expand_home(str(raw))
             if not path.exists():
                 self.problems.append(f"{path}: no such plugin path")
             elif path.is_file() or (path / "__init__.py").is_file():
@@ -271,7 +288,12 @@ class PluginHost:
         return list(found.values())
 
     def _offer_directory(self, directory: Path, offer: Callable[[Plugin], None]) -> None:
-        for path in sorted(directory.iterdir()):
+        try:
+            inside = sorted(directory.iterdir())
+        except OSError as exc:
+            self.problems.append(f"{directory}: ignored, {exc.strerror}")
+            return
+        for path in inside:
             if path.name.startswith((".", "_")):
                 continue
             if path.suffix == ".py" or (path / "__init__.py").is_file():
@@ -279,11 +301,13 @@ class PluginHost:
 
     def _offer_file(self, path: Path, offer: Callable[[Plugin], None]) -> None:
         file = path / "__init__.py" if path.is_dir() else path
-        for item in (file, file.parent):
-            mode = item.stat().st_mode
-            if mode & stat.S_IWOTH and not mode & stat.S_ISVTX:
-                self.problems.append(f"{path}: ignored, {item} is writable by every user")
-                return
+        try:
+            why = _untrusted(path, file)
+        except OSError as exc:
+            why = f"{exc.filename}: {exc.strerror}"
+        if why:
+            self.problems.append(f"{path}: ignored, {why}")
+            return
         name = path.name if path.is_dir() else path.stem
         offer(Plugin(name, str(path), lambda: _load_file(name, file)))
 
@@ -315,7 +339,14 @@ class PluginHost:
 
     def _load_all(self) -> None:
         section = self._section()
-        if section.get("enabled", True) is False:
+        self.problems = []
+        for key, kind in (("enabled", bool), ("entry_points", bool), ("disabled", list), ("settings", dict)):
+            if key in section and not isinstance(section[key], kind):
+                # ``load_config`` refuses it or reads it as something else, but
+                # plugins load first: a switch nobody can read is off.
+                self.problems.append(f"[plugins] {key} is not a {kind.__name__}; ignored")
+                section[key] = kind()
+        if not section.get("enabled", True):
             return
         disabled = section.get("disabled", [])
         settings = section.get("settings", {})
@@ -327,7 +358,7 @@ class PluginHost:
             elif self._import(plugin):
                 ready[plugin.name] = plugin
         for plugin in self._ordered(ready):
-            options = settings.get(plugin.name, {}) if isinstance(settings, dict) else {}
+            options = settings.get(plugin.name, {})
             self.activate(plugin, options if isinstance(options, dict) else {})
 
     def _import(self, plugin: Plugin) -> bool:
@@ -342,7 +373,7 @@ class PluginHost:
             requires = getattr(module, "requires", ())
             plugin.requires = (requires,) if isinstance(requires, str) else tuple(map(str, requires))
             plugin.priority = int(getattr(module, "priority", 0))
-        except (Exception, SystemExit) as exc:
+        except _FAILURES as exc:
             self._fail(plugin, exc)
             return False
         return True
@@ -379,11 +410,18 @@ class PluginHost:
             return False
         api = plugin.api = PluginAPI(plugin, options or {}, process=self.process)
         try:
-            plugin.module.activate(api)
-        except (Exception, SystemExit) as exc:
-            api.dispose()
+            running = plugin.module.activate(api)
+            if inspect.iscoroutine(running):
+                running.close()
+                raise TypeError("activate(api) must not be async")
+        except BaseException as exc:
+            left = api.dispose()
             self._fail(plugin, exc)
-            return False
+            for failure in left:
+                self.report(plugin.name, "unload", failure)
+            if isinstance(exc, _FAILURES):
+                return False
+            raise  # Ctrl-C
         plugin.state = "active"
         return True
 
@@ -399,7 +437,7 @@ class PluginHost:
         if callable(deactivate):
             try:
                 deactivate(plugin.api)
-            except Exception as exc:
+            except _FAILURES as exc:
                 self.report(name, "deactivate", exc)
         if plugin.api is not None:
             for exc in plugin.api.dispose():
@@ -411,8 +449,13 @@ class PluginHost:
         for plugin in reversed(list(self.plugins.values())):
             self.unload(plugin.name)
         self.plugins.clear()
-        for name in [key for key in sys.modules if key.startswith(_MODULE_PREFIX)]:
-            del sys.modules[name]
+        for name in [key for key in list(sys.modules) if key.startswith(_MODULE_PREFIX)]:
+            spec = getattr(sys.modules.pop(name), "__spec__", None)
+            # Python takes a cached file for current when its size and second
+            # are, and an edit can keep both.
+            if spec is not None and spec.cached:
+                with contextlib.suppress(OSError):
+                    os.unlink(spec.cached)
 
     # ── state ────────────────────────────────────────────────────────────────
     def is_active(self, name: str) -> bool:
@@ -433,21 +476,39 @@ class PluginHost:
             del plugin.errors[:-MAX_ERRORS]
 
 
-class _SourceLoader(importlib.machinery.SourceFileLoader):
-    """Always compiles the file as it is now.
+def _untrusted(path: Path, file: Path) -> str:
+    """Why the plugin at *path* may be somebody else's work, or ''.
 
-    Python's bytecode cache tells versions apart by size and by the second they
-    were written, so a small edit followed by a reload could load the old code.
+    Whoever can write a file of it, or rename one in a folder it is in, decides
+    what runs here with the user's authority.
     """
-
-    def get_code(self, fullname: str) -> Any:
-        return self.source_to_code(self.get_data(self.path), self.path)
+    real = path.resolve(strict=True)
+    items = [file, path.parent, real, real.parent]
+    if real.is_dir():
+        for folder, _folders, files in os.walk(real):
+            items += [Path(folder), *(Path(folder, name) for name in files if name.endswith(".py"))]
+    dropped = False
+    for item in dict.fromkeys(items):
+        info = item.stat()
+        # A group of one's own (umask 002) is no other user.
+        group = info.st_mode & stat.S_IWGRP and hasattr(os, "getegid") and info.st_gid not in {0, os.getegid()}
+        if not group and not info.st_mode & stat.S_IWOTH:
+            continue
+        if info.st_mode & stat.S_ISVTX and item.is_dir():
+            dropped = True  # as in /tmp: others may add a file there, not replace one
+            continue
+        return f"{item} is writable by " + (f"the group {info.st_gid}" if group else "every user")
+    if dropped and hasattr(os, "geteuid"):
+        for item in (path, real):
+            if item.lstat().st_uid not in {0, os.geteuid()}:
+                return f"{item} belongs to another user, in a folder everybody can write to"
+    return ""
 
 
 def _load_file(name: str, file: Path) -> ModuleType:
     full = _MODULE_PREFIX + name
     spec = importlib.util.spec_from_file_location(
-        full, file, loader=_SourceLoader(full, str(file)), submodule_search_locations=[str(file.parent)] if file.name == "__init__.py" else None
+        full, file, submodule_search_locations=[str(file.parent)] if file.name == "__init__.py" else None
     )
     if spec is None or spec.loader is None:
         raise ImportError(f"cannot load {file}")
