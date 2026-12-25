@@ -6,7 +6,7 @@ import re
 from datetime import UTC, datetime
 
 from agt.plugins import registry
-from agt.tui.parts import declare_limit, layered, limit, lookup, part
+from agt.tui.parts import declare_limit, limit, lookup, part
 
 __all__ = [
     "METER_CELLS",
@@ -61,7 +61,7 @@ def status_token(status: str, own: str = "") -> str:
     has a say in the status.
     """
     name = status.strip().lower()
-    if own and not layered(STATUS_TOKENS, name):
+    if own and not STATUS_TOKENS.layered(name):
         return own
     return lookup(STATUS_TOKENS, name, "muted", str)
 

@@ -48,6 +48,7 @@ from textual.widgets import DataTable, Static
 
 from agt.tui.commands import resolve_command
 from agt.tui.components.composer import Composer
+from agt.tui.formatters import status_token
 from agt.tui.items import fill_transcript
 from agt.tui.mentions import route_mention, unknown_mention_at_start
 from agt.tui.pages.base import PageBase, rule
@@ -88,7 +89,7 @@ def _heartbeat_text(value: object) -> str:
 
 def _marker(status: str) -> tuple[str, str]:
     """The (glyph, token) pair a status is drawn with."""
-    token = _STATUS_TOKENS.get(status, "muted")
+    token = status_token(status, _STATUS_TOKENS.get(status, "muted"))
     g = glyphs()
     if token == "danger":
         return g.fail, token
@@ -282,7 +283,7 @@ class AgentPage(PageBase):
             return
         agent = self._agent
         status = agent.get("status", "")
-        token = _STATUS_TOKENS.get(status, "muted")
+        token = status_token(status, _STATUS_TOKENS.get(status, "muted"))
         line = Text()
         line.append(f"{glyphs().diamond} ", style=style("accent"))
         line.append(agent.get("name", "agent"), style=style("text", bold=True))
@@ -383,7 +384,7 @@ class AgentPage(PageBase):
         table.clear()
         for child in self._children:
             status = child.get("status", "")
-            token = _STATUS_TOKENS.get(status, "muted")
+            token = status_token(status, _STATUS_TOKENS.get(status, "muted"))
             marker, marker_token = _marker(status)
             table.add_row(
                 Text(marker, style=style(marker_token)),

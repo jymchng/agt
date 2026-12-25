@@ -543,7 +543,7 @@ def _plugin_subject(request: Mapping, kind: str, width: int) -> list[Text]:
     """
     console = Console(width=width, color_system=None, force_terminal=False)
     for key in (_operation(request), kind, "*"):
-        if key not in SUBJECTS._layers:
+        if not SUBJECTS.layered(key):
             continue
         try:
             rows = [
@@ -565,7 +565,7 @@ def _plugin_subject(request: Mapping, kind: str, width: int) -> list[Text]:
 def _subject(request: Mapping, width: int) -> list[Text]:
     """The exact subject of the request, chosen by operation."""
     kind = _kind(request)
-    if SUBJECTS._layers:
+    if SUBJECTS.layered():
         rows = _plugin_subject(request, kind, width)
         if rows:
             return rows

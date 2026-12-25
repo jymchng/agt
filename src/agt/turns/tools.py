@@ -35,7 +35,7 @@ from typing import Any
 from agt.exceptions import NotFoundError, PathSafetyError, ProtocolError
 from agt.plugins import PluginVeto, points, registry
 from agt.processes.backend import spawn
-from agt.turns import seams
+from agt.seams import table_limit
 from agt.utils import truncate
 
 logger = logging.getLogger(__name__)
@@ -130,7 +130,7 @@ SHELL_BACKGROUND = points.declare(
 
 def limit(name: str, default: Any) -> Any:
     """The limit in effect; *default* is agt's own, read from its constant now."""
-    return seams.limit(LIMITS, name, default)
+    return table_limit(LIMITS, name, default)
 
 
 @dataclass

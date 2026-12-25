@@ -75,7 +75,7 @@ def severity_of(value: object, default: Severity = "info") -> Severity:
     for severity in SEVERITIES:
         if value == severity:
             return severity
-    if isinstance(value, str) and value in KINDS._layers and lookup(KINDS, value, None, NoticeKind):
+    if isinstance(value, str) and KINDS.layered(value) and lookup(KINDS, value, None, NoticeKind):
         return cast("Severity", value)
     return default
 

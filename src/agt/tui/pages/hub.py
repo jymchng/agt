@@ -19,6 +19,7 @@ from rich.text import Text
 from textual.containers import Vertical
 from textual.widgets import Input, Static
 
+from agt.agents.models import ACTIVE_STATUSES
 from agt.tui.components.workspace_trust import WorkspaceTrustDialog
 from agt.tui.hub import Hub, HubSession, counts_line
 from agt.tui.pages.base import PageBase
@@ -163,7 +164,7 @@ class HubPage(PageBase):
             1
             for agent in self.store.agents.values()
             if agent.get("session_id") == session_id
-            and agent.get("status") in self.store.LIVE_AGENT_STATUSES
+            and agent.get("status") in ACTIVE_STATUSES
         )
 
     # ── paint ────────────────────────────────────────────────────────────────

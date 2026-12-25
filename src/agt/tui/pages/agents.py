@@ -31,19 +31,6 @@ from agt.tui.theme import glyphs, style
 
 __all__ = ["AgentsPage"]
 
-_STATUS_TOKENS = {
-    "running": "success",
-    "idle": "info",
-    "starting": "info",
-    "created": "muted",
-    "waiting": "warning",
-    "blocked": "warning",
-    "completed": "success",
-    "failed": "danger",
-    "terminated": "muted",
-    "interrupted": "warning",
-}
-
 #: Statuses counted as "waiting" in the summary line.
 _WAITING = ("waiting", "blocked", "interrupted")
 

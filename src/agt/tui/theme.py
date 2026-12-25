@@ -24,7 +24,7 @@ from rich.color import Color, ColorParseError
 from rich.style import Style
 
 from agt.plugins import points, registry
-from agt.tui.parts import entries, layered, lookup, report
+from agt.tui.parts import entries, lookup, report
 
 __all__ = [
     "ASCII_GLYPHS",
@@ -500,7 +500,7 @@ def _applied(theme: Theme) -> Theme:
     # NO_COLOR is the user's word against every colour, a plugin's included.
     if theme.palette is not _NO_COLOR:
         for token in TOKENS:
-            if layered(COLORS, token):
+            if COLORS.layered(token):
                 value = _override(COLORS, token, theme.palette.get(token), theme)
                 if value is not None and _valid_color(value):
                     colors[token] = value
@@ -509,7 +509,7 @@ def _applied(theme: Theme) -> Theme:
     ascii_only = theme.glyphs is ASCII_GLYPHS
     marks: dict[str, Any] = {}
     for field in fields(Glyphs):
-        if not layered(MARKS, field.name):
+        if not MARKS.layered(field.name):
             continue
         own = getattr(theme.glyphs, field.name)
         value = _override(MARKS, field.name, own, theme)
@@ -536,7 +536,7 @@ def _active() -> Theme:
     """The theme rows are drawn with: the chosen one plus what plugins changed."""
     global _shown
     if _shown is None:
-        _shown = _applied(_current) if COLORS._layers or MARKS._layers else _current
+        _shown = _applied(_current) if COLORS.layered() or MARKS.layered() else _current
     return _shown
 
 
@@ -611,7 +611,7 @@ def _concrete(token: str) -> str:
     try:
         value = palette().get(token)
     except KeyError:
-        if layered(COLORS, token):
+        if COLORS.layered(token):
             added = _override(COLORS, token, "default", _current)
             if _valid_color(added):
                 return "none" if _current.palette is _NO_COLOR else added

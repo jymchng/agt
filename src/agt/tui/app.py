@@ -36,6 +36,7 @@ from textual.binding import BindingType
 from textual.events import Key, MouseScrollDown, MouseScrollUp
 from textual.widgets import Static
 
+from agt.agents.models import ACTIVE_STATUSES
 from agt.plugins import PluginVeto, build, points, registry
 from agt.tui.clipboard import copy_to_clipboard, copy_to_tmux_buffer
 from agt.tui.command_actions import CommandActions, argument_of
@@ -54,7 +55,7 @@ from agt.tui.parts import construct
 from agt.tui.restore import SignalRestorer, restore_sequences
 from agt.tui.runtime_client import TuiRuntimeClient
 from agt.tui.scroll_speed import DEFAULT_SPEED, ScrollSpeed, clamp_speed, rows_for_notch, streak_after
-from agt.tui.shell import READY, UNMOUNTED, Shell, cause_of, plugin_of
+from agt.tui.shell import READY, UNMOUNTED, Outlives, Shell, cause_of, plugin_of
 from agt.tui.state.store import Notice, UIState
 from agt.tui.statusline import (
     GOAL_BREATH_COARSE_FRAMES,
@@ -145,9 +146,6 @@ PARITY_METHODS = ("session.mode", "runtime.capabilities")
 #: exists is not an agent at work.
 _WORKING_AGENT_STATUSES = frozenset({"running", "waiting", "blocked"})
 
-#: Agent statuses that count as a live sub-agent for the footer's ``← N agents``.
-_LIVE_AGENT_STATUSES = frozenset({"created", "starting", "idle", "running", "waiting", "blocked"})
-
 #: How long a notice stays under the status row.
 NOTICE_SECONDS = 6.0
 #: How long a composer toast (``ctrl+y to paste deleted text``) stays on the
@@ -190,7 +188,7 @@ DataTable > .datatable--hover { text-style: reverse; }
 """
 
 
-class AgtApp(App):
+class AgtApp(Outlives, App):
     """The agt TUI application."""
 
     TITLE = "agt"
@@ -610,6 +608,14 @@ class AgtApp(App):
         except Exception:  # the console is not built until the app is running
             return terminal_has_truecolor()
 
+    def _context_window(self, status: dict) -> int:
+        """The window of the session's model, as the daemon's ``models`` table has it."""
+        configured = int(status.get("context_window") or 0)
+        windows = status.get("context_windows")
+        if not self.session_model or self.session_model == status.get("model") or not windows:
+            return configured
+        return int(windows.get(self.session_model) or windows.get("*") or configured)
+
     def _status(self) -> StatusState:
         """The footer's state, folded from the store and the connection."""
         status = self.state.runtime_status or {}
@@ -622,7 +628,7 @@ class AgtApp(App):
             # model: after /model this session sends with the former (CMD-06).
             model=str(self.session_model or status.get("model") or ""),
             context_tokens=int(status.get("context_tokens") or 0),
-            context_window=int(status.get("context_window") or 0),
+            context_window=self._context_window(status),
             cwd=self.working_directory,
             # The footer draws no build string: `version` is for the screen
             # reader's sentence and for any page that wants it, and the footer
@@ -1045,7 +1051,7 @@ class AgtApp(App):
                 continue
             if agent.get("parent_id") is None:
                 continue
-            if str(agent.get("status") or "").casefold() in _LIVE_AGENT_STATUSES:
+            if str(agent.get("status") or "").casefold() in ACTIVE_STATUSES:
                 live += 1
         return live
 
@@ -1376,8 +1382,9 @@ class AgtApp(App):
             if callable(handler):
                 await handler(envelope)
             self._redraw_status()
-        except Exception:
-            logger.debug("event dispatch skipped during teardown", exc_info=True)
+        except Exception as exc:
+            if not self.shell.absorb(exc):
+                logger.debug("event dispatch skipped during teardown", exc_info=True)
 
     # ── commands ─────────────────────────────────────────────────────────────
 

@@ -30,8 +30,8 @@ from __future__ import annotations
 import json
 
 from agt.plugins import registry
+from agt.seams import operation as around
 from agt.sessions.plans import is_placeholder_name, plan_path_if_exists, title_from_plan
-from agt.turns.seams import around
 from agt.utils import iso_now
 
 __all__ = ["apply_plan_decision", "mode_for_choice"]

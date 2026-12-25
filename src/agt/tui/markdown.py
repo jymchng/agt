@@ -36,7 +36,7 @@ from rich.style import Style
 from rich.text import Text
 
 from agt.plugins import registry
-from agt.tui.parts import PARTS, as_rows, entries, guarded, layered, lookup, part, report
+from agt.tui.parts import PARTS, as_rows, entries, guarded, lookup, part, report
 from agt.tui.syntax import (
     ALIASES,
     COMMENTS,
@@ -118,7 +118,7 @@ def is_plain(text: str) -> bool:
         return False
     # A plugin's syntax is markup too, wherever it matches.
     return not (
-        (INLINE._layers and _plugin_spans(text)) or (BLOCKS._layers and _plugin_block_in(text.split("\n")))
+        (INLINE.layered() and _plugin_spans(text)) or (BLOCKS.layered() and _plugin_block_in(text.split("\n")))
     )
 
 
@@ -182,7 +182,7 @@ INLINE = registry(
 def _inline_span(name: str, text: str, url: str = "") -> tuple[str, str | Style] | None:
     """How a built-in inline element is drawn; ``None`` leaves its source text."""
     own = _OWN_INLINE[name]
-    if not layered(INLINE, name):
+    if not INLINE.layered(name):
         return own(text, url)
     drawn = guarded(INLINE, name, own, "any", text, url)
     if drawn is None:
@@ -219,7 +219,7 @@ def _spans(line: str) -> list[_Span]:
     bold-italic *nesting* that reads better than one weight.
     """
     out: list[_Span] = []
-    claimed = _plugin_spans(line) if INLINE._layers else []
+    claimed = _plugin_spans(line) if INLINE.layered() else []
     consumed = 0
     for match in _INLINE.finditer(line):
         if match.start() < consumed or any(
@@ -427,9 +427,9 @@ def _fence_rows(data: tuple[str, list[str]], width: int, indent: str) -> list[Te
     if not code:
         return []
     source = "\n".join(code)
-    if FENCES._layers:
+    if FENCES.layered():
         for key in (tag.lower(), "*"):
-            if layered(FENCES, key):
+            if FENCES.layered(key):
                 return guarded(FENCES, key, _plain_fence, "rows", source, tag, width=width, indent=indent)
     return _plain_fence(source, tag, width=width, indent=indent)
 
@@ -510,7 +510,7 @@ def _plugin_block_in(lines: list[str]) -> bool:
 
 def _block_rows(lines: list[str], index: int, width: int, indent: str) -> tuple[int, list[Text]]:
     """How many lines the block at *index* takes, and its rows."""
-    if BLOCKS._layers:
+    if BLOCKS.layered():
         custom = _plugin_block(lines, index)
         if custom is not None:
             name, block, count, data = custom
@@ -519,7 +519,7 @@ def _block_rows(lines: list[str], index: int, width: int, indent: str) -> tuple[
             except Exception as exc:
                 report(BLOCKS, name, exc)
     for name, own in _OWN_BLOCKS.items():
-        block = own if not layered(BLOCKS, name) else lookup(BLOCKS, name, None, Block)
+        block = own if not BLOCKS.layered(name) else lookup(BLOCKS, name, None, Block)
         if block is None:
             continue  # removed: its lines read as whatever comes next
         try:

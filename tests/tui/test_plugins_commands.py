@@ -308,14 +308,14 @@ async def test_a_daemon_without_the_route_is_said_to_be_one(tui_app, user_dir, m
 
 def test_merged_rows_show_where_a_plugin_differs():
     rows = merge_plugins(
-        [{"name": "a", "state": "active", "version": "1", "errors": ["x"]}],
+        [{"name": "a", "state": "active", "version": "1", "errors": ["x (x3)"]}],
         [
-            {"name": "a", "state": "failed", "error": "E: y", "errors": ["x"]},
+            {"name": "a", "state": "failed", "error": "E: y", "errors": ["x (x40)"]},
             {"name": "b", "state": "active"},
         ],
     )
     lines = [line for line, _token in plugin_lines(rows)]
-    assert lines == ["a 1 · active · daemon: failed", "  x", "  daemon: E: y", "b · active (daemon only)"]
+    assert lines == ["a 1 · active · daemon: failed", "  x (x3)", "  daemon: E: y", "b · active (daemon only)"]
 
 
 # ── command files ────────────────────────────────────────────────────────────

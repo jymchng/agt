@@ -29,7 +29,7 @@ from agt.exceptions import (
 )
 from agt.permissions.manager import PermissionManager
 from agt.plugins import points, registry
-from agt.turns import seams
+from agt.seams import table_limit
 from agt.turns.tools import SHELL_SPAWN
 from agt.utils import truncate
 
@@ -93,7 +93,7 @@ RESULT = points.declare(
 
 
 def _limit(name: str, default: Any) -> Any:
-    return seams.limit(LIMITS, name, default)
+    return table_limit(LIMITS, name, default)
 
 
 class _Categories(Mapping[str, str | None]):

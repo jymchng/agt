@@ -27,7 +27,7 @@ from typing import Any
 
 from agt.exceptions import NotFoundError, ProtocolError
 from agt.plugins import registry
-from agt.turns.seams import around
+from agt.seams import operation as around
 from agt.utils import iso_now, new_id
 
 __all__ = [

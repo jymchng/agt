@@ -69,6 +69,17 @@ def test_a_failing_wrap_is_reported_and_leaves_the_entry_as_it_was(plugin):
     assert len(record.errors) == 1  # once, not on every read
 
 
+def test_a_table_says_what_is_layered_and_what_is_agts_own():
+    table = Registry("t", {"a": 1})
+    assert not table.layered() and not table.layered("a")
+    undo = [table.add("p", "a", 2), table.remove("p", "gone"), table.add("p", "b", 3)]
+    assert table.layered() and all(map(table.layered, ("a", "b", "gone"))) and not table.layered("c")
+    assert (table.own("a"), table.own("b"), table.own("b", 0)) == (1, None, 0)
+    for step in undo:
+        step()
+    assert not table.layered() and table["a"] == 1
+
+
 def test_a_wrapped_entry_keeps_its_identity_while_the_table_changes():
     table = Registry("t", {"a": object()})
     table.wrap("p", "a", lambda value: [value])
@@ -88,6 +99,40 @@ def test_a_failing_filter_is_skipped_and_recorded(plugin):
     record = plugin(activate)
     assert points.apply("test.value", 1) == 2
     assert "ZeroDivisionError" in record.errors[0]
+
+
+def test_a_failure_that_repeats_is_one_entry_with_a_count(plugin, caplog):
+    turns = itertools.count()
+
+    def flaky(value):
+        raise ValueError(f"frame {next(turns)}")
+
+    def activate(api):
+        api.filter("test.value", flaky)
+        api.filter("test.other", lambda value: 1 / 0)
+
+    record = plugin(activate)
+    points.apply("test.other", 1)
+    for _ in range(30):
+        points.apply("test.value", 1)
+    assert record.errors == [
+        "test.other: ZeroDivisionError: division by zero",
+        "test.value: ValueError: frame 29 (x30)",
+    ]
+    assert record.as_dict()["errors"] == record.errors
+    assert len([line for line in caplog.records if line.levelname == "WARNING"]) == 2
+
+
+def test_unloading_is_announced_once(plugin):
+    seen = []
+    undo = points.add("agt", "event", "plugins.changed", lambda **_: seen.append(1))
+    plugin(lambda api: None, name="base")
+    plugin(lambda api: None, name="top", requires=("base",))
+    assert host.unload("base") and not host.is_active("top")
+    assert len(seen) == 1
+    assert not host.unload("base") and not host.unload("nobody")
+    assert len(seen) == 1
+    undo()
 
 
 def test_none_means_unchanged_and_NONE_means_none(plugin):

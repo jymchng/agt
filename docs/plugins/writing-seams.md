@@ -17,4 +17,7 @@ Every behaviour gets a named seam; `api.patch` is the safety net, not the plan.
 - Without a plugin, behaviour must not change.
 - Do not add a per-delta or per-keystroke seam that does work when nobody
   listens; an unhandled point costs one dictionary lookup and nothing else.
+- On a hot path ask `TABLE.layered(key)` (or `TABLE.layered()` for any key) and
+  use your own value while it is false; `TABLE.own(key)` is agt's value, and
+  `all_keys()`, `owners(key)` and `layers(key)` say who did what.
 - `agt.plugins` must not import Textual, and the daemon must not either.

@@ -102,7 +102,7 @@ def touched() -> dict[str, dict[str, KeyBinding | None]]:
     global _cache
     if _cache is None:
         found: dict[str, dict[str, KeyBinding | None]] = {}
-        for name in list(KEYS._layers):  # the registry's view leaves removals out
+        for name in filter(KEYS.layered, KEYS.all_keys()):  # removals included
             scope, key = _split(name)
             try:
                 value = as_binding(KEYS[name]) if name in KEYS else None

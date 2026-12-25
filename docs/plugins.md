@@ -147,7 +147,7 @@ patch the class rather than the instance.
 | Command | Does |
 | --- | --- |
 | `agt plugins new <name>` | writes a working plugin to start from |
-| `agt plugins list` | the plugins found, their state and their errors |
+| `agt plugins list` | the plugins found, their state and their errors; `(x12)` is one that happened twelve times |
 | `agt plugins points` | everything a plugin can change by name, and who changed it |
 | `agt --no-plugins` | starts without them |
 

@@ -104,6 +104,13 @@ async def runtime_usage(runtime) -> dict:
         "tokens_out": estimate_tokens(characters_out),
         "context_tokens": estimate_tokens(characters_in + characters_out),
         "context_window": window_for(runtime.config.model.name, runtime.config.model),
+        # For a client showing a session with another model; "*" is every other one.
+        "context_windows": {
+            **{name: window_for(name, runtime.config.model) for name in MODELS},
+            "*": window_for(None, runtime.config.model),
+        }
+        if MODELS
+        else {},
         "usage_status": "partial" if rows else "unavailable",
         "cost_status": "unavailable",
         "cost_usd": 0.0,

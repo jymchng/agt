@@ -49,7 +49,7 @@ logger = logging.getLogger(__name__)
 
 NO_PLUGINS_ENV = "AGT_NO_PLUGINS"
 ENTRY_POINT_GROUP = "agt.plugins"
-#: Errors kept per plugin; the oldest go first.
+#: Different errors kept per plugin; the oldest go first.
 MAX_ERRORS = 20
 
 CHANGED = points.declare("plugins.changed", "event", "The set of active plugins changed (load, unload, reload).")
@@ -70,9 +70,14 @@ class Plugin:
     requires: tuple[str, ...] = ()
     priority: int = 0
     error: str = ""
-    errors: list[str] = field(default_factory=list)
+    failures: dict[tuple[str, str], list[Any]] = field(default_factory=dict, repr=False)
     module: Any = field(default=None, repr=False)
     api: PluginAPI | None = field(default=None, repr=False)
+
+    @property
+    def errors(self) -> list[str]:
+        """What went wrong while it ran, oldest first; ``(x12)`` marks a repeated failure."""
+        return [text if count == 1 else f"{text} (x{count})" for text, count in list(self.failures.values())]
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -84,7 +89,7 @@ class Plugin:
             "requires": list(self.requires),
             "priority": self.priority,
             "error": self.error,
-            "errors": list(self.errors),
+            "errors": self.errors,
         }
 
 
@@ -212,6 +217,8 @@ class PluginHost:
         #: Discovery problems that belong to no plugin (a missing path, …).
         self.problems: list[str] = []
         self._config_path: str | None = None
+        #: The failures nobody can be blamed for, by the name they came under.
+        self._unowned: dict[str, dict[tuple[str, str], list[Any]]] = {}
         points.report = self.report
         patcher.report = self.report
 
@@ -382,12 +389,18 @@ class PluginHost:
 
     def unload(self, name: str) -> bool:
         """Deactivate one plugin, and first every plugin that requires it."""
+        unloaded = self._unload(name)
+        if unloaded:
+            points.emit(CHANGED)
+        return unloaded
+
+    def _unload(self, name: str) -> bool:
         plugin = self.plugins.get(name)
         if plugin is None or plugin.state != "active":
             return False
         for other in list(self.plugins.values()):
             if name in other.requires:
-                self.unload(other.name)
+                self._unload(other.name)
         deactivate = getattr(plugin.module, "deactivate", None)
         if callable(deactivate):
             try:
@@ -402,8 +415,9 @@ class PluginHost:
 
     def _unload_all(self) -> None:
         for plugin in reversed(list(self.plugins.values())):
-            self.unload(plugin.name)
+            self._unload(plugin.name)
         self.plugins.clear()
+        self._unowned.clear()
         for name in [key for key in sys.modules if key.startswith(_MODULE_PREFIX)]:
             del sys.modules[name]
 
@@ -418,12 +432,24 @@ class PluginHost:
         logger.warning("plugin %s did not load: %s", plugin.name, plugin.error, exc_info=exc)
 
     def report(self, owner: str, where: str, exc: BaseException) -> None:
-        """Record a runtime failure against the plugin that caused it."""
-        logger.warning("plugin %s failed at %s: %s", owner, where, exc, exc_info=exc)
+        """Record a runtime failure against the plugin that caused it.
+
+        A failure that repeats (a renderer's comes with every frame) is one entry
+        with a count and the latest message, and one warning in the log.
+        """
         plugin = self.plugins.get(owner)
-        if plugin is not None:
-            plugin.errors.append(f"{where}: {type(exc).__name__}: {exc}")
-            del plugin.errors[:-MAX_ERRORS]
+        failures = self._unowned.setdefault(owner, {}) if plugin is None else plugin.failures
+        kind = type(exc).__name__
+        text = f"{where}: {kind}: {exc}"
+        known = failures.get((where, kind))
+        if known is not None:
+            known[:] = text, known[1] + 1
+            logger.debug("plugin %s failed again at %s: %s", owner, where, exc)
+            return
+        logger.warning("plugin %s failed at %s: %s", owner, where, exc, exc_info=exc)
+        failures[where, kind] = [text, 1]
+        while len(failures) > MAX_ERRORS:
+            failures.pop(next(iter(failures)), None)
 
 
 def _load_file(name: str, file: Path) -> ModuleType:

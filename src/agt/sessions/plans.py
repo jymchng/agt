@@ -25,7 +25,7 @@ import re
 from pathlib import Path
 
 from agt.plugins import registry
-from agt.turns.seams import around
+from agt.seams import operation as around
 
 __all__ = [
     "PLAN_TITLE_LIMIT",

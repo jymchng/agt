@@ -87,6 +87,7 @@ from agt.tui.prompt_suggestions import (
     placeholder_for,
 )
 from agt.tui.sanitize import sanitize
+from agt.tui.shell import Outlives
 from agt.tui.theme import glyphs, style
 
 __all__ = ["Composer", "ComposerBar"]
@@ -203,7 +204,7 @@ class _PromptArea(TextArea):
         key = getattr(event, "key", None)
         composer = self._composer()
         if composer is not None:
-            if KEYS._layers and await composer.plugin_key(event):
+            if KEYS.layered() and await composer.plugin_key(event):
                 event.stop()
                 event.prevent_default()
                 return
@@ -448,7 +449,7 @@ class _PromptArea(TextArea):
         return None
 
 
-class Composer(Widget):
+class Composer(Outlives, Widget):
     """Multiline input with history, explicit @agent addressing and slash commands."""
 
     DEFAULT_CSS = """
@@ -683,7 +684,7 @@ class Composer(Widget):
     async def plugin_key(self, event) -> bool:
         """Offer a key to ``tui.composer.keys``; ``True`` when a plugin took it."""
         for name in (event.key, "*"):
-            if name not in KEYS._layers:
+            if not KEYS.layered(name):
                 continue
             try:
                 result = KEYS.resolve(name)(self, event)

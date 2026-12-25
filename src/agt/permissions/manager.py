@@ -25,7 +25,7 @@ from agt.permissions.models import (
 )
 from agt.persistence.repositories.permissions import PermissionRepository
 from agt.plugins import PluginVeto, points
-from agt.turns.seams import around
+from agt.seams import operation as around
 
 logger = logging.getLogger(__name__)
 

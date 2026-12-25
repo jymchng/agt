@@ -185,5 +185,6 @@ def activate(agt):
 
 An exception in a handler, key, timer or slot is reported in `/plugin` and the
 rest goes on. A page or widget that raises is taken off the screen, with a
-notice. An exception raised in the app's own message loop, for example in a
-method of a `tui.app` replacement, still ends the TUI.
+notice; where it replaced one of agt's components, agt's own takes its place. An
+exception while the app starts, for example in `on_mount` of a `tui.app`
+replacement, still ends the TUI.

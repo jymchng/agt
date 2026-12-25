@@ -33,10 +33,10 @@ class DialogKeys:
     component_name: ClassVar[str] = ""
 
     async def on_key(self, event: Any) -> None:
-        if not KEYS._layers:
+        if not KEYS.layered():
             return
         name = f"{self.component_name}:{event.key}"
-        if name not in KEYS._layers:
+        if not KEYS.layered(name):
             return
         try:
             result = KEYS.resolve(name)(self)
