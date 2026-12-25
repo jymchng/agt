@@ -35,7 +35,7 @@ while a call is being judged refuses the call or leaves it to you.
 | Point | Kind | Handler |
 | --- | --- | --- |
 | `permission.authorize` | around, async | `(call_next, engine, session_id, agent, tool, args, mode)`: return `True` to run the call; **anything else refuses it**, so `return await call_next(...)` |
-| `permission.decide` | around, async | `(call_next, request)` -> `allow`, `deny` or `ask`. If it fails you are asked, and a `deny` stays |
+| `permission.decide` | around, async | `(call_next, request)` -> `allow`, `deny` or `ask`. If it fails you are asked, a `deny` stays, and `agt plugins list` shows the error |
 | `permission.request` | around, async | `(call_next, manager, **request)` -> `{"status": "approved"}` or `{"status": "rejected", "note": ...}`: ask somewhere else |
 | `permission.respond` | around, async | `(call_next, manager, request_id, approve, *, note, by)` |
 | `permission.mode.set` | around, async | `(call_next, service, session_id, mode, *, by)` |
@@ -75,7 +75,8 @@ def activate(api):
 `cycle` is the place in the Shift+Tab order (agt's own are 10 to 50). The fields
 are `read_only`, `bypasses`, `allows` (categories), `denies_asks` and `guarded`
 (left out of the cycle where bypassing is not allowed). `decide` sees every
-call, read-only ones too; its `"ask"` asks you whatever rules and policy say.
+call, read-only ones too, and the commands you type with `!` (as `Bash`); its
+`"ask"` asks you whatever rules and policy say.
 A session whose mode is gone because the plugin is falls back to `default`.
 
 ## A hook in Python
