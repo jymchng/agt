@@ -20,8 +20,13 @@ item says so.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
+from dataclasses import dataclass
 
 from rich.cells import cell_len, split_graphemes
+
+from agt.plugins import registry
+from agt.tui.parts import declare_limit, guarded, limit, part
 
 #: Claude Code's result gutter, read off capture 16 byte for byte: the elbow
 #: sits two columns in, one space follows it, and everything under the block —
@@ -51,12 +56,26 @@ _CRON_TOOLS = frozenset({"CronCreate", "CronDelete", "CronList"})
 _TASK_TOOLS = frozenset({"Task", "Agent"})
 
 #: How much of a one-line result is quoted before it is cut.
-RESULT_WIDTH = 76
+RESULT_WIDTH = declare_limit("tool.result_width", 76)
 #: Claude Code's diff context: three unchanged lines either side of a change
 #: (capture 16 draws lines 13-15 above ``16 +def mod(a, b):``).
-DIFF_CONTEXT = 3
+DIFF_CONTEXT = declare_limit("tool.diff_context", 3)
 
 _LINES_OF = re.compile(r"\b(\d+)\s+lines?\b")
+
+
+@dataclass(frozen=True)
+class ToolOutcome:
+    """A finished, successful call, as the words on its ``⎿`` row are chosen from."""
+
+    tool: str
+    output: str = ""
+    before: str = ""
+    after: str = ""
+    lines: int | None = None
+    path: str = ""
+    task_id: str = ""
+    timeout: float | None = None
 
 
 def result_summary(
@@ -86,42 +105,44 @@ def result_summary(
     if not ok:
         return error_line(output)
     name = (tool or "").strip()
-    stem = _basename(path)
-    if name in _WRITE_TOOLS:
-        count = lines if lines is not None else _line_count(output, after) or _count_lines(after)
-        if not count:
-            count = _line_count(output, "") or 0
-        target = stem or _named_in(output)
-        verb = "Updated" if _says_updated(output) else "Wrote"
-        # No filename anywhere means no "to ..." clause: ``Wrote 2 lines`` is
-        # true, ``Wrote 2 lines to the file`` is a placeholder pretending to be
-        # a name.
-        return f"{verb} {plural_lines(count)} to {target}" if target else f"{verb} {plural_lines(count)}"
-    if name in _EDIT_TOOLS:
-        count = lines if lines is not None else _diff_size(before, after) or _line_count(output, "")
-        target = stem or _named_in(output)
-        if count:
-            head = f"Added {plural_lines(count)}"
-            return f"{head} to {target}" if target and not stem else head
-        return f"Updated {target}" if target else "Updated the file"
-    if name in _MONITOR_TOOLS:
-        return monitor_line(output, task_id=task_id, timeout=timeout)
-    if name in _SKILL_TOOLS:
-        return skill_line(output)
-    if name in _CRON_TOOLS:
-        return cron_line(output)
-    if name in _TASK_TOOLS:
-        return task_line(output)
-    if name in _SHELL_TOOLS:
-        first = _first_line(output)
-        if first:
-            return first
-        return "Ran the command" if not _is_no_output(output) else "(no output)"
-    if _is_no_output(output):
-        return "Done"
-    return first_line_cut(output)
+    outcome = ToolOutcome(name, output, before, after, lines, path, task_id, timeout)
+    return guarded(RESULTS, name, _OWN_RESULTS.get(name, _other_result), "text", outcome)
 
 
+def _write_result(call: ToolOutcome) -> str:
+    count = call.lines if call.lines is not None else _line_count(call.output, call.after) or _count_lines(call.after)
+    if not count:
+        count = _line_count(call.output, "") or 0
+    target = _basename(call.path) or _named_in(call.output)
+    verb = "Updated" if _says_updated(call.output) else "Wrote"
+    # No filename anywhere means no "to ..." clause: ``Wrote 2 lines`` is
+    # true, ``Wrote 2 lines to the file`` is a placeholder pretending to be
+    # a name.
+    return f"{verb} {plural_lines(count)} to {target}" if target else f"{verb} {plural_lines(count)}"
+
+
+def _edit_result(call: ToolOutcome) -> str:
+    stem = _basename(call.path)
+    count = call.lines if call.lines is not None else _diff_size(call.before, call.after) or _line_count(call.output, "")
+    target = stem or _named_in(call.output)
+    if count:
+        head = f"Added {plural_lines(count)}"
+        return f"{head} to {target}" if target and not stem else head
+    return f"Updated {target}" if target else "Updated the file"
+
+
+def _shell_result(call: ToolOutcome) -> str:
+    first = _first_line(call.output)
+    if first:
+        return first
+    return "Ran the command" if not _is_no_output(call.output) else "(no output)"
+
+
+def _other_result(call: ToolOutcome) -> str:
+    return "Done" if _is_no_output(call.output) else first_line_cut(call.output)
+
+
+@part("result.error", "text")
 def error_line(output: str) -> str:
     """``Error: Exit code 2`` — the failure, quoted and never swallowed."""
     first = _first_line(output)
@@ -132,6 +153,7 @@ def error_line(output: str) -> str:
     return first_line_cut(f"Error: {first}")
 
 
+@part("result.waiting", "text")
 def waiting_line(*, answered: bool = False) -> str:
     """``Waiting…`` while a permission request is open (capture 04, 09).
 
@@ -144,6 +166,7 @@ def waiting_line(*, answered: bool = False) -> str:
     return "Waiting…"
 
 
+@part("result.running", "text")
 def running_line(*, seconds: float | None = None, timeout: float | None = None) -> str:
     """``Running… (9s · timeout 30s)`` — a timed command says so (capture 06).
 
@@ -158,11 +181,13 @@ def running_line(*, seconds: float | None = None, timeout: float | None = None) 
     return f"Running… ({' · '.join(parts)})" if parts else "Running…"
 
 
+@part("result.background", "text")
 def background_line() -> str:
     """``Running in the background (↓ to manage)`` (BG-01)."""
     return "Running in the background (↓ to manage)"
 
 
+@part("result.rejected", "text")
 def rejected_line(reason: str = "") -> str:
     """``Not run · rejected`` — a call the user declined (REND-06).
 
@@ -174,6 +199,7 @@ def rejected_line(reason: str = "") -> str:
     return f"Not run · {tail}" if tail else "Not run · rejected"
 
 
+@part("result.monitor", "text")
 def monitor_line(output: str = "", *, task_id: str = "", timeout: float | None = None) -> str:
     """``Monitor started · task mon_ab12 · timeout 1m`` (documented row U1).
 
@@ -192,12 +218,14 @@ def monitor_line(output: str = "", *, task_id: str = "", timeout: float | None =
     return " · ".join(parts)
 
 
+@part("result.skill", "text")
 def skill_line(output: str = "") -> str:
     """``Loaded skill`` — the reference's row under ``● Skill(<name>)``."""
     said = first_line_cut(output) if output else ""
     return said or "Loaded skill"
 
 
+@part("result.cron", "text")
 def cron_line(output: str = "", *, cron: str = "", prompt: str = "") -> str:
     """``Scheduled <id> (<cron>: <prompt>)`` for a created cron entry."""
     said = first_line_cut(output) if output else ""
@@ -208,6 +236,7 @@ def cron_line(output: str = "", *, cron: str = "", prompt: str = "") -> str:
     return "Scheduled"
 
 
+@part("result.task", "text")
 def task_line(output: str = "", *, status: str = "") -> str:
     """``Backgrounded agent (↓ to manage · ctrl+o to expand)`` or the result.
 
@@ -222,6 +251,24 @@ def task_line(output: str = "", *, status: str = "") -> str:
     return "Finished"
 
 
+_OWN_RESULTS: dict[str, Callable[[ToolOutcome], str]] = {
+    **dict.fromkeys(_WRITE_TOOLS, _write_result),
+    **dict.fromkeys(_EDIT_TOOLS, _edit_result),
+    **dict.fromkeys(_SHELL_TOOLS, _shell_result),
+    **dict.fromkeys(
+        _MONITOR_TOOLS, lambda call: monitor_line(call.output, task_id=call.task_id, timeout=call.timeout)
+    ),
+    **dict.fromkeys(_SKILL_TOOLS, lambda call: skill_line(call.output)),
+    **dict.fromkeys(_CRON_TOOLS, lambda call: cron_line(call.output)),
+    **dict.fromkeys(_TASK_TOOLS, lambda call: task_line(call.output)),
+}
+RESULTS = registry(
+    "tui.tool.results",
+    _OWN_RESULTS,
+    "Tool name → fn(ToolOutcome) -> str: the words of a finished call's result row.",
+)
+
+
 def _span(seconds: float) -> str:
     """``1m``, ``30s``, ``90s``: a deadline as Claude Code writes it."""
     whole = int(seconds)
@@ -230,9 +277,11 @@ def _span(seconds: float) -> str:
     return f"{whole}s"
 
 
-def first_line_cut(text: str, width: int = RESULT_WIDTH) -> str:
+def first_line_cut(text: str, width: int | None = None) -> str:
     """The first non-empty line of *text*, one space per run, cut to *width*."""
     line = _first_line(text)
+    if width is None:
+        width = limit("tool.result_width", RESULT_WIDTH)
     if width <= 0:
         return ""
     if cell_len(line) <= width:
@@ -249,6 +298,7 @@ def first_line_cut(text: str, width: int = RESULT_WIDTH) -> str:
     return "".join(out).rstrip() + "…"
 
 
+@part("format.lines", "text")
 def plural_lines(count: int) -> str:
     """``1 line`` / ``4 lines``."""
     return f"{count} line" if count == 1 else f"{count} lines"

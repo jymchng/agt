@@ -65,6 +65,8 @@ from rich.cells import cell_len
 from rich.style import Style
 from rich.text import Text
 
+from agt.plugins import registry
+from agt.tui.parts import declare_limit, limit, lookup, part
 from agt.tui.sanitize import sanitize
 from agt.tui.theme import glyphs, palette, style
 
@@ -82,11 +84,11 @@ _MIN_PATH_CELLS = 8
 #: instead of the two whole lines being treated as unrelated. A cheap ratio is
 #: deliberate: a real word diff of every pair in a large changeset is work the
 #: eye cannot tell apart from this.
-WORD_RATIO = 0.5
+WORD_RATIO = declare_limit("diff.word_ratio", 0.5)
 
 #: A hard ceiling on the rows one diff may draw, so a pathological changeset
 #: cannot make a page unrenderable. What is dropped is *said*, never silent.
-MAX_ROWS = 2000
+MAX_ROWS = declare_limit("diff.max_rows", 2000)
 
 _DIFF_GIT = re.compile(r"^diff --git (?P<a>\S+) (?P<b>\S+)")
 _MINUS_FILE = re.compile(r"^--- (?P<path>[^\t]+)")
@@ -130,6 +132,17 @@ _STRINGS_ONLY = frozenset(("json", "jsonl", "csv", "tsv", "xml", "html", "svg", 
 
 _QUOTES = "\"'"
 
+SYNTAX = registry(
+    "tui.diff.syntax",
+    {
+        **dict.fromkeys(sorted(_STRINGS_ONLY), ((), _QUOTES)),
+        **dict.fromkeys(sorted(_DASH_COMMENT), (("--",), _QUOTES)),
+        **{ext: (("//", "/*"), _QUOTES + ("`" if ext in _BACKTICK else "")) for ext in sorted(_SLASH_COMMENT)},
+        **{ext: (("#",), _QUOTES + ("`" if ext in _BACKTICK else "")) for ext in sorted(_HASH_COMMENT)},
+    },
+    "File extension (or whole lower-case name) → (comment markers, quote characters) coloured in a diff.",
+)
+
 
 def _extension(path: str) -> str:
     """``src/agt/tui/diff.py`` → ``py``; ``Makefile`` → ``makefile``; else ``""``."""
@@ -137,24 +150,6 @@ def _extension(path: str) -> str:
     if "." in name:
         return name.rsplit(".", 1)[-1].lower()
     return name.lower() if name else ""
-
-
-def _known(ext: str) -> bool:
-    return ext in (_HASH_COMMENT | _SLASH_COMMENT | _DASH_COMMENT | _STRINGS_ONLY)
-
-
-def _comment_marker(ext: str) -> tuple[str, ...]:
-    if ext in _HASH_COMMENT:
-        return ("#",)
-    if ext in _SLASH_COMMENT:
-        return ("//", "/*")
-    if ext in _DASH_COMMENT:
-        return ("--",)
-    return ()
-
-
-def _quote_chars(ext: str) -> str:
-    return _QUOTES + ("`" if ext in _BACKTICK else "")
 
 
 def _syntax_spans(text: str, ext: str) -> list[tuple[int, int, str]]:
@@ -166,10 +161,10 @@ def _syntax_spans(text: str, ext: str) -> list[tuple[int, int, str]]:
     not track block comments or triple-quoted strings across lines — those lines
     come out uncoloured, which is the honest failure (no false colour).
     """
-    if not _known(ext):
+    known = lookup(SYNTAX, ext, None, tuple)
+    if known is None:
         return []
-    markers = _comment_marker(ext)
-    quotes = _quote_chars(ext)
+    markers, quotes = known
     spans: list[tuple[int, int, str]] = []
     index = 0
     length = len(text)
@@ -236,6 +231,7 @@ def _clean_path(raw: str) -> str:
     return path
 
 
+@part("diff.parse", "any")
 def _parse(text: str) -> list[_File]:
     """Parse unified diff *text* into files of numbered lines."""
     files: list[_File] = []
@@ -359,7 +355,7 @@ def _emphasise(file: _File) -> None:
             old_line = lines[old_index]
             new_line = lines[new_index]
             matcher = SequenceMatcher(None, old_line.text, new_line.text, autojunk=False)
-            if matcher.ratio() < WORD_RATIO:
+            if matcher.ratio() < limit("diff.word_ratio", WORD_RATIO):
                 continue
             for tag, old_start, old_end, new_start, new_end in matcher.get_opcodes():
                 if tag in ("replace", "delete") and old_end > old_start:
@@ -496,6 +492,7 @@ def _gutter(line: _Line, digits: int) -> str:
     return f"{old:>{digits}} {new:>{digits}} "
 
 
+@part("diff.line")
 def _marked_row(line: _Line, digits: int, width: int, extension: str = "") -> list[Text]:
     """One added, removed or context line, wrapped, with its numbers and band."""
     marker = {"add": "+", "del": "-"}.get(line.kind, " ")
@@ -538,6 +535,7 @@ def _syntax_tokens(text: str, extension: str) -> list[str | None]:
     return tokens
 
 
+@part("diff.note")
 def _plain_rows(text: str, digits: int, width: int, token: str) -> list[Text]:
     """A hunk header or a note: no numbers, dim, wrapped at the content column."""
     column = 2 * digits + 4
@@ -552,6 +550,7 @@ def _plain_rows(text: str, digits: int, width: int, token: str) -> list[Text]:
     return rows
 
 
+@part("diff.header")
 def _header_row(path: str, width: int, *, untracked: bool = False) -> list[Text]:
     """``◆ src/agt/tui/diff.py`` — the three raw header lines collapsed into one.
 
@@ -586,6 +585,7 @@ def _header_row(path: str, width: int, *, untracked: bool = False) -> list[Text]
     return rows
 
 
+@part("diff.file")
 def _file_rows(file: _File, width: int, *, untracked: bool = False) -> list[Text]:
     """One file's header, hunks and numbered lines, in order."""
     digits = _number_width(file, width)
@@ -606,6 +606,7 @@ def _file_rows(file: _File, width: int, *, untracked: bool = False) -> list[Text
     return rows
 
 
+@part("diff.rows")
 def render_diff(text: str, width: int, *, untracked: Iterable[str] = ()) -> list[Text]:
     """Render unified diff *text* as styled rows of at most *width* cells.
 
@@ -633,9 +634,10 @@ def render_diff(text: str, width: int, *, untracked: Iterable[str] = ()) -> list
         if position:
             rows.append(Text(""))
         rows.extend(_file_rows(file, width, untracked=file.path in flagged))
-    if len(rows) > MAX_ROWS:
-        hidden = len(rows) - MAX_ROWS
-        rows = rows[:MAX_ROWS]
+    most = max(1, limit("diff.max_rows", MAX_ROWS))
+    if len(rows) > most:
+        hidden = len(rows) - most
+        rows = rows[:most]
         note = Text(f" {glyphs().ellipsis} {hidden} more lines", style=style("muted"))
         if note.cell_len > width:
             note.truncate(width, overflow="crop")

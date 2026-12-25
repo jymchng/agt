@@ -62,6 +62,7 @@ from typing import Any
 from rich.text import Text
 
 from agt.events.models import TOOL_COMPLETED, TOOL_FAILED, TOOL_OUTPUT, TOOL_STARTED
+from agt.tui.parts import declare_limit, limit, part
 from agt.tui.sanitize import sanitize
 from agt.tui.theme import glyphs, style
 
@@ -88,18 +89,18 @@ __all__ = [
 #: (``20-bash-long-running.txt``: ``tick 1``, ``tick 2``, then ``… +6 lines``),
 #: and two rows keep the running block a fixed height whatever the command
 #: prints, so the transcript does not jump as each line lands.
-TAIL_LINES = 2
+TAIL_LINES = declare_limit("live.tail_lines", 2)
 
 #: After this many seconds a running call gains the "put it in the background"
 #: hint (T-BG-02: "after ~15 s", ``round2-trial-notes-scratch.md``). The hint
 #: names one stroke, because one stroke is what agt acts on.
-BACKGROUND_HINT_AFTER = 15.0
+BACKGROUND_HINT_AFTER = declare_limit("live.hint_after", 15.0)
 
 #: How often the elapsed time in the live window is recomputed, in seconds.
 #: One second is the contract ("with the elapsed time ticking every second")
 #: and the only cadence worth a repaint: a faster tick would redraw the same
 #: number.
-TICK_SECONDS = 1.0
+TICK_SECONDS = declare_limit("live.tick_seconds", 1.0)
 
 #: The key that moves a running foreground call to the background, as the
 #: keybinding registry names it (``wtf``-style ``ctrl+<letter>``). Claude Code
@@ -124,6 +125,7 @@ _CLOSING_EVENTS = frozenset({TOOL_COMPLETED, TOOL_FAILED, "tool.execution.cancel
 # ── formatting ───────────────────────────────────────────────────────────────
 
 
+@part("format.span", "text")
 def format_span(seconds: float | None) -> str:
     """``8s``, ``30s``, ``1m5s``, ``10m``, ``1h2m3s`` — no spaces, compact.
 
@@ -196,11 +198,13 @@ def _budget(elapsed: float, timeout: float | None) -> str:
     return " · ".join(parts)
 
 
+@part("live.running", "text")
 def running_line(elapsed: float, timeout: float | None = None) -> str:
     """``Running… (9s · timeout 30s)``: the row for a call with no output yet."""
     return f"Running{glyphs().ellipsis} ({_budget(elapsed, timeout)})"
 
 
+@part("live.hidden", "text")
 def summary_line(hidden: int, elapsed: float, timeout: float | None = None) -> str:
     """``… +6 lines (8s · timeout 10m)``: how much of the output is not shown.
 
@@ -213,6 +217,7 @@ def summary_line(hidden: int, elapsed: float, timeout: float | None = None) -> s
     return f"{glyphs().ellipsis} +{hidden} {noun} ({_budget(elapsed, timeout)})"
 
 
+@part("live.hint", "text")
 def background_hint(*, single_key: str = BACKGROUND_KEY, doubled: bool = False) -> str:
     """``(ctrl+b to run in background)``, the hint after 15 s.
 
@@ -241,14 +246,15 @@ def _fit(row: Text, width: int) -> Text:
     return row
 
 
+@part("live.rows")
 def live_rows(
     lines: Iterable[str],
     *,
     elapsed: float,
     timeout: float | None = DEFAULT_TIMEOUT,
     width: int = 80,
-    hint_after: float = BACKGROUND_HINT_AFTER,
-    tail_lines: int = TAIL_LINES,
+    hint_after: float | None = None,
+    tail_lines: int | None = None,
     indent: int = 0,
     single_key: str = BACKGROUND_KEY,
     doubled_key: bool = True,
@@ -266,6 +272,10 @@ def live_rows(
     to ``…`` instead of taking a second row.
     """
     width = max(8, width)
+    if hint_after is None:
+        hint_after = limit("live.hint_after", BACKGROUND_HINT_AFTER)
+    if tail_lines is None:
+        tail_lines = limit("live.tail_lines", TAIL_LINES)
     g = glyphs()
     # ``⎿  <text>`` and its continuations sit under the text, not under the
     # glyph: the reference indents every hanging row by ``[glyph][space][space]``
@@ -382,7 +392,7 @@ class LiveTail:
         elapsed: float | None = None,
         width: int = 80,
         now: float | None = None,
-        tail_lines: int = TAIL_LINES,
+        tail_lines: int | None = None,
         indent: int = 0,
         single_key: str = BACKGROUND_KEY,
         doubled_key: bool = True,
@@ -410,6 +420,13 @@ class LiveTail:
         )
 
 
+@part("live.command", "text")
+def _tail_command(tool: str, args: dict[str, Any]) -> str:
+    """What a running call is labelled with; a call with no label gets no live window."""
+    del tool
+    return str(args.get("command") or args.get("description") or "")
+
+
 # ── the registry of running calls ────────────────────────────────────────────
 
 
@@ -428,7 +445,7 @@ class LiveTails:
     they started rather than in whatever order a dict happened to hash.
     """
 
-    def __init__(self, *, tail_lines: int = TAIL_LINES) -> None:
+    def __init__(self, *, tail_lines: int | None = None) -> None:
         self._tails: dict[str, LiveTail] = {}
         self.tail_lines = tail_lines
         self._monotonic = time.monotonic
@@ -520,7 +537,7 @@ class LiveTails:
                 # outlive the call; the ``⎿ Running in the background`` result
                 # row is what the user manages it from instead.
                 return False
-            command = str(args.get("command") or args.get("description") or "")
+            command = _tail_command(str(payload.get("tool") or ""), args)
             if not command:
                 # Only a call with a command has output to tail and a timeout
                 # to print. A ``Read``/``Grep`` started event must not flash a
@@ -614,11 +631,11 @@ class LiveTailTicker:
         redraw: Callable[[], Any],
         *,
         active: Callable[[], bool] | None = None,
-        interval: float = TICK_SECONDS,
+        interval: float | None = None,
     ) -> None:
         self._redraw = redraw
         self._active = active
-        self.interval = interval
+        self.interval = max(0.05, limit("live.tick_seconds", TICK_SECONDS)) if interval is None else interval
         self.ticks = 0
 
     def attach(self, owner: Any) -> Any:

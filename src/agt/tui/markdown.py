@@ -27,15 +27,28 @@ case of an answer with no Markdown in it.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 from rich.cells import cell_len
 from rich.style import Style
 from rich.text import Text
 
+from agt.plugins import registry
+from agt.tui.parts import PARTS, as_rows, entries, guarded, layered, lookup, part, report
+from agt.tui.syntax import (
+    ALIASES,
+    COMMENTS,
+    HIGHLIGHTERS,
+    KEYWORDS,
+    TOKEN_STYLES,
+    highlight,
+    language_of,
+)
 from agt.tui.theme import style
 
-__all__ = ["MarkdownRenderer", "is_plain", "markdown_rows", "set_hyperlinks"]
+__all__ = ["Block", "Inline", "MarkdownRenderer", "is_plain", "markdown_rows", "set_hyperlinks"]
 
 #: Whether links carry an OSC 8 target. Textual understands it and turns the
 #: span into a clickable link in terminals that support it; every other terminal
@@ -101,7 +114,12 @@ def is_plain(text: str) -> bool:
     """
     if any(marker in text for marker in _MARKERS):
         return False
-    return _LINE_MARKUP.search(text) is None
+    if _LINE_MARKUP.search(text) is not None:
+        return False
+    # A plugin's syntax is markup too, wherever it matches.
+    return not (
+        (INLINE._layers and _plugin_spans(text)) or (BLOCKS._layers and _plugin_block_in(text.split("\n")))
+    )
 
 
 @dataclass(frozen=True)
@@ -112,6 +130,87 @@ class _Span:
     style: str | Style
 
 
+def _bold(text: str, _url: str = "") -> tuple[str, str | Style]:
+    return text, style("text", bold=True)
+
+
+def _italic(text: str, _url: str = "") -> tuple[str, str | Style]:
+    return text, style("text", italic=True)
+
+
+def _code(text: str, _url: str = "") -> tuple[str, str | Style]:
+    return text, style("accent")
+
+
+def _strike(text: str, _url: str = "") -> tuple[str, str | Style]:
+    return text, style("muted", strike=True)
+
+
+def _link(text: str, url: str = "") -> tuple[str, str | Style]:
+    # "text (url)": the row asks for a readable fallback, and a bare URL
+    # in place of a label loses the sentence's meaning. The same span
+    # carries the OSC 8 target when links are enabled, so a supporting
+    # terminal makes it clickable without changing the row's width.
+    link_style = style("accent")
+    if _HYPERLINKS:
+        link_style = link_style + Style(link=url)
+    return f"{text} ({url})", link_style
+
+
+@dataclass(frozen=True)
+class Inline:
+    """A plugin's own inline syntax: *render* gets the match, returns ``(text, style)``."""
+
+    pattern: re.Pattern[str]
+    render: Callable[[re.Match[str]], tuple[str, str | Style]]
+
+
+_OWN_INLINE: dict[str, Callable[..., tuple[str, str | Style]]] = {
+    "bold": _bold,
+    "italic": _italic,
+    "code": _code,
+    "strike": _strike,
+    "link": _link,
+}
+INLINE = registry(
+    "tui.markdown.inline",
+    _OWN_INLINE,
+    "Inline element → fn(text, url) -> (text, style); a new name takes an Inline(pattern, render).",
+)
+
+
+def _inline_span(name: str, text: str, url: str = "") -> tuple[str, str | Style] | None:
+    """How a built-in inline element is drawn; ``None`` leaves its source text."""
+    own = _OWN_INLINE[name]
+    if not layered(INLINE, name):
+        return own(text, url)
+    drawn = guarded(INLINE, name, own, "any", text, url)
+    if drawn is None:
+        return None
+    if isinstance(drawn, tuple) and len(drawn) == 2 and isinstance(drawn[0], str):
+        return drawn
+    report(INLINE, name, TypeError("expected (text, style)"))
+    return own(text, url)
+
+
+def _plugin_spans(line: str) -> list[_Span]:
+    """The spans of a line that a plugin's own inline syntax claims."""
+    out: list[_Span] = []
+    for name, rule in entries(INLINE, object):
+        if name in _OWN_INLINE:
+            continue
+        try:
+            for match in rule.pattern.finditer(line):
+                if match.end() > match.start() and not any(
+                    match.start() < span.end and match.end() > span.start for span in out
+                ):
+                    text, span_style = rule.render(match)
+                    out.append(_Span(match.start(), match.end(), str(text), span_style))
+        except Exception as exc:
+            report(INLINE, name, exc)
+    return out
+
+
 def _spans(line: str) -> list[_Span]:
     """The styled spans of one line, in order, non-overlapping.
 
@@ -120,10 +219,14 @@ def _spans(line: str) -> list[_Span]:
     bold-italic *nesting* that reads better than one weight.
     """
     out: list[_Span] = []
+    claimed = _plugin_spans(line) if INLINE._layers else []
     consumed = 0
     for match in _INLINE.finditer(line):
-        if match.start() < consumed:
+        if match.start() < consumed or any(
+            match.start() < span.end and match.end() > span.start for span in claimed
+        ):
             continue
+        drawn = None
         bold, italic, code, strike, link = (
             match.group(1),
             match.group(3),
@@ -132,26 +235,19 @@ def _spans(line: str) -> list[_Span]:
             match.group(9),
         )
         if bold:
-            out.append(_Span(match.start(), match.end(), match.group(2), style("text", bold=True)))
+            drawn = _inline_span("bold", match.group(2))
         elif italic:
-            out.append(_Span(match.start(), match.end(), match.group(4), style("text", italic=True)))
+            drawn = _inline_span("italic", match.group(4))
         elif code:
-            out.append(_Span(match.start(), match.end(), match.group(6), style("accent")))
+            drawn = _inline_span("code", match.group(6))
         elif strike:
-            out.append(_Span(match.start(), match.end(), match.group(7), style("muted", strike=True)))
+            drawn = _inline_span("strike", match.group(7))
         elif link:
-            # "text (url)": the row asks for a readable fallback, and a bare URL
-            # in place of a label loses the sentence's meaning. The same span
-            # carries the OSC 8 target when links are enabled, so a supporting
-            # terminal makes it clickable without changing the row's width.
-            label = match.group(8)
-            url = match.group(9)
-            link_style = style("accent")
-            if _HYPERLINKS:
-                link_style = link_style + Style(link=url)
-            out.append(_Span(match.start(), match.end(), f"{label} ({url})", link_style))
+            drawn = _inline_span("link", match.group(8), match.group(9))
+        if drawn is not None:
+            out.append(_Span(match.start(), match.end(), *drawn))
         consumed = match.end()
-    return out
+    return sorted([*out, *claimed], key=lambda span: span.start) if claimed else out
 
 
 def _inline(line: str) -> Text:
@@ -268,8 +364,6 @@ def _list_rows(
 
 def _language_of(tag: str) -> str:
     """The lexer for a fence tag, or ``""`` when the tag names none."""
-    from agt.tui.syntax import language_of
-
     return language_of(tag)
 
 
@@ -283,16 +377,167 @@ def _code_row(row: str, code: str, language: str) -> Text:
     text = Text(row, style=style("muted"))
     if not language or not code:
         return text
-    from agt.tui.syntax import TOKEN_STYLES, highlight
-
     indent_width = len(row) - len(code)
     text = Text(row[:indent_width], style=style("muted"))
     for piece, token in highlight(code, language):
-        token_name, bold = TOKEN_STYLES.get(token, ("muted", False))
+        token_name, bold = lookup(TOKEN_STYLES, token, ("muted", False), tuple)
         text.append(piece, style=style(token_name, bold=bold))
     return text
 
 
+# ── blocks ───────────────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class Block:
+    """One kind of block: which lines it takes, and how they are drawn.
+
+    *match* gets every line and the index it is asked about, and returns how many
+    lines it consumes plus whatever *render* needs, or ``None``. *render* gets
+    that data, the width and the indent. A plugin's block is asked before agt's
+    own, so it may claim lines agt would read differently (a table, a callout).
+    """
+
+    match: Callable[[list[str], int], tuple[int, Any] | None]
+    render: Callable[[Any, int, str], Any]
+
+
+def _matcher(pattern: re.Pattern[str]) -> Callable[[list[str], int], tuple[int, Any] | None]:
+    def match(lines: list[str], index: int) -> tuple[int, Any] | None:
+        found = pattern.match(lines[index])
+        return (1, found) if found else None
+
+    return match
+
+
+def _match_fence(lines: list[str], index: int) -> tuple[int, Any] | None:
+    """A fence and everything up to the next one; a fence still being streamed
+    in has no end yet and is drawn as far as it goes."""
+    fence = _FENCE.match(lines[index])
+    if fence is None:
+        return None
+    end = index + 1
+    while end < len(lines) and not _FENCE.match(lines[end]):
+        end += 1
+    return min(end + 1, len(lines)) - index, (fence.group(2), lines[index + 1 : end])
+
+
+def _fence_rows(data: tuple[str, list[str]], width: int, indent: str) -> list[Text]:
+    tag, code = data
+    if not code:
+        return []
+    source = "\n".join(code)
+    if FENCES._layers:
+        for key in (tag.lower(), "*"):
+            if layered(FENCES, key):
+                return guarded(FENCES, key, _plain_fence, "rows", source, tag, width=width, indent=indent)
+    return _plain_fence(source, tag, width=width, indent=indent)
+
+
+def _plain_fence(source: str, tag: str, *, width: int, indent: str) -> list[Text]:
+    """The code itself, coloured when its tag names a language."""
+    del width  # code is never re-flowed: spaces matter inside it
+    # The tag selects the lexer; a language with no keyword list
+    # falls back to the plain muted row, never to borrowed colours.
+    language = _language_of(tag) if _SYNTAX else ""
+    return [_code_row(indent + "  " + line, line, language) for line in source.split("\n")]
+
+
+def _heading_rows(match: re.Match[str], width: int, indent: str) -> list[Text]:
+    body = _inline(match.group(2).strip())
+    body.stylize(style("text", bold=True))
+    if len(match.group(1)) >= 3:
+        body.stylize(style("subtle"))
+    return _wrap(body, width, indent)
+
+
+def _quote_rows(match: re.Match[str], width: int, indent: str) -> list[Text]:
+    body = _inline(match.group(1))
+    body.stylize(style("muted"))
+    return _wrap(body, width, indent + "│ ")
+
+
+def _bullet_rows(match: re.Match[str], width: int, indent: str) -> list[Text]:
+    pad = " " * cell_len(match.group(1))
+    return _list_rows(_inline(match.group(2)), width, indent=indent + pad, marker="• ")
+
+
+def _ordered_rows(match: re.Match[str], width: int, indent: str) -> list[Text]:
+    pad = " " * cell_len(match.group(1))
+    return _list_rows(_inline(match.group(3)), width, indent=indent + pad, marker=f"{match.group(2)}. ")
+
+
+def _paragraph_rows(line: str, width: int, indent: str) -> list[Text]:
+    return _wrap(_inline(line), width, indent)
+
+
+#: agt's own blocks in the order they are tried. ``paragraph`` takes any line.
+_OWN_BLOCKS: dict[str, Block] = {
+    "fence": Block(_match_fence, _fence_rows),
+    "heading": Block(_matcher(_HEADING), _heading_rows),
+    "quote": Block(_matcher(_QUOTE), _quote_rows),
+    "bullet": Block(_matcher(_BULLET), _bullet_rows),
+    "ordered": Block(_matcher(_ORDERED), _ordered_rows),
+    "paragraph": Block(lambda lines, index: (1, lines[index]), _paragraph_rows),
+}
+BLOCKS = registry(
+    "tui.markdown.blocks", _OWN_BLOCKS, "Markdown block → Block(match, render); a plugin's are tried first."
+)
+FENCES = registry(
+    "tui.markdown.fences",
+    {},
+    "Fence tag (lower case) or * → fn(code, tag, width=, indent=) -> rows, in place of the code.",
+)
+
+
+def _plugin_block(lines: list[str], index: int) -> tuple[str, Block, int, Any] | None:
+    """The block a plugin's own kind reads at *index*, if any."""
+    for name, block in entries(BLOCKS, Block):
+        if name in _OWN_BLOCKS:
+            continue
+        try:
+            found = block.match(lines, index)
+            if found is not None and int(found[0]) > 0:
+                return name, block, int(found[0]), found[1]
+        except Exception as exc:
+            report(BLOCKS, name, exc)
+    return None
+
+
+def _plugin_block_in(lines: list[str]) -> bool:
+    return any(_plugin_block(lines, index) is not None for index in range(len(lines)))
+
+
+def _block_rows(lines: list[str], index: int, width: int, indent: str) -> tuple[int, list[Text]]:
+    """How many lines the block at *index* takes, and its rows."""
+    if BLOCKS._layers:
+        custom = _plugin_block(lines, index)
+        if custom is not None:
+            name, block, count, data = custom
+            try:
+                return count, as_rows(block.render(data, width, indent), width)
+            except Exception as exc:
+                report(BLOCKS, name, exc)
+    for name, own in _OWN_BLOCKS.items():
+        block = own if not layered(BLOCKS, name) else lookup(BLOCKS, name, None, Block)
+        if block is None:
+            continue  # removed: its lines read as whatever comes next
+        try:
+            found = block.match(lines, index)
+            if found is not None:
+                rows = block.render(found[1], width, indent)
+                return max(1, int(found[0])), rows if block is own else as_rows(rows, width)
+        except Exception as exc:
+            if block is own:
+                raise
+            report(BLOCKS, name, exc)
+            found = own.match(lines, index)
+            if found is not None:
+                return found[0], own.render(found[1], width, indent)
+    return 1, [Text(indent + lines[index], style=style("text"))]
+
+
+@part("markdown.rows")
 def markdown_rows(text: str, width: int, *, indent: str = "") -> list[Text]:
     """Render *text* as Markdown rows of at most *width* cells.
 
@@ -313,66 +558,17 @@ def markdown_rows(text: str, width: int, *, indent: str = "") -> list[Text]:
         return out
 
     rows: list[Text] = []
-    in_fence = False
-    fence_indent = ""
-    language = ""
-    for line in text.split("\n"):
-        fence = _FENCE.match(line)
-        if fence:
-            in_fence = not in_fence
-            if in_fence:
-                # The tag selects the lexer; a language with no keyword list
-                # falls back to the plain muted row, never to borrowed colours.
-                language = _language_of(fence.group(2)) if _SYNTAX else ""
-                fence_indent = indent + "  "
-            continue
-        if in_fence:
-            rows.append(_code_row(fence_indent + line, line, language))
-            continue
-        if not line.strip():
+    lines = text.split("\n")
+    index = 0
+    while index < len(lines):
+        if not lines[index].strip():
             if rows and rows[-1].plain.strip():
                 rows.append(Text(""))
+            index += 1
             continue
-
-        heading = _HEADING.match(line)
-        if heading:
-            level = len(heading.group(1))
-            body = _inline(heading.group(2).strip())
-            body.stylize(style("text", bold=True))
-            if level >= 3:
-                body.stylize(style("subtle"))
-            rows.extend(_wrap(body, width, indent))
-            continue
-
-        quote = _QUOTE.match(line)
-        if quote:
-            body = _inline(quote.group(1))
-            body.stylize(style("muted"))
-            rows.extend(_wrap(body, width, indent + "│ "))
-            continue
-
-        bullet = _BULLET.match(line)
-        if bullet:
-            pad = " " * cell_len(bullet.group(1))
-            rows.extend(
-                _list_rows(_inline(bullet.group(2)), width, indent=indent + pad, marker="• ")
-            )
-            continue
-
-        ordered = _ORDERED.match(line)
-        if ordered:
-            pad = " " * cell_len(ordered.group(1))
-            rows.extend(
-                _list_rows(
-                    _inline(ordered.group(3)),
-                    width,
-                    indent=indent + pad,
-                    marker=f"{ordered.group(2)}. ",
-                )
-            )
-            continue
-
-        rows.extend(_wrap(_inline(line), width, indent))
+        count, drawn = _block_rows(lines, index, width, indent)
+        rows.extend(drawn)
+        index += count
 
     while rows and not rows[-1].plain.strip():
         rows.pop()
@@ -405,14 +601,32 @@ def _hard_wrap(text: str, width: int) -> list[str]:
     return out
 
 
+#: How often a table that decides what Markdown looks like has changed.
+_changes = 0
+
+
+def _changed() -> None:
+    global _changes
+    _changes += 1
+
+
+for _table in (BLOCKS, FENCES, INLINE, PARTS, KEYWORDS, ALIASES, COMMENTS, HIGHLIGHTERS, TOKEN_STYLES):
+    _table.on_change(_changed)
+
+
 class MarkdownRenderer:
     """Cached renderer, so re-rendering on every frame does not re-parse."""
 
     def __init__(self, capacity: int = 256) -> None:
         self._cache: dict[tuple[str, int, str], list[Text]] = {}
         self._capacity = capacity
+        self._drawn_at = _changes
 
     def render(self, text: str, width: int, *, indent: str = "") -> list[Text]:
+        if self._drawn_at != _changes:
+            # A plugin came or went: what these rows were drawn with is gone.
+            self._cache.clear()
+            self._drawn_at = _changes
         key = (text, width, indent)
         cached = self._cache.get(key)
         if cached is not None:

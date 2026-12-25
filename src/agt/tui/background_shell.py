@@ -34,6 +34,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from agt.tui.parts import part
 from agt.tui.sanitize import sanitize
 from agt.tui.theme import glyphs
 
@@ -67,11 +68,13 @@ MANAGE_WORDS = "to manage"
 FOCUSED_WORDS = "enter to view tasks"
 
 
+@part("background.manage_hint", "text")
 def manage_hint() -> str:
     """``↓ to manage`` — the arrow is the theme's down glyph, not a literal."""
     return sanitize(f"{glyphs().down} {MANAGE_WORDS}")
 
 
+@part("background.text", "text")
 def background_text() -> str:
     """``Running in the background (↓ to manage)``, without the result marker.
 
@@ -96,6 +99,7 @@ def _plural(count: int, singular: str, plural: str | None = None) -> str:
     return f"{count} {singular if count == 1 else (plural or singular + 's')}"
 
 
+@part("background.pill", "text")
 def footer_pill(shells: int | None, monitors: int | None = 0) -> str:
     """``1 shell · ↓ to manage`` — the footer's background pill.
 
@@ -115,6 +119,7 @@ def footer_pill(shells: int | None, monitors: int | None = 0) -> str:
     return sanitize(f"{', '.join(counts)} {glyphs().sep} {manage_hint()}")
 
 
+@part("background.focused_pill", "text")
 def focused_pill(shells: int | None, monitors: int | None = 0) -> str:
     """``1 monitor · enter to view tasks`` — the pill while Down has focused it.
 
@@ -165,6 +170,7 @@ def footer_pill_from_status(status: dict[str, Any] | None) -> str:
     return footer_pill(counts[0], counts[1])
 
 
+@part("background.summary", "text")
 def summary_fragment(shells: int | None, monitors: int | None = 0) -> str:
     """``1 shell still running`` — the turn summary's background fragment.
 
