@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from agt.persistence.plugin_data import apply_plugin_migrations
-from agt.plugins import host, patcher, points, registries, registry
+from agt.plugins import host, points, registries, registry
 from agt.plugins.registry import BASE_OWNER
 
 __all__ = ["list_plugins", "plugin_points", "reload_plugins"]
@@ -30,6 +30,8 @@ def list_plugins() -> dict:
 
 def plugin_points() -> dict:
     """Every seam of this process, and which plugin is on it."""
+    from agt.plugins import patcher
+
     handlers = points.handlers()
     declared = {key: point.doc for key, point in list(points.declared.items())}
     return {

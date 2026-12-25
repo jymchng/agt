@@ -225,7 +225,8 @@ def goal_breath(step: int, *, frames: int = GOAL_BREATH_FRAMES) -> float:
 def mode_segment(mode: str) -> tuple[str, str]:
     """``("⏵⏵ accept edits on", "agent")``: the pill's text and its colour token."""
 
-    mark, words, token = (*lookup(MODE_PILLS, mode, ("", "", "muted"), tuple), "", "", "muted")[:3]
+    pill = lookup(MODE_PILLS, mode, ("", "", "muted"), tuple)
+    mark, words, token = pill if len(pill) == 3 else (*pill, "", "", "muted")[:3]
     if not mark:
         return "", "muted"
     glyph = glyphs()
@@ -276,16 +277,15 @@ class StatusLine:
 
     def _side(self, side: str) -> list[tuple[str, str, str]]:
         """The fragments of one side, from ``tui.status.segments`` in order."""
-        found = [item for item in entries(SEGMENTS, StatusSegment) if item[1].side == side]
-        found.sort(key=lambda item: item[1].order)
         parts: list[tuple[str, str, str]] = []
-        for name, segment in found:
+        for name, segment in _in_order(side):
             own = _OWN_SEGMENTS.get(name)
             if segment is own:
-                parts.extend(_fragments(own.render(self)))
+                if drawn := own.render(self):  # most have nothing to say
+                    parts.extend(_fragments(drawn))
                 continue
             try:
-                parts.extend(_fragments(segment.render(self)))
+                parts.extend(_fragments(segment.render(self), check=True))
             except Exception as exc:
                 report(SEGMENTS, name, exc)
                 if own is not None and own.side == side:
@@ -480,20 +480,28 @@ class StatusLine:
         return Text(" " * pad + version, style=style("subtle"), no_wrap=True, overflow="crop")
 
 
-def _fragments(drawn: Any) -> list[tuple[str, str, str]]:
-    """What a segment returned, as ``(text, token, joiner)`` fragments."""
+def _fragments(drawn: Any, *, check: bool = False) -> list[tuple[str, str, str]]:
+    """What a segment returned, as ``(text, token, joiner)`` fragments.
+
+    *check* is for a plugin's: its unknown token must fail here, not while the row
+    is drawn.
+    """
     if drawn is None or drawn == "":
         return []
     if isinstance(drawn, str):
         return [(drawn, "subtle", "sep")]
     if isinstance(drawn, tuple):
-        text, token, joiner = (*drawn, "subtle", "sep")[:3] if len(drawn) == 1 else (*drawn, "sep")[:3]
+        if len(drawn) == 2:
+            (text, token), joiner = drawn, "sep"
+        else:
+            text, token, joiner = (*drawn, "subtle", "sep")[:3] if len(drawn) == 1 else (*drawn, "sep")[:3]
         if not isinstance(text, str) or joiner not in ("sep", "space"):
             raise TypeError(f"not a footer fragment: {drawn!r}")
-        style(token)  # an unknown token must fail here, not while the row is drawn
+        if check:
+            style(token)
         return [(text, token, joiner)] if text else []
     if isinstance(drawn, list):
-        return [fragment for item in drawn for fragment in _fragments(item)]
+        return [fragment for item in drawn for fragment in _fragments(item, check=check)]
     raise TypeError(f"not a footer fragment: {drawn!r}")
 
 
@@ -503,7 +511,8 @@ def _mode(line: StatusLine) -> Any:
 
 
 def _cycle_hint(line: StatusLine) -> Any:
-    if line.state.mode == "default" or not mode_segment(line.state.mode)[0]:
+    mode = line.state.mode
+    if mode == "default" or not any(lookup(MODE_PILLS, mode, (), tuple)[:1]):
         return None
     return (CYCLE_HINT, "subtle", "space")
 
@@ -546,6 +555,21 @@ _OWN_SEGMENTS: dict[str, StatusSegment] = {
 SEGMENTS = registry(
     "tui.status.segments", _OWN_SEGMENTS, "Footer segment → StatusSegment(order, render, side)."
 )
+
+#: Each side's segments in order, until the table changes. Not kept while a
+#: plugin has a say in it: its entries are checked at each use.
+_ordered: dict[str, list[tuple[str, StatusSegment]]] = {}
+SEGMENTS.on_change(_ordered.clear)
+
+
+def _in_order(side: str) -> list[tuple[str, StatusSegment]]:
+    found = _ordered.get(side)
+    if found is None:
+        found = [item for item in entries(SEGMENTS, StatusSegment) if item[1].side == side]
+        found.sort(key=lambda item: item[1].order)
+        if not SEGMENTS._layers:
+            _ordered[side] = found
+    return found
 
 
 @part("status.second_row", "row")
