@@ -127,10 +127,10 @@ def _own_subscription(api: Any, conn: Any, frame: Frame) -> None:
         return
     broker = api.runtime.broker
     if frame.type == "broker.unsubscribe_queue":
-        wanted = frame.payload.get("consumer_tag")
+        wanted = api._require(frame.payload, "consumer_tag")
         own = [item.consumer_tag for item in broker.consumers.consumers_for_connection(conn.connection_id)]
     else:
-        wanted = frame.payload.get("subscription_id")
+        wanted = api._require(frame.payload, "subscription_id")
         own = [
             item.subscription_id
             for item in broker.router.all_subscriptions()

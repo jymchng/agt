@@ -135,6 +135,8 @@ class ProcessSupervisor:
         self.settings = settings
         self.repo = repo
         self.emitter = emitter
+        #: Awaited with the id of a process instance that has ended, before a restart.
+        self.on_exit: Callable[[str], Awaitable[None]] | None = None
         self.restart_calc = build(
             "processes.restart_calculator",
             RestartCalculator,
@@ -446,6 +448,11 @@ class ProcessSupervisor:
         waiter = self._registration_waiters.pop(instance.agent_id, None)
         if waiter is not None and not waiter.done():
             waiter.set_exception(ProcessError(f"agent {instance.agent_id!r} process exited before registering"))
+        if self.on_exit is not None:
+            try:
+                await self.on_exit(instance.instance_id)
+            except Exception:
+                logger.exception("exit handler failed for %s", instance.instance_id)
         await self._emit(
             PROCESS_EXITED,
             session_id=instance.session_id,

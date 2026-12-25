@@ -8,6 +8,7 @@ between the two.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import socket
 import subprocess
@@ -269,3 +270,117 @@ async def test_an_agent_may_be_started_through_a_wrapper(runtime, other):
     finally:
         instance.os_pid = started
     assert done.returncode == 0, done.stderr
+
+
+# ── input that reaches others, and an identity that ends ─────────────────────
+async def _events_of(client) -> list[str]:
+    seen: list[str] = []
+    client.on_push("event", lambda frame: seen.append(frame.payload["event_type"]))
+    await client.subscribe_events(["*"])
+    return seen
+
+
+@pytest.mark.parametrize("patterns", [[1], 5, [None], {"a": 1}, "agent.*"])
+async def test_odd_patterns_do_not_stop_the_events_of_others(runtime, client, agent, patterns):
+    """The one task that forwards events to every client ended with the first pattern it could not match."""
+    seen = await _events_of(client)
+    with pytest.raises(AgtError, match="list of strings"):
+        await agent.request("events.subscribe", {"patterns": patterns})
+    await runtime.emit("test.after", session_id=agent.session_id)
+    await wait_for(lambda: "test.after" in seen, interval=0.02)
+
+
+async def test_half_a_character_does_not_silence_the_user(runtime, client, agent):
+    r"""``"\ud800"`` is valid JSON and has no UTF-8: the user's connection stopped sending on that event."""
+    seen = await _events_of(client)
+    message = {"agent_id": agent.agent_id, "message": "\ud800"}
+    frame = {"message_id": "m", "correlation_id": "c", "type": "agent.progress", "payload": message}
+    agent.connection.writer.write(json.dumps(frame).encode() + b"\n")
+    await wait_for(lambda: "agent.progress" in seen, interval=0.02)
+    assert await client.request("runtime.status", timeout=5)
+
+
+async def test_a_number_does_not_stand_for_another_clients_tag(client, agent):
+    await client.request("broker.subscribe_queue", {"queue": "jobs", "consumer_tag": "5"})
+    with pytest.raises(AgtError, match="already registered"):
+        await agent.request("broker.subscribe_queue", {"queue": "mine", "consumer_tag": 5})
+    await _refused(agent, "broker.unsubscribe_queue", {"consumer_tag": 5}, "not of this")
+    assert (await agent.request("broker.subscribe_queue", {"queue": "mine", "consumer_tag": 6}))["consumer_tag"] == "6"
+    await agent.request("broker.unsubscribe_queue", {"consumer_tag": 6})
+
+
+async def test_a_connection_ends_with_the_agents_process(runtime, client, agent, other):
+    """Here the test holds the connection, as a child that outlives the agent would."""
+    theirs = await _connect_as(runtime, other[1], pid=os.getpid())
+    try:
+        await client.request("agent.terminate", {"agent_id": agent.agent_id})
+        await wait_for(lambda: not agent.connected, interval=0.02)
+        with pytest.raises(ConnectionError):
+            await agent.request("agent.spawn", {"parent_id": agent.agent_id, "name": "after"})
+        assert runtime.broker.consumers.consumer_count(f"agent:{agent.agent_id}") == 0
+        await theirs.request("agent.heartbeat")
+    finally:
+        await theirs.close()
+
+
+async def _asked(client, call: asyncio.Task) -> dict:
+    """The permission request that *call* waits for."""
+    pending: list = []
+
+    async def asked() -> bool:
+        pending[:] = (await client.request("permission.pending"))["requests"]
+        return bool(pending) or call.done()
+
+    await wait_for(asked, interval=0.02)
+    return pending[0]
+
+
+async def test_a_directory_is_the_one_the_user_was_asked_about(runtime, client, agent, tmp_path):
+    root, outside = tmp_path / "work", tmp_path / "outside"
+    (root / "sub").mkdir(parents=True)
+    outside.mkdir()
+    await runtime.db.execute("UPDATE agents SET workspace_path = ? WHERE id = ?", (str(root), agent.agent_id))
+    payload = {"tool": "write_file", "args": {"path": "x", "content": "y"}, "sandbox_root": str(root / "sub")}
+    call = asyncio.create_task(agent.request("tool.execute", payload))
+    request = await _asked(client, call)
+    assert request["reason"].endswith(f" in {root / 'sub'}")
+    (root / "sub").rmdir()
+    (root / "sub").symlink_to(outside)
+    await client.request("permission.respond", {"request_id": request["id"], "approve": True})
+    with pytest.raises(AgtError, match="no longer leads"):
+        await call
+    assert not (outside / "x").exists()
+
+
+async def test_a_call_does_not_run_for_an_agent_that_has_gone(runtime, client, agent, tmp_path):
+    await runtime.db.execute("UPDATE agents SET workspace_path = ? WHERE id = ?", (str(tmp_path), agent.agent_id))
+    payload = {"tool": "write_file", "args": {"path": "x", "content": "y"}}
+    call = asyncio.create_task(agent.request("tool.execute", payload))
+    request = await _asked(client, call)
+    await client.request("agent.terminate", {"agent_id": agent.agent_id})
+    with pytest.raises(ConnectionError):
+        await call
+    failed: list = []
+    client.on_push("event", lambda frame: failed.append(frame.payload["payload"]))
+    await client.subscribe_events(["tool.execution.failed"])
+    await client.request("permission.respond", {"request_id": request["id"], "approve": True})
+    await wait_for(lambda: failed, interval=0.02)
+    assert "has gone" in failed[0]["error"] and not (tmp_path / "x").exists()
+
+
+async def test_a_long_message_does_not_disconnect_the_user(runtime, client, agent):
+    """The daemon reads up to a limit, and the event around the same text is longer than the request was."""
+    seen: list[dict] = []
+    client.on_push("event", lambda frame: seen.append(frame.payload))
+    await client.subscribe_events(["agent.progress"])  # the reference agent reports some of its own
+    message = {"agent_id": agent.agent_id, "message": ""}
+    frame = {"message_id": "m", "correlation_id": "c", "type": "agent.progress", "payload": message}
+    message["message"] = "x" * (runtime.config.broker.max_message_size + 4000 - len(json.dumps(frame)))
+    agent.connection.writer.write(json.dumps(frame).encode() + b"\n")
+    await wait_for(lambda: any(list(event["payload"]) == ["too_large"] for event in seen), interval=0.02)
+    assert client.connected
+    # The same text comes back when the history is read, for as long as the session exists.
+    with pytest.raises(AgtError, match="ask for less") as refused:
+        await client.request("events.history", {"session_id": agent.session_id, "event_type": "agent.progress"})
+    assert refused.value.code == "LIMIT_EXCEEDED"
+    assert await client.request("runtime.status")

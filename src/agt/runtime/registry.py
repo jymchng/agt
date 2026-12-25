@@ -5,6 +5,8 @@ from __future__ import annotations
 import fnmatch
 from dataclasses import dataclass, field
 
+from agt.exceptions import ProtocolError
+
 
 @dataclass
 class ClientRecord:
@@ -33,6 +35,9 @@ class ClientRegistry:
         return self._clients.get(connection_id)
 
     def set_patterns(self, connection_id: str, patterns: list[str]) -> list[str]:
+        """Remember what a client wants to be told; its request is not trusted to be a list of names."""
+        if not isinstance(patterns, list) or not all(isinstance(item, str) for item in patterns):
+            raise ProtocolError("patterns must be a list of strings")
         record = self._clients.get(connection_id)
         if record is None:
             record = self.register(connection_id)

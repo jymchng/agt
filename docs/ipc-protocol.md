@@ -4,6 +4,8 @@ Transport: Unix domain socket (`$XDG_RUNTIME_DIR/agt/agt.sock`, else
 `~/.local/share/agt/runtime/agt.sock`), mode `0600`. Framing: newline-delimited
 JSON (NDJSON). Maximum frame size is `broker.max_message_size` (default
 1 MiB) — larger frames produce an error frame and close the connection.
+What the daemon sends keeps to it too: an answer that would be longer is a
+`LIMIT_EXCEEDED` error, and an event has `{"too_large": <bytes>}` as its payload.
 
 A loopback TCP transport exists for platforms with no Unix domain sockets —
 the WASIX Python on Wasmer Edge has no `socket.AF_UNIX` at all. It is opt-in
@@ -116,6 +118,11 @@ to agents (`FORBIDDEN`).
 - Other queues and topics belong to no session: every agent can use them, so do
   not put anything in them that another session must not see.
 - `tool.execute` takes a `sandbox_root` inside the agent's workspace or worktree.
+  The permission request names it, and a directory that a link has replaced by
+  the time the user answers is refused.
+- A connection made as an agent is closed when that agent's process ends, also
+  when another process (a child left behind) holds it. A tool call that was
+  waiting for the user then does not run, whatever the answer.
 
 **What this does not protect against.** `client_kind` is what the connecting
 process says it is. A process of the same user can say `cli`, and that includes a

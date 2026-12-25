@@ -136,10 +136,18 @@ class ToolExecutor:
         tool: str,
         args: dict,
         sandbox_root: str | None = None,
+        still_wanted: Callable[[], bool] = lambda: True,
     ) -> dict:
-        """Run one tool call; returns a structured result payload."""
+        """Run one tool call; returns a structured result payload.
+
+        *still_wanted* is asked once the call is allowed: the answer may come
+        long after the agent that asked has gone.
+        """
         if tool not in TOOL_CATEGORIES:
             raise ProtocolError(f"unknown tool {tool!r}")
+        # Where the call is confined now: a link put there while the user
+        # thinks about the request must not move what they approve.
+        place = Path(sandbox_root).resolve() if sandbox_root else None
         # Before the permission gate, so what is approved is what runs.
         args = await points.apply_async(ARGS, args, tool=tool, agent=agent_row)
         execution_id = f"tool_{time.time_ns()}"
@@ -164,11 +172,17 @@ class ToolExecutor:
                     category=category,
                     operation=tool,
                     args=args,
-                    reason=f"tool execution requested by agent {agent_id}",
+                    reason=f"tool execution requested by agent {agent_id}"
+                    # The agent chose it, and "rm -r build" means something else there.
+                    + (f" in {sandbox_root}" if sandbox_root != agent_row.get("workspace_path") else ""),
                 )
                 if decision.get("status") not in {"approved", "auto_approved"}:
                     note = decision.get("note")
                     raise PermissionDeniedError(f"Not run · rejected{': ' + str(note) if note else ''}")
+            if not still_wanted():
+                raise PermissionDeniedError("Not run · the agent that asked has gone")
+            if sandbox_root and Path(sandbox_root).resolve() != place:
+                raise PathSafetyError(f"{sandbox_root!r} no longer leads to where it did when this was asked")
             result = await points.call(EXECUTE, self._run, tool, args, sandbox_root)
             result = await points.apply_async(RESULT, result, tool=tool, args=args)
             duration_ms = int((time.monotonic() - started) * 1000)
