@@ -36,6 +36,7 @@ Code's ``/status`` tab is the same information in the same place.
 
 from __future__ import annotations
 
+import inspect
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -44,6 +45,7 @@ from textual.containers import VerticalScroll
 from textual.widgets import Static
 
 from agt import __version__
+from agt.plugins import points, registry
 from agt.tui.formatters import middle_truncate, short_model
 from agt.tui.pages.base import PageBase, rule
 from agt.tui.theme import glyphs, style
@@ -163,6 +165,13 @@ SETTINGS: tuple[dict[str, Any], ...] = (
         "label": "Database path",
         "source": "read-only",
     },
+)
+
+
+#: The list the page draws, by key. A plugin's row may carry ``get(app)`` and
+#: ``set(app, value)`` for a value that is its own and not in ``config.toml``.
+ROWS = registry(
+    "tui.settings", {spec["key"]: spec for spec in SETTINGS}, "The /config list: key -> row (label, source, values, …)."
 )
 
 
@@ -326,8 +335,13 @@ class SettingsPage(PageBase):
         """The settings rows the filter lets through, with their current values."""
         wanted = self._filter.strip().lower()
         rows: list[dict[str, Any]] = []
-        for spec in SETTINGS:
-            value = _nested(self._config, spec["key"])
+        for key, entry in ROWS.items():
+            spec: dict[str, Any] = {"key": key, "label": key, "source": "plugin" if "get" in entry else "config", **entry}
+            try:
+                value = spec["get"](self.agt_app) if "get" in spec else _nested(self._config, spec["key"])
+            except Exception as exc:
+                points.report(ROWS.owners(key)[-1], f"tui.settings {key}", exc)
+                continue
             shown = self._value_text(spec, value)
             if wanted and wanted not in str(spec["label"]).lower() and wanted not in shown.lower():
                 continue
@@ -471,7 +485,7 @@ class SettingsPage(PageBase):
         if not rows:
             return
         row = rows[self._clamped_cursor(len(rows))]
-        if row["source"] != "config":
+        if row["source"] != "config" and "set" not in row:
             self._safe_notify(f"{row['label']} is {_storage_label(row['source'])}", "information")
             return
         current = row["value"]
@@ -488,7 +502,12 @@ class SettingsPage(PageBase):
             self._safe_notify(f"{row['label']}: no value to cycle", "warning")
             return
         try:
-            await self.client.request("config.set", {"key": row["key"], "value": new_value})
+            if "set" in row:
+                saved = row["set"](self.agt_app, new_value)
+                if inspect.isawaitable(saved):
+                    await saved
+            else:
+                await self.client.request("config.set", {"key": row["key"], "value": new_value})
         except Exception as exc:
             self._safe_notify(f"{row['key']} could not be saved: {exc}", "error")
             return

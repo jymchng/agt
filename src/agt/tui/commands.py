@@ -224,7 +224,7 @@ _UNAVAILABLE: dict[str, str] = {
     "hooks": "agt has no hook configuration",
     "ide": "agt has no IDE integration",
     "insights": "agt has no report generator over past sessions",
-    "keybindings": "agt's keybindings are compiled in, not a file to open; '?' lists them",
+    "keybindings": "agt has no keybindings file; a plugin changes them (docs/plugins/tui-shell.md) and '?' lists them",
     "mobile": "agt has no mobile app",
     "output-style": "agt has no output styles",
     "powerup": "agt has no lessons feature",

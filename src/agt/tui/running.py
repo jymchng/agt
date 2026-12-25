@@ -37,6 +37,7 @@ from __future__ import annotations
 
 from rich.text import Text
 
+from agt.plugins import points
 from agt.tui import motion
 from agt.tui.animation import spinner_frame
 from agt.tui.sanitize import sanitize
@@ -91,6 +92,13 @@ RUNNING_TIPS: tuple[str, ...] = (
     "Press shift+tab to cycle permission modes",
     "Use /tasks to view and manage this session's background work",
     "Use /diff to review the changes this session has made",
+)
+
+
+MARKS = points.declare("tui.running.marks", "filter", "The glyphs the live line cycles, as a tuple.")
+HINTS = points.declare("tui.running.tips", "filter", "The tips under a long turn's live line, as a tuple.")
+ROW = points.declare(
+    "tui.running.row", "filter", "The live line's rows (context: seconds, verb, tokens_out, frame, state, width)."
 )
 
 
@@ -171,7 +179,7 @@ def running_line(
     placeholder.
     """
     g = glyphs()
-    mark = spinner_frame(frame, RUNNING_MARKS) or g.flower
+    mark = spinner_frame(frame, points.apply(MARKS, RUNNING_MARKS)) or g.flower
     if motion.still_marks():
         # Reduced motion freezes the cycle on its most recognisable glyph rather
         # than on whatever frame the clock reached (A11Y-01): a stopped spinner
@@ -201,10 +209,11 @@ def tip_for(seconds: float, *, turn_seed: str = "") -> str:
     """
     if seconds < TIP_SECONDS:
         return ""
-    if not RUNNING_TIPS:
+    tips = points.apply(HINTS, RUNNING_TIPS)
+    if not tips:
         return ""
-    index = int(seconds // TIPS) + (sum(ord(ch) for ch in turn_seed) % len(RUNNING_TIPS))
-    return RUNNING_TIPS[index % len(RUNNING_TIPS)]
+    index = int(seconds // TIPS) + (sum(ord(ch) for ch in turn_seed) % len(tips))
+    return tips[index % len(tips)]
 
 
 def tip_row(text: str, *, width: int = 0) -> Text:
@@ -245,4 +254,6 @@ def running_row(
     tip = tip_for(seconds, turn_seed=turn_seed)
     if tip:
         rows.append(tip_row(tip, width=width))
-    return rows
+    return points.apply(
+        ROW, rows, seconds=seconds, verb=verb, tokens_out=tokens_out, frame=frame, state=state, width=width
+    )

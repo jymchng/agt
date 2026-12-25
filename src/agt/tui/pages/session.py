@@ -1120,6 +1120,10 @@ class SessionPage(PageBase):
         self._redraw_transcript()
 
     async def _send_message(self, text: str, files: list[dict] | None = None) -> None:
+        prompt = await self.prompt_to_send(text, files)
+        if prompt is None:
+            return
+        text = prompt
         # A leading "/" is a command for the TUI, never chat for the agent: the
         # composer is the only control surface, so /sessions must not arrive in
         # the transcript as prose. The app settles every command in one place so

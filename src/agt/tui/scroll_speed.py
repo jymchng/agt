@@ -31,6 +31,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from agt.plugins import points
+
 __all__ = [
     "ACCEL_MAX",
     "ACCEL_STEP",
@@ -68,6 +70,11 @@ ACCEL_STEP = 1
 #: about four hard flicks of a wheel: enough to cross a long transcript, small
 #: enough that a flick still lands where the user aimed.
 ACCEL_MAX = 12
+
+
+ROWS = points.declare(
+    "tui.scroll.rows", "filter", "Rows one wheel notch scrolls (context: speed, streak, since_last, acceleration)."
+)
 
 
 @dataclass(frozen=True)
@@ -117,7 +124,10 @@ def rows_for_notch(
     extra = 0
     if acceleration and since_last is not None and since_last <= ACCEL_WINDOW:
         extra = min(max(0, streak), ACCEL_MAX) * ACCEL_STEP
-    return multiplier * (1 + extra)
+    rows = multiplier * (1 + extra)
+    return points.apply(
+        ROWS, rows, speed=speed, streak=streak, since_last=since_last, acceleration=acceleration
+    )
 
 
 def streak_after(streak: int, since_last: float | None) -> int:

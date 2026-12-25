@@ -27,12 +27,21 @@ from textual.containers import Vertical
 from textual.screen import Screen
 from textual.widgets import Static
 
+from agt.plugins import PluginVeto, points
 from agt.tui.components.status_bar import StatusBar
 from agt.tui.formatters import cut_cells
 from agt.tui.minimum_size import too_small_text
 from agt.tui.theme import glyphs, style
 
 __all__ = ["PageBase", "fit_width", "rule"]
+
+
+PROMPT = points.declare(
+    "tui.prompt.submit",
+    "filter",
+    "The text sent from the composer, commands included; NONE keeps it from going anywhere "
+    "(context: app, page, files). May be async.",
+)
 
 
 def fit_width(text: str, width: int) -> str:
@@ -159,6 +168,16 @@ class PageBase(Screen):
             yield StatusBar(self.agt_app.status_state() if self.agt_app else None)
         # Last, so it paints over the frame when it has to (TERM-11).
         yield Static("", id="too-small-notice")
+
+    async def prompt_to_send(self, text: str, files: list[dict] | None = None) -> str | None:
+        """*text* after the plugins' ``tui.prompt.submit`` filters; ``None`` to send nothing."""
+        if not points.has("filter", PROMPT):
+            return text
+        try:
+            return await points.apply_async(PROMPT, text, app=self.agt_app, page=self, files=files)
+        except PluginVeto as veto:
+            self.show_notice("warning", str(veto) or "a plugin refused the prompt")
+            return None
 
     async def focus_composer(self) -> None:
         """Put the cursor in this page's composer, if it has one.

@@ -38,11 +38,16 @@ from textual.screen import Screen
 from textual.widgets import Static
 
 from agt import __version__
+from agt.plugins import build, points
 from agt.tui.status_rows import TABS, dialog_rows
 
 logger = logging.getLogger(__name__)
 
 __all__ = ["NEEDED_METHODS", "SettingsDialog", "open_settings_dialog"]
+
+SNAPSHOT = points.declare(
+    "tui.status.snapshot", "filter", "What /status draws, as read from the daemon (context: app). May be async."
+)
 
 #: The routes this dialog reads. A daemon that lacks one is named in the
 #: ``Features:`` row, so "no permission mode" reads as a stale daemon rather
@@ -148,7 +153,7 @@ class SettingsDialog(Screen):
 
     async def refresh_data(self) -> None:
         """Read the snapshot from the daemon and repaint."""
-        self.snapshot = await self.read_snapshot()
+        self.snapshot = await points.apply_async(SNAPSHOT, await self.read_snapshot(), app=self.agt_app)
         self._paint()
 
     async def read_snapshot(self) -> dict:
@@ -300,6 +305,6 @@ async def open_settings_dialog(app, tab: str = "Status", session_id: str | None 
     The one call site for the whole command family, so ``/status``, ``/usage``,
     ``/cost`` and ``/stats`` cannot each invent their own session resolution.
     """
-    dialog = SettingsDialog(app, tab=tab, session_id=session_id)
+    dialog = build("tui.settings_dialog", SettingsDialog, app, tab=tab, session_id=session_id)
     app.push_screen(dialog)
     return dialog
