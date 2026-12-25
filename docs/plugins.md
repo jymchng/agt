@@ -34,8 +34,10 @@ loads plugins only from places **you** control:
 | installed packages | the `agt.plugins` entry-point group; `entry_points = false` turns it off |
 
 A repository's own `.agt/plugins` is **never** loaded because you opened the
-repository. To use it, add its path to `[plugins] paths`. A file or directory
-that every user on the machine can write to is refused.
+repository. To use it, add its path to `[plugins] paths`. A relative path there
+starts at the folder of the config file, never at the working directory. A
+plugin is refused when another user could change it: its files or a folder it is
+in are writable by everybody, or by a group that is not your own.
 
 `agt --no-plugins` (or `AGT_NO_PLUGINS=1`) starts without any plugin. It is read
 before plugins load, so it always works. An already running daemon keeps the

@@ -1493,12 +1493,18 @@ def _plugin_flags(argv: list[str]) -> tuple[list[str], str | None, bool]:
     end = argv.index("--") if "--" in argv else len(argv)
     head = argv[:end]
     config: str | None = None
+    def spells(item: str, option: str, shortest: str) -> bool:
+        # argparse takes an unambiguous beginning of an option for the option.
+        return item.startswith(shortest) and option.startswith(item)
+
     for index, item in enumerate(head):
-        if item == "--config" and index + 1 < len(head):
-            config = head[index + 1]
-        elif item.startswith("--config="):
-            config = item.partition("=")[2]
-    kept = [item for item in head if item != "--no-plugins"]
+        name, equals, value = item.partition("=")
+        if spells(name, "--config", "--c"):
+            if equals:
+                config = value
+            elif index + 1 < len(head):
+                config = head[index + 1]
+    kept = [item for item in head if not spells(item, "--no-plugins", "--no-p")]
     return kept + argv[end:], config, len(kept) == len(head)
 
 
