@@ -35,7 +35,7 @@ daemon. An agent in another language does not.
 | Name | Entries |
 | --- | --- |
 | `agent.transitions`, `session.transitions`, `task.transitions` | status → the statuses it may move to. A new key is a new status |
-| `agent.active_statuses`, `task.open_statuses`, `task.terminal_statuses` | the statuses that count as alive, open, over |
+| `agent.active_statuses`, `task.open_statuses`, `task.terminal_statuses` | the statuses that count as alive, open, over, in the database queries too |
 | `agent.status_events`, `goal.state_events` | status → event emitted on entering it |
 | `agents.definitions` | name → `Definition`, or its Markdown text |
 | `agents.sources` | name → `function(workspace)` returning `Definition`s |

@@ -195,6 +195,8 @@ _ARGUMENT_HINTS: dict[str, str] = {
     "goal": "[condition|clear]",
     "help": "[command]",
     "hooks": "[event]",
+    "login": "[account]",
+    "logout": "[account]",
     "mcp": "[add|list|remove]",
     "model": "[name]",
     "permissions": "[allow|deny]",

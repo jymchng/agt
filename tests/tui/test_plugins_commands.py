@@ -455,3 +455,51 @@ def test_limits_emoji_ghost_placeholder_and_spelling(plugin):
 def test_the_module_reads_its_registry_live():
     assert vocabulary.COMMANDS.name == "tui.commands"
     assert vocabulary.TABLE["help"].run is not None
+
+
+async def test_login_and_logout_reach_every_account(plugin, monkeypatch) -> None:
+    import threading
+    from types import SimpleNamespace
+
+    from agt.auth.flows import LoginFlow
+    from agt.tui.command_actions import CommandActions
+
+    said: list[tuple[str, str]] = []
+    workers = []
+    threads = []
+
+    def login(*, out) -> None:
+        threads.append(threading.current_thread() is threading.main_thread())
+        out("code 123\n")
+
+    async def no_worker(work) -> None:
+        await work
+
+    app = SimpleNamespace(
+        run_worker=lambda work, exclusive: workers.append(work), call_from_thread=lambda fn, *args: fn(*args)
+    )
+    actions = CommandActions.__new__(CommandActions)
+    actions.app = app
+    monkeypatch.setattr(actions, "_say", lambda text, tone="info", **_: said.append((text, tone)), raising=False)
+
+    gone = iter([None, False])
+    record = plugin(
+        lambda api: api.registry("auth.logins").add(
+            "acme", LoginFlow(login, lambda *, out: next(gone), lambda *, out: None, title="Acme")
+        )
+    )
+    await actions._do_login("acme")
+    await no_worker(workers.pop())
+    assert [text for text, _ in said] == ["starting the Acme sign-in…", "code 123", "✓ signed in: Acme"]
+    assert threads == [False]
+    said.clear()
+    await actions._do_logout("acme")
+    await actions._do_logout("acme")
+    assert [text for text, _ in said] == [
+        "signed out: the stored Acme credential was removed",
+        "not signed in: there is no stored Acme credential",
+    ]
+    host.unload(record.name)
+    said.clear()
+    await actions._do_login("acme")
+    assert said == [("cannot sign in to 'acme'; known: chatgpt", "error")] and not workers

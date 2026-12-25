@@ -19,9 +19,10 @@ import logging
 from typing import Any
 
 from agt.plugins import points, registry
+from agt.providers.models import MODELS, window_for
 from agt.turns.seams import around
 
-__all__ = ["UNACCOUNTED", "context_report", "session_usage_report"]
+__all__ = ["UNACCOUNTED", "context_report", "model_in_use", "session_usage_report"]
 
 logger = logging.getLogger(__name__)
 
@@ -177,8 +178,6 @@ async def context_report(runtime, session_id: str) -> dict[str, Any]:
     configured threshold) and is *not* subtracted from ``free`` — reserving
     space nothing will use would make the free figure a fiction.
     """
-    cfg = runtime.config.model
-    window = int(cfg.context_window)
     items = await runtime.items.list(session_id, include_hidden=False)
 
     # The system string is assembled once; the two blocks are then read back
@@ -215,7 +214,9 @@ async def context_report(runtime, session_id: str) -> dict[str, Any]:
 
     counts = await points.apply_async(CATEGORIES, counts, runtime=runtime, session_id=session_id)
     used = sum(counts.values())
-    window = cfg.context_window
+    model = await model_in_use(runtime, session_id)
+    window = window_for(model, runtime.config.model)
+    own_window = (MODELS.get(model) or {}).get("context_window")
     free = max(0, window - used)
     # The buffer has to agree with ``/autocompact``: a session that set its own
     # threshold would otherwise read one buffer here and another there, and the
@@ -224,9 +225,11 @@ async def context_report(runtime, session_id: str) -> dict[str, Any]:
     setting = await _autocompact_setting(runtime, session_id, window=window)
     buffer = max(0, window - int(setting["tokens"]))
     report = {
-        "model": await _model_in_use(runtime, session_id),
+        "model": model,
         "window": window,
-        "window_source": {"kind": "config", "key": "[model] context_window"},
+        "window_source": {"kind": "models", "key": model}
+        if own_window
+        else {"kind": "config", "key": "[model] context_window"},
         "used": used,
         "pct": round(100 * used / window, 1) if window else 0.0,
         "free": free,
@@ -277,12 +280,12 @@ def _memory_files(runtime) -> list[dict[str, Any]]:
     return rows
 
 
-async def _model_in_use(runtime, session_id: str) -> str:
+async def model_in_use(runtime, session_id: str) -> str:
     """The model the next request will name (session choice, else configured).
 
     ``/context`` labels its grid with the model whose window it is describing,
     and a ``/model`` switch mid-session changes that model without changing
-    ``[model] context_window`` — so the label comes from the same service the
+    ``[model]`` — so the label comes from the same service the
     turn engine asks, not from the config file.
     """
     models = getattr(runtime, "models", None)

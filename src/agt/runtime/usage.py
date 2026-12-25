@@ -8,7 +8,8 @@ is ``partial`` whenever a number is estimated, and the TUI prefixes it with the
 approximate sign. Reporting an honest estimate beats showing nothing, and
 reporting it as exact would be a lie.
 
-``context_window`` comes from the configuration (``[model] context_window``), so
+``context_window`` is what the ``models`` table says of the session's model, or else
+the configuration (``[model] context_window``), so
 the meter's percentage has a real denominator.
 """
 
@@ -18,6 +19,8 @@ import math
 
 from agt import __version__
 from agt.plugins import points, registry
+from agt.providers.models import MODELS, window_for
+from agt.turns.usage import model_in_use
 
 __all__ = ["CHARS_PER_TOKEN", "estimate_tokens", "runtime_usage", "session_usage", "stats_report", "usage_report"]
 
@@ -50,6 +53,12 @@ def _estimate_tokens(characters: int) -> int:
     return math.ceil(max(0, characters) / CHARS_PER_TOKEN)
 
 
+async def _session_window(runtime, session_id: str) -> int:
+    # Asked for every session of a report: no lookup when the answer is known.
+    model = await model_in_use(runtime, session_id) if MODELS else None
+    return window_for(model, runtime.config.model)
+
+
 async def session_usage(runtime, session_id: str) -> dict:
     """The token estimate for one session, plus the window it fills.
 
@@ -71,7 +80,7 @@ async def session_usage(runtime, session_id: str) -> dict:
         "tokens_in": estimate_tokens(characters_in),
         "tokens_out": estimate_tokens(characters_out),
         "context_tokens": context_tokens,
-        "context_window": int(runtime.config.model.context_window),
+        "context_window": await _session_window(runtime, session_id),
         # No provider reports authoritative usage to agt, so every number here
         # is estimated; the TUI renders that as "≈" rather than pretending.
         "usage_status": "partial" if rows else "unavailable",
@@ -94,7 +103,7 @@ async def runtime_usage(runtime) -> dict:
         "tokens_in": estimate_tokens(characters_in),
         "tokens_out": estimate_tokens(characters_out),
         "context_tokens": estimate_tokens(characters_in + characters_out),
-        "context_window": int(runtime.config.model.context_window),
+        "context_window": window_for(runtime.config.model.name, runtime.config.model),
         "usage_status": "partial" if rows else "unavailable",
         "cost_status": "unavailable",
         "cost_usd": 0.0,
@@ -119,14 +128,15 @@ async def usage_report(runtime, session_id: str | None = None) -> dict:
         key: sum(int(entry[key]) for entry in per_session)
         for key in ("messages", "tokens_in", "tokens_out", "context_tokens")
     }
-    window = int(runtime.config.model.context_window)
+    # One session's report is about its own model, not the configured one.
+    model = await model_in_use(runtime, session_id) if session_id else runtime.config.model.name
     report = {
         "sessions": len(per_session),
-        "context_window": window,
+        "context_window": window_for(model, runtime.config.model),
         "usage_status": "partial" if totals["messages"] else "unavailable",
         "cost_status": "unavailable",
         "cost_usd": 0.0,
-        "model": runtime.config.model.name,
+        "model": model,
         "per_session": per_session,
         **totals,
     }
@@ -142,9 +152,7 @@ async def stats_report(runtime) -> dict:
     sessions = await scalar("SELECT COUNT(*) FROM sessions")
     active_sessions = await scalar("SELECT COUNT(*) FROM sessions WHERE status = 'active'")
     agents = await scalar("SELECT COUNT(*) FROM agents")
-    running_agents = await scalar(
-        "SELECT COUNT(*) FROM agents WHERE status IN ('created','starting','idle','running','waiting','blocked')"
-    )
+    running_agents = await runtime.agents.count_active_global()
     tasks = await scalar("SELECT COUNT(*) FROM tasks")
     completed_tasks = await scalar("SELECT COUNT(*) FROM tasks WHERE status = 'completed'")
     messages = await scalar("SELECT COUNT(*) FROM conversations")
