@@ -39,7 +39,7 @@ daemon. An agent in another language does not.
 | `agent.status_events`, `goal.state_events` | status → event emitted on entering it |
 | `agents.definitions` | name → `Definition`, or its Markdown text |
 | `agents.sources` | name → `function(workspace)` returning `Definition`s |
-| `agents.fields` | frontmatter fields that are not reported as unknown |
+| `agents.fields` | frontmatter fields that are not reported as unknown; the value `"list"` or `"boolean"` says how one is read |
 | `skills` | name → `Skill`, or its `SKILL.md` text |
 | `skills.sources` | name → `function(workspace)` returning `Skill`s; called on every read |
 | `instructions.sources` | name → `function(workspace)` returning text or `InstructionFile`s; called for every prompt |
@@ -78,7 +78,9 @@ daemon. An agent in another language does not.
 `monitor.batch_seconds`, `monitor.poll_seconds`, `instructions.import_depth`,
 `workspace.diff_bytes`, `workspace.untracked_files`,
 `workspace.git_listing_seconds`, `reference.file_bytes`,
-`reference.total_bytes`, `reference.count`. An entry appears in the table the
+`reference.total_bytes`, `reference.count`, `reference.dir_entries`,
+`workspace.listing_entries`, `workspace.listing_depth`, `agents.name_chars`,
+`skills.name_chars`, `recap.prompt_chars`. An entry appears in the table the
 first time agt reads it; adding one before that works.
 
 ## Components

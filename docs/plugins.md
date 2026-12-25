@@ -145,4 +145,4 @@ patch the class rather than the instance.
 ## Areas
 
 Each file in [`plugins/`](./plugins/) lists the tables, components and points of
-one area.
+one area. [`coverage.md`](./plugins/coverage.md) lists what can only be patched, and why.
