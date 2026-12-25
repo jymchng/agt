@@ -6,6 +6,13 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Plugins (`docs/plugins.md`): Python files in `~/.config/agt/plugins`, paths in
+  `[plugins] paths` and installed packages can change anything in agt, through
+  layered tables, replaceable components, extension points, and a reversible
+  patch of any symbol. `agt --no-plugins` starts without them.
+
 ## [0.1.1] - 2026-12-21
 
 ### Added

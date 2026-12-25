@@ -20,6 +20,7 @@ from agt.config import DEFAULT_CONFIG_TOML, load_config
 from agt.config.paths import config_file_path, resolve_socket_path, socket_candidates
 from agt.exceptions import AgtError, NotFoundError
 from agt.ipc.client import RuntimeClient
+from agt.plugins import NO_PLUGINS_ENV, bootstrap, points
 
 CONNECT_TIMEOUT = 3.0
 
@@ -960,6 +961,8 @@ def build_parser() -> argparse.ArgumentParser:
         description="autonomous coding agent runtime and multi-session terminal UI",
     )
     parser.add_argument("--config", help="path to config.toml (default ~/.config/agt/config.toml)")
+    # Read by ``_plugin_flags`` before the parser exists; declared for ``--help``.
+    parser.add_argument("--no-plugins", action="store_true", help="run without any plugin (safe mode)")
     parser.add_argument(
         "-p",
         "--print",
@@ -1198,9 +1201,38 @@ def _first_positional(argv: list[str], parser: argparse.ArgumentParser) -> str |
     return None
 
 
+def _plugin_flags(argv: list[str]) -> tuple[list[str], str | None, bool]:
+    """``--no-plugins`` and ``--config``, read before there is a parser.
+
+    Plugins may change the parser itself, so they load first. ``--no-plugins``
+    is taken out of *argv* (up to ``--``); everything else is left for argparse.
+    """
+    end = argv.index("--") if "--" in argv else len(argv)
+    head = argv[:end]
+    config: str | None = None
+    for index, item in enumerate(head):
+        if item == "--config" and index + 1 < len(head):
+            config = head[index + 1]
+        elif item.startswith("--config="):
+            config = item.partition("=")[2]
+    kept = [item for item in head if item != "--no-plugins"]
+    return kept + argv[end:], config, len(kept) == len(head)
+
+
+CLI_RUN = points.declare("cli.run", "around", "One whole `agt` invocation: call_next(argv) -> exit code.")
+
+
 def main(argv: list[str] | None = None) -> int:
+    argv, config_path, enabled = _plugin_flags(list(sys.argv[1:] if argv is None else argv))
+    if not enabled:
+        # The daemon and its agents are separate processes; they read this.
+        os.environ[NO_PLUGINS_ENV] = "1"
+    bootstrap(config_path, enabled=enabled)
+    return points.call(CLI_RUN, run, argv)
+
+
+def run(argv: list[str]) -> int:
     parser = build_parser()
-    argv = list(sys.argv[1:] if argv is None else argv)
     # ``agt "<prompt>"`` is Claude Code's positional prompt (LAUNCH-01): when
     # the first positional is not a subcommand name, it is a prompt, exactly
     # as ``agt -p "<prompt>"``.

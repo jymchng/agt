@@ -1,0 +1,459 @@
+"""Plugin discovery, activation, reload and the API object plugins receive.
+
+A plugin is a Python module with an ``activate(api)`` function. It is found in
+
+1. ``$XDG_CONFIG_HOME/agt/plugins`` (``name.py`` or ``name/__init__.py``);
+2. every path in ``[plugins] paths``;
+3. installed distributions, through the ``agt.plugins`` entry-point group.
+
+Plugins run in-process with the user's full authority: they can change anything,
+including permissions. So only places the *user* controls are searched. A
+repository's own ``.agt/plugins`` is never loaded because it happens to be the
+working directory; naming it in ``[plugins] paths`` is the act of trusting it.
+
+``--no-plugins`` or ``AGT_NO_PLUGINS=1`` starts agt with none of them, which is
+the way back from a plugin that breaks startup.
+"""
+
+from __future__ import annotations
+
+import importlib
+import importlib.metadata
+import importlib.util
+import logging
+import os
+import stat
+import sys
+import tomllib
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+from agt.plugins.patching import patcher
+from agt.plugins.points import points
+from agt.plugins.registry import registry
+
+__all__ = [
+    "NO_PLUGINS_ENV",
+    "BoundRegistry",
+    "Plugin",
+    "PluginAPI",
+    "PluginHost",
+    "bootstrap",
+    "host",
+]
+
+logger = logging.getLogger(__name__)
+
+NO_PLUGINS_ENV = "AGT_NO_PLUGINS"
+ENTRY_POINT_GROUP = "agt.plugins"
+#: Errors kept per plugin; the oldest go first.
+MAX_ERRORS = 20
+
+CHANGED = points.declare("plugins.changed", "event", "The set of active plugins changed (load, unload, reload).")
+#: Loaded plugin modules live under this name, away from anything importable.
+_MODULE_PREFIX = "_agt_plugin_"
+
+
+@dataclass
+class Plugin:
+    """One discovered plugin and what became of it."""
+
+    name: str
+    source: str
+    load: Callable[[], Any] = field(repr=False)
+    state: str = "discovered"  # discovered | active | failed | disabled
+    version: str = ""
+    description: str = ""
+    requires: tuple[str, ...] = ()
+    priority: int = 0
+    error: str = ""
+    errors: list[str] = field(default_factory=list)
+    module: Any = field(default=None, repr=False)
+    api: PluginAPI | None = field(default=None, repr=False)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "source": self.source,
+            "state": self.state,
+            "version": self.version,
+            "description": self.description,
+            "requires": list(self.requires),
+            "priority": self.priority,
+            "error": self.error,
+            "errors": list(self.errors),
+        }
+
+
+class BoundRegistry(Mapping[str, Any]):
+    """A registry as one plugin sees it: reads are live, writes are owned."""
+
+    def __init__(self, api: PluginAPI, name: str) -> None:
+        self._api = api
+        self._registry = registry(name)
+
+    def __getitem__(self, key: str) -> Any:
+        return self._registry[key]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._registry)
+
+    def __len__(self) -> int:
+        return len(self._registry)
+
+    def add(self, key: str, value: Any, *, priority: int | None = None) -> None:
+        """Add *key*, or replace what is there."""
+        self._api.own(self._registry.add(self._api.name, key, value, priority=self._api.rank(priority)))
+
+    def wrap(self, key: str, wrapper: Callable[[Any], Any], *, priority: int | None = None) -> None:
+        """Derive the entry from the current one: ``wrapper(previous) -> value``."""
+        self._api.own(self._registry.wrap(self._api.name, key, wrapper, priority=self._api.rank(priority)))
+
+    def remove(self, key: str, *, priority: int | None = None) -> None:
+        self._api.own(self._registry.remove(self._api.name, key, priority=self._api.rank(priority)))
+
+
+class PluginAPI:
+    """What ``activate(api)`` receives. Everything done through it is undone on unload."""
+
+    def __init__(self, plugin: Plugin, config: Mapping[str, Any]) -> None:
+        self.name = plugin.name
+        #: This plugin's ``[plugins.settings.<name>]`` table.
+        self.config = dict(config)
+        self.log = logging.getLogger(f"agt.plugins.{plugin.name}")
+        self._priority = plugin.priority
+        self._undo: list[Callable[[], None]] = []
+
+    def rank(self, priority: int | None) -> int:
+        return self._priority if priority is None else priority
+
+    def own(self, undo: Callable[[], None]) -> None:
+        """Run *undo* when this plugin unloads (most recent first)."""
+        self._undo.append(undo)
+
+    # ── tables ───────────────────────────────────────────────────────────────
+    def registry(self, name: str) -> BoundRegistry:
+        """A named table: ``tools``, ``providers``, ``tui.commands``, …"""
+        return BoundRegistry(self, name)
+
+    # ── components ───────────────────────────────────────────────────────────
+    def replace_component(self, name: str, factory: Callable[..., Any], *, priority: int | None = None) -> None:
+        self.registry("components").add(name, factory, priority=priority)
+
+    def wrap_component(
+        self, name: str, wrapper: Callable[[Callable[..., Any]], Callable[..., Any]], *, priority: int | None = None
+    ) -> None:
+        """``wrapper(default_factory) -> factory``; subclass the default here."""
+        self.registry("components").wrap(name, wrapper, priority=priority)
+
+    # ── points ───────────────────────────────────────────────────────────────
+    def _handler(self, kind: str, name: str, fn: Callable[..., Any] | None, priority: int | None) -> Any:
+        def register(handler: Callable[..., Any]) -> Callable[..., Any]:
+            self.own(points.add(self.name, kind, name, handler, priority=self.rank(priority)))
+            return handler
+
+        return register if fn is None else register(fn)
+
+    def on(self, name: str, fn: Callable[..., Any] | None = None, *, priority: int | None = None) -> Any:
+        """Observe an event: ``fn(**context)``. Usable as a decorator."""
+        return self._handler("event", name, fn, priority)
+
+    def filter(self, name: str, fn: Callable[..., Any] | None = None, *, priority: int | None = None) -> Any:
+        """Change a value: ``fn(value, **context) -> new value``. Usable as a decorator."""
+        return self._handler("filter", name, fn, priority)
+
+    def around(self, name: str, fn: Callable[..., Any] | None = None, *, priority: int | None = None) -> Any:
+        """Run around an operation: ``fn(call_next, *args, **kwargs)``. Usable as a decorator."""
+        return self._handler("around", name, fn, priority)
+
+    # ── anything else ────────────────────────────────────────────────────────
+    def patch(self, target: str, value: Any, *, priority: int | None = None, create: bool = False) -> None:
+        """Set any symbol in agt: ``patch("agt.turns.engine:MAX_TOOL_ROUNDS", 200)``."""
+        self.wrap(target, lambda _previous: value, priority=priority, create=create)
+
+    def wrap(
+        self, target: str, make: Callable[[Any], Any], *, priority: int | None = None, create: bool = False
+    ) -> None:
+        """Derive any symbol from the current one: ``make(previous) -> value``."""
+        self.own(patcher.patch(self.name, target, make, priority=self.rank(priority), create=create))
+
+    def overlay(self, module: str, replacement: ModuleType | Mapping[str, Any], *, priority: int | None = None) -> None:
+        """Replace a module's contents with everything *replacement* defines.
+
+        For a module, "defines" excludes dunders and what it merely imported
+        from *module* itself unchanged.
+        """
+        names = replacement if isinstance(replacement, Mapping) else vars(replacement)
+        for name, value in list(names.items()):
+            if not (name.startswith("__") and name.endswith("__")) and not isinstance(value, ModuleType):
+                self.patch(f"{module}:{name}", value, priority=priority, create=True)
+
+    def dispose(self) -> list[Exception]:
+        """Undo everything this plugin did. Never raises; returns what failed."""
+        failures: list[Exception] = []
+        while self._undo:
+            try:
+                self._undo.pop()()
+            except Exception as exc:
+                failures.append(exc)
+        return failures
+
+
+class PluginHost:
+    """Finds plugins and owns their lifecycle for this process."""
+
+    def __init__(self) -> None:
+        self.plugins: dict[str, Plugin] = {}
+        self.booted = False
+        self.enabled = True
+        #: Discovery problems that belong to no plugin (a missing path, …).
+        self.problems: list[str] = []
+        self._config_path: str | None = None
+        points.report = self.report
+        patcher.report = self.report
+
+    # ── configuration ────────────────────────────────────────────────────────
+    def _section(self) -> dict[str, Any]:
+        """``[plugins]`` straight from the file: plugins load before validation.
+
+        They may be what makes the rest of the file valid. An unreadable file is
+        ``load_config``'s to report, with its usual message.
+        """
+        from agt.config.paths import config_file_path
+
+        path = Path(self._config_path).expanduser() if self._config_path else config_file_path()
+        try:
+            section = tomllib.loads(path.read_text(encoding="utf-8")).get("plugins", {})
+        except (OSError, ValueError):
+            return {}
+        return section if isinstance(section, dict) else {}
+
+    # ── discovery ────────────────────────────────────────────────────────────
+    def discover(self, section: Mapping[str, Any]) -> list[Plugin]:
+        """Every plugin the user has made available; the first of a name wins."""
+        from agt.config.paths import config_file_path, expand_home
+
+        found: dict[str, Plugin] = {}
+        self.problems = []
+
+        def offer(plugin: Plugin) -> None:
+            if plugin.name in found:
+                self.problems.append(f"{plugin.source}: ignored, {plugin.name!r} is already {found[plugin.name].source}")
+            else:
+                found[plugin.name] = plugin
+
+        paths = section.get("paths", [])
+        if not isinstance(paths, list):
+            self.problems.append("[plugins] paths must be a list")
+            paths = []
+        for raw in paths:
+            path = expand_home(str(raw))
+            if not path.exists():
+                self.problems.append(f"{path}: no such plugin path")
+            elif path.is_file() or (path / "__init__.py").is_file():
+                self._offer_file(path, offer)
+            else:
+                self._offer_directory(path, offer)
+        user_dir = config_file_path().parent / "plugins"
+        if user_dir.is_dir():
+            self._offer_directory(user_dir, offer)
+        if section.get("entry_points", True):
+            for entry in importlib.metadata.entry_points(group=ENTRY_POINT_GROUP):
+                offer(Plugin(entry.name, f"entry point {entry.value}", entry.load))
+        return list(found.values())
+
+    def _offer_directory(self, directory: Path, offer: Callable[[Plugin], None]) -> None:
+        for path in sorted(directory.iterdir()):
+            if path.name.startswith((".", "_")):
+                continue
+            if path.suffix == ".py" or (path / "__init__.py").is_file():
+                self._offer_file(path, offer)
+
+    def _offer_file(self, path: Path, offer: Callable[[Plugin], None]) -> None:
+        file = path / "__init__.py" if path.is_dir() else path
+        for item in (file, file.parent):
+            mode = item.stat().st_mode
+            if mode & stat.S_IWOTH and not mode & stat.S_ISVTX:
+                self.problems.append(f"{path}: ignored, {item} is writable by every user")
+                return
+        name = path.name if path.is_dir() else path.stem
+        offer(Plugin(name, str(path), lambda: _load_file(name, file)))
+
+    # ── lifecycle ────────────────────────────────────────────────────────────
+    def boot(self, config_path: str | None = None, *, enabled: bool = True) -> None:
+        """Load every plugin once per process; later calls do nothing."""
+        if self.booted:
+            return
+        self.booted = True
+        self._config_path = config_path
+        self.enabled = enabled
+        if enabled:
+            self._load_all()
+
+    def reload(self) -> list[Plugin]:
+        """Unload everything, read the files and configuration again, load."""
+        self._unload_all()
+        if self.enabled:
+            self._load_all()
+        points.emit(CHANGED)
+        return list(self.plugins.values())
+
+    def reset(self) -> None:
+        """Forget everything, as in a process that never booted (tests)."""
+        self._unload_all()
+        self.booted, self.enabled, self._config_path, self.problems = False, True, None, []
+
+    def _load_all(self) -> None:
+        section = self._section()
+        if section.get("enabled", True) is False:
+            return
+        disabled = section.get("disabled", [])
+        settings = section.get("settings", {})
+        ready: dict[str, Plugin] = {}
+        for plugin in self.discover(section):
+            self.plugins[plugin.name] = plugin
+            if plugin.name in disabled:
+                plugin.state = "disabled"
+            elif self._import(plugin):
+                ready[plugin.name] = plugin
+        for plugin in self._ordered(ready):
+            options = settings.get(plugin.name, {}) if isinstance(settings, dict) else {}
+            self.activate(plugin, options if isinstance(options, dict) else {})
+
+    def _import(self, plugin: Plugin) -> bool:
+        try:
+            module = plugin.load()
+            if not callable(getattr(module, "activate", None)):
+                raise TypeError("a plugin must define activate(api)")
+            plugin.module = module
+            plugin.version = str(getattr(module, "version", ""))
+            doc = getattr(module, "__doc__", None) or ""
+            plugin.description = str(getattr(module, "description", "") or doc.strip().partition("\n")[0])
+            requires = getattr(module, "requires", ())
+            plugin.requires = (requires,) if isinstance(requires, str) else tuple(map(str, requires))
+            plugin.priority = int(getattr(module, "priority", 0))
+        except (Exception, SystemExit) as exc:
+            self._fail(plugin, exc)
+            return False
+        return True
+
+    def _ordered(self, ready: Mapping[str, Plugin]) -> Sequence[Plugin]:
+        """Dependencies first, then priority, then name."""
+        order: list[Plugin] = []
+        visiting: set[str] = set()
+
+        def visit(plugin: Plugin) -> None:
+            if plugin in order or plugin.state == "failed":
+                return
+            if plugin.name in visiting:
+                self._fail(plugin, RuntimeError("requires itself, through " + ", ".join(sorted(visiting))))
+                return
+            visiting.add(plugin.name)
+            for name in plugin.requires:
+                if name in ready:
+                    visit(ready[name])
+            visiting.discard(plugin.name)
+            if plugin.state != "failed":
+                order.append(plugin)
+
+        for plugin in sorted(ready.values(), key=lambda item: (item.priority, item.name)):
+            visit(plugin)
+        return order
+
+    def activate(self, plugin: Plugin, options: Mapping[str, Any] | None = None) -> bool:
+        """Run ``activate``; on failure undo whatever it managed to do."""
+        self.plugins[plugin.name] = plugin
+        missing = [name for name in plugin.requires if not self.is_active(name)]
+        if missing:
+            self._fail(plugin, RuntimeError("requires a plugin that is not active: " + ", ".join(missing)))
+            return False
+        api = plugin.api = PluginAPI(plugin, options or {})
+        try:
+            plugin.module.activate(api)
+        except (Exception, SystemExit) as exc:
+            api.dispose()
+            self._fail(plugin, exc)
+            return False
+        plugin.state = "active"
+        return True
+
+    def unload(self, name: str) -> bool:
+        """Deactivate one plugin, and first every plugin that requires it."""
+        plugin = self.plugins.get(name)
+        if plugin is None or plugin.state != "active":
+            return False
+        for other in list(self.plugins.values()):
+            if name in other.requires:
+                self.unload(other.name)
+        deactivate = getattr(plugin.module, "deactivate", None)
+        if callable(deactivate):
+            try:
+                deactivate(plugin.api)
+            except Exception as exc:
+                self.report(name, "deactivate", exc)
+        if plugin.api is not None:
+            for exc in plugin.api.dispose():
+                self.report(name, "unload", exc)
+        plugin.state = "disabled"
+        return True
+
+    def _unload_all(self) -> None:
+        for plugin in reversed(list(self.plugins.values())):
+            self.unload(plugin.name)
+        self.plugins.clear()
+        for name in [key for key in sys.modules if key.startswith(_MODULE_PREFIX)]:
+            del sys.modules[name]
+
+    # ── state ────────────────────────────────────────────────────────────────
+    def is_active(self, name: str) -> bool:
+        plugin = self.plugins.get(name)
+        return plugin is not None and plugin.state == "active"
+
+    def _fail(self, plugin: Plugin, exc: BaseException) -> None:
+        plugin.state = "failed"
+        plugin.error = f"{type(exc).__name__}: {exc}"
+        logger.warning("plugin %s did not load: %s", plugin.name, plugin.error, exc_info=exc)
+
+    def report(self, owner: str, where: str, exc: BaseException) -> None:
+        """Record a runtime failure against the plugin that caused it."""
+        logger.warning("plugin %s failed at %s: %s", owner, where, exc, exc_info=exc)
+        plugin = self.plugins.get(owner)
+        if plugin is not None:
+            plugin.errors.append(f"{where}: {type(exc).__name__}: {exc}")
+            del plugin.errors[:-MAX_ERRORS]
+
+
+def _load_file(name: str, file: Path) -> ModuleType:
+    full = _MODULE_PREFIX + name
+    spec = importlib.util.spec_from_file_location(
+        full, file, submodule_search_locations=[str(file.parent)] if file.name == "__init__.py" else None
+    )
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {file}")
+    importlib.invalidate_caches()
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[full] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(full, None)
+        raise
+    return module
+
+
+#: The process-wide host.
+host = PluginHost()
+
+
+def bootstrap(config_path: str | None = None, *, enabled: bool = True) -> PluginHost:
+    """Load the user's plugins, before agt imports or builds anything else.
+
+    Every agt process calls this first thing. ``AGT_NO_PLUGINS`` wins, and is how
+    ``--no-plugins`` reaches the daemon and the agents it spawns.
+    """
+    off = os.environ.get(NO_PLUGINS_ENV, "") not in ("", "0")
+    host.boot(config_path, enabled=enabled and not off)
+    return host

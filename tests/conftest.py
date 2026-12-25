@@ -163,6 +163,31 @@ def pytest_runtest_call(item):
 
 
 @pytest.fixture(autouse=True)
+def _no_plugin_outlives_its_test():
+    """Plugins are process-wide; undo whatever a test loaded."""
+    from agt.plugins import host
+
+    yield
+    host.reset()
+
+
+@pytest.fixture
+def plugin(tmp_path):
+    """Activate an inline plugin: ``plugin(activate, name=..., config=...)``."""
+    from types import SimpleNamespace
+
+    from agt.plugins import Plugin, host
+
+    def load(activate, *, name="test-plugin", config=None, priority=0, requires=()):
+        module = SimpleNamespace(activate=activate)
+        record = Plugin(name, "test", lambda: module, module=module, priority=priority, requires=requires)
+        assert host.activate(record, config or {}), record.error
+        return record
+
+    return load
+
+
+@pytest.fixture(autouse=True)
 def _never_touch_the_real_data_directory(tmp_path_factory, monkeypatch):
     """Keep every test out of the user's real ``~/.local/share/agt``.
 
@@ -188,6 +213,9 @@ def _never_touch_the_real_data_directory(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(base / "run"))
     monkeypatch.delenv("AGT_CHATGPT_SESSION", raising=False)
+    # Set rather than deleted, so that a test running ``--no-plugins`` (which
+    # exports it for the daemon) has it put back.
+    monkeypatch.setenv("AGT_NO_PLUGINS", "")
     yield
 
 

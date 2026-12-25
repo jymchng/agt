@@ -77,6 +77,15 @@ permission_requested = true
 # [hooks.PreToolUse]
 # matcher = "Bash"
 # hooks = [ { type = "command", command = "my-lint-check.sh" } ]
+
+# Plugins: Python files in ~/.config/agt/plugins load by themselves; see
+# docs/plugins.md. Start with `agt --no-plugins` to run without any of them.
+[plugins]
+enabled = true
+# paths = ["~/src/my-plugin"]
+# disabled = ["noisy-plugin"]
+# [plugins.settings.my-plugin]
+# colour = "teal"
 """
 
 
