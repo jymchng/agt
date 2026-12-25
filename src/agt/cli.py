@@ -21,7 +21,7 @@ from typing import Any
 
 from agt import __version__
 from agt.auth.flows import LOGINS
-from agt.config import DEFAULT_CONFIG_TOML, load_config
+from agt.config import default_config_toml, load_config
 from agt.config.paths import config_file_path, resolve_socket_path, socket_candidates
 from agt.exceptions import AgtError, NotFoundError
 from agt.headless import FORMATS
@@ -248,12 +248,12 @@ def cmd_version(_args) -> int:
 
 def cmd_config(args) -> int:
     if getattr(args, "show_sample", False):
-        print(DEFAULT_CONFIG_TOML)
+        print(default_config_toml())
         return 0
     path = args.config or config_file_path()
     if not Path(path).exists():
         print(f"# no configuration file at {path}; defaults in effect")
-        print(DEFAULT_CONFIG_TOML)
+        print(default_config_toml())
         return 0
     print(Path(path).read_text())
     return 0

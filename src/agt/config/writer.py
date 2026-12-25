@@ -26,12 +26,18 @@ import os
 import tempfile
 from pathlib import Path
 
+from agt.plugins import points
+
 __all__ = [
     "default_config_path",
     "ui_table_text",
     "write_table_setting",
     "write_ui_setting",
 ]
+
+WRITE = points.declare(
+    "config.write", "around", "One setting is written to the file: (table, name, value, path) -> Path."
+)
 
 #: The table the TUI's own settings live in.
 TABLE = "ui"
@@ -142,6 +148,10 @@ def write_table_setting(
     table that is not in the file is created (with only this assignment); one
     that is in the file gets the single line replaced.
     """
+    return points.call(WRITE, _write_table_setting, table, name, value, path)
+
+
+def _write_table_setting(table: str, name: str, value: object, path: Path | str | None) -> Path:
     target = Path(path) if path else default_config_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     try:

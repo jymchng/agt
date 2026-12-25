@@ -33,6 +33,7 @@ from agt.monitors.manager import MonitorManager
 from agt.permissions.manager import PermissionManager
 from agt.persistence.database import Database
 from agt.persistence.migrations import Migrator
+from agt.persistence.plugin_data import PluginStore
 from agt.persistence.repositories.agents import AgentRepository
 from agt.persistence.repositories.broker import BrokerRepository
 from agt.persistence.repositories.conversations import ConversationRepository
@@ -456,6 +457,10 @@ class Runtime:
         return asyncio.get_running_loop().create_task(self.shutdown(self.config.runtime.shutdown_grace_seconds))
 
     # ------------------------------------------------------------ helpers
+    def store(self, plugin: str) -> PluginStore:
+        """The key/value store of *plugin*, kept in agt's database."""
+        return build("runtime.plugin_store", PluginStore, self.db, plugin)
+
     async def emit(
         self,
         event_type: str,

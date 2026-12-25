@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from agt.persistence.plugin_data import apply_plugin_migrations
 from agt.plugins import host, patcher, points, registries, registry
 from agt.plugins.registry import BASE_OWNER
 
@@ -15,8 +16,8 @@ __all__ = ["list_plugins", "plugin_points", "reload_plugins"]
 
 #: Components of these families are built once, when the daemon starts…
 _BUILT_ONCE = ("runtime", "broker.", "processes.", "ipc.")
-#: …except these, which are built for every connection.
-_BUILT_OFTEN = {"ipc.connection"}
+#: …except these, which are built whenever one is needed.
+_BUILT_OFTEN = {"ipc.connection", "runtime.plugin_store"}
 
 
 def list_plugins() -> dict:
@@ -83,6 +84,7 @@ async def reload_plugins(runtime: Any) -> dict:
     """
     before = _replaced_components()
     host.reload()
+    await apply_plugin_migrations(runtime.db)
     restart = sorted(before | _replaced_components())
     result = {**list_plugins(), "reloaded": host.enabled, "restart_required": restart}
     active = [plugin.name for plugin in host.plugins.values() if plugin.state == "active"]

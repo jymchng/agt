@@ -750,7 +750,7 @@ class ApiRouter:
     # ------------------------------------------------------------- config
     async def _config_get(self, conn: Connection, frame: Frame) -> dict:
         _ = conn, frame
-        return {"config": self.runtime.config.model_dump(mode="json")}
+        return {"config": self.runtime.config.report()}
 
     async def _config_set(self, conn: Connection, frame: Frame) -> dict:
         """Set one ``table.name`` setting from the settings screen (CMD-02).

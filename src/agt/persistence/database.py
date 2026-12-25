@@ -9,10 +9,32 @@ from pathlib import Path
 import aiosqlite
 
 from agt.exceptions import PersistenceError
+from agt.plugins import points, registry
 
 logger = logging.getLogger(__name__)
 
 BUSY_TIMEOUT_MS = 5000
+
+PRAGMAS = registry(
+    "db.pragmas",
+    {
+        "journal_mode": "WAL",
+        "foreign_keys": "ON",
+        "busy_timeout": str(BUSY_TIMEOUT_MS),
+        "synchronous": "NORMAL",
+    },
+    "SQLite pragmas set on a new connection, in order: name -> value.",
+)
+
+CONNECTED = points.declare(
+    "db.connected",
+    "event",
+    "A connection was opened, before any query: load extensions, add functions (context: database, connection).",
+)
+WRITE = points.declare(
+    "db.write", "around", "Statements are written in one transaction: ([(sql, params), …])."
+)
+READ = points.declare("db.read", "around", "Rows are read: (sql, params, one: bool) -> list of dicts.")
 
 
 class Database:
@@ -27,6 +49,8 @@ class Database:
         self.path = Path(path)
         self._conn: aiosqlite.Connection | None = None
         self._write_lock = asyncio.Lock()
+        #: Held while plugin migrations run: a start and a reload may both ask.
+        self.migration_lock = asyncio.Lock()
 
     @property
     def connected(self) -> bool:
@@ -39,13 +63,12 @@ class Database:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         try:
             self._conn = await aiosqlite.connect(self.path)
-            await self._conn.execute("PRAGMA journal_mode=WAL")
-            await self._conn.execute("PRAGMA foreign_keys=ON")
-            await self._conn.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
-            await self._conn.execute("PRAGMA synchronous=NORMAL")
+            for name, value in PRAGMAS.items():
+                await self._conn.execute(f"PRAGMA {name}={value}")
             await self._conn.commit()
         except Exception as exc:
             raise PersistenceError(f"cannot open database at {self.path}: {exc}") from exc
+        await points.emit_async(CONNECTED, database=self, connection=self._conn)
 
     async def close(self) -> None:
         if self._conn is not None:
@@ -59,6 +82,13 @@ class Database:
 
     async def execute(self, sql: str, params: tuple | list = ()) -> None:
         """Run a single write statement inside the write lock and commit."""
+        await points.call(WRITE, self._write, [(sql, params)])
+
+    async def _write(self, statements: list[tuple[str, tuple | list]]) -> None:
+        if len(statements) != 1:
+            await self._transaction(statements)
+            return
+        sql, params = statements[0]
         conn = self._require_conn()
         async with self._write_lock:
             try:
@@ -69,6 +99,9 @@ class Database:
 
     async def execute_many(self, statements: list[tuple[str, tuple | list]]) -> None:
         """Run several write statements atomically in one transaction."""
+        await points.call(WRITE, self._transaction, statements)
+
+    async def _transaction(self, statements: list[tuple[str, tuple | list]]) -> None:
         conn = self._require_conn()
         async with self._write_lock:
             try:
@@ -80,18 +113,20 @@ class Database:
                 raise PersistenceError(f"transaction failed: {exc}") from exc
 
     async def fetch_one(self, sql: str, params: tuple | list = ()) -> dict | None:
-        conn = self._require_conn()
-        conn.row_factory = aiosqlite.Row
-        async with conn.execute(sql, params) as cursor:
-            row = await cursor.fetchone()
-        return dict(row) if row is not None else None
+        rows = await points.call(READ, self._read, sql, params, True)
+        return rows[0] if rows else None
 
     async def fetch_all(self, sql: str, params: tuple | list = ()) -> list[dict]:
+        return await points.call(READ, self._read, sql, params, False)
+
+    async def _read(self, sql: str, params: tuple | list, one: bool) -> list[dict]:
         conn = self._require_conn()
         conn.row_factory = aiosqlite.Row
         async with conn.execute(sql, params) as cursor:
-            rows = await cursor.fetchall()
-        return [dict(row) for row in rows]
+            if one:
+                row = await cursor.fetchone()
+                return [] if row is None else [dict(row)]
+            return [dict(row) for row in await cursor.fetchall()]
 
     async def backup(self, destination: str | Path) -> None:
         """Create a consistent backup using SQLite ``VACUUM INTO``."""

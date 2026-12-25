@@ -17,6 +17,8 @@ from typing import Protocol
 
 from agt.plugins.points import points
 
+NOW = points.declare("clock.now", "filter", "The current time agt stamps things with (an aware UTC datetime).")
+NEW_ID = points.declare("ids.new", "around", "A new identifier is made: (prefix) -> str.")
 LOGGING = points.declare(
     "logging.setup", "around", "agt configures its logging: (level, log_file). Add handlers after call_next."
 )
@@ -26,7 +28,7 @@ _LOG_FORMAT = "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
 
 def utc_now() -> datetime:
     """Return the current time as an aware UTC datetime."""
-    return datetime.now(UTC)
+    return points.apply(NOW, datetime.now(UTC))
 
 
 def iso_now() -> str:
@@ -55,6 +57,10 @@ def _ulid_suffix() -> str:
 
 def new_id(prefix: str) -> str:
     """Return a fresh ``<prefix>_<ulid>`` identifier."""
+    return points.call(NEW_ID, _new_id, prefix)
+
+
+def _new_id(prefix: str) -> str:
     return f"{prefix}_{_ulid_suffix()}"
 
 
