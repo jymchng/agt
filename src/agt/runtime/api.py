@@ -28,6 +28,7 @@ from agt.runtime.plugin_admin import list_plugins, plugin_points, reload_plugins
 from agt.runtime.registry import ClientRegistry
 from agt.runtime.reload import reload_config, set_config_value
 from agt.runtime.usage import stats_report, usage_report
+from agt.seams import limit
 from agt.sessions.overview import SessionOverview
 from agt.sessions.parity import PERMISSION_MODES
 from agt.sessions.plans import plan_path_if_exists, write_plan_file
@@ -588,11 +589,12 @@ class ApiRouter:
                 "ignored": True,
                 "reason": "this session has no registered workspace",
             }
+        most = limit("workspace.listing_entries", MAX_LISTING_ENTRIES)
         return collect(
             workspace,
             honour_gitignore=bool(payload.get("honour_gitignore", True)),
             include_dirs=bool(payload.get("include_dirs", True)),
-            max_entries=min(int(payload.get("limit") or MAX_LISTING_ENTRIES), MAX_LISTING_ENTRIES),
+            max_entries=min(int(payload.get("limit") or most), most),
             query=str(payload.get("query") or ""),
         )
 

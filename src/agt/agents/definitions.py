@@ -34,6 +34,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from agt.plugins import points, registry
+from agt.seams import limit
 
 __all__ = [
     "AGENT_DIRS",
@@ -92,7 +93,8 @@ KNOWN_FIELDS = registry(
         "color",
         "initialPrompt",
     ), True),
-    "Frontmatter fields a definition may use without a diagnostic; every field is kept in Definition.raw.",
+    "Frontmatter fields a definition may use without a diagnostic; every field is kept in Definition.raw."
+    " The value is \"list\" or \"boolean\" for a field that is read as one, here and in skills.",
 )
 
 #: Frontmatter fields whose value is a list.
@@ -186,12 +188,13 @@ def _scalar(value: str, *, key: str = "") -> str | bool | int:
         # Quoted is a string on purpose: `description: "on"` must stay "on".
         return text
     lowered = text.lower()
-    if key in _BOOLEAN_FIELDS or lowered in ("true", "false"):
+    boolean = key in _BOOLEAN_FIELDS or KNOWN_FIELDS.get(key) == "boolean"
+    if boolean or lowered in ("true", "false"):
         if lowered in ("true", "yes", "on"):
             return True
         if lowered in ("false", "no", "off"):
             return False
-        if key in _BOOLEAN_FIELDS:
+        if boolean:
             return text
     if text.isdigit():
         return int(text)
@@ -247,7 +250,8 @@ def parse_frontmatter(text: str) -> tuple[dict, str, str | None]:
             data[key] = []
             current_list = key
             continue
-        data[key] = _inline_list(value) if key in _LIST_FIELDS else _scalar(value, key=key)
+        is_list = key in _LIST_FIELDS or KNOWN_FIELDS.get(key) == "list"
+        data[key] = _inline_list(value) if is_list else _scalar(value, key=key)
     body = "\n".join(lines[end + 1 :]).strip("\n")
     return data, body, None
 
@@ -283,8 +287,8 @@ def parse_definition(text: str, *, path: str, source: str = "") -> tuple[Definit
         return None, f"{file_path}: `name` is required"
     if ":" in name:
         return None, f"{file_path}: `name` may not contain a colon"
-    if len(name) > MAX_NAME:
-        return None, f"{file_path}: `name` is longer than {MAX_NAME} characters"
+    if len(name) > limit("agents.name_chars", MAX_NAME):
+        return None, f"{file_path}: `name` is longer than {limit('agents.name_chars', MAX_NAME)} characters"
     description = str(data.get("description") or "").strip()
     if not description:
         return None, f"{file_path}: `description` is required"
