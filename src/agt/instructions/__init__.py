@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from agt.plugins import points
 from agt.utils import iso_now
 
 logger = logging.getLogger(__name__)
@@ -29,6 +30,13 @@ class SessionWorkspaceResolver(Protocol):
 
     async def _resolve_session_workspace(self, session_id: str) -> str | None: ...
 
+
+SECTIONS = points.declare(
+    "prompt.sections",
+    "filter",
+    "The system prompt as an ordered dict of texts: base, agent, instructions, memory, skills "
+    "(context: session_id, agent, workspace, runtime).",
+)
 
 #: The base system prompt (Claude Code's structural equivalent, agt wording).
 BASE_SYSTEM_PROMPT = """\
@@ -241,33 +249,43 @@ class InstructionLoader:
             workspace = await owner._resolve_session_workspace(session_id)
         files = self.discover(workspace)
         self.loaded = files
-        parts = [BASE_SYSTEM_PROMPT]
+        sections: dict[str, list[str]] = {"base": [BASE_SYSTEM_PROMPT]}
         # A subagent spawned from a definition runs with that definition's body
         # as its prompt; the workspace instructions still follow, unless the
         # definition asked to omit them (`omitClaudeMd`).
         definition = self._definition_for(agent, workspace)
         if definition is not None and definition.body:
-            parts.append(f"# Agent: {definition.name}\n")
-            parts.append(definition.description + "\n")
-            parts.append(definition.body + "\n")
+            sections["agent"] = [
+                f"# Agent: {definition.name}\n",
+                definition.description + "\n",
+                definition.body + "\n",
+            ]
             if definition.omit_claude_md:
                 files = []
                 self.loaded = []
         if files:
-            parts.append("# Instructions\n")
+            parts = sections["instructions"] = ["# Instructions\n"]
             for item in files:
                 parts.append(f"## {item.path}\n{item.content}\n")
         memories = self.memory_files(workspace, agent=agent)
         self.memory = memories
         if memories:
-            parts.append("# Memory\n")
+            parts = sections["memory"] = ["# Memory\n"]
             for mem in memories:
                 parts.append(f"## {mem.path} ({mem.kind})\n{mem.content}\n")
         if skills:
-            parts.append("# Skills\n")
+            parts = sections["skills"] = ["# Skills\n"]
             for skill in skills:
                 parts.append(f"- {skill.get('name')}: {skill.get('description', '')}\n")
-        return "\n".join(parts)
+        prompt = await points.apply_async(
+            SECTIONS,
+            {name: "\n".join(parts) for name, parts in sections.items()},
+            session_id=session_id,
+            agent=agent,
+            workspace=workspace,
+            runtime=owner,
+        )
+        return "\n".join(prompt.values())
 
     def _definition_for(self, agent: dict | None, workspace: str | None):
         """The definition *agent* was spawned from, when there is one.

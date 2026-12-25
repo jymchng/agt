@@ -15,10 +15,10 @@ from agt.turns.engine import (
     _idem_id,
     _is_protected,
     _merge_roles,
-    _subject_for,
     _trim_data,
     _usage_fields,
 )
+from agt.turns.tools import subject_for
 
 
 # ── pure helpers ─────────────────────────────────────────────────────────
@@ -59,11 +59,11 @@ def test_trim_data_truncates_only_long_strings():
 
 
 def test_subject_for_each_tool_shape():
-    assert _subject_for("Bash", {"command": "  ls -la  "}) == "ls -la"
-    assert _subject_for("Read", {"file_path": "a.py"}) == "a.py"
-    assert _subject_for("Grep", {"pattern": "needle"}) == "needle"
-    assert _subject_for("Glob", {"path": "src"}) == "src"
-    assert _subject_for("TodoWrite", {}) == ""
+    assert subject_for("Bash", {"command": "  ls -la  "}) == "ls -la"
+    assert subject_for("Read", {"file_path": "a.py"}) == "a.py"
+    assert subject_for("Grep", {"pattern": "needle"}) == "needle"
+    assert subject_for("Glob", {"path": "src"}) == "src"
+    assert subject_for("TodoWrite", {}) == ""
 
 
 def test_head_lines_and_usage_fields():

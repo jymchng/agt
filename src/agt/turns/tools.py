@@ -35,6 +35,7 @@ from typing import Any
 from agt.exceptions import NotFoundError, PathSafetyError, ProtocolError
 from agt.plugins import points, registry
 from agt.processes.backend import spawn
+from agt.turns import seams
 from agt.utils import truncate
 
 logger = logging.getLogger(__name__)
@@ -54,6 +55,7 @@ __all__ = [
     "run_tool",
     "shell_argv",
     "start_background_shell",
+    "subject_for",
     "tool_specs",
 ]
 
@@ -128,10 +130,7 @@ SHELL_BACKGROUND = points.declare(
 
 def limit(name: str, default: Any) -> Any:
     """The limit in effect; *default* is agt's own, read from its constant now."""
-    try:
-        return LIMITS.resolve(name, default)
-    except KeyError:
-        return default
+    return seams.limit(LIMITS, name, default)
 
 
 @dataclass
@@ -1178,6 +1177,23 @@ class _Categories(Mapping[str, str | None]):
 
     def __len__(self) -> int:
         return len(BUILTIN_TOOLS)
+
+
+
+def _path_subject(args: dict[str, Any]) -> str:
+    return str(args.get("file_path") or args.get("path") or args.get("pattern") or "").strip()
+
+
+SUBJECTS = registry(
+    "tools.subjects",
+    {"Bash": lambda args: str(args.get("command", "")).strip()},
+    "What a grant's pattern is matched against: tool -> (args) -> str. Other tools use their path.",
+)
+
+
+def subject_for(tool_name: str, args: dict[str, Any]) -> str:
+    """The text of a call that a "don't ask again" rule matches."""
+    return SUBJECTS.get(tool_name, _path_subject)(args)
 
 
 #: Kept for callers that only need the permission mapping.

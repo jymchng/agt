@@ -18,9 +18,18 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from agt.plugins import points, registry
+from agt.turns.seams import around
+
 __all__ = ["UNACCOUNTED", "context_report", "session_usage_report"]
 
 logger = logging.getLogger(__name__)
+
+REPORT = points.declare("usage.report", "filter", "What /usage shows of a session (context: runtime, session_id).")
+CATEGORIES = points.declare(
+    "context.categories", "filter", "Tokens per /context category, before they are summed (context: runtime, session_id)."
+)
+CONTEXT = points.declare("context.report", "filter", "The whole /context report (context: runtime, session_id).")
 
 
 def _fmt_tokens(n: int) -> str:
@@ -87,7 +96,7 @@ async def session_usage_report(runtime, session_id: str) -> dict[str, Any]:
         cost_display = f"${dollars:.2f}" if dollars >= 0.5 else f"${dollars:.4f}"
         cost_state = "priced"
 
-    return {
+    report = {
         "session_id": session_id,
         "sessions": session_ids,
         "totals": totals,
@@ -97,6 +106,7 @@ async def session_usage_report(runtime, session_id: str) -> dict[str, Any]:
         "unpriced_models": unpriced_models,
         "requests": len(rows),
     }
+    return await points.apply_async(REPORT, report, runtime=runtime, session_id=session_id)
 
 
 async def _session_tree(runtime, session_id: str) -> list[str]:
@@ -116,24 +126,18 @@ async def _session_tree(runtime, session_id: str) -> list[str]:
 #: part of the report — not a comment in the TUI — because it is a statement
 #: about *this daemon*: the client renders it dimmed so a missing row reads as
 #: "not measured, and here is why" rather than as a category worth zero.
-UNACCOUNTED: tuple[tuple[str, str], ...] = (
-    (
-        "mcp tools",
-        "agt has no MCP client, so no server injects tools into the request",
-    ),
-    (
-        "mcp instructions",
-        "agt has no MCP client, so no server instructions are in the prompt",
-    ),
-    (
-        "custom agents",
-        "agt lists no agent definitions to the model; only the definition of the "
-        "agent actually running is part of its prompt",
-    ),
-    (
-        "deferred tools",
-        "every tool agt offers is sent up front, so nothing is deferred",
-    ),
+UNACCOUNTED = registry(
+    "context.unaccounted",
+    {
+        "mcp tools": "agt has no MCP client, so no server injects tools into the request",
+        "mcp instructions": "agt has no MCP client, so no server instructions are in the prompt",
+        "custom agents": (
+            "agt lists no agent definitions to the model; only the definition of the "
+            "agent actually running is part of its prompt"
+        ),
+        "deferred tools": "every tool agt offers is sent up front, so nothing is deferred",
+    },
+    "What /context cannot count: category -> reason.",
 )
 
 
@@ -209,6 +213,7 @@ async def context_report(runtime, session_id: str) -> dict[str, Any]:
     if skills_tokens:
         counts["skills"] = skills_tokens
 
+    counts = await points.apply_async(CATEGORIES, counts, runtime=runtime, session_id=session_id)
     used = sum(counts.values())
     window = cfg.context_window
     free = max(0, window - used)
@@ -218,7 +223,7 @@ async def context_report(runtime, session_id: str) -> dict[str, Any]:
     # setting rides along so a renderer can name the window it read.
     setting = await _autocompact_setting(runtime, session_id, window=window)
     buffer = max(0, window - int(setting["tokens"]))
-    return {
+    report = {
         "model": await _model_in_use(runtime, session_id),
         "window": window,
         "window_source": {"kind": "config", "key": "[model] context_window"},
@@ -238,8 +243,9 @@ async def context_report(runtime, session_id: str) -> dict[str, Any]:
         "autocompact_setting": setting,
         "categories": counts,
         "memory_files": memory_files,
-        "unaccounted": [{"name": name, "reason": reason} for name, reason in UNACCOUNTED],
+        "unaccounted": [{"name": name, "reason": reason} for name, reason in UNACCOUNTED.items()],
     }
+    return await points.apply_async(CONTEXT, report, runtime=runtime, session_id=session_id)
 
 
 def _memory_files(runtime) -> list[dict[str, Any]]:
@@ -313,6 +319,7 @@ async def _autocompact_setting(runtime, session_id: str, *, window: int) -> dict
     }
 
 
+@around("usage.estimate", "(text) -> int: how many tokens a text is, for /context.")
 def _estimate(text: str) -> int:
     return (len(text) + 3) // 4
 
