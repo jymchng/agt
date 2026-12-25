@@ -1222,6 +1222,10 @@ def _effective(name: str, entry: ToolSpecEntry) -> ToolSpecEntry:
     return points.apply(SPEC, entry, name=name)
 
 
+class NoSuchToolError(ProtocolError):
+    """The model called a tool that it does not have."""
+
+
 def get_tool(name: str) -> ToolSpecEntry:
     return points.call(RESOLVE, _get_tool, name)
 
@@ -1230,7 +1234,7 @@ def _get_tool(name: str) -> ToolSpecEntry:
     try:
         return _effective(name, BUILTIN_TOOLS[name])
     except KeyError:
-        raise ProtocolError(f"unknown tool {name!r}") from None
+        raise NoSuchToolError(f"unknown tool {name!r}") from None
 
 
 def tool_specs(names: list[str] | None = None) -> list[ToolSpecEntry]:

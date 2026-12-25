@@ -18,3 +18,9 @@ Every behaviour gets a named seam; `api.patch` is the safety net, not the plan.
 - Do not add a per-delta or per-keystroke seam that does work when nobody
   listens; an unhandled point costs one dictionary lookup and nothing else.
 - `agt.plugins` must not import Textual, and the daemon must not either.
+- An around handler's error is the operation's. To treat it differently, catch
+  it and ask `points.raised_by(exc, "area.operation")`: the plugin's name, or
+  None when the operation itself raised it. `points.report(name,
+  "area.operation", exc)` puts it in `agt plugins list`. Use
+  `points.call_checked("area.operation", check, fn, *args)` when a wrong answer
+  must count as that handler's error too.

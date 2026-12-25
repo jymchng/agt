@@ -74,12 +74,16 @@ class PermissionManager:
             return PermissionDecision.ASK if always_ask and decision is PermissionDecision.ALLOW else decision
 
         try:
-            answer = points.call(DECIDE, base, request)
-            return PermissionDecision(await answer if inspect.isawaitable(answer) else answer)
+            answer = points.call_checked(DECIDE, PermissionDecision, base, request)
+            return await answer if inspect.isawaitable(answer) else answer
         except PluginVeto as exc:
             raise PermissionDeniedError(str(exc)) from exc
-        except Exception:
-            logger.exception("a permission.decide handler failed on %s", request["operation"])
+        except Exception as exc:
+            culprit = points.raised_by(exc, DECIDE)
+            if culprit is None:
+                logger.exception("the permission policy failed on %s", request["operation"])
+            else:
+                points.report(culprit, DECIDE, exc)
             return PermissionDecision.DENY if own is PermissionDecision.DENY else PermissionDecision.ASK
 
     @around("permission.request", "(manager, **request) -> decision record: judge, and ask the user if needed.")

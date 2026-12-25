@@ -1521,8 +1521,13 @@ class ApiRouter:
         # The same rule the engine applies to a tool: a mutating command asks,
         # a read-only one does not, and a session that bypasses permissions does
         # not either. Asking is what keeps ``!`` from being a hole in the mode
-        # the user chose.
-        if not is_read_only_command(command) and not self.runtime.modes.bypasses(mode):
+        # the user chose. A mode's own ``decide`` comes first, as it does there.
+        verdict = await self.runtime.turn_engine.judge_user_command(session_id, command, mode, agent_id)
+        if verdict == "ask" or (
+            verdict is None
+            and not is_read_only_command(command)
+            and not self.runtime.modes.bypasses(mode)
+        ):
             decision = await self.runtime.permissions.request(
                 agent_id=agent_id or None,
                 session_id=session_id,
@@ -1530,6 +1535,7 @@ class ApiRouter:
                 operation="Shell",
                 args={"command": command},
                 reason="command typed with ! by the user",
+                always_ask=verdict == "ask",
             )
             if decision.get("status") not in {"approved", "auto_approved"}:
                 note = decision.get("note")

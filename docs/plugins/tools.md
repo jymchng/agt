@@ -63,7 +63,7 @@ In the order a call meets them.
 | Point | Kind | Handler |
 | --- | --- | --- |
 | `tool.spec` | filter | `(entry, *, name)`: name, description, schema and category of any tool |
-| `tool.resolve` | around | `(call_next, name)`: find the tool the model named |
+| `tool.resolve` | around | `(call_next, name)`: find the tool the model named. A name nothing resolves, or a tool hidden from the model, is an error result that lists the tools it has |
 | `tool.args` | filter, async | `(args, *, tool, session_id, agent, turn)`: before hooks and permissions, so what the user approves is what runs |
 | `tool.execute` | around, async | `(call_next, tool, args, ctx)`: an authorised call |
 | `tool.result` | filter, async | `(result, *, tool, args, ctx)`: what the model and the transcript get. A call that raised has no result; catch that in `tool.execute` |
