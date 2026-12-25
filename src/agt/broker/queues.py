@@ -10,9 +10,13 @@ from enum import StrEnum
 
 from agt.exceptions import BrokerError, NotFoundError, QueueFullError
 from agt.persistence.repositories.broker import BrokerRepository
+from agt.plugins import points
 from agt.utils import iso_now
 
 logger = logging.getLogger(__name__)
+
+CREATE = points.declare("broker.queue.create", "around", "A queue is created: (name, **options) -> Queue.")
+DLQ_NAME = points.declare("broker.dlq_name", "filter", "The dead-letter queue of a queue (context: queue).")
 
 DLQ_SUFFIX = ".dlq"
 
@@ -104,6 +108,25 @@ class QueueManager:
     ) -> Queue:
         if name in self.queues:
             return self.queues[name]
+        return await points.call(
+            CREATE,
+            self._create,
+            name,
+            durable=durable,
+            capacity=capacity,
+            visibility_timeout=visibility_timeout,
+            max_retries=max_retries,
+        )
+
+    async def _create(
+        self,
+        name: str,
+        *,
+        durable: bool = True,
+        capacity: int | None = None,
+        visibility_timeout: float | None = None,
+        max_retries: int | None = None,
+    ) -> Queue:
         queue = Queue(
             name=name,
             durable=durable,
@@ -207,7 +230,7 @@ class QueueManager:
 
 
 def dlq_name(queue_name: str) -> str:
-    return f"{queue_name}{DLQ_SUFFIX}"
+    return points.apply(DLQ_NAME, f"{queue_name}{DLQ_SUFFIX}", queue=queue_name)
 
 
 __all__ = ["DLQ_SUFFIX", "BrokerError", "Message", "MessageState", "Queue", "QueueManager", "dlq_name"]

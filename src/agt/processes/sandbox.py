@@ -43,6 +43,8 @@ import os
 import shutil
 import sys
 
+from agt.plugins import points, registry
+
 __all__ = [
     "BINARY_ENV",
     "CACHE_DIR_ENV",
@@ -82,27 +84,41 @@ WORKSPACE_HOST_ENV = "AGT_WASMER_WORKSPACE_HOST"
 DEFAULT_TARGET = "python/python"
 DEFAULT_WORKSPACE = "/workspace"
 
+COMMAND = points.declare("sandbox.command", "filter", "The command line that runs a child in a sandbox (context: argv, env).")
+MOUNTS = points.declare("sandbox.mounts", "filter", "The (host, guest) volumes of a sandboxed child (context: env).")
+PREPARE = points.declare(
+    "sandbox.prepare", "around", "A process spec is rewritten to run in a sandbox: (spec, *, checkout) -> bool."
+)
+HOST_ENV = points.declare("sandbox.host_environment", "filter", "The environment of the sandbox launcher itself.")
+
 #: Keys a sandboxed child needs from its parent. Passing the whole environment
 #: through ``--env`` would be hundreds of arguments and would leak host state
 #: into the sandbox, so only the agt transport and the model settings cross.
-_GUEST_KEYS = (
-    "AGT_SOCKET_PATH",
-    "AGT_AGENT_ID",
-    "AGT_PROCESS_INSTANCE_ID",
-    "AGT_IPC_TRANSPORT",
-    "AGT_IPC_ADDRESS",
-    "AGT_IPC_TOKEN_PATH",
-    "AGT_CONFIG",
-    "AGT_HOME",
-    "AGT_MODEL",
-    "AGT_MODEL_BASE_URL",
-    "AGT_MODEL_API_KEY",
-    "XDG_DATA_HOME",
-    "XDG_CONFIG_HOME",
-    "HOME",
-    "PYTHONPATH",
-    "PYTHONUNBUFFERED",
-    "PYTHONDONTWRITEBYTECODE",
+_GUEST_KEYS = registry(
+    "sandbox.guest_env",
+    dict.fromkeys(
+        (
+            "AGT_SOCKET_PATH",
+            "AGT_AGENT_ID",
+            "AGT_PROCESS_INSTANCE_ID",
+            "AGT_IPC_TRANSPORT",
+            "AGT_IPC_ADDRESS",
+            "AGT_IPC_TOKEN_PATH",
+            "AGT_CONFIG",
+            "AGT_HOME",
+            "AGT_MODEL",
+            "AGT_MODEL_BASE_URL",
+            "AGT_MODEL_API_KEY",
+            "XDG_DATA_HOME",
+            "XDG_CONFIG_HOME",
+            "HOME",
+            "PYTHONPATH",
+            "PYTHONUNBUFFERED",
+            "PYTHONDONTWRITEBYTECODE",
+        ),
+        True,
+    ),
+    "Environment variables that cross into a sandbox (the keys; a false value withholds one).",
 )
 
 
@@ -148,8 +164,8 @@ def guest_environment(env: dict | None) -> dict[str, str]:
     source = env or {}
     return {
         key: str(source[key])
-        for key in _GUEST_KEYS
-        if source.get(key) not in (None, "")
+        for key, crosses in _GUEST_KEYS.items()
+        if crosses and source.get(key) not in (None, "")
     }
 
 
@@ -174,7 +190,7 @@ def sandbox_mounts(env: dict | None = None) -> list[tuple[str, str]]:
     if host and os.path.isdir(host):
         mounts.append((host, sandbox_workspace()))
     mounts.extend(token_mounts(env))
-    return mounts
+    return points.apply(MOUNTS, mounts, env=env)
 
 
 def sandbox_environment(base: dict | None = None) -> dict:
@@ -229,6 +245,10 @@ def prepare(spec, *, checkout: str | None = None) -> bool:
     checkout), so the caller falls back instead of starting a guest that cannot
     import anything.
     """
+    return points.call(PREPARE, _prepare, spec, checkout=checkout)
+
+
+def _prepare(spec, *, checkout: str | None = None) -> bool:
     env = spec.env
     env.update(sandbox_environment(dict(env)))
     host_dir = checkout or (str(spec.cwd) if spec.cwd else None)
@@ -261,7 +281,7 @@ def host_environment() -> dict:
             host["WASMER_CACHE_DIR"] = configured
         else:
             host.pop("WASMER_CACHE_DIR", None)
-    return host
+    return points.apply(HOST_ENV, host)
 
 
 def sandbox_command(
@@ -283,7 +303,7 @@ def sandbox_command(
     command.append(target or sandbox_target())
     command.append("--")
     command.extend(guest_argv(argv))
-    return command
+    return points.apply(COMMAND, command, argv=argv, env=env)
 
 
 def guest_argv(argv: list[str]) -> list[str]:
