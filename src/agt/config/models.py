@@ -141,6 +141,13 @@ class WorkspacesSection(BaseModel):
     git_timeout: float = Field(default=30.0, gt=0, le=600)
 
 
+URL_SCHEMES = registry(
+    "model.url_schemes",
+    {"http": True, "https": True, "fake": True},
+    "Schemes [model] base_url may use (the values are unused). A provider with its own address form adds one.",
+)
+
+
 class ModelSection(BaseModel):
     """The language model every agent talks to.
 
@@ -170,7 +177,8 @@ class ModelSection(BaseModel):
     #: Wire protocol: ``anthropic`` (Messages API, the default), ``openai``
     #: (chat completions), ``chatgpt`` (a signed-in ChatGPT subscription over the
     #: Responses API — see ``docs/chatgpt-signin.md``, it needs no ``api_key``)
-    #: or ``fake`` (a scripted provider, for tests).
+    #: or ``fake`` (a scripted provider, for tests). Any name in the ``providers``
+    #: table works, so it is not checked here: plugins add their own.
     protocol: str = "anthropic"
     #: Cap on output tokens per model call.
     max_tokens: int = Field(default=8192, ge=1, le=200_000)
@@ -195,13 +203,9 @@ class ModelSection(BaseModel):
         # (:mod:`agt.providers.fake`): it is a real configuration value, not a
         # URL, and it is how a pty or tmux run points a real daemon at a
         # deterministic model.
-        if url.startswith("fake://"):
-            return url
-        if not url.startswith(("http://", "https://")):
-            raise ValueError(
-                "base_url must start with http://, https:// or fake://, "
-                f"got {value!r}"
-            )
+        if url.partition("://")[0] not in URL_SCHEMES or "://" not in url:
+            *others, last = (f"{scheme}://" for scheme in URL_SCHEMES)
+            raise ValueError(f"base_url must start with {', '.join(others)} or {last}, got {value!r}")
         return url
 
     @field_validator("name")

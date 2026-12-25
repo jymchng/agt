@@ -44,6 +44,7 @@ from agt.providers.base import (
     StreamEvent,
     Usage,
 )
+from agt.providers.models import effective_config, rates_for
 from agt.sessions.model_service import EFFORT_AUTO, effort_thinking_budget
 from agt.sessions.plans import write_plan_file
 from agt.turns.tools import (
@@ -1252,9 +1253,9 @@ class TurnEngine:
         """
         service = getattr(self.runtime, "models", None)
         if service is None:  # pragma: no cover - wired in lifecycle.start
-            return self._model_config(turn, agent)
+            return effective_config(self._model_config(turn, agent))
         current = await service.resolve(session_id)
-        return self._model_config(turn, agent, resolved=current)
+        return effective_config(self._model_config(turn, agent, resolved=current))
 
     def _model_config(
         self, turn: dict, agent: dict, *, resolved: dict | None = None
@@ -1405,7 +1406,7 @@ class TurnEngine:
         )
 
     def _cost(self, model: str | None, usage: Usage) -> int | None:
-        cfg = self.runtime.config.model
+        cfg = rates_for(model, self.runtime.config.model)
         if cfg.input_price is None or cfg.output_price is None:
             return None
         total = (

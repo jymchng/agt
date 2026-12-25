@@ -2,21 +2,49 @@
 
 The daemon never names a concrete provider class outside this module. Config
 chooses one by ``[model] protocol`` (``anthropic``, ``openai``, ``fake``), and
-this registry maps that to a class. Tests may register a custom provider for
-a name so the whole turn engine can run against a scripted model.
+this registry maps that to a class. A plugin adds a protocol of its own to the
+``providers`` table; ``[model] protocol`` accepts any name found there.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from typing import Any
 
-from agt.providers.base import ModelConfig, Provider, ProviderError
+from agt.plugins import build, points, registry
+from agt.providers.base import ModelConfig, Provider, ProviderError, Request, StreamEvent
 
 __all__ = ["build_provider", "provider_for", "register_provider"]
 
 ProviderFactory = Callable[[ModelConfig], Provider]
 
-_REGISTRY: dict[str, ProviderFactory] = {}
+_REGISTRY = registry("providers", {}, "[model] protocol -> factory(ModelConfig) returning a Provider.")
+
+PROVIDER_BUILD = points.declare(
+    "provider.build", "around", "Build the provider for one model request: (config) -> Provider."
+)
+PROVIDER_STREAM = points.declare(
+    "provider.stream",
+    "around",
+    "One model call on any provider: (request, provider=, config=) -> async iterator of StreamEvent.",
+)
+
+
+class _Streamed:
+    """A provider whose ``stream`` runs through the ``provider.stream`` handlers."""
+
+    def __init__(self, provider: Provider, config: ModelConfig) -> None:
+        self._provider = provider
+        self._config = config
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._provider, name)
+
+    def stream(self, request: Request) -> AsyncIterator[StreamEvent]:
+        def stream(request: Request, **_context: Any) -> AsyncIterator[StreamEvent]:
+            return self._provider.stream(request)
+
+        return points.call(PROVIDER_STREAM, stream, request, provider=self._provider, config=self._config)
 
 
 def register_provider(name: str, factory: ProviderFactory) -> None:
@@ -26,6 +54,13 @@ def register_provider(name: str, factory: ProviderFactory) -> None:
 
 def provider_for(config: ModelConfig) -> Provider:
     """Build the provider named by ``config.protocol``."""
+    provider = points.call(PROVIDER_BUILD, _build, config)
+    # A provider is built for each request, so a handler registered later is
+    # seen by the next one, and nobody pays for the wrapper without a handler.
+    return _Streamed(provider, config) if points.has("around", PROVIDER_STREAM) else provider  # ty: ignore[invalid-explicit-return]
+
+
+def _build(config: ModelConfig) -> Provider:
     factory = _REGISTRY.get(config.protocol)
     if factory is None:
         raise ProviderError(
@@ -62,7 +97,7 @@ def _build_chatgpt(config: ModelConfig):
     from agt.auth.source import StoredCredentialSource
     from agt.providers.chatgpt import ChatGPTProvider
 
-    return ChatGPTProvider(config, StoredCredentialSource())
+    return ChatGPTProvider(config, build("auth.credential_source", StoredCredentialSource))
 
 
 _install_defaults()

@@ -9,8 +9,10 @@ loop, the transcript and the usage accounting work on these types only.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal, Protocol
+
+from agt.plugins import points
 
 __all__ = [
     "ContentBlock",
@@ -39,7 +41,8 @@ class ModelConfig:
 
     name: str
     base_url: str
-    api_key: str | None = None
+    #: Out of the repr: a config ends up in log lines and tracebacks.
+    api_key: str | None = field(default=None, repr=False)
     timeout: float = 120.0
     temperature: float = 0.0
     max_tokens: int = 8192
@@ -61,6 +64,20 @@ class ModelConfig:
 
     def priced(self) -> bool:
         return self.input_price is not None and self.output_price is not None
+
+
+API_KEY = points.declare(
+    "provider.api_key",
+    "filter",
+    "The API key for one model request (context: config). Awaited, so it may come from a keyring or a token service.",
+)
+
+
+async def with_api_key(config: ModelConfig) -> ModelConfig:
+    """*config* carrying the key to use now. Called per request: a key may rotate."""
+    if not points.has("filter", API_KEY):
+        return config
+    return replace(config, api_key=await points.apply_async(API_KEY, config.api_key, config=config))
 
 
 @dataclass

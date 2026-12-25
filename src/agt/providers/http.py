@@ -20,12 +20,14 @@ import ssl
 import threading
 import urllib.error
 import urllib.request
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass, field
 from typing import Any
 
+from agt.plugins import points
 from agt.providers.base import ProviderError
 
-__all__ = ["post_json", "post_json_stream", "stream_lines"]
+__all__ = ["HttpRequest", "open_url", "post_json", "post_json_stream", "provider_error", "stream_lines"]
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +39,64 @@ _RETRYABLE_STATUS = {408, 409, 425, 429, 500, 502, 503, 504, 529}
 _QUEUE_SLOTS = 64
 #: How long the worker waits for a free slot before checking for cancellation.
 _SLOT_POLL = 0.1
+
+
+HTTP_REQUEST = points.declare(
+    "provider.http.request", "filter", "The HttpRequest about to go to a model endpoint: url, headers, payload, timeout."
+)
+HTTP_STREAM = points.declare(
+    "provider.http.stream",
+    "around",
+    "One streamed model request: (HttpRequest) -> async iterator of response lines. Retry, replay or rewrite here.",
+)
+HTTP_SEND = points.declare(
+    "provider.http.send", "around", "One plain request to a model endpoint: (HttpRequest) -> parsed JSON. May run in a thread."
+)
+HTTP_OPEN = points.declare(
+    "http.open",
+    "around",
+    "Open any outbound connection, sign-in included: (urllib Request, timeout) -> response. Proxies and TLS go"
+    " here. May run in a thread.",
+)
+PROVIDER_ERROR = points.declare(
+    "provider.error",
+    "filter",
+    "A ProviderError about to be raised (context: status, body). Its retryable flag decides whether the turn retries.",
+)
+
+
+@dataclass
+class HttpRequest:
+    """One request to a model endpoint. What may hold a secret stays out of the repr."""
+
+    url: str
+    headers: dict[str, str] = field(repr=False)
+    #: The JSON body; ``None`` for a GET.
+    payload: dict[str, Any] | None = field(default=None, repr=False)
+    timeout: float = 120.0
+
+
+_JSON = {"Content-Type": "application/json", "User-Agent": "agt-daemon"}
+_SSE = {"Accept": "text/event-stream"}
+
+
+def prepare_request(url: str, payload: dict[str, Any] | None, headers: dict[str, str], timeout: float) -> HttpRequest:
+    """The request plugins agree on; every call to a model endpoint starts here."""
+    return points.apply(HTTP_REQUEST, HttpRequest(url, headers, payload, timeout))
+
+
+def open_url(request: urllib.request.Request, timeout: float) -> Any:
+    """``urlopen`` with certificate checks; every outbound request of agt opens here."""
+
+    def connect(request: urllib.request.Request, timeout: float) -> Any:
+        return urllib.request.urlopen(request, timeout=timeout, context=ssl.create_default_context())
+
+    return points.call(HTTP_OPEN, connect, request, timeout)
+
+
+def provider_error(error: ProviderError, body: str = "") -> ProviderError:
+    """*error* as plugins would have it (its wording, whether it is retryable)."""
+    return points.apply(PROVIDER_ERROR, error, status=error.status, body=body)
 
 
 class _Cancelled(Exception):
@@ -62,20 +122,21 @@ def _status_error(status: int, body: bytes) -> ProviderError:
         message = parsed.get("error", {}).get("message") or parsed.get("message") or text
     except (ValueError, AttributeError):
         message = text
-    return ProviderError(
-        f"HTTP {status}: {message[:500] or '(empty body)'}",
-        retryable=status in _RETRYABLE_STATUS,
-        status=status,
+    return provider_error(
+        ProviderError(
+            f"HTTP {status}: {message[:500] or '(empty body)'}",
+            retryable=status in _RETRYABLE_STATUS,
+            status=status,
+        ),
+        text,
     )
 
 
-def _request_object(
-    url: str, headers: dict[str, str], body: bytes | None, method: str, timeout: float
-) -> urllib.request.Request:
-    request = urllib.request.Request(url, data=body, method=method)
-    for key, value in headers.items():
+def request_object(spec: HttpRequest) -> urllib.request.Request:
+    body = None if spec.payload is None else json.dumps(spec.payload).encode("utf-8")
+    request = urllib.request.Request(spec.url, data=body, method="GET" if body is None else "POST")
+    for key, value in spec.headers.items():
         request.add_header(key, value)
-    request.add_header("User-Agent", "agt-daemon")
     return request
 
 
@@ -87,21 +148,21 @@ def post_json(
     timeout: float = 120.0,
 ) -> dict[str, Any]:
     """POST *payload* as JSON and parse a JSON reply (blocking)."""
-    body = json.dumps(payload).encode("utf-8")
-    request = _request_object(
-        url, {"Content-Type": "application/json", **(headers or {})}, body, "POST", timeout
-    )
+    return points.call(HTTP_SEND, _send, prepare_request(url, payload, {**_JSON, **(headers or {})}, timeout))
+
+
+def _send(spec: HttpRequest) -> Any:
     try:
-        with urllib.request.urlopen(request, timeout=timeout, context=ssl.create_default_context()) as response:
+        with open_url(request_object(spec), spec.timeout) as response:
             raw = response.read()
     except urllib.error.HTTPError as exc:
         raise _status_error(exc.code, exc.read()) from None
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise ProviderError(f"request to {url} failed: {exc}", retryable=True) from None
+        raise provider_error(ProviderError(f"request to {spec.url} failed: {exc}", retryable=True)) from None
     try:
         return json.loads(raw.decode("utf-8")) if raw else {}
     except ValueError as exc:
-        raise ProviderError(f"reply from {url} was not JSON: {exc}") from None
+        raise ProviderError(f"reply from {spec.url} was not JSON: {exc}") from None
 
 
 async def stream_lines(
@@ -119,8 +180,7 @@ async def stream_lines(
     """
     queue: _StreamQueue = _StreamQueue()
     loop = asyncio.get_running_loop()
-    body = json.dumps(payload).encode("utf-8")
-    merged = {"Content-Type": "application/json", "Accept": "text/event-stream", **(headers or {})}
+    prepared = request_object(HttpRequest(url, {**_JSON, **_SSE, **(headers or {})}, payload, timeout))
     cancel = threading.Event()
     # Backpressure without touching the event loop from the worker: the worker
     # takes a slot before queueing a line, the consumer gives it back after
@@ -146,10 +206,7 @@ async def stream_lines(
 
     def worker() -> None:
         try:
-            request = _request_object(url, merged, body, "POST", timeout)
-            with urllib.request.urlopen(
-                request, timeout=timeout, context=ssl.create_default_context()
-            ) as response:
+            with open_url(prepared, timeout) as response:
                 for raw_line in response:
                     if cancel.is_set():
                         return
@@ -171,15 +228,24 @@ async def stream_lines(
     return queue
 
 
-async def post_json_stream(
+def post_json_stream(
     url: str,
     payload: dict[str, Any],
     *,
     headers: dict[str, str] | None = None,
     timeout: float = 120.0,
-):
-    """Yield the lines of a streamed POST, raising on an error line."""
-    queue = await stream_lines(url, payload, headers=headers, timeout=timeout)
+) -> AsyncIterator[str]:
+    """The lines of a streamed POST, raising on an error line.
+
+    Returns the generator rather than iterating it, so closing the result closes
+    the request.
+    """
+    spec = prepare_request(url, payload, {**_JSON, **_SSE, **(headers or {})}, timeout)
+    return points.call(HTTP_STREAM, _stream, spec)
+
+
+async def _stream(spec: HttpRequest) -> AsyncIterator[str]:
+    queue = await stream_lines(spec.url, spec.payload or {}, headers=spec.headers, timeout=spec.timeout)
     cancel = getattr(queue, "_agt_cancel", None)
     release = getattr(queue, "_agt_release", None)
     try:
@@ -193,7 +259,9 @@ async def post_json_stream(
                 info = json.loads(line[len("__error__:") :])
                 if info.get("status"):
                     raise _status_error(int(info["status"]), str(info.get("body", "")).encode())
-                raise ProviderError(f"request to {url} failed: {info.get('body')}", retryable=True)
+                raise provider_error(
+                    ProviderError(f"request to {spec.url} failed: {info.get('body')}", retryable=True)
+                )
             yield line
     finally:
         if cancel is not None:

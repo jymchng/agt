@@ -22,8 +22,9 @@ from agt.providers.base import (
     Request,
     StreamEvent,
     Usage,
+    with_api_key,
 )
-from agt.providers.http import post_json_stream
+from agt.providers.http import post_json_stream, provider_error
 
 __all__ = ["AnthropicProvider"]
 
@@ -95,6 +96,7 @@ class AnthropicProvider:
 
     # ── streaming ───────────────────────────────────────────────────────────
     async def stream(self, request: Request) -> AsyncIterator[StreamEvent]:
+        self.config = await with_api_key(self.config)
         url = self._url()
         payload = self.payload(request)
         tool_buffers: dict[int, dict[str, Any]] = {}
@@ -179,10 +181,14 @@ class AnthropicProvider:
                     status = event.get("status")
                     if status is None and error.get("type") == "rate_limit_error":
                         status = 429
-                    raise ProviderError(
-                        f"provider error: {error.get('message', error)}",
-                        retryable=status == 429 or error.get("type") in {"overloaded_error", "rate_limit_error", "api_error"},
-                        status=status,
+                    raise provider_error(
+                        ProviderError(
+                            f"provider error: {error.get('message', error)}",
+                            retryable=status == 429
+                            or error.get("type") in {"overloaded_error", "rate_limit_error", "api_error"},
+                            status=status,
+                        ),
+                        data,
                     )
         except ProviderError:
             raise
