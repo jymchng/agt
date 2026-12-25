@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 from agt import __version__
+from agt.auth.flows import LOGINS
 from agt.config import DEFAULT_CONFIG_TOML, load_config
 from agt.config.paths import config_file_path, resolve_socket_path, socket_candidates
 from agt.exceptions import AgtError, NotFoundError
@@ -217,19 +218,22 @@ def cmd_daemon(args) -> int:
 def cmd_login(args) -> int:
     from agt.auth.credentials import AuthError
     from agt.auth.http import TransportError
-    from agt.auth.login import login, logout, status
 
-    # The parser restricts ``provider`` to ``chatgpt`` (it is the only account
-    # agt can sign in to), so there is no unknown-provider branch here: a dead
-    # branch that never runs is worse than none, because it reads as a guard.
+    # argparse checks a name that was typed, not the default, which a plugin
+    # may have removed.
+    provider = getattr(args, "provider", "chatgpt")
+    flow = LOGINS.get(provider)
+    if flow is None:
+        print(f"error: cannot sign in to {provider!r}; known: {', '.join(LOGINS) or '(none)'}", file=sys.stderr)
+        return 2
     action = getattr(args, "login_command", None) or "start"
     try:
         if action == "status":
-            return 0 if status() is not None else 1
+            return 0 if flow.status() is not None else 1
         if action == "logout":
-            logout()
+            flow.logout()
             return 0
-        login()
+        flow.login()
         return 0
     except AuthError as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -1041,14 +1045,14 @@ def build_parser() -> argparse.ArgumentParser:
         "provider",
         nargs="?",
         default="chatgpt",
-        choices=["chatgpt"],
-        help="who to sign in to (default, and only: chatgpt)",
+        choices=list(LOGINS),
+        help=f"who to sign in to: {', '.join(LOGINS)} (default: chatgpt)",
     )
     login_p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
     login_p.set_defaults(func=cmd_login, login_command="start")
 
     logout_p = sub.add_parser("logout", help="remove the stored ChatGPT credential")
-    logout_p.add_argument("provider", nargs="?", default="chatgpt", choices=["chatgpt"])
+    logout_p.add_argument("provider", nargs="?", default="chatgpt", choices=list(LOGINS))
     logout_p.add_argument("--config", dest="config", default=argparse.SUPPRESS)
     logout_p.set_defaults(func=cmd_login, login_command="logout")
 

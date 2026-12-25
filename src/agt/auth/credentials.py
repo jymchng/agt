@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from agt.config.paths import data_dir
+from agt.plugins import points, registry
 
 __all__ = [
     "SESSION_ENV",
@@ -56,6 +57,15 @@ REFRESH_SKEW_SECONDS = 60
 AUTH_CLAIM = "https://api.openai.com/auth"
 
 
+SESSION_LOAD = points.declare(
+    "auth.session.load", "around", "Read the stored sign-in: (path) -> ChatGPTSession or None. Keep it anywhere."
+)
+SESSION_STORE = points.declare(
+    "auth.session.store", "around", "Save the sign-in: (session, path) -> where it went. The session holds tokens."
+)
+SESSION_CLEAR = points.declare("auth.session.clear", "around", "Forget the sign-in: (path) -> whether there was one.")
+
+
 class AuthError(Exception):
     """A sign-in or session operation failed, with a sentence to show a user."""
 
@@ -70,9 +80,10 @@ class ChatGPTSession:
     its own ``chatgpt-account-id`` header.
     """
 
-    access_token: str
-    id_token: str
-    refresh_token: str = ""
+    # The tokens stay out of the repr, so no log line or traceback shows them.
+    access_token: str = field(repr=False)
+    id_token: str = field(repr=False)
+    refresh_token: str = field(default="", repr=False)
     #: Absolute epoch seconds, computed from ``expires_in`` when it was issued.
     expires_at: float = 0.0
     #: ``chatgpt_account_id`` from the id token; the ``chatgpt-account-id`` header.
@@ -95,7 +106,7 @@ class ChatGPTSession:
 
     def needs_refresh(self, *, now: float | None = None) -> bool:
         """True when the access token is close enough to expiry to refresh first."""
-        return self.expires_in(now=now) <= REFRESH_SKEW_SECONDS
+        return self.expires_in(now=now) <= registry("auth.chatgpt").get("refresh_skew", REFRESH_SKEW_SECONDS)
 
     def expired(self, *, now: float | None = None) -> bool:
         return self.expires_in(now=now) <= 0
@@ -245,6 +256,10 @@ def store_session(session: ChatGPTSession, path: Path | None = None) -> Path:
     mode: creating the destination first and chmod-ing after would leave a
     window in which the credential is world-readable.
     """
+    return points.call(SESSION_STORE, _store_session, session, path)
+
+
+def _store_session(session: ChatGPTSession, path: Path | None = None) -> Path:
     target = path or session_path()
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     temporary = target.with_name(f".{target.name}.{os.getpid()}.tmp")
@@ -269,6 +284,10 @@ def load_session(path: Path | None = None) -> ChatGPTSession | None:
     a corrupt credential is a fact the user must be told about, and silently
     re-prompting for a sign-in would discard a session that may be recoverable.
     """
+    return points.call(SESSION_LOAD, _load_session, path)
+
+
+def _load_session(path: Path | None = None) -> ChatGPTSession | None:
     target = path or session_path()
     try:
         raw = target.read_text(encoding="utf-8")
@@ -297,6 +316,10 @@ def clear_session(path: Path | None = None) -> bool:
     revocation — OpenAI's revocation endpoint is not part of the device flow —
     so this is stated as what it is: the local credential is gone.
     """
+    return points.call(SESSION_CLEAR, _clear_session, path)
+
+
+def _clear_session(path: Path | None = None) -> bool:
     target = path or session_path()
     try:
         target.unlink()

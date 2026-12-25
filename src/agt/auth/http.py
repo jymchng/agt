@@ -16,11 +16,13 @@ fail because a model endpoint's retry taxonomy changed.
 from __future__ import annotations
 
 import json
-import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any
+
+from agt.plugins import points
+from agt.providers.http import open_url
 
 __all__ = ["TransportError", "post_form", "post_json"]
 
@@ -34,7 +36,26 @@ class TransportError(Exception):
     """
 
 
+AUTH_SEND = points.declare(
+    "auth.http.send",
+    "around",
+    "One sign-in request: (url, body, content_type, timeout=, headers=) -> (status, parsed body)."
+    " Both sides carry credentials: never log them.",
+)
+
+
 def _send(
+    url: str,
+    body: bytes,
+    content_type: str,
+    *,
+    timeout: float,
+    headers: dict[str, str] | None = None,
+) -> tuple[int, dict[str, Any]]:
+    return points.call(AUTH_SEND, _send_now, url, body, content_type, timeout=timeout, headers=headers)
+
+
+def _send_now(
     url: str,
     body: bytes,
     content_type: str,
@@ -49,7 +70,7 @@ def _send(
     for key, value in (headers or {}).items():
         request.add_header(key, value)
     try:
-        with urllib.request.urlopen(request, timeout=timeout, context=ssl.create_default_context()) as reply:
+        with open_url(request, timeout) as reply:
             status = reply.status
             raw = reply.read()
     except urllib.error.HTTPError as exc:

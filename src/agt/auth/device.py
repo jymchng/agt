@@ -44,11 +44,12 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
-from agt.auth.credentials import AuthError, ChatGPTSession, session_from_token_response
+from agt.auth.credentials import REFRESH_SKEW_SECONDS, AuthError, ChatGPTSession, session_from_token_response
 from agt.auth.http import TransportError, post_form, post_json
+from agt.plugins import registry
 
 __all__ = [
     "AUTH_ORIGIN",
@@ -89,6 +90,22 @@ VERIFY_URL_ALTERNATE = f"{AUTH_ORIGIN}/api/accounts/deviceauth/authorize"
 #: exist at all; without it the session dies with the access token.
 SCOPE = "openid profile email offline_access"
 
+SETTINGS = registry(
+    "auth.chatgpt",
+    {
+        "client_id": CLIENT_ID,
+        "scope": SCOPE,
+        "user_code_url": USER_CODE_URL,
+        "device_token_url": DEVICE_TOKEN_URL,
+        "token_url": TOKEN_URL,
+        "redirect_uri": DEVICE_REDIRECT_URI,
+        "verify_url": VERIFY_URL,
+        "verify_url_alternate": VERIFY_URL_ALTERNATE,
+        "refresh_skew": REFRESH_SKEW_SECONDS,
+    },
+    "The ChatGPT sign-in's endpoints, client id, scope, and how early (seconds) a token is refreshed.",
+)
+
 #: The three error codes the device poll uses to mean something.
 PENDING_CODE = "deviceauth_authorization_pending"
 NOT_FOUND_CODE = "deviceauth_not_found"
@@ -110,7 +127,7 @@ class DeviceCodeChallenge:
 
     device_auth_id: str
     user_code: str
-    verify_url: str = VERIFY_URL
+    verify_url: str = field(default_factory=lambda: SETTINGS["verify_url"])
     interval: float = DEFAULT_INTERVAL
     #: Absolute epoch seconds; the code stops working then.
     expires_at: float = 0.0
@@ -165,11 +182,11 @@ def verification_text(challenge: DeviceCodeChallenge) -> str:
     """The two lines a terminal shows for a device code."""
     return (
         f"Open {challenge.verify_url} and enter the code: {challenge.user_code}\n"
-        f"If that page does not load, try {VERIFY_URL_ALTERNATE}."
+        f"If that page does not load, try {SETTINGS['verify_url_alternate']}."
     )
 
 
-def begin(*, send: Sender = post_json, client_id: str = CLIENT_ID, timeout: float = 30.0) -> DeviceCodeChallenge:
+def begin(*, send: Sender = post_json, client_id: str | None = None, timeout: float = 30.0) -> DeviceCodeChallenge:
     """Ask OpenAI for a user code.
 
     Raises :class:`~agt.auth.credentials.AuthError` when the endpoint refuses or
@@ -177,7 +194,7 @@ def begin(*, send: Sender = post_json, client_id: str = CLIENT_ID, timeout: floa
     a half-started flow would leave a polling loop with no code to poll for.
     """
     try:
-        status, body = send(USER_CODE_URL, {"client_id": client_id}, timeout=timeout)
+        status, body = send(SETTINGS["user_code_url"], {"client_id": client_id or SETTINGS["client_id"]}, timeout=timeout)
     except TransportError as exc:
         raise AuthError(
             f"the device-code sign-in could not reach OpenAI ({exc}). Check the connection "
@@ -232,9 +249,9 @@ def exchange_authorization_code(
     *,
     code: str,
     code_verifier: str,
-    client_id: str = CLIENT_ID,
-    redirect_uri: str = DEVICE_REDIRECT_URI,
-    scope: str = SCOPE,
+    client_id: str | None = None,
+    redirect_uri: str | None = None,
+    scope: str | None = None,
     send: Sender = post_form,
     timeout: float = 30.0,
     now: float | None = None,
@@ -246,15 +263,16 @@ def exchange_authorization_code(
     here. This is also the one place that proves the ``200`` above was not a
     credential: nothing before this call is a token.
     """
+    client_id = client_id or SETTINGS["client_id"]
     fields = {
         "grant_type": "authorization_code",
         "code": code,
-        "redirect_uri": redirect_uri,
+        "redirect_uri": redirect_uri or SETTINGS["redirect_uri"],
         "client_id": client_id,
         "code_verifier": code_verifier,
     }
     try:
-        status, body = send(TOKEN_URL, fields, timeout=timeout)
+        status, body = send(SETTINGS["token_url"], fields, timeout=timeout)
     except TransportError as exc:
         raise AuthError(f"the token exchange could not reach OpenAI ({exc})") from None
     if status < 200 or status >= 300:
@@ -272,7 +290,7 @@ def poll(
     challenge: DeviceCodeChallenge,
     *,
     send: Sender = post_json,
-    client_id: str = CLIENT_ID,
+    client_id: str | None = None,
     timeout: float = 30.0,
     now: float | None = None,
 ) -> DevicePoll:
@@ -289,7 +307,7 @@ def poll(
         return DevicePoll("expired", message="The code expired. Start the sign-in again for a new one.")
     try:
         status, body = send(
-            DEVICE_TOKEN_URL,
+            SETTINGS["device_token_url"],
             {"device_auth_id": challenge.device_auth_id, "user_code": challenge.user_code},
             timeout=timeout,
         )
